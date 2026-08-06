@@ -398,6 +398,11 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
   // Set the initial value to null so when this widget gets focused for the first
   // time it will try to run the options view builder.
   String? _lastFieldText;
+  // Whether the user dismissed the options view with Escape. While set, the
+  // view stays hidden even when it could otherwise show. Cleared when the text
+  // changes, the field regains focus, or the user navigates options with the
+  // keyboard (arrow keys or Page Up/Down).
+  bool _userHidOptions = false;
   final ValueNotifier<int> _highlightedOptionIndex = ValueNotifier<int>(0);
 
   static const Map<ShortcutActivator, Intent> _appleShortcuts = <ShortcutActivator, Intent>{
@@ -436,16 +441,21 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
   void _onFocusChange() {
     if (_focusNode.hasFocus != _hasFocus) {
       _hasFocus = _focusNode.hasFocus;
-      // Gaining focus can open the options view (if there are options). Losing
-      // focus always closes it.
+      // Gaining focus can open the options view (if there are options), and
+      // lets it open again after the user dismissed it. Losing focus always
+      // closes it.
+      if (_hasFocus) {
+        _userHidOptions = false;
+      }
       _updateOptionsViewVisibility();
     }
   }
 
-  /// Shows the options view when the field is focused and there is at least one
-  /// option to display; otherwise hides the options view.
+  /// Shows the options view when the field is focused, there is at least one
+  /// option to display, and the user has not dismissed it with Escape;
+  /// otherwise hides the options view.
   void _updateOptionsViewVisibility() {
-    if (_canShowOptionsView) {
+    if (_canShowOptionsView && !_userHidOptions) {
       _optionsViewController.show();
     } else if (_optionsViewController.isShowing) {
       _optionsViewController.hide();
@@ -493,6 +503,7 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
     var shouldUpdateOptions = false;
     if (value.text != _lastFieldText) {
       shouldUpdateOptions = true;
+      _userHidOptions = false;
       _onChangedCallId += 1;
     }
     _lastFieldText = value.text;
@@ -574,6 +585,7 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
 
   void _highlightOption(int index) {
     assert(_canShowOptionsView);
+    _userHidOptions = false;
     _updateOptionsViewVisibility();
     assert(_optionsViewController.isShowing);
     _updateHighlight(index);
@@ -581,6 +593,7 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
 
   Object? _hideOptions(DismissIntent intent) {
     if (_optionsViewController.isShowing) {
+      _userHidOptions = true;
       _optionsViewController.hide();
       return null;
     } else {
