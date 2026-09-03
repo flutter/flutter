@@ -1968,6 +1968,7 @@ Int32List _encodeParagraphStyle(
   Locale? locale,
   Hyphens? hyphens,
   String? hyphenCharacter,
+  bool? fakeMissingFontStyles,
 ) {
   final result = Int32List(8); // also update paragraph_builder.cc
   if (textAlign != null) {
@@ -2023,6 +2024,11 @@ Int32List _encodeParagraphStyle(
   if (hyphens != null) {
     result[0] |= 1 << 13;
     result[7] = hyphens.index;
+  if (fakeMissingFontStyles != null) {
+    result[0] |= 1 << 14; // Present
+    if (fakeMissingFontStyles) {
+      result[0] |= 1 << 15; // Value
+    }
   }
   if (hyphenCharacter != null) {
     result[0] |= 1 << 14;
@@ -2121,6 +2127,7 @@ class ParagraphStyle {
     Locale? locale,
     Hyphens? hyphens,
     String? hyphenCharacter,
+    bool? fakeMissingFontStyles,
   }) : _encoded = _encodeParagraphStyle(
          textAlign,
          textDirection,
@@ -2136,6 +2143,7 @@ class ParagraphStyle {
          locale,
          hyphens,
          hyphenCharacter,
+         fakeMissingFontStyles,
        ),
        _fontFamily = fontFamily,
        _fontSize = fontSize,
@@ -2145,7 +2153,8 @@ class ParagraphStyle {
        _locale = locale,
        _hyphenCharacter = hyphenCharacter,
        _leadingDistribution =
-           textHeightBehavior?.leadingDistribution ?? TextLeadingDistribution.proportional;
+           textHeightBehavior?.leadingDistribution ?? TextLeadingDistribution.proportional,
+       _fakeMissingFontStyles = fakeMissingFontStyles;
 
   final Int32List _encoded;
   final String? _fontFamily;
@@ -2156,6 +2165,7 @@ class ParagraphStyle {
   final Locale? _locale;
   final String? _hyphenCharacter;
   final TextLeadingDistribution _leadingDistribution;
+  final bool? _fakeMissingFontStyles;
 
   @override
   bool operator ==(Object other) {
@@ -2174,7 +2184,8 @@ class ParagraphStyle {
         other._locale == _locale &&
         other._hyphenCharacter == _hyphenCharacter &&
         other._leadingDistribution == _leadingDistribution &&
-        _listEquals<int>(other._encoded, _encoded);
+        _listEquals<int>(other._encoded, _encoded) &&
+        other._fakeMissingFontStyles == _fakeMissingFontStyles;
   }
 
   @override
@@ -2187,6 +2198,7 @@ class ParagraphStyle {
     _locale,
     _hyphenCharacter,
     _leadingDistribution,
+    _fakeMissingFontStyles,
   );
 
   @override
@@ -2206,6 +2218,7 @@ class ParagraphStyle {
         'locale: ${_encoded[0] & 0x1000 == 0x1000 ? _locale : "unspecified"}, '
         'hyphens: ${_encoded[0] & 0x2000 == 0x2000 ? Hyphens.values[_encoded[7]] : "unspecified"}, '
         'hyphenCharacter: ${_encoded[0] & 0x4000 == 0x4000 ? '"$_hyphenCharacter"' : "unspecified"}'
+        'fakeMissingFontStyles: ${_encoded[0] & 0x2000 == 0x2000 ? (_encoded[0] & 0x4000 == 0x4000 ? "true" : "false") : "unspecified"}'
         ')';
   }
 }
