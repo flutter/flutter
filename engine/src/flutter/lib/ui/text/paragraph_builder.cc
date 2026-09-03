@@ -98,6 +98,8 @@ const int kPSRenderSoftHyphensEncodeIndex = 7;
 // Like ellipsis, soft_hyphen_string is passed separately and only claims a
 // mask bit.
 const int kPSSoftHyphenStringIndex = 14;
+const int kPSFakeMissingFontStylesIndex = 15;
+const int kPSFakeMissingFontStylesValueIndex = 16;
 
 const int kPSTextAlignMask = 1 << kPSTextAlignIndex;
 const int kPSTextDirectionMask = 1 << kPSTextDirectionIndex;
@@ -113,6 +115,9 @@ const int kPSEllipsisMask = 1 << kPSEllipsisIndex;
 const int kPSLocaleMask = 1 << kPSLocaleIndex;
 const int kPSRenderSoftHyphensMask = 1 << kPSRenderSoftHyphensIndex;
 const int kPSSoftHyphenStringMask = 1 << kPSSoftHyphenStringIndex;
+const int kPSFakeMissingFontStylesMask = 1 << kPSFakeMissingFontStylesIndex;
+const int kPSFakeMissingFontStylesValueMask =
+    1 << kPSFakeMissingFontStylesValueIndex;
 
 // TextShadows decoding
 
@@ -307,6 +312,10 @@ ParagraphBuilder::ParagraphBuilder(
 
   if (mask & kPSSoftHyphenStringMask) {
     style.soft_hyphen_string = softHyphenString;
+  }
+
+  if (mask & kPSFakeMissingFontStylesMask) {
+    style.fake_missing_font_styles = mask & kPSFakeMissingFontStylesValueMask;
   }
 
   FontCollection& font_collection = UIDartState::Current()
