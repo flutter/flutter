@@ -2024,10 +2024,11 @@ Int32List _encodeParagraphStyle(
   if (hyphens != null) {
     result[0] |= 1 << 13;
     result[7] = hyphens.index;
+  }
   if (fakeMissingFontStyles != null) {
-    result[0] |= 1 << 14; // Present
+    result[0] |= 1 << 15; // Present
     if (fakeMissingFontStyles) {
-      result[0] |= 1 << 15; // Value
+      result[0] |= 1 << 16; // Value
     }
   }
   if (hyphenCharacter != null) {
@@ -2217,8 +2218,8 @@ class ParagraphStyle {
         'ellipsis: ${_encoded[0] & 0x800 == 0x800 ? '"$_ellipsis"' : "unspecified"}, '
         'locale: ${_encoded[0] & 0x1000 == 0x1000 ? _locale : "unspecified"}, '
         'hyphens: ${_encoded[0] & 0x2000 == 0x2000 ? Hyphens.values[_encoded[7]] : "unspecified"}, '
-        'hyphenCharacter: ${_encoded[0] & 0x4000 == 0x4000 ? '"$_hyphenCharacter"' : "unspecified"}'
-        'fakeMissingFontStyles: ${_encoded[0] & 0x2000 == 0x2000 ? (_encoded[0] & 0x4000 == 0x4000 ? "true" : "false") : "unspecified"}'
+        'hyphenCharacter: ${_encoded[0] & 0x4000 == 0x4000 ? '"$_hyphenCharacter"' : "unspecified"}, '
+        'fakeMissingFontStyles: ${_encoded[0] & 0x8000 == 0x8000 ? (_encoded[0] & 0x10000 == 0x10000 ? "true" : "false") : "unspecified"}'
         ')';
   }
 }
