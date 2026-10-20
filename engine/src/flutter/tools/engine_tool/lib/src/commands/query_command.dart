@@ -4,6 +4,7 @@
 
 import 'package:engine_build_configs/engine_build_configs.dart';
 
+import '../bazel.dart';
 import '../build_plan.dart';
 import '../build_utils.dart';
 import '../gn.dart';
@@ -162,6 +163,10 @@ et query targets //flutter/fml/...  # List all targets under `//flutter/fml`
       return 1;
     }
 
+    if (plan.backend == BuildBackend.bazel) {
+      return _runBazel(patterns, testOnly: argResults!.flag(testOnlyFlag));
+    }
+
     if (!await ensureBuildDir(environment, plan.build, enableRbe: plan.useRbe)) {
       return 1;
     }
@@ -187,6 +192,34 @@ et query targets //flutter/fml/...  # List all targets under `//flutter/fml`
         continue;
       }
       environment.logger.status(target.label);
+    }
+    return 0;
+  }
+
+  /// `bazel query` over the patterns' Bazel counterparts (the rules, or the
+  /// tests with --testonly), printed as GN labels; targets of other
+  /// repositories, which have no GN spelling, are left out. A query needs no
+  /// configuration: the targets are the same under every one.
+  Future<int> _runBazel(List<TargetPattern> patterns, {required bool testOnly}) async {
+    final bazel = Bazel(environment, configs);
+    final String union = patterns.map(Bazel.labelFor).join(' + ');
+    final List<String>? labels = await bazel.query(
+      testOnly ? 'tests($union)' : 'kind(rule, $union)',
+    );
+    if (labels == null) {
+      return 1;
+    }
+    var found = 0;
+    for (final String label in labels) {
+      final String? gnLabel = Bazel.gnLabelFor(label);
+      if (gnLabel != null) {
+        environment.logger.status(gnLabel);
+        found++;
+      }
+    }
+    if (found == 0) {
+      environment.logger.error('No targets found, nothing to query.');
+      return 1;
     }
     return 0;
   }
