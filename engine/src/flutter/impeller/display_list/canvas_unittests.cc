@@ -6,7 +6,6 @@
 #include <unordered_map>
 #include <vector>
 #include "flutter/display_list/dl_builder.h"
-#include "absl/status/status_matchers.h"
 #include "flutter/display_list/dl_tile_mode.h"
 #include "flutter/testing/testing.h"
 #include "gmock/gmock.h"
@@ -24,6 +23,7 @@
 #include "impeller/playground/widgets.h"
 #include "impeller/renderer/render_target.h"
 #include "impeller/typographer/backends/skia/typographer_context_skia.h"
+#include "third_party/abseil-cpp/absl/status/status_matchers.h"
 
 namespace impeller {
 namespace testing {
