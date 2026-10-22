@@ -2992,6 +2992,156 @@ void main() {
       expect(stateAfter.localState, 42);
     });
 
+    testWidgets('dragged item preserves its State while dragging and after drop', (
+      WidgetTester tester,
+    ) async {
+      final items = <int>[0, 1, 2, 3];
+      await tester.pumpWidget(
+        TestSeparatedList(
+          items: items,
+          findItemIndexCallback: (Key key) {
+            if (key is ValueKey<int>) {
+              final int position = items.indexOf(key.value);
+              return position == -1 ? null : position;
+            }
+            return null;
+          },
+          itemBuilder: (BuildContext context, int index) {
+            final int value = items[index];
+            return _AxisBox(
+              key: ValueKey<int>(value),
+              axis: Axis.vertical,
+              extent: 100,
+              child: ReorderableDragStartListener(
+                index: index,
+                child: _StatefulLabel(label: 'item $value'),
+              ),
+            );
+          },
+        ),
+      );
+
+      // Give the item that is about to be dragged local state that only
+      // survives if its State instance survives the drag.
+      final _StatefulLabelState stateBefore = tester.state<_StatefulLabelState>(
+        find.descendant(
+          of: find.byKey(const ValueKey<int>(0)),
+          matching: find.byType(_StatefulLabel),
+        ),
+      );
+      stateBefore.localState = 99;
+
+      final TestGesture drag = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey<int>(0))),
+      );
+      await tester.pump(kPressTimeout);
+      await drag.moveBy(const Offset(0, 210));
+      await tester.pump();
+
+      // While dragging, the item is rendered by the drag proxy. It must still
+      // be the same State, not a freshly created copy.
+      final _StatefulLabelState stateDuringDrag = tester.state<_StatefulLabelState>(
+        find.descendant(
+          of: find.byKey(const ValueKey<int>(0)),
+          matching: find.byType(_StatefulLabel),
+        ),
+      );
+      expect(identical(stateDuringDrag, stateBefore), isTrue);
+      expect(stateDuringDrag.localState, 99);
+
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      // After the drop, the item is back in the list and must again be the
+      // original State.
+      final _StatefulLabelState stateAfter = tester.state<_StatefulLabelState>(
+        find.descendant(
+          of: find.byKey(const ValueKey<int>(0)),
+          matching: find.byType(_StatefulLabel),
+        ),
+      );
+      expect(identical(stateAfter, stateBefore), isTrue);
+      expect(stateAfter.localState, 99);
+    });
+
+    testWidgets('off-screen AutomaticKeepAlive item preserves State when its index shifts', (
+      WidgetTester tester,
+    ) async {
+      final items = List<int>.generate(10, (int index) => index);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      late StateSetter listSetState;
+
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              listSetState = setState;
+              return CustomScrollView(
+                controller: controller,
+                // No cache extent, so an off-screen item is only kept alive
+                // through AutomaticKeepAlive.
+                scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+                slivers: <Widget>[
+                  SliverReorderableList.separated(
+                    itemCount: items.length,
+                    findItemIndexCallback: (Key key) {
+                      if (key is ValueKey<int>) {
+                        final int position = items.indexOf(key.value);
+                        return position == -1 ? null : position;
+                      }
+                      return null;
+                    },
+                    itemBuilder: (BuildContext context, int index) {
+                      final int value = items[index];
+                      return SizedBox(
+                        key: ValueKey<int>(value),
+                        height: 200,
+                        child: ReorderableDragStartListener(
+                          index: index,
+                          child: _KeepAliveItem(label: 'item $value'),
+                        ),
+                      );
+                    },
+                    separatorBuilder: (BuildContext context, int boundary) {
+                      return const SizedBox(height: 20);
+                    },
+                    onReorderItem: (int fromIndex, int toIndex) {
+                      setState(() {
+                        items.insert(toIndex, items.removeAt(fromIndex));
+                      });
+                    },
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      final State<_KeepAliveItem> item1State = tester.state<State<_KeepAliveItem>>(
+        find.descendant(
+          of: find.byKey(const ValueKey<int>(1)),
+          matching: find.byType(_KeepAliveItem),
+        ),
+      );
+
+      // Scroll item 0 and item 1 off-screen. Item 1 wants to be kept alive, so
+      // its State must survive leaving the viewport.
+      controller.jumpTo(1400);
+      await tester.pump();
+      expect(item1State.mounted, isTrue);
+
+      // Move item 0 to the end without a drag. This shifts item 1 from index 1
+      // to index 0 while it is off-screen and kept alive. The kept-alive State
+      // must survive the index shift instead of being disposed during layout.
+      listSetState(() {
+        items.insert(9, items.removeAt(0));
+      });
+      await tester.pump();
+      expect(item1State.mounted, isTrue);
+    });
+
     testWidgets('horizontal and reverse lists settle to the reordered order', (
       WidgetTester tester,
     ) async {
@@ -3423,6 +3573,29 @@ class _StatefulLabelState extends State<_StatefulLabel> {
 
   @override
   Widget build(BuildContext context) {
+    return Text(widget.label);
+  }
+}
+
+// A keep-alive leaf for the separated-list tests. Its [State] asks to stay
+// alive while off-screen, so a kept-alive item whose index shifts must keep
+// the same State instead of being disposed during layout.
+class _KeepAliveItem extends StatefulWidget {
+  const _KeepAliveItem({required this.label});
+
+  final String label;
+
+  @override
+  State<_KeepAliveItem> createState() => _KeepAliveItemState();
+}
+
+class _KeepAliveItemState extends State<_KeepAliveItem> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
     return Text(widget.label);
   }
 }
