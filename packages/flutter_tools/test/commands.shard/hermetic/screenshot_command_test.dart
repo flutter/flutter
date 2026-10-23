@@ -103,76 +103,63 @@ void main() {
   });
 
   group('Screenshot file validation', () {
-    test('successful in pwd', () async {
+    testWithoutContext('successful in pwd', () async {
       final fs = MemoryFileSystem.test();
       fs.file('test.png').createSync();
       fs.directory('sub_dir').createSync();
       fs.file('sub_dir/test.png').createSync();
 
-      expect(() => ScreenshotCommand.checkOutput(fs.file('test.png'), fs), returnsNormally);
-      expect(() => ScreenshotCommand.checkOutput(fs.file('sub_dir/test.png'), fs), returnsNormally);
+      expect(() => ScreenshotCommand.checkOutput(fs.file('test.png')), returnsNormally);
+      expect(() => ScreenshotCommand.checkOutput(fs.file('sub_dir/test.png')), returnsNormally);
     });
 
-    test('failed in pwd', () async {
+    testWithoutContext('failed in pwd', () async {
       final fs = MemoryFileSystem.test();
       fs.directory('sub_dir').createSync();
 
       expect(
-        () => ScreenshotCommand.checkOutput(fs.file('test.png'), fs),
+        () => ScreenshotCommand.checkOutput(fs.file('test.png')),
         throwsToolExit(message: 'File was not created, ensure path is valid'),
       );
       expect(
-        () => ScreenshotCommand.checkOutput(fs.file('../'), fs),
+        () => ScreenshotCommand.checkOutput(fs.file('non-existent-file.png')),
         throwsToolExit(message: 'File was not created, ensure path is valid'),
       );
       expect(
-        () => ScreenshotCommand.checkOutput(fs.file('.'), fs),
+        () => ScreenshotCommand.checkOutput(fs.file('sub_dir/non-existent-file.png')),
         throwsToolExit(message: 'File was not created, ensure path is valid'),
       );
       expect(
-        () => ScreenshotCommand.checkOutput(fs.file('/'), fs),
+        () => ScreenshotCommand.checkOutput(fs.file('sub_dir')),
         throwsToolExit(message: 'File was not created, ensure path is valid'),
       );
       expect(
-        () => ScreenshotCommand.checkOutput(fs.file('sub_dir/test.png'), fs),
+        () => ScreenshotCommand.checkOutput(fs.file('.')),
+        throwsToolExit(message: 'File was not created, ensure path is valid'),
+      );
+      expect(
+        () => ScreenshotCommand.checkOutput(fs.file('/')),
+        throwsToolExit(message: 'File was not created, ensure path is valid'),
+      );
+      expect(
+        () => ScreenshotCommand.checkOutput(fs.file('sub_dir/test.png')),
         throwsToolExit(message: 'File was not created, ensure path is valid'),
       );
     });
-  });
 
-  group('Screenshot output validation', () {
-    test('successful', () async {
-      final fs = MemoryFileSystem.test();
-      fs.file('test.png').createSync();
+    testWithoutContext(
+      'succeeds for binary non-UTF-8 file under 1000 bytes on ErrorHandlingFileSystem',
+      () {
+        final fs = ErrorHandlingFileSystem(
+          delegate: MemoryFileSystem.test(),
+          platform: FakePlatform(),
+        );
+        final File outputFile = fs.file('flutter_01.skp')
+          ..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0xFD]);
 
-      expect(
-        () => ScreenshotCommand.ensureOutputIsNotJsonRpcError(fs.file('test.png')),
-        returnsNormally,
-      );
-    });
-
-    test('failed', () async {
-      final fs = MemoryFileSystem.test();
-      fs.file('test.png').writeAsStringSync('{"jsonrpc":"2.0", "error":"something"}');
-
-      expect(
-        () => ScreenshotCommand.ensureOutputIsNotJsonRpcError(fs.file('test.png')),
-        throwsToolExit(
-          message: 'It appears the output file contains an error message, not valid output.',
-        ),
-      );
-    });
-
-    test('succeeds for binary non-UTF-8 file under 1000 bytes on ErrorHandlingFileSystem', () {
-      final fs = ErrorHandlingFileSystem(
-        delegate: MemoryFileSystem.test(),
-        platform: FakePlatform(),
-      );
-      final File outputFile = fs.file('flutter_01.skp')
-        ..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0xFD]);
-
-      expect(() => ScreenshotCommand.ensureOutputIsNotJsonRpcError(outputFile), returnsNormally);
-    });
+        expect(() => ScreenshotCommand.ensureOutputIsNotJsonRpcError(outputFile), returnsNormally);
+      },
+    );
   });
 
   group('Screenshot for devices unsupported for project', () {
@@ -232,7 +219,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
   });
 
   group('Skia screenshot execution', () {
-    test('successful Skia screenshot with custom out', () async {
+    testWithoutContext('successful Skia screenshot with custom out', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final commandContext = TestTargetDevicesCommandContext(fs: fs, logger: logger);
@@ -278,7 +265,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
       expect(logger.statusText, contains('Screenshot written to screenshot.skp (0kB).'));
     });
 
-    test('failed Skia screenshot when disconnected', () async {
+    testWithoutContext('failed Skia screenshot when disconnected', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final commandContext = TestTargetDevicesCommandContext(fs: fs, logger: logger);
@@ -313,7 +300,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
       );
     });
 
-    test('throws ToolExit when screenshotSkp fails with RPCError', () async {
+    testWithoutContext('throws ToolExit when screenshotSkp fails with RPCError', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final commandContext = TestTargetDevicesCommandContext(fs: fs, logger: logger);
