@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:async';
-
 import 'package:meta/meta.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
@@ -13,18 +11,20 @@ import '../base/logger.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../runner/flutter_command.dart';
+import '../version.dart';
 import '../vmservice.dart';
 
-const String _kOut = 'out';
-const String _kType = 'type';
-const String _kVmServiceUrl = 'vm-service-url';
-const String _kDeviceType = 'device';
-const String _kSkiaType = 'skia';
+const _kOut = 'out';
+const _kType = 'type';
+const _kVmServiceUrl = 'vm-service-url';
+const _kDeviceType = 'device';
+const _kSkiaType = 'skia';
 
 /// Standalone `flutter screenshot` command, kept for backward compatibility.
 class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
     with TargetDevicesCommandMixin<TargetDevicesCommandContext> {
-  ScreenshotCommand({required super.context, this.vmServiceConnector = connectToVmService}) {
+  ScreenshotCommand({required super.context, VMServiceConnector? vmServiceConnector})
+    : _vmServiceConnector = vmServiceConnector ?? connectToVmService {
     argParser.addOption(
       _kOut,
       abbr: 'o',
@@ -57,8 +57,7 @@ class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
     registerOptionBundle(const DeviceDiscoveryOptionsBundle());
   }
 
-  @visibleForTesting
-  final VMServiceConnector vmServiceConnector;
+  final VMServiceConnector _vmServiceConnector;
 
   FileSystem get fs => context.fs;
   Logger get logger => context.logger;
@@ -77,27 +76,25 @@ class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
   bool get hidden => true;
 
   @override
-  final aliases = const <String>['pic'];
-
-  @override
   bool get refreshWirelessDevices => argResults == null || stringArg(_kType) == _kDeviceType;
 
-  Device? _screenshotDevice;
+  @override
+  final aliases = const <String>['pic'];
 
-  Future<void> _validateScreenshotOptions() async {
-    final String? screenshotType = stringArg(_kType);
-    final String? vmServiceUrl = stringArg(_kVmServiceUrl);
+  Device? device;
+
+  Future<void> _validateOptions(String? screenshotType, String? vmServiceUrl) async {
     switch (screenshotType) {
       case _kDeviceType:
         if (vmServiceUrl != null) {
           throwToolExit('VM Service URI cannot be provided for screenshot type $screenshotType');
         }
-        _screenshotDevice = await findTargetDevice(includeDevicesUnsupportedByProject: true);
-        if (_screenshotDevice == null) {
+        device = await findTargetDevice(includeDevicesUnsupportedByProject: true);
+        if (device == null) {
           throwToolExit('Must have a connected device for screenshot type $screenshotType');
         }
-        if (!_screenshotDevice!.supportsScreenshot) {
-          throwToolExit('Screenshot not supported for ${_screenshotDevice!.displayName}.');
+        if (!device!.supportsScreenshot) {
+          throwToolExit('Screenshot not supported for ${device!.displayName}.');
         }
       default:
         if (vmServiceUrl == null) {
@@ -111,7 +108,7 @@ class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
 
   @override
   Future<FlutterCommandResult> verifyThenRunCommand(String? commandPath) async {
-    await _validateScreenshotOptions();
+    await _validateOptions(stringArg(_kType), stringArg(_kVmServiceUrl));
     return super.verifyThenRunCommand(commandPath);
   }
 
@@ -125,20 +122,26 @@ class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
     var success = true;
     switch (stringArg(_kType)) {
       case _kDeviceType:
-        await _runDeviceScreenshot(outputFile);
+        await runScreenshot(outputFile);
       case _kSkiaType:
-        success = await _runSkiaScreenshot(outputFile);
+        success = await runSkia(outputFile);
     }
 
     return success ? FlutterCommandResult.success() : FlutterCommandResult.fail();
   }
 
-  Future<void> _runDeviceScreenshot(File? outputFile) async {
+  Future<void> runScreenshot(File? outputFile) async {
     outputFile ??= fsUtils.getUniqueFile(fs.currentDirectory, 'flutter', 'png');
 
-    await _screenshotDevice!.takeScreenshot(outputFile);
+    try {
+      await device!.takeScreenshot(outputFile);
+    } on ToolExit {
+      rethrow;
+    } on Exception catch (error) {
+      throwToolExit('Error taking screenshot: $error');
+    }
 
-    checkOutput(outputFile);
+    checkOutput(outputFile, fs);
 
     try {
       _showOutputFileInfo(outputFile);
@@ -150,9 +153,9 @@ class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
     }
   }
 
-  Future<bool> _runSkiaScreenshot(File? outputFile) async {
+  Future<bool> runSkia(File? outputFile) async {
     final Uri vmServiceUrl = Uri.parse(stringArg(_kVmServiceUrl)!);
-    final FlutterVmService vmService = await vmServiceConnector(
+    final FlutterVmService vmService = await _vmServiceConnector(
       vmServiceUrl,
       device: _screenshotDevice,
       flutterVersion: context.flutterVersion,
@@ -176,17 +179,12 @@ class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
     sink.add(base64.decode(skp.json?['skp'] as String));
     await sink.close();
     _showOutputFileInfo(outputFile);
+    ensureOutputIsNotJsonRpcError(outputFile);
     return true;
   }
 
-  void _showOutputFileInfo(File outputFile) {
-    final int sizeKB = outputFile.lengthSync() ~/ 1024;
-    logger.printStatus('Screenshot written to ${fs.path.relative(outputFile.path)} (${sizeKB}kB).');
-  }
-
-  @visibleForTesting
-  static void checkOutput(File outputFile) {
-    if (!outputFile.existsSync()) {
+  static void checkOutput(File outputFile, FileSystem fs) {
+    if (!fs.file(outputFile.path).existsSync()) {
       throwToolExit(
         'File was not created, ensure path is valid\n'
         'Path provided: "${outputFile.path}"',
@@ -205,5 +203,10 @@ class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
     if (content.startsWith('{"jsonrpc":"2.0", "error"')) {
       throwToolExit('It appears the output file contains an error message, not valid output.');
     }
+  }
+
+  void _showOutputFileInfo(File outputFile) {
+    final int sizeKB = outputFile.lengthSync() ~/ 1024;
+    logger.printStatus('Screenshot written to ${fs.path.relative(outputFile.path)} (${sizeKB}kB).');
   }
 }
