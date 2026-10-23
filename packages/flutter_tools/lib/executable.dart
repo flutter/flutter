@@ -25,6 +25,7 @@ import 'src/commands/analyze.dart';
 import 'src/commands/assemble.dart';
 import 'src/commands/attach.dart';
 import 'src/commands/build.dart';
+import 'src/commands/capture.dart';
 import 'src/commands/channel.dart';
 import 'src/commands/clean.dart';
 import 'src/commands/config.dart';
@@ -287,6 +288,7 @@ List<FlutterCommand> generateCommands({
       context: context,
       verboseHelp: verboseHelp,
     ),
+    CaptureCommand(context: context),
     ChannelCommand(verboseHelp: verboseHelp, context: context),
     CleanCommand(verbose: verbose, context: context),
     ConfigCommand(verboseHelp: verboseHelp, context: context),
