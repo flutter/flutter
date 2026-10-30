@@ -21,6 +21,9 @@ declare_args() {
   impeller_enable_vulkan =
       (is_linux || is_win || is_android || is_mac || is_qnx ||
        enable_unittests) && target_os != "fuchsia"
+
+  # Whether the Direct3D 12 backend is enabled.
+  impeller_enable_d3d12 = is_win && target_os != "fuchsia"
 }
 
 # Arguments that are combinations of other arguments by default but which can
@@ -35,7 +38,7 @@ declare_args() {
   # Whether Impeller supports rendering on the platform.
   impeller_supports_rendering =
       impeller_enable_metal || impeller_enable_opengles ||
-      impeller_enable_vulkan
+      impeller_enable_vulkan || impeller_enable_d3d12
 
   impeller_enable_compute = impeller_enable_vulkan || impeller_enable_metal
 }

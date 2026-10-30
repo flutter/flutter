@@ -208,6 +208,8 @@ static std::string RuntimeStageBackendToString(RuntimeStageBackend backend) {
       return "vulkan";
     case RuntimeStageBackend::kOpenGLES3:
       return "opengles3";
+    case RuntimeStageBackend::kD3D12:
+      return "d3d12";
   }
 }
 
@@ -402,6 +404,9 @@ RuntimeStageData::CreateMultiStageFlatbuffer() const {
         break;
       case RuntimeStageBackend::kOpenGLES3:
         runtime_stages->opengles3 = std::move(runtime_stage);
+        break;
+      case RuntimeStageBackend::kD3D12:
+        runtime_stages->d3d12 = std::move(runtime_stage);
         break;
     }
   }

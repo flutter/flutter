@@ -40,6 +40,8 @@ static std::string RuntimeStageBackendToString(
       return "Vulkan";
     case impeller::RuntimeStageBackend::kOpenGLES3:
       return "OpenGLES3";
+    case impeller::RuntimeStageBackend::kD3D12:
+      return "D3D12";
   }
 }
 

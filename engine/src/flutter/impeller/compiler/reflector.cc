@@ -335,6 +335,7 @@ static std::optional<RuntimeStageBackend> GetRuntimeStageBackend(
     case TargetPlatform::kOpenGLES:
     case TargetPlatform::kOpenGLDesktop:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D12:
       return std::nullopt;
     case TargetPlatform::kRuntimeStageMetal:
       return RuntimeStageBackend::kMetal;
@@ -344,10 +345,20 @@ static std::optional<RuntimeStageBackend> GetRuntimeStageBackend(
       return RuntimeStageBackend::kOpenGLES3;
     case TargetPlatform::kRuntimeStageVulkan:
       return RuntimeStageBackend::kVulkan;
+    case TargetPlatform::kRuntimeStageD3D12:
+      return RuntimeStageBackend::kD3D12;
     case TargetPlatform::kSkSL:
       return RuntimeStageBackend::kSkSL;
   }
   FML_UNREACHABLE();
+}
+
+// Backends whose runtime effects receive every non-opaque uniform packed into
+// one uniform buffer (the glslang default block) instead of loose floats.
+static bool RuntimeStageBackendPacksUniformsInStruct(
+    RuntimeStageBackend backend) {
+  return backend == RuntimeStageBackend::kVulkan ||
+         backend == RuntimeStageBackend::kD3D12;
 }
 
 std::shared_ptr<RuntimeStageData::Shader> Reflector::GenerateRuntimeStageData()
@@ -406,22 +417,23 @@ std::shared_ptr<RuntimeStageData::Shader> Reflector::GenerateRuntimeStageData()
       }
     }
 
-    FML_CHECK(data->backend != RuntimeStageBackend::kVulkan ||
+    FML_CHECK(!RuntimeStageBackendPacksUniformsInStruct(data->backend) ||
               spir_type.basetype ==
                   spirv_cross::SPIRType::BaseType::SampledImage)
-        << "Vulkan runtime effect had unexpected uniforms outside of the "
-           "uniform buffer object.";
+        << "Runtime effect had unexpected uniforms outside of the uniform "
+           "buffer object.";
     data->uniforms.emplace_back(std::move(uniform_description));
   }
 
   const auto ubos = compiler_->get_shader_resources().uniform_buffers;
-  if (data->backend == RuntimeStageBackend::kVulkan && !ubos.empty()) {
+  if (RuntimeStageBackendPacksUniformsInStruct(data->backend) &&
+      !ubos.empty()) {
     if (ubos.size() != 1 && ubos[0].name != RuntimeStage::kVulkanUBOName) {
       VALIDATION_LOG << "Expected a single UBO resource named "
                         "'"
                      << RuntimeStage::kVulkanUBOName
                      << "' "
-                        "for Vulkan runtime stage backend.";
+                        "for this runtime stage backend.";
       return nullptr;
     }
 
@@ -704,6 +716,8 @@ static std::string ToString(CompilerBackend::Type type) {
       return "OpenGL Shading Language";
     case CompilerBackend::Type::kGLSLVulkan:
       return "OpenGL Shading Language (Relaxed Vulkan Semantics)";
+    case CompilerBackend::Type::kHLSL:
+      return "High Level Shading Language";
     case CompilerBackend::Type::kSkSL:
       return "SkSL Shading Language";
   }

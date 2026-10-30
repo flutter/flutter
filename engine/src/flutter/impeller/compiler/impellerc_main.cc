@@ -2,8 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <cstdlib>
 #include <filesystem>
 #include <system_error>
+
+#if defined(_WIN32)
+#include <crtdbg.h>
+#endif
 
 #include "flutter/fml/backtrace.h"
 #include "flutter/fml/command_line.h"
@@ -326,6 +331,16 @@ bool Main(const fml::CommandLine& command_line) {
 }  // namespace impeller
 
 int main(int argc, char const* argv[]) {
+#if defined(_WIN32)
+  // A failed check or a shader translation error aborts. The debug CRT turns
+  // that into a modal dialog, which hangs a build until someone dismisses it.
+  // Report to stderr and exit instead.
+  _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+#endif
   return impeller::compiler::Main(
              fml::CommandLineFromPlatformOrArgcArgv(argc, argv))
              ? EXIT_SUCCESS

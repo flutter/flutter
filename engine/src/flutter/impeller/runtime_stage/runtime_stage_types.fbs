@@ -99,4 +99,6 @@ table RuntimeStages {
   opengles3: RuntimeStage;
   vulkan: RuntimeStage;
   format_version: uint32;  // This is intended to hold RuntimeStagesFormatVersion.kVersion.
+  // Declared after format_version so existing field ids are unchanged.
+  d3d12: RuntimeStage;
 }

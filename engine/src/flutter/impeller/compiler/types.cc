@@ -73,6 +73,8 @@ std::string TargetPlatformToString(TargetPlatform platform) {
       return "OpenGLDesktop";
     case TargetPlatform::kVulkan:
       return "Vulkan";
+    case TargetPlatform::kD3D12:
+      return "D3D12";
     case TargetPlatform::kRuntimeStageMetal:
       return "RuntimeStageMetal";
     case TargetPlatform::kRuntimeStageGLES:
@@ -81,6 +83,8 @@ std::string TargetPlatformToString(TargetPlatform platform) {
       return "RuntimeStageGLES3";
     case TargetPlatform::kRuntimeStageVulkan:
       return "RuntimeStageVulkan";
+    case TargetPlatform::kRuntimeStageD3D12:
+      return "RuntimeStageD3D12";
     case TargetPlatform::kSkSL:
       return "SkSL";
   }
@@ -195,6 +199,8 @@ spirv_cross::CompilerMSL::Options::Platform TargetPlatformToMSLPlatform(
     case TargetPlatform::kRuntimeStageGLES3:
     case TargetPlatform::kRuntimeStageVulkan:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12:
     case TargetPlatform::kUnknown:
       return spirv_cross::CompilerMSL::Options::Platform::macOS;
   }
@@ -232,6 +238,9 @@ std::string TargetPlatformSLExtension(TargetPlatform platform) {
     case TargetPlatform::kVulkan:
     case TargetPlatform::kRuntimeStageVulkan:
       return "vk.spirv";
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12:
+      return "hlsl";
   }
   FML_UNREACHABLE();
 }
@@ -250,6 +259,8 @@ bool TargetPlatformIsOpenGL(TargetPlatform platform) {
     case TargetPlatform::kUnknown:
     case TargetPlatform::kSkSL:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12:
       return false;
   }
   FML_UNREACHABLE();
@@ -269,6 +280,8 @@ bool TargetPlatformIsMetal(TargetPlatform platform) {
     case TargetPlatform::kRuntimeStageGLES3:
     case TargetPlatform::kRuntimeStageVulkan:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12:
       return false;
   }
   FML_UNREACHABLE();
@@ -282,6 +295,29 @@ bool TargetPlatformIsVulkan(TargetPlatform platform) {
     case TargetPlatform::kMetalDesktop:
     case TargetPlatform::kMetalIOS:
     case TargetPlatform::kRuntimeStageMetal:
+    case TargetPlatform::kUnknown:
+    case TargetPlatform::kSkSL:
+    case TargetPlatform::kOpenGLES:
+    case TargetPlatform::kOpenGLDesktop:
+    case TargetPlatform::kRuntimeStageGLES:
+    case TargetPlatform::kRuntimeStageGLES3:
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12:
+      return false;
+  }
+  FML_UNREACHABLE();
+}
+
+bool TargetPlatformIsD3D12(TargetPlatform platform) {
+  switch (platform) {
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12:
+      return true;
+    case TargetPlatform::kMetalDesktop:
+    case TargetPlatform::kMetalIOS:
+    case TargetPlatform::kRuntimeStageMetal:
+    case TargetPlatform::kRuntimeStageVulkan:
+    case TargetPlatform::kVulkan:
     case TargetPlatform::kUnknown:
     case TargetPlatform::kSkSL:
     case TargetPlatform::kOpenGLES:

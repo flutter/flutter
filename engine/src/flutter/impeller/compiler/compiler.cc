@@ -209,6 +209,47 @@ static CompilerBackend CreateVulkanCompiler(
   return CompilerBackend(gl_compiler);
 }
 
+static CompilerBackend CreateHLSLCompiler(const spirv_cross::ParsedIR& ir,
+                                          const SourceOptions& source_options) {
+  auto hlsl_compiler = std::make_shared<spirv_cross::CompilerHLSL>(ir);
+
+  spirv_cross::CompilerGLSL::Options common_options;
+  common_options.force_zero_initialized_variables = true;
+  // The SPIR-V is compiled against Vulkan clip conventions (depth in 0..1 and
+  // a top-left viewport origin), which Direct3D shares. No fixup needed.
+  common_options.vertex.fixup_clipspace = false;
+  hlsl_compiler->set_common_options(common_options);
+
+  spirv_cross::CompilerHLSL::Options hlsl_options;
+  // Shader model 5.1 is the newest d3dcompiler_47 accepts and the oldest with
+  // register spaces, which carry the SPIR-V descriptor set.
+  hlsl_options.shader_model = 51;
+  hlsl_options.point_size_compat = true;
+  hlsl_options.flatten_matrix_vertex_input_semantics = true;
+  // Keep the renamed entry point so the archive, reflection and the runtime
+  // compile agree on the function name.
+  hlsl_options.use_entry_point_name = true;
+  hlsl_compiler->set_hlsl_options(hlsl_options);
+
+  // HLSL has no gl_NumWorkGroups. SPIRV-Cross replaces it with a cbuffer the
+  // backend fills with the dispatch grid, placed in its own register space so
+  // it never collides with auto-assigned bindings.
+  // TODO(d3d12): share these constants with the backend's compute pass once it
+  // lands, instead of repeating them there.
+  if (hlsl_compiler->get_execution_model() == spv::ExecutionModelGLCompute) {
+    constexpr uint32_t kNumWorkgroupsDescriptorSet = 1u;
+    constexpr uint32_t kNumWorkgroupsBinding = 0u;
+    if (auto id = hlsl_compiler->remap_num_workgroups_builtin(); id != 0) {
+      hlsl_compiler->set_decoration(id, spv::DecorationDescriptorSet,
+                                    kNumWorkgroupsDescriptorSet);
+      hlsl_compiler->set_decoration(id, spv::DecorationBinding,
+                                    kNumWorkgroupsBinding);
+    }
+  }
+
+  return CompilerBackend(hlsl_compiler);
+}
+
 static CompilerBackend CreateGLSLCompiler(const spirv_cross::ParsedIR& ir,
                                           const SourceOptions& source_options) {
   auto gl_compiler = std::make_shared<spirv_cross::CompilerGLSL>(ir);
@@ -293,6 +334,8 @@ static bool EntryPointMustBeNamedMain(TargetPlatform platform) {
     case TargetPlatform::kVulkan:
     case TargetPlatform::kRuntimeStageMetal:
     case TargetPlatform::kRuntimeStageVulkan:
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12:
       return false;
     case TargetPlatform::kSkSL:
     case TargetPlatform::kOpenGLES:
@@ -316,6 +359,10 @@ static CompilerBackend CreateCompiler(const spirv_cross::ParsedIR& ir,
     case TargetPlatform::kVulkan:
     case TargetPlatform::kRuntimeStageVulkan:
       compiler = CreateVulkanCompiler(ir, source_options);
+      break;
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12:
+      compiler = CreateHLSLCompiler(ir, source_options);
       break;
     case TargetPlatform::kOpenGLES:
     case TargetPlatform::kOpenGLDesktop:
@@ -520,7 +567,9 @@ Compiler::Compiler(const std::shared_ptr<const fml::Mapping>& source_mapping,
     case TargetPlatform::kOpenGLES:
     case TargetPlatform::kOpenGLDesktop:
     case TargetPlatform::kVulkan:
-    case TargetPlatform::kRuntimeStageVulkan: {
+    case TargetPlatform::kRuntimeStageVulkan:
+    case TargetPlatform::kD3D12:
+    case TargetPlatform::kRuntimeStageD3D12: {
       SPIRVCompilerTargetEnv target;
 
       target.env = shaderc_target_env::shaderc_target_env_vulkan;
@@ -528,7 +577,9 @@ Compiler::Compiler(const std::shared_ptr<const fml::Mapping>& source_mapping,
       target.spirv_version = shaderc_spirv_version::shaderc_spirv_version_1_3;
 
       if (source_options.target_platform ==
-          TargetPlatform::kRuntimeStageVulkan) {
+              TargetPlatform::kRuntimeStageVulkan ||
+          source_options.target_platform ==
+              TargetPlatform::kRuntimeStageD3D12) {
         spirv_options.macro_definitions.push_back("IMPELLER_GRAPHICS_BACKEND");
         spirv_options.relaxed_vulkan_rules = true;
       }

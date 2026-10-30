@@ -22,7 +22,8 @@ INSTANTIATE_TEST_SUITE_P(
                       TargetPlatform::kOpenGLDesktop,
                       TargetPlatform::kMetalDesktop,
                       TargetPlatform::kMetalIOS,
-                      TargetPlatform::kVulkan),
+                      TargetPlatform::kVulkan,
+                      TargetPlatform::kD3D12),
     [](const ::testing::TestParamInfo<CompilerTest::ParamType>& info) {
       return TargetPlatformToString(info.param);
     });
@@ -34,6 +35,7 @@ INSTANTIATE_TEST_SUITE_P(
                       TargetPlatform::kRuntimeStageGLES,
                       TargetPlatform::kRuntimeStageGLES3,
                       TargetPlatform::kRuntimeStageVulkan,
+                      TargetPlatform::kRuntimeStageD3D12,
                       TargetPlatform::kSkSL),
     [](const ::testing::TestParamInfo<CompilerTest::ParamType>& info) {
       return TargetPlatformToString(info.param);
@@ -381,10 +383,11 @@ inline std::ostream& operator<<(std::ostream& out, const UniformInfo& info) {
 }  // namespace
 
 TEST_P(CompilerTestRuntime, UniformsAppearInJson) {
-  if (GetParam() == TargetPlatform::kRuntimeStageVulkan) {
+  if (GetParam() == TargetPlatform::kRuntimeStageVulkan ||
+      GetParam() == TargetPlatform::kRuntimeStageD3D12) {
     // TODO(https://github.com/flutter/flutter/issues/182578): Investigate why
-    // this does not pass.
-    GTEST_SKIP() << "Not supported with Vulkan";
+    // this does not pass. D3D12 packs uniforms into a struct the same way.
+    GTEST_SKIP() << "Not supported with struct packed uniforms";
   }
 
   ASSERT_TRUE(CanCompileAndReflect("sample_with_uniforms.frag",
@@ -433,10 +436,11 @@ TEST_P(CompilerTestRuntime, UniformsAppearInJson) {
 }
 
 TEST_P(CompilerTestRuntime, PositionedUniformsAppearInJson) {
-  if (GetParam() == TargetPlatform::kRuntimeStageVulkan) {
+  if (GetParam() == TargetPlatform::kRuntimeStageVulkan ||
+      GetParam() == TargetPlatform::kRuntimeStageD3D12) {
     // TODO(https://github.com/flutter/flutter/issues/182578): Investigate why
-    // this does not pass.
-    GTEST_SKIP() << "Not supported with Vulkan";
+    // this does not pass. D3D12 packs uniforms into a struct the same way.
+    GTEST_SKIP() << "Not supported with struct packed uniforms";
   }
 
   ASSERT_TRUE(CanCompileAndReflect("sample_with_positioned_uniforms.frag",

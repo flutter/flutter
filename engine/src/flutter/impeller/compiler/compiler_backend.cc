@@ -18,6 +18,9 @@ CompilerBackend::CompilerBackend(GLSLCompiler compiler)
                           : Type::kGLSL,
                       compiler) {}
 
+CompilerBackend::CompilerBackend(HLSLCompiler compiler)
+    : CompilerBackend(Type::kHLSL, compiler) {}
+
 CompilerBackend::CompilerBackend(SkSLCompiler compiler)
     : CompilerBackend(Type::kSkSL, compiler) {}
 
@@ -47,6 +50,9 @@ uint32_t CompilerBackend::GetExtendedMSLResourceBinding(
   if (auto compiler = GetGLSLCompiler()) {
     return compiler->get_decoration(id, spv::Decoration::DecorationBinding);
   }
+  if (auto compiler = GetHLSLCompiler()) {
+    return compiler->get_decoration(id, spv::Decoration::DecorationBinding);
+  }
   const auto kOOBIndex = static_cast<uint32_t>(-1);
   return kOOBIndex;
 }
@@ -57,6 +63,10 @@ const spirv_cross::Compiler* CompilerBackend::GetCompiler() const {
   }
 
   if (auto compiler = GetMSLCompiler()) {
+    return compiler;
+  }
+
+  if (auto compiler = GetHLSLCompiler()) {
     return compiler;
   }
 
@@ -74,6 +84,9 @@ spirv_cross::Compiler* CompilerBackend::GetCompiler() {
   if (auto* glsl = std::get_if<GLSLCompiler>(&compiler_)) {
     return glsl->get();
   }
+  if (auto* hlsl = std::get_if<HLSLCompiler>(&compiler_)) {
+    return hlsl->get();
+  }
   if (auto* sksl = std::get_if<SkSLCompiler>(&compiler_)) {
     return sksl->get();
   }
@@ -90,6 +103,13 @@ const spirv_cross::CompilerMSL* CompilerBackend::GetMSLCompiler() const {
 const spirv_cross::CompilerGLSL* CompilerBackend::GetGLSLCompiler() const {
   if (auto* glsl = std::get_if<GLSLCompiler>(&compiler_)) {
     return glsl->get();
+  }
+  return nullptr;
+}
+
+const spirv_cross::CompilerHLSL* CompilerBackend::GetHLSLCompiler() const {
+  if (auto* hlsl = std::get_if<HLSLCompiler>(&compiler_)) {
+    return hlsl->get();
   }
   return nullptr;
 }

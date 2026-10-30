@@ -83,6 +83,8 @@ const char* RuntimeStageBackendToString(RuntimeStageBackend backend) {
       return "OpenGL ES3";
     case RuntimeStageBackend::kVulkan:
       return "Vulkan";
+    case RuntimeStageBackend::kD3D12:
+      return "Direct3D 12";
   }
   return "Unknown";
 }

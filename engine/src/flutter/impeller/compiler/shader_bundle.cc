@@ -100,11 +100,14 @@ std::vector<std::string_view> GetShaderBundleTargetPlatformDefines(
       return {"IMPELLER_TARGET_OPENGL"};
     case TargetPlatform::kVulkan:
       return {"IMPELLER_TARGET_VULKAN"};
+    case TargetPlatform::kD3D12:
+      return {"IMPELLER_TARGET_D3D12"};
     case TargetPlatform::kSkSL:
     case TargetPlatform::kRuntimeStageMetal:
     case TargetPlatform::kRuntimeStageGLES:
     case TargetPlatform::kRuntimeStageGLES3:
     case TargetPlatform::kRuntimeStageVulkan:
+    case TargetPlatform::kRuntimeStageD3D12:
     case TargetPlatform::kUnknown:
       return {};
   }
@@ -250,6 +253,12 @@ static std::unique_ptr<fb::shaderbundle::ShaderT> GenerateShaderFB(
       GenerateShaderBackendFB(TargetPlatform::kVulkan, options, shader_name,
                               shader_config, out_dependencies);
   if (!result->vulkan) {
+    return nullptr;
+  }
+  result->d3d12 =
+      GenerateShaderBackendFB(TargetPlatform::kD3D12, options, shader_name,
+                              shader_config, out_dependencies);
+  if (!result->d3d12) {
     return nullptr;
   }
   return result;

@@ -25,6 +25,7 @@ if (enable_unittests) {
       "--runtime-stage-gles",
       "--runtime-stage-gles3",
       "--runtime-stage-vulkan",
+      "--runtime-stage-d3d12",
     ]
     intermediates_subdir = "iplr"
     sl_file_extension = "iplr"
@@ -49,6 +50,7 @@ if (enable_unittests) {
       "--runtime-stage-metal",
       "--runtime-stage-gles",
       "--runtime-stage-vulkan",
+      "--runtime-stage-d3d12",
     ]
     intermediates_subdir = "iplr-remap"
     sl_file_extension = "iplr"

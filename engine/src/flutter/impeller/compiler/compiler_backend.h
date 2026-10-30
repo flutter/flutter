@@ -10,6 +10,7 @@
 #include <variant>
 
 #include "spirv_glsl.hpp"
+#include "spirv_hlsl.hpp"
 #include "spirv_msl.hpp"
 #include "spirv_sksl.h"
 
@@ -19,19 +20,24 @@ namespace compiler {
 struct CompilerBackend {
   using MSLCompiler = std::shared_ptr<spirv_cross::CompilerMSL>;
   using GLSLCompiler = std::shared_ptr<spirv_cross::CompilerGLSL>;
+  using HLSLCompiler = std::shared_ptr<spirv_cross::CompilerHLSL>;
   using SkSLCompiler = std::shared_ptr<CompilerSkSL>;
-  using Compiler = std::variant<MSLCompiler, GLSLCompiler, SkSLCompiler>;
+  using Compiler =
+      std::variant<MSLCompiler, GLSLCompiler, HLSLCompiler, SkSLCompiler>;
 
   enum class Type {
     kMSL,
     kGLSL,
     kGLSLVulkan,
+    kHLSL,
     kSkSL,
   };
 
   explicit CompilerBackend(MSLCompiler compiler);
 
   explicit CompilerBackend(GLSLCompiler compiler);
+
+  explicit CompilerBackend(HLSLCompiler compiler);
 
   explicit CompilerBackend(SkSLCompiler compiler);
 
@@ -65,6 +71,8 @@ struct CompilerBackend {
   const spirv_cross::CompilerMSL* GetMSLCompiler() const;
 
   const spirv_cross::CompilerGLSL* GetGLSLCompiler() const;
+
+  const spirv_cross::CompilerHLSL* GetHLSLCompiler() const;
 
   const CompilerSkSL* GetSkSLCompiler() const;
 };

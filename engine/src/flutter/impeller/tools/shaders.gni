@@ -4,6 +4,7 @@
 
 import("//flutter/impeller/tools/args.gni")
 import("//flutter/impeller/tools/shader_archive.gni")
+import("//flutter/impeller/tools/shaders_d3d12.gni")
 import("//flutter/impeller/tools/shaders_gles.gni")
 import("//flutter/impeller/tools/shaders_mtl.gni")
 import("//flutter/impeller/tools/shaders_vk.gni")
@@ -50,6 +51,16 @@ import("//flutter/impeller/tools/shaders_vk.gni")
 # @param[optional] require_framebuffer_fetch
 #
 #    Whether to require the framebuffer fetch extension for GLES fragment shaders.
+#
+# @param[optional] enable_d3d12
+#
+#    Whether to compile the shaders for the Direct3D 12 backend. Defaults to
+#    the value of the GN argument "impeller_enable_d3d12".
+#
+# @param[optional] d3d12_exclusions
+#
+#    Shaders to leave out of the Direct3D 12 archive, for sources that have no
+#    HLSL translation (framebuffer fetch, external OES textures).
 template("impeller_shaders") {
   if (defined(invoker.metal_version)) {
     metal_version = invoker.metal_version
@@ -81,6 +92,11 @@ template("impeller_shaders") {
   enable_opengles = impeller_enable_opengles
   if (defined(invoker.enable_opengles)) {
     enable_opengles = invoker.enable_opengles
+  }
+
+  enable_d3d12 = impeller_enable_d3d12
+  if (defined(invoker.enable_d3d12)) {
+    enable_d3d12 = invoker.enable_d3d12
   }
 
   if (impeller_enable_metal) {
@@ -162,6 +178,20 @@ template("impeller_shaders") {
     }
   }
 
+  if (enable_d3d12) {
+    d3d12_shaders = "d3d12_$target_name"
+
+    impeller_shaders_d3d12(d3d12_shaders) {
+      name = invoker.name
+      if (defined(invoker.d3d12_exclusions)) {
+        shaders = invoker.shaders - invoker.d3d12_exclusions
+      } else {
+        shaders = invoker.shaders
+      }
+      entry_point_prefix = entry_point_prefix
+    }
+  }
+
   if (!impeller_supports_rendering) {
     not_needed(invoker, "*")
   }
@@ -183,6 +213,10 @@ template("impeller_shaders") {
 
     if (impeller_enable_vulkan) {
       public_deps += [ ":$vk_shaders" ]
+    }
+
+    if (enable_d3d12) {
+      public_deps += [ ":$d3d12_shaders" ]
     }
   }
 }

@@ -37,10 +37,12 @@ template("_impellerc") {
 #                                       --opengl-es
 #                                       --opengl-desktop
 #                                       --vulkan
+#                                       --d3d12
 #                                       --runtime-stage-metal
 #                                       --runtime-stage-gles
 #                                       --runtime-stage-gles3
 #                                       --runtime-stage-vulkan
+#                                       --runtime-stage-d3d12
 #                                   Not required for --shader_bundle mode.
 # Required: sl_file_extension       The file extension to use for output files.
 #                                   Not required for --shader_bundle mode.
@@ -200,6 +202,7 @@ template("impellerc") {
                            "--opengl-es",
                            "--opengl-desktop",
                            "--vulkan",
+                           "--d3d12",
                          ]) != []) {
         reflection_json_intermediate =
             "$generated_dir/{{source_file_part}}.json"

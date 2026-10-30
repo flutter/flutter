@@ -21,6 +21,7 @@ static const std::map<std::string, TargetPlatform> kKnownPlatforms = {
     {"metal-desktop", TargetPlatform::kMetalDesktop},
     {"metal-ios", TargetPlatform::kMetalIOS},
     {"vulkan", TargetPlatform::kVulkan},
+    {"d3d12", TargetPlatform::kD3D12},
     {"opengl-es", TargetPlatform::kOpenGLES},
     {"opengl-desktop", TargetPlatform::kOpenGLDesktop},
 };
@@ -32,6 +33,7 @@ static const std::vector<std::pair<std::string, TargetPlatform>>
         {"runtime-stage-gles", TargetPlatform::kRuntimeStageGLES},
         {"runtime-stage-gles3", TargetPlatform::kRuntimeStageGLES3},
         {"runtime-stage-vulkan", TargetPlatform::kRuntimeStageVulkan},
+        {"runtime-stage-d3d12", TargetPlatform::kRuntimeStageD3D12},
 };
 
 static const std::map<std::string, SourceType> kKnownSourceTypes = {

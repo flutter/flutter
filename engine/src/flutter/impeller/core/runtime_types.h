@@ -19,6 +19,7 @@ enum class RuntimeStageBackend {
   kOpenGLES,
   kOpenGLES3,
   kVulkan,
+  kD3D12,
 };
 
 enum RuntimeUniformType {

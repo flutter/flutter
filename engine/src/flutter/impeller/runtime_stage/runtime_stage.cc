@@ -215,6 +215,8 @@ absl::StatusOr<RuntimeStage::Map> RuntimeStage::DecodeRuntimeStages(
        RuntimeStageIfPresent(raw_stages->opengles3(), payload)},
       {RuntimeStageBackend::kVulkan,
        RuntimeStageIfPresent(raw_stages->vulkan(), payload)},
+      {RuntimeStageBackend::kD3D12,
+       RuntimeStageIfPresent(raw_stages->d3d12(), payload)},
   };
 }
 

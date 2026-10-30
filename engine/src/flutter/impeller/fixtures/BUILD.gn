@@ -75,6 +75,9 @@ impeller_shaders("shader_fixtures") {
     vulkan_exclusions = [ "half.frag" ]
   }
 
+  # 16-bit uniform members need shader model 6.2, beyond d3dcompiler.
+  d3d12_exclusions = [ "half.frag" ]
+
   if (impeller_enable_opengles) {
     gles_exclusions = [
       "sample.comp",
@@ -112,6 +115,7 @@ impellerc("runtime_stages") {
     "--runtime-stage-gles",
     "--runtime-stage-gles3",
     "--runtime-stage-vulkan",
+    "--runtime-stage-d3d12",
   ]
 
   iplr = true
@@ -127,6 +131,7 @@ impellerc("runtime_stages_non_sksl") {
     "--runtime-stage-gles",
     "--runtime-stage-gles3",
     "--runtime-stage-vulkan",
+    "--runtime-stage-d3d12",
   ]
 
   iplr = true

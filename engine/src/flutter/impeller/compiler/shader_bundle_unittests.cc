@@ -320,6 +320,8 @@ TEST(ShaderBundleTest, TargetPlatformDefinesMatchEachBackend) {
       (std::vector<std::string_view>{"IMPELLER_TARGET_OPENGL"}));
   EXPECT_EQ(GetShaderBundleTargetPlatformDefines(TargetPlatform::kVulkan),
             (std::vector<std::string_view>{"IMPELLER_TARGET_VULKAN"}));
+  EXPECT_EQ(GetShaderBundleTargetPlatformDefines(TargetPlatform::kD3D12),
+            (std::vector<std::string_view>{"IMPELLER_TARGET_D3D12"}));
 
   // Runtime stages and SkSL receive their defines elsewhere; the shader bundle
   // adds none for them.

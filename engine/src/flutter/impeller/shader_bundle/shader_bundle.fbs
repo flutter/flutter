@@ -152,6 +152,7 @@ table Shader {
   opengl_es: BackendShader;
   opengl_desktop: BackendShader;
   vulkan: BackendShader;
+  d3d12: BackendShader;
 }
 
 table ShaderBundle {
