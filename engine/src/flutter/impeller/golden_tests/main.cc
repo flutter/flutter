@@ -2,7 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include "flutter/fml/build_config.h"
+
+#if FML_OS_WIN
+#include "third_party/skia/include/codec/SkCodec.h"
+#include "third_party/skia/include/codec/SkPngDecoder.h"
+#else
 #include <wordexp.h>
+#endif  // FML_OS_WIN
 
 #include "flutter/fml/backtrace.h"
 #include "flutter/fml/build_config.h"
@@ -51,18 +58,27 @@ TEST(ValidationTest, IsFatal) {
 int main(int argc, char** argv) {
   impeller::ImpellerValidationErrorsSetFatal(true);
   fml::InstallCrashHandler();
+#if FML_OS_WIN
+  // DirectWrite color emoji glyphs arrive as PNG and the font scaler asserts
+  // without a registered decoder.
+  SkCodecs::Register(SkPngDecoder::Decoder());
+#endif  // FML_OS_WIN
   testing::InitGoogleTest(&argc, argv);
   fml::CommandLine cmd = fml::CommandLineFromPlatformOrArgcArgv(argc, argv);
 
   std::optional<std::string> working_dir;
   for (const auto& option : cmd.options()) {
     if (option.name == "working_dir") {
+#if FML_OS_WIN
+      working_dir = option.value;
+#else
       wordexp_t wordexp_result;
       int code = wordexp(option.value.c_str(), &wordexp_result, 0);
       FML_CHECK(code == 0);
       FML_CHECK(wordexp_result.we_wordc != 0);
       working_dir = wordexp_result.we_wordv[0];
       wordfree(&wordexp_result);
+#endif  // FML_OS_WIN
     }
   }
   if (!working_dir) {

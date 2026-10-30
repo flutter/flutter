@@ -27,8 +27,50 @@ impeller_component("golden_playground_test") {
       ":metal_golden_screenshot",
       "//third_party/abseil-cpp/absl/base:no_destructor",
     ]
+  } else if (is_win) {
+    sources += [ "golden_playground_test_win.cc" ]
+    deps += [
+      ":readback_golden_screenshot",
+      "//third_party/abseil-cpp/absl/base:no_destructor",
+    ]
   } else {
     sources += [ "golden_playground_test_stub.cc" ]
+  }
+}
+
+if (is_win) {
+  impeller_component("readback_golden_screenshot") {
+    testonly = true
+    sources = [
+      "golden_screenshotter.h",
+      "readback_golden_screenshotter.cc",
+      "readback_golden_screenshotter.h",
+    ]
+    deps = [
+      "//flutter/fml",
+      "//flutter/impeller/display_list",
+      "//flutter/impeller/playground",
+      "//flutter/impeller/testing:screenshot",
+    ]
+  }
+
+  impeller_component("impeller_golden_tests") {
+    target_type = "executable"
+    testonly = true
+    sources = [ "main.cc" ]
+    deps = [
+      ":digest",
+      ":readback_golden_screenshot",
+      "//flutter/display_list",
+      "//flutter/impeller/display_list",
+      "//flutter/impeller/display_list:aiks_unittests_golden",
+      "//flutter/impeller/display_list:display_list_unittests_golden",
+      "//flutter/impeller/fixtures",
+      "//flutter/impeller/playground:pipeline_variant_recorder",
+      "//flutter/impeller/renderer:renderer_unittests_golden",
+      "//flutter/skia",
+      "//flutter/third_party/googletest:gtest",
+    ]
   }
 }
 

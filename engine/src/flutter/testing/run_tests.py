@@ -543,6 +543,22 @@ def run_cc_tests(
     if is_linux():
       xvfb.stop_virtual_x(build_name)
 
+  if is_windows():
+    # The Direct3D 12 backend renders on WARP, which every bot has. The other
+    # playground backends need a driver the bots do not have.
+    run_engine_executable(
+        build_dir,
+        'impeller_unittests',
+        executable_filter,
+        repeat_flags + [
+            '--gtest_filter=-*/Vulkan:*/OpenGLES:*/OpenGLESSDF:*/Metal:*/MetalSDF',
+            '--',
+            '--use_warp',
+        ],
+        coverage=coverage,
+        gtest=True,
+    )
+
   if is_mac():
     # macOS Desktop unit tests written in Swift.
     run_engine_executable(
@@ -1210,7 +1226,12 @@ def run_impeller_golden_tests(build_dir: str, require_skia_gold: bool = False):
   with tempfile.TemporaryDirectory(prefix='impeller_golden') as temp_dir:
     extra_env = metal_validation_env()
     extra_env.update(vulkan_validation_env(build_dir))
-    run_cmd([tests_path, f'--working_dir={temp_dir}'], cwd=build_dir, env=extra_env)
+    command = [tests_path, f'--working_dir={temp_dir}']
+    if is_windows():
+      # Only the Direct3D 12 backend has a software adapter on the bots.
+      extra_env['IMPELLER_GOLDEN_USE_WARP'] = '1'
+      command.append('--gtest_filter=*/D3D12')
+    run_cmd(command, cwd=build_dir, env=extra_env)
     dart_bin = os.path.join(build_dir, 'dart-sdk', 'bin', 'dart')
 
     if not contains_png_recursive(temp_dir):

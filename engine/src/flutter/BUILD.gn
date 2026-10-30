@@ -248,9 +248,12 @@ group("unittests") {
       ]
     }
 
+    if (is_mac || is_win) {
+      public_deps += [ "//flutter/impeller/golden_tests:impeller_golden_tests" ]
+    }
+
     if (is_mac) {
       public_deps += [
-        "//flutter/impeller/golden_tests:impeller_golden_tests",
         "//flutter/shell/platform/darwin/common:availability_version_check_unittests",
         "//flutter/shell/platform/darwin/common:framework_common_swift_unittests",
         "//flutter/shell/platform/darwin/common:framework_common_unittests",

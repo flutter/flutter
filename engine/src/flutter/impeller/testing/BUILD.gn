@@ -9,12 +9,21 @@ impeller_component("screenshot") {
   testonly = true
 
   sources = [
+    "readback_screenshot.cc",
+    "readback_screenshot.h",
+    "readback_screenshotter.cc",
+    "readback_screenshotter.h",
     "screenshot.h",
     "screenshotter.cc",
     "screenshotter.h",
   ]
 
-  deps = [ "//flutter/impeller/display_list" ]
+  deps = [
+    "//flutter/fml",
+    "//flutter/impeller/display_list",
+    "//flutter/impeller/renderer",
+    "//flutter/skia",
+  ]
 }
 
 impeller_component("golden_digest_manager") {

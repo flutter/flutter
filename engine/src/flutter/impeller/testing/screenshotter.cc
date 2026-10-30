@@ -4,6 +4,9 @@
 
 #include "flutter/impeller/testing/screenshotter.h"
 
+#include "flutter/fml/build_config.h"
+#include "flutter/impeller/testing/readback_screenshotter.h"
+
 namespace impeller {
 namespace testing {
 
@@ -18,25 +21,35 @@ std::unique_ptr<Screenshot> Screenshotter::MakeMetalScreenshot(
 std::unique_ptr<Screenshot> Screenshotter::MakeOpenGLScreenshot(
     std::shared_ptr<Context>& context,
     const std::shared_ptr<Texture>& texture) {
+#if FML_OS_WIN
+  return ReadbackScreenshotter::MakeScreenshot(context, texture);
+#else
   FML_LOG(INFO) << "Screenshot not supported for OpenGL on this platform";
   return nullptr;
+#endif  // FML_OS_WIN
 }
 
 std::unique_ptr<Screenshot> Screenshotter::MakeVulkanScreenshot(
     std::shared_ptr<Context>& context,
     const std::shared_ptr<Texture>& texture) {
+#if FML_OS_WIN
+  return ReadbackScreenshotter::MakeScreenshot(context, texture);
+#else
   FML_LOG(INFO) << "Screenshot not supported for Vulkan on this platform";
   return nullptr;
+#endif  // FML_OS_WIN
 }
 #endif  // FML_OS_MACOSX
 
-// TODO(d3d12): read the texture back through a blit pass and encode a PNG so
-// the golden tests can run on Windows.
 std::unique_ptr<Screenshot> Screenshotter::MakeD3D12Screenshot(
     std::shared_ptr<Context>& context,
     const std::shared_ptr<Texture>& texture) {
-  FML_LOG(INFO) << "Screenshot not supported for D3D12 yet";
+#if IMPELLER_ENABLE_D3D12
+  return ReadbackScreenshotter::MakeScreenshot(context, texture);
+#else
+  FML_LOG(INFO) << "Screenshot not supported for D3D12 on this platform";
   return nullptr;
+#endif  // IMPELLER_ENABLE_D3D12
 }
 
 std::unique_ptr<Screenshot> Screenshotter::MakeScreenshot(

@@ -74,8 +74,7 @@ class TextureD3D12 final : public Texture,
   D3D12_CPU_DESCRIPTOR_HANDLE GetDepthStencilView(uint32_t mip_level,
                                                   uint32_t slice) const;
 
-  /// The shader visible view a draw binds. Reads only the base level until
-  /// mipmaps have been generated, matching the other backends.
+  /// The shader visible view a draw binds, covering every mip level.
   D3D12_GPU_DESCRIPTOR_HANDLE GetShaderResourceView() const;
 
   /// A shader visible view of a single mip level as a 2D array, for the
@@ -114,7 +113,6 @@ class TextureD3D12 final : public Texture,
   mutable std::vector<ViewKey> dsvs_ IPLR_GUARDED_BY(views_mutex_);
   mutable std::vector<ViewKey> mip_srvs_ IPLR_GUARDED_BY(views_mutex_);
   mutable DescriptorSlotD3D12 full_srv_ IPLR_GUARDED_BY(views_mutex_);
-  mutable DescriptorSlotD3D12 base_srv_ IPLR_GUARDED_BY(views_mutex_);
 
   std::shared_ptr<ContextD3D12> GetContext() const;
 

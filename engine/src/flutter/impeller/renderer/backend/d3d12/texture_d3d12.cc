@@ -42,7 +42,6 @@ TextureD3D12::~TextureD3D12() {
     context->GetShaderResourceViewHeap().Free(view.slot);
   }
   context->GetShaderResourceViewHeap().Free(full_srv_);
-  context->GetShaderResourceViewHeap().Free(base_srv_);
 }
 
 std::shared_ptr<ContextD3D12> TextureD3D12::GetContext() const {
@@ -254,17 +253,12 @@ D3D12_GPU_DESCRIPTOR_HANDLE TextureD3D12::GetShaderResourceView() const {
   if (!context) {
     return {};
   }
-  const bool full_chain = mipmap_generated_ || GetMipCount() == 1u;
-  if (full_chain) {
-    if (!full_srv_.IsValid()) {
-      full_srv_ = CreateShaderResourceView(*context, 0u, ~0u, false);
-    }
-    return full_srv_.gpu;
+  // Every level is sampled, including ones written by a blit rather than
+  // generated. Samplers that want the base level alone clamp the LOD.
+  if (!full_srv_.IsValid()) {
+    full_srv_ = CreateShaderResourceView(*context, 0u, ~0u, false);
   }
-  if (!base_srv_.IsValid()) {
-    base_srv_ = CreateShaderResourceView(*context, 0u, 1u, false);
-  }
-  return base_srv_.gpu;
+  return full_srv_.gpu;
 }
 
 D3D12_GPU_DESCRIPTOR_HANDLE TextureD3D12::GetMipShaderResourceView(
