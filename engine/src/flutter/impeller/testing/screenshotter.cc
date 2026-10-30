@@ -30,6 +30,15 @@ std::unique_ptr<Screenshot> Screenshotter::MakeVulkanScreenshot(
 }
 #endif  // FML_OS_MACOSX
 
+// TODO(d3d12): read the texture back through a blit pass and encode a PNG so
+// the golden tests can run on Windows.
+std::unique_ptr<Screenshot> Screenshotter::MakeD3D12Screenshot(
+    std::shared_ptr<Context>& context,
+    const std::shared_ptr<Texture>& texture) {
+  FML_LOG(INFO) << "Screenshot not supported for D3D12 yet";
+  return nullptr;
+}
+
 std::unique_ptr<Screenshot> Screenshotter::MakeScreenshot(
     std::shared_ptr<Context>& context,
     const std::shared_ptr<Texture>& texture) {
@@ -45,6 +54,8 @@ std::unique_ptr<Screenshot> Screenshotter::MakeScreenshot(
 
     case Context::BackendType::kVulkan:
       return MakeVulkanScreenshot(context, texture);
+    case Context::BackendType::kD3D12:
+      return MakeD3D12Screenshot(context, texture);
   }
 }
 

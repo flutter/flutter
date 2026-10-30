@@ -21,4 +21,8 @@ group("backend") {
     assert(is_mac || is_linux || is_win || is_android || is_qnx)
     public_deps += [ "vulkan" ]
   }
+  if (impeller_enable_d3d12) {
+    assert(is_win)
+    public_deps += [ "d3d12" ]
+  }
 }

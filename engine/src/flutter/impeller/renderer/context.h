@@ -73,6 +73,7 @@ class Context {
     kMetal,
     kOpenGLES,
     kVulkan,
+    kD3D12,
   };
 
   /// The maximum number of tasks that should ever be stored for

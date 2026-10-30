@@ -261,7 +261,8 @@ TEST_P(RuntimeStageTest, CanReadUniforms) {
       }
       break;
     }
-    case PlaygroundBackend::kVulkan: {
+    case PlaygroundBackend::kVulkan:
+    case PlaygroundBackend::kD3D12: {
       EXPECT_EQ(stage->GetUniforms().size(), 1u);
       const RuntimeUniformDescription* uni =
           stage->GetUniform(RuntimeStage::kVulkanUBOName);

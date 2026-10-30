@@ -50,6 +50,12 @@ impeller_component("playground") {
       "backend/vulkan/playground_impl_vk.h",
     ]
   }
+  if (impeller_enable_d3d12) {
+    sources += [
+      "backend/d3d12/playground_impl_d3d12.cc",
+      "backend/d3d12/playground_impl_d3d12.h",
+    ]
+  }
 
   public_deps = [
     "../fixtures:modern_shader_fixtures",

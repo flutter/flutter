@@ -45,6 +45,9 @@
 #if IMPELLER_ENABLE_VULKAN
 #include "impeller/playground/backend/vulkan/playground_impl_vk.h"
 #endif  // IMPELLER_ENABLE_VULKAN
+#if IMPELLER_ENABLE_D3D12
+#include "impeller/playground/backend/d3d12/playground_impl_d3d12.h"
+#endif  // IMPELLER_ENABLE_D3D12
 
 namespace impeller {
 
@@ -79,6 +82,8 @@ std::string PlaygroundBackendToString(PlaygroundBackend backend) {
       return "OpenGLESSDF";
     case PlaygroundBackend::kVulkan:
       return "Vulkan";
+    case PlaygroundBackend::kD3D12:
+      return "D3D12";
   }
   FML_UNREACHABLE();
 }
@@ -145,6 +150,7 @@ bool Playground::PlatformSupportsWideGamutTests() const {
     case PlaygroundBackend::kOpenGLES:
     case PlaygroundBackend::kOpenGLESSDF:
     case PlaygroundBackend::kVulkan:
+    case PlaygroundBackend::kD3D12:
       return false;
   }
 #else
@@ -168,6 +174,7 @@ bool Playground::RenderingSupportsMSAA() const {
     case PlaygroundBackend::kOpenGLESSDF:
       return false;
     case PlaygroundBackend::kVulkan:
+    case PlaygroundBackend::kD3D12:
       return true;
   }
 }
@@ -261,6 +268,13 @@ bool Playground::SupportsBackend(PlaygroundBackend backend) {
 #else   // IMPELLER_ENABLE_VULKAN
       return false;
 #endif  // IMPELLER_ENABLE_VULKAN
+    case PlaygroundBackend::kD3D12:
+#if IMPELLER_ENABLE_D3D12
+      return PlaygroundImplD3D12::IsAvailable(/*use_warp=*/false) ||
+             PlaygroundImplD3D12::IsAvailable(/*use_warp=*/true);
+#else   // IMPELLER_ENABLE_D3D12
+      return false;
+#endif  // IMPELLER_ENABLE_D3D12
   }
   FML_UNREACHABLE();
 }

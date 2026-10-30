@@ -184,6 +184,8 @@ static const impeller::fb::shaderbundle::BackendShader* GetShaderBackend(
       return shader->opengl_es();
     case impeller::Context::BackendType::kVulkan:
       return shader->vulkan();
+    case impeller::Context::BackendType::kD3D12:
+      return shader->d3d12();
   }
 }
 

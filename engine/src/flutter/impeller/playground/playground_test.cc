@@ -217,6 +217,11 @@ std::string PlaygroundTest::GetWindowTitle() const {
         stream << " (SwiftShader) ";
       }
       break;
+    case PlaygroundBackend::kD3D12:
+      if (GetSwitches().use_warp) {
+        stream << " (WARP) ";
+      }
+      break;
   }
   stream << " (Press ESC to quit)";
   return stream.str();

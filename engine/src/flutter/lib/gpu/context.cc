@@ -31,6 +31,9 @@ bool SupportsCompute(const impeller::Context& context) {
       return true;
     case impeller::Context::BackendType::kOpenGLES:
       return false;
+    case impeller::Context::BackendType::kD3D12:
+      // TODO(d3d12): true once ComputePassD3D12 lands.
+      return false;
   }
   return false;
 }

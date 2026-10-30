@@ -29,6 +29,9 @@ config("impeller_public_config") {
   if (impeller_enable_vulkan) {
     defines += [ "IMPELLER_ENABLE_VULKAN=1" ]
   }
+  if (impeller_enable_d3d12) {
+    defines += [ "IMPELLER_ENABLE_D3D12=1" ]
+  }
 }
 
 group("impeller") {
@@ -106,6 +109,9 @@ impeller_component("impeller_unittests") {
 
   if (impeller_enable_opengles) {
     deps += [ "//flutter/impeller/renderer/backend/gles:gles_unittests" ]
+  }
+  if (impeller_enable_d3d12) {
+    deps += [ "//flutter/impeller/renderer/backend/d3d12:d3d12_unittests" ]
   }
 
   if (glfw_vulkan_library != "") {

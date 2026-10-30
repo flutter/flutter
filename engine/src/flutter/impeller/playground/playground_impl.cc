@@ -20,6 +20,10 @@
 #include "impeller/playground/backend/vulkan/playground_impl_vk.h"
 #endif  // IMPELLER_ENABLE_VULKAN
 
+#if IMPELLER_ENABLE_D3D12
+#include "impeller/playground/backend/d3d12/playground_impl_d3d12.h"
+#endif  // IMPELLER_ENABLE_D3D12
+
 namespace impeller {
 
 std::unique_ptr<PlaygroundImpl> PlaygroundImpl::Create(
@@ -50,6 +54,16 @@ std::unique_ptr<PlaygroundImpl> PlaygroundImpl::Create(
       switches.enable_vulkan_validation = true;
       return std::make_unique<PlaygroundImplVK>(switches);
 #endif  // IMPELLER_ENABLE_VULKAN
+#if IMPELLER_ENABLE_D3D12
+    case PlaygroundBackend::kD3D12:
+      if (!PlaygroundImplD3D12::IsAvailable(switches.use_warp)) {
+        FML_CHECK(false) << "Attempted to create playground with backend that "
+                            "isn't available or was disabled on this platform: "
+                         << PlaygroundBackendToString(backend);
+      }
+      switches.enable_d3d12_validation = true;
+      return std::make_unique<PlaygroundImplD3D12>(switches);
+#endif  // IMPELLER_ENABLE_D3D12
     default:
       FML_CHECK(false) << "Attempted to create playground with backend that "
                           "isn't available or was disabled on this platform: "

@@ -48,6 +48,10 @@ PlaygroundTest::~PlaygroundTest() = default;
 
 // |PlaygroundTest|
 void PlaygroundTest::SetUp() {
+  if (GetBackend() == PlaygroundBackend::kD3D12) {
+    // TODO(d3d12): remove once the interop API can create a D3D12 context.
+    GTEST_SKIP() << "The interop API has no D3D12 context yet.";
+  }
   ::impeller::PlaygroundTest::SetUp();
 }
 
@@ -75,7 +79,7 @@ ScopedObject<Context> PlaygroundTest::CreateContext() const {
           ImpellerGetVersion(), gl_proc_address_callback,
           &playground_gl_proc_address_callback));
     }
-    case PlaygroundBackend::kVulkan:
+    case PlaygroundBackend::kVulkan: {
       ImpellerContextVulkanSettings settings = {};
       user_data_ = std::make_unique<UserData>();
       user_data_->resolver = CreateVKProcAddressResolver();
@@ -94,6 +98,10 @@ ScopedObject<Context> PlaygroundTest::CreateContext() const {
       };
       return Adopt<Context>(
           ImpellerContextCreateVulkanNew(ImpellerGetVersion(), &settings));
+    }
+    case PlaygroundBackend::kD3D12:
+      // TODO(d3d12): ImpellerContextCreateD3D12New.
+      return nullptr;
   }
   FML_UNREACHABLE();
 }

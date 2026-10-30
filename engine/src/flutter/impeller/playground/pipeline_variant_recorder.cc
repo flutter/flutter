@@ -32,6 +32,8 @@ std::string BackendTypeToString(Context::BackendType type) {
       return "OpenGLES";
     case Context::BackendType::kVulkan:
       return "Vulkan";
+    case Context::BackendType::kD3D12:
+      return "D3D12";
   }
   FML_UNREACHABLE();
 }

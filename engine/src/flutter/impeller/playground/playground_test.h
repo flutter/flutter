@@ -84,7 +84,7 @@ class PlaygroundTestWithGoldens : public PlaygroundTest {
       ::testing::Values(                                                     \
           PlaygroundBackend::kMetal, PlaygroundBackend::kMetalSDF,           \
           PlaygroundBackend::kOpenGLES, PlaygroundBackend::kOpenGLESSDF,     \
-          PlaygroundBackend::kVulkan),                                       \
+          PlaygroundBackend::kVulkan, PlaygroundBackend::kD3D12),            \
       [](const ::testing::TestParamInfo<PlaygroundTest::ParamType>& info) {  \
         return PlaygroundBackendToString(info.param);                        \
       });
@@ -103,6 +103,15 @@ class PlaygroundTestWithGoldens : public PlaygroundTest {
       "";                                                                    \
   INSTANTIATE_TEST_SUITE_P(                                                  \
       Play, playground, ::testing::Values(PlaygroundBackend::kVulkan),       \
+      [](const ::testing::TestParamInfo<PlaygroundTest::ParamType>& info) {  \
+        return PlaygroundBackendToString(info.param);                        \
+      });
+
+#define INSTANTIATE_D3D12_PLAYGROUND_SUITE(playground)                       \
+  [[maybe_unused]] const char* kYouInstantiated##playground##MultipleTimes = \
+      "";                                                                    \
+  INSTANTIATE_TEST_SUITE_P(                                                  \
+      Play, playground, ::testing::Values(PlaygroundBackend::kD3D12),        \
       [](const ::testing::TestParamInfo<PlaygroundTest::ParamType>& info) {  \
         return PlaygroundBackendToString(info.param);                        \
       });

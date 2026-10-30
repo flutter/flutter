@@ -35,6 +35,7 @@ enum class PlaygroundBackend {
   kOpenGLES,
   kOpenGLESSDF,
   kVulkan,
+  kD3D12,
 };
 
 std::string PlaygroundBackendToString(PlaygroundBackend backend);

@@ -35,6 +35,9 @@ class Screenshotter {
   static std::unique_ptr<Screenshot> MakeVulkanScreenshot(
       std::shared_ptr<Context>& context,
       const std::shared_ptr<Texture>& texture);
+  static std::unique_ptr<Screenshot> MakeD3D12Screenshot(
+      std::shared_ptr<Context>& context,
+      const std::shared_ptr<Texture>& texture);
 };
 
 }  // namespace testing

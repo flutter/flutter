@@ -1,0 +1,94 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("../../../tools/impeller.gni")
+
+impeller_component("d3d12_unittests") {
+  testonly = true
+  sources = [
+    "context_d3d12_unittests.cc",
+    "shader_function_d3d12_unittests.cc",
+    "stage_linkage_d3d12_unittests.cc",
+  ]
+  deps = [
+    ":d3d12",
+    "../../../playground:playground_test",
+    "//flutter/testing:testing_lib",
+  ]
+}
+
+impeller_component("d3d12") {
+  sources = [
+    "allocator_d3d12.cc",
+    "allocator_d3d12.h",
+    "blit_pass_d3d12.cc",
+    "blit_pass_d3d12.h",
+    "capabilities_d3d12.cc",
+    "capabilities_d3d12.h",
+    "command_buffer_d3d12.cc",
+    "command_buffer_d3d12.h",
+    "command_pool_d3d12.cc",
+    "command_pool_d3d12.h",
+    "command_queue_d3d12.cc",
+    "command_queue_d3d12.h",
+    "context_d3d12.cc",
+    "context_d3d12.h",
+    "d3d12.cc",
+    "d3d12.h",
+    "debug_d3d12.cc",
+    "debug_d3d12.h",
+    "descriptor_heap_d3d12.cc",
+    "descriptor_heap_d3d12.h",
+    "device_buffer_d3d12.cc",
+    "device_buffer_d3d12.h",
+    "fence_waiter_d3d12.cc",
+    "fence_waiter_d3d12.h",
+    "formats_d3d12.h",
+    "mipmap_generator_d3d12.cc",
+    "mipmap_generator_d3d12.h",
+    "pipeline_d3d12.cc",
+    "pipeline_d3d12.h",
+    "pipeline_library_d3d12.cc",
+    "pipeline_library_d3d12.h",
+    "render_pass_d3d12.cc",
+    "render_pass_d3d12.h",
+    "root_signature_d3d12.cc",
+    "root_signature_d3d12.h",
+    "sampler_d3d12.cc",
+    "sampler_d3d12.h",
+    "sampler_library_d3d12.cc",
+    "sampler_library_d3d12.h",
+    "shader_compiler_d3d12.cc",
+    "shader_compiler_d3d12.h",
+    "shader_function_d3d12.cc",
+    "shader_function_d3d12.h",
+    "shader_library_d3d12.cc",
+    "shader_library_d3d12.h",
+    "stage_linkage_d3d12.cc",
+    "stage_linkage_d3d12.h",
+    "surface_d3d12.cc",
+    "surface_d3d12.h",
+    "swapchain_d3d12.cc",
+    "swapchain_d3d12.h",
+    "texture_d3d12.cc",
+    "texture_d3d12.h",
+    "tracked_objects_d3d12.cc",
+    "tracked_objects_d3d12.h",
+  ]
+
+  public_deps = [
+    "../../:renderer",
+    "../../../shader_archive",
+    "//flutter/fml",
+    "//third_party/abseil-cpp/absl/strings",
+  ]
+
+  # d3dcompiler_47.dll is loaded at runtime so the engine still loads without
+  # it. Everything else is in box on every supported Windows.
+  libs = [
+    "d3d12.lib",
+    "dxgi.lib",
+    "dxguid.lib",
+  ]
+}

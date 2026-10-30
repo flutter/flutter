@@ -1543,6 +1543,7 @@ TEST_P(RendererTest, CanSepiaToneThenSwizzleWithSubpasses) {
     case PlaygroundBackend::kMetal:
     case PlaygroundBackend::kMetalSDF:
     case PlaygroundBackend::kVulkan:
+    case PlaygroundBackend::kD3D12:
       break;
     case PlaygroundBackend::kOpenGLES:
     case PlaygroundBackend::kOpenGLESSDF:

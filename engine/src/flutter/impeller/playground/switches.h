@@ -32,6 +32,8 @@ struct PlaygroundSwitches {
   /// via the flag with the system OpenGL ES implementation used by fault.
   ///
   bool use_angle = false;
+  bool use_warp = false;
+  bool enable_d3d12_validation = false;
 
   /// Whether the Playground instance can share contexts among multiple
   /// instantiations. This value is initialized by the Playground before

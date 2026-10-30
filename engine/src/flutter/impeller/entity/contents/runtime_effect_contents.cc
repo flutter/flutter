@@ -319,9 +319,11 @@ bool RuntimeEffectContents::Render(const ContentContext& renderer,
         }
         case kFloat: {
           FML_DCHECK(renderer.GetContext()->GetBackendType() !=
-                     Context::BackendType::kVulkan)
+                         Context::BackendType::kVulkan &&
+                     renderer.GetContext()->GetBackendType() !=
+                         Context::BackendType::kD3D12)
               << "Uniform " << uniform.name
-              << " had unexpected type kFloat for Vulkan backend.";
+              << " had unexpected type kFloat for a struct uniform backend.";
 
           BufferView buffer_view = EmplaceUniform(
               uniform_data_->data() + buffer_offset, data_host_buffer, uniform);
@@ -339,7 +341,9 @@ bool RuntimeEffectContents::Render(const ContentContext& renderer,
         }
         case kStruct: {
           FML_DCHECK(renderer.GetContext()->GetBackendType() ==
-                     Context::BackendType::kVulkan);
+                         Context::BackendType::kVulkan ||
+                     renderer.GetContext()->GetBackendType() ==
+                         Context::BackendType::kD3D12);
           ShaderUniformSlot uniform_slot{};
           uniform_slot.binding = uniform.location;
           uniform_slot.name = uniform.name.c_str();
