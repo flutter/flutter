@@ -667,6 +667,7 @@ void main() {
         deviceVmServicePort: 1234,
         enableImpeller: ImpellerStatus.enabled,
         enableFlutterGpu: true,
+        impellerBackend: 'd3d12',
         enableDartProfiling: false,
         enableEmbedderApi: true,
         webConfig: const WebDebugConfig(
@@ -701,6 +702,7 @@ void main() {
       expect(deserialized.deviceVmServicePort, original.deviceVmServicePort);
       expect(deserialized.enableImpeller, original.enableImpeller);
       expect(deserialized.enableFlutterGpu, original.enableFlutterGpu);
+      expect(deserialized.impellerBackend, original.impellerBackend);
       expect(deserialized.enableDartProfiling, original.enableDartProfiling);
       expect(deserialized.enableEmbedderApi, original.enableEmbedderApi);
 

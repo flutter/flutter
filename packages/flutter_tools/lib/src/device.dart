@@ -1077,6 +1077,7 @@ class DebuggingOptions {
     this.nativeNullAssertions = false,
     this.enableImpeller = ImpellerStatus.platformDefault,
     this.enableFlutterGpu = false,
+    this.impellerBackend,
     this.enableVulkanValidation = false,
     this.uninstallFirst = false,
     this.uninstallApp = true,
@@ -1102,6 +1103,7 @@ class DebuggingOptions {
     this.traceAllowlist,
     this.enableImpeller = ImpellerStatus.platformDefault,
     this.enableFlutterGpu = false,
+    this.impellerBackend,
     this.enableVulkanValidation = false,
     this.uninstallFirst = false,
     this.uninstallApp = true,
@@ -1176,6 +1178,7 @@ class DebuggingOptions {
     required this.nativeNullAssertions,
     required this.enableImpeller,
     required this.enableFlutterGpu,
+    required this.impellerBackend,
     required this.enableVulkanValidation,
     required this.uninstallFirst,
     required this.uninstallApp,
@@ -1226,6 +1229,10 @@ class DebuggingOptions {
 
   final ImpellerStatus enableImpeller;
   final bool enableFlutterGpu;
+
+  /// The Impeller backend the engine should render with, where a platform has
+  /// more than one. Null leaves the platform default.
+  final String? impellerBackend;
   final bool enableVulkanValidation;
   final bool enableDartProfiling;
 
@@ -1351,6 +1358,7 @@ class DebuggingOptions {
     'nativeNullAssertions': nativeNullAssertions,
     'enableImpeller': enableImpeller.asBool,
     'enableFlutterGpu': enableFlutterGpu,
+    'impellerBackend': impellerBackend,
     'enableVulkanValidation': enableVulkanValidation,
     'uninstallApp': uninstallApp,
     'enableDartProfiling': enableDartProfiling,
@@ -1412,6 +1420,7 @@ class DebuggingOptions {
         nativeNullAssertions: json['nativeNullAssertions']! as bool,
         enableImpeller: ImpellerStatus.fromBool(json['enableImpeller'] as bool?),
         enableFlutterGpu: json['enableFlutterGpu']! as bool,
+        impellerBackend: json['impellerBackend'] as String?,
         enableVulkanValidation: (json['enableVulkanValidation'] as bool?) ?? false,
         uninstallFirst: (json['uninstallFirst'] as bool?) ?? false,
         uninstallApp: (json['uninstallApp'] as bool?) ?? true,

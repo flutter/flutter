@@ -620,6 +620,7 @@ class EngineRenderingFlagsBundle extends OptionBundle {
   List<OptionDescriptor<Object?>> get descriptors => <OptionDescriptor<Object?>>[
     DebuggingOptionDescriptors.enableImpeller,
     DebuggingOptionDescriptors.enableFlutterGpu,
+    DebuggingOptionDescriptors.impellerBackend,
     DebuggingOptionDescriptors.enableHcpp,
     if (includeVulkanAndEmbedder) ...const <OptionDescriptor<Object?>>[
       DebuggingOptionDescriptors.enableVulkanValidation,
@@ -816,6 +817,17 @@ abstract final class DebuggingOptionDescriptors {
         'This feature is only supported with the Impeller rendering engine, '
         'which can be enabled via the "--${FlutterOptions.kEnableImpeller}" '
         'option.',
+  );
+
+  static const impellerBackend = StringOptionDescriptor(
+    name: 'impeller-backend',
+    valueHelp: 'd3d12',
+    verboseOnly: true,
+    help:
+        'The Impeller rendering backend to use on platforms that offer more '
+        'than one. Only Windows reads this today, where "d3d12" renders with '
+        'Direct3D 12 instead of OpenGL ES over ANGLE. Ignored unless Impeller '
+        'is enabled.',
   );
 
   static const enableVulkanValidation = FlagOptionDescriptor(

@@ -95,6 +95,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       DebuggingOptionDescriptors.enableImpeller,
       CommonOptions.machine,
       DebuggingOptionDescriptors.enableFlutterGpu,
+      DebuggingOptionDescriptors.impellerBackend,
       DebuggingOptionDescriptors.enableHcpp,
       WebOptions.deprecatedJsInterop,
       CommonOptions.fatalWarnings,
@@ -556,6 +557,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       usingCISystem: usingCISystem,
       enableImpeller: ImpellerStatus.fromBool(getValue(DebuggingOptionDescriptors.enableImpeller)),
       enableFlutterGpu: getValue(DebuggingOptionDescriptors.enableFlutterGpu) ?? false,
+      impellerBackend: getValue(DebuggingOptionDescriptors.impellerBackend),
       debugLogsDirectoryPath: debugLogsDirectoryPath,
       webConfig: WebDebugConfig(
         renderer: webRenderer,

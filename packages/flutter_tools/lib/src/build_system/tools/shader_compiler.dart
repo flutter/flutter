@@ -163,7 +163,7 @@ class ShaderCompiler {
 
   List<String> _shaderTargetsFromTargetPlatform(TargetPlatform targetPlatform) {
     switch (targetPlatform.os) {
-      case .android || .linux || .windows:
+      case .android || .linux:
         return <String>[
           '--sksl',
           '--runtime-stage-gles',
@@ -171,13 +171,26 @@ class ShaderCompiler {
           '--runtime-stage-vulkan',
         ];
 
+      case .windows:
+        return <String>[
+          '--sksl',
+          '--runtime-stage-gles',
+          '--runtime-stage-gles3',
+          '--runtime-stage-vulkan',
+          '--runtime-stage-d3d12',
+        ];
+
       case .ios:
         return <String>['--runtime-stage-metal'];
       case .macos:
         return <String>['--sksl', '--runtime-stage-metal'];
 
-      case .fuchsia || .tester:
+      case .fuchsia:
         return <String>['--sksl', '--runtime-stage-vulkan'];
+
+      // The tester runs on every host, and on Windows it can pick Direct3D 12.
+      case .tester:
+        return <String>['--sksl', '--runtime-stage-vulkan', '--runtime-stage-d3d12'];
 
       case .web:
         return <String>['--sksl'];
