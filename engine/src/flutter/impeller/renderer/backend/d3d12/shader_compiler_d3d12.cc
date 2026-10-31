@@ -112,8 +112,11 @@ void ShaderCompilerD3D12::SaveToDisk(const std::string& key,
   const auto* code = static_cast<const uint8_t*>(bytecode->GetBufferPointer());
   file.insert(file.end(), code, code + bytecode->GetBufferSize());
   fml::NonOwnedMapping mapping(file.data(), file.size());
-  if (!fml::WriteAtomically(cache_directory_, CacheFileName(key).c_str(),
-                            mapping)) {
+  const std::string name = CacheFileName(key);
+  // Two pipelines compiling the same shader at once both reach here; the
+  // second write loses the rename and the file it wanted is already there.
+  if (!fml::WriteAtomically(cache_directory_, name.c_str(), mapping) &&
+      !fml::FileExists(cache_directory_, name.c_str())) {
     VALIDATION_LOG << "Could not write a shader to the cache directory.";
   }
 }
