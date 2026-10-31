@@ -93,6 +93,23 @@ if (test_enable_vulkan) {
   }
 }
 
+if (shell_enable_d3d12) {
+  source_set("gpu_surface_d3d12") {
+    sources = [
+      "gpu_surface_d3d12_delegate.cc",
+      "gpu_surface_d3d12_delegate.h",
+      "gpu_surface_d3d12_impeller.cc",
+      "gpu_surface_d3d12_impeller.h",
+    ]
+
+    public_deps = gpu_common_deps + [
+                    "//flutter/impeller",
+                    "//flutter/impeller/renderer/backend/d3d12",
+                    "//flutter/shell/platform/embedder:embedder_headers",
+                  ]
+  }
+}
+
 if (shell_enable_metal) {
   source_set("gpu_surface_metal") {
     cflags_objc = flutter_cflags_objc

@@ -965,6 +965,8 @@ def gather_dart_tests(
   impeller_backends = ['', 'vulkan', 'opengles']
   if is_mac():
     impeller_backends.append('metal')
+  if is_windows():
+    impeller_backends.append('d3d12')
 
   for (dart_test_file, enable_vm_service) in (*((test, True) for test in dart_vm_service_tests),
                                               *((test, False) for test in dart_tests)):

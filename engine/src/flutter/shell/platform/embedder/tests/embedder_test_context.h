@@ -53,6 +53,7 @@ enum class EmbedderTestContextType {
   kOpenGLContext,
   kMetalContext,
   kVulkanContext,
+  kD3D12Context,
 };
 
 class EmbedderTestContext {

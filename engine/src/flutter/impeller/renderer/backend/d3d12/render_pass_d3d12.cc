@@ -472,7 +472,14 @@ bool RenderPassD3D12::BindDynamicResource(
 }
 
 bool RenderPassD3D12::OnEncodeCommands(const Context& context) const {
-  // Resolve multisampled color and leave every attachment readable.
+  // Resolve multisampled color and leave every attachment readable. A
+  // texture owned elsewhere (a swapchain back buffer, an embedder backing
+  // store) is handed back in the common state, which is what its owner
+  // expects and is also the present state.
+  const auto finished_state = [](const TextureD3D12& texture) {
+    return texture.IsWrapped() ? D3D12_RESOURCE_STATE_COMMON
+                               : kShaderReadStateD3D12;
+  };
   render_target_.IterateAllColorAttachments(
       [&](size_t index, const ColorAttachment& attachment) -> bool {
         auto& color = TextureD3D12::Cast(*attachment.texture);
@@ -485,15 +492,13 @@ bool RenderPassD3D12::OnEncodeCommands(const Context& context) const {
                                         attachment.mip_level, attachment.slice),
                                     color.GetResource(), 0u,
                                     resolve.GetDXGIFormat());
-          if (!resolve.IsWrapped()) {
-            resolve.TransitionTo(list_, kShaderReadStateD3D12);
-          }
+          resolve.TransitionTo(list_, finished_state(resolve));
           if (CanDiscardAttachmentWhenDone(attachment.store_action)) {
             color.TransitionTo(list_, D3D12_RESOURCE_STATE_RENDER_TARGET);
             list_->DiscardResource(color.GetResource(), nullptr);
           }
-        } else if (!color.IsWrapped()) {
-          color.TransitionTo(list_, kShaderReadStateD3D12);
+        } else {
+          color.TransitionTo(list_, finished_state(color));
         }
         return true;
       });

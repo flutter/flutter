@@ -94,6 +94,17 @@ inline bool operator==(const FlutterMetalBackingStore& a,
   return a.texture == b.texture;
 }
 
+inline bool operator==(const FlutterD3D12Texture& a,
+                       const FlutterD3D12Texture& b) {
+  return a.texture_id == b.texture_id && a.resource == b.resource &&
+         a.format == b.format;
+}
+
+inline bool operator==(const FlutterD3D12BackingStore& a,
+                       const FlutterD3D12BackingStore& b) {
+  return a.texture == b.texture;
+}
+
 inline bool operator==(const FlutterOpenGLBackingStore& a,
                        const FlutterOpenGLBackingStore& b) {
   if (!(a.type == b.type)) {
@@ -162,6 +173,8 @@ inline bool operator==(const FlutterBackingStore& a,
       return a.vulkan == b.vulkan;
     case kFlutterBackingStoreTypeSoftware2:
       return a.software2 == b.software2;
+    case kFlutterBackingStoreTypeDirect3D12:
+      return a.d3d12 == b.d3d12;
   }
 
   return false;
@@ -285,6 +298,8 @@ inline std::string FlutterBackingStoreTypeToString(
       return "kFlutterBackingStoreTypeVulkan";
     case kFlutterBackingStoreTypeSoftware2:
       return "kFlutterBackingStoreTypeSoftware2";
+    case kFlutterBackingStoreTypeDirect3D12:
+      return "kFlutterBackingStoreTypeDirect3D12";
   }
   return "Unknown";
 }
@@ -452,6 +467,20 @@ inline std::ostream& operator<<(std::ostream& out,
 }
 
 inline std::ostream& operator<<(std::ostream& out,
+                                const FlutterD3D12Texture& item) {
+  return out << "(FlutterD3D12Texture) Texture ID: " << std::hex
+             << item.texture_id << std::dec << " Resource: " << item.resource
+             << " Format: " << item.format << " User Data: " << item.user_data
+             << " Destruction Callback: "
+             << reinterpret_cast<void*>(item.destruction_callback);
+}
+
+inline std::ostream& operator<<(std::ostream& out,
+                                const FlutterD3D12BackingStore& item) {
+  return out << "(FlutterD3D12BackingStore) Texture: " << item.texture;
+}
+
+inline std::ostream& operator<<(std::ostream& out,
                                 const FlutterSoftwareBackingStore2& item) {
   return out << "(FlutterSoftwareBackingStore2) Allocation: " << item.allocation
              << " Row Bytes: " << item.row_bytes << " Height: " << item.height
@@ -487,6 +516,10 @@ inline std::ostream& operator<<(std::ostream& out,
 
     case kFlutterBackingStoreTypeSoftware2:
       out << backing_store.software2;
+      break;
+
+    case kFlutterBackingStoreTypeDirect3D12:
+      out << backing_store.d3d12;
       break;
   }
 

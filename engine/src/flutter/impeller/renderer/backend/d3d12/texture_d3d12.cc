@@ -27,6 +27,9 @@ TextureD3D12::TextureD3D12(std::weak_ptr<Context> context,
       state_(initial_state) {}
 
 TextureD3D12::~TextureD3D12() {
+  if (destruction_callback_) {
+    destruction_callback_();
+  }
   auto context = GetContext();
   if (!context) {
     return;
@@ -62,6 +65,10 @@ DXGI_FORMAT TextureD3D12::GetDXGIFormat() const {
 
 bool TextureD3D12::IsWrapped() const {
   return is_wrapped_;
+}
+
+void TextureD3D12::SetDestructionCallback(fml::closure callback) {
+  destruction_callback_ = std::move(callback);
 }
 
 D3D12_RESOURCE_STATES TextureD3D12::GetState() const {

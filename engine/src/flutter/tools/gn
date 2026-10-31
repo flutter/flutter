@@ -669,6 +669,10 @@ def to_gn_args(args):
     if args.target_os == 'ios' or sys.platform.startswith(('cygwin', 'win')):
       gn_args['disable_vma_stl_shared_mutex'] = True
 
+  # Direct3D 12 is the native Windows backend. It is Impeller only.
+  if gn_args['target_os'] == 'win':
+    gn_args['shell_enable_d3d12'] = True
+
   # We should not need a special case for x86, but this seems to introduce text relocations
   # even with -fPIC everywhere.
   # gn_args['enable_profiling'] = args.runtime_mode != 'release' and args.android_cpu != 'x86'

@@ -22,7 +22,12 @@ class CommandQueueD3D12 final : public CommandQueue {
   // |CommandQueue|
   absl::Status Submit(
       const std::vector<std::shared_ptr<CommandBuffer>>& buffers,
-      const CompletionCallback& completion_callback) override;
+      const CompletionCallback& completion_callback = {}) override;
+
+  // |CommandQueue|
+  SubmitResult SubmitWithReceipt(
+      const std::shared_ptr<CommandBuffer>& buffer,
+      const CompletionCallback& completion_callback = {}) override;
 
  private:
   std::weak_ptr<ContextD3D12> context_;

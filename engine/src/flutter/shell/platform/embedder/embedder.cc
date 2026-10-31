@@ -106,6 +106,17 @@ extern const intptr_t kPlatformStrongDillSize;
 #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
 #endif  // SHELL_ENABLE_VULKAN
 
+#ifdef SHELL_ENABLE_D3D12
+#ifdef IMPELLER_SUPPORTS_RENDERING
+#include "flutter/shell/platform/embedder/embedder_render_target_impeller.h"  // nogncheck
+#include "flutter/shell/platform/embedder/embedder_surface_d3d12_impeller.h"  // nogncheck
+#include "impeller/core/texture.h"                          // nogncheck
+#include "impeller/renderer/backend/d3d12/formats_d3d12.h"  // nogncheck
+#include "impeller/renderer/backend/d3d12/texture_d3d12.h"  // nogncheck
+#include "impeller/renderer/render_target.h"                // nogncheck
+#endif  // IMPELLER_SUPPORTS_RENDERING
+#endif  // SHELL_ENABLE_D3D12
+
 const int32_t kFlutterSemanticsNodeIdBatchEnd = -1;
 const int32_t kFlutterSemanticsCustomActionIdBatchEnd = -1;
 
@@ -228,6 +239,23 @@ static bool IsVulkanRendererConfigValid(const FlutterRendererConfig* config) {
   return true;
 }
 
+static bool IsD3D12RendererConfigValid(const FlutterRendererConfig* config) {
+  if (config->type != kDirect3D12) {
+    return false;
+  }
+
+  const FlutterD3D12RendererConfig* d3d12_config = &config->d3d12;
+
+  if (!SAFE_EXISTS(d3d12_config, device) ||
+      !SAFE_EXISTS(d3d12_config, command_queue) ||
+      !SAFE_EXISTS(d3d12_config, get_next_texture_callback) ||
+      !SAFE_EXISTS(d3d12_config, present_texture_callback)) {
+    return false;
+  }
+
+  return true;
+}
+
 static bool IsRendererValid(const FlutterRendererConfig* config) {
   if (config == nullptr) {
     return false;
@@ -242,6 +270,8 @@ static bool IsRendererValid(const FlutterRendererConfig* config) {
       return IsMetalRendererConfigValid(config);
     case kVulkan:
       return IsVulkanRendererConfigValid(config);
+    case kDirect3D12:
+      return IsD3D12RendererConfigValid(config);
     default:
       return false;
   }
@@ -780,6 +810,70 @@ InferVulkanPlatformViewCreationCallback(
 }
 
 static flutter::Shell::CreateCallback<flutter::PlatformView>
+InferD3D12PlatformViewCreationCallback(
+    const FlutterRendererConfig* config,
+    void* user_data,
+    const flutter::PlatformViewEmbedder::PlatformDispatchTable&
+        platform_dispatch_table,
+    std::unique_ptr<flutter::EmbedderExternalViewEmbedder>
+        external_view_embedder,
+    bool enable_impeller,
+    impeller::Flags impeller_flags) {
+  if (config->type != kDirect3D12) {
+    return nullptr;
+  }
+
+#if defined(SHELL_ENABLE_D3D12) && defined(IMPELLER_SUPPORTS_RENDERING)
+  if (!enable_impeller) {
+    FML_LOG(ERROR) << "The Direct3D 12 renderer needs Impeller. Pass "
+                      "--enable-impeller.";
+    return nullptr;
+  }
+
+  flutter::EmbedderSurfaceD3D12Impeller::D3D12DispatchTable dispatch_table = {
+      .get_next_texture =
+          [ptr = config->d3d12.get_next_texture_callback, user_data](
+              const flutter::DlISize& frame_size) -> FlutterD3D12Texture {
+        FlutterFrameInfo frame_info = {
+            .struct_size = sizeof(FlutterFrameInfo),
+            .size = {static_cast<uint32_t>(frame_size.width),
+                     static_cast<uint32_t>(frame_size.height)},
+        };
+        return ptr(user_data, &frame_info);
+      },
+      .present_texture = [ptr = config->d3d12.present_texture_callback,
+                          user_data](const FlutterD3D12Texture& texture)
+          -> bool { return ptr(user_data, &texture); },
+  };
+
+  std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
+      std::move(external_view_embedder);
+
+  std::unique_ptr<flutter::EmbedderSurfaceD3D12Impeller> embedder_surface =
+      std::make_unique<flutter::EmbedderSurfaceD3D12Impeller>(
+          config->d3d12.device, config->d3d12.command_queue, dispatch_table,
+          view_embedder, impeller_flags);
+
+  return fml::MakeCopyable(
+      [embedder_surface = std::move(embedder_surface), platform_dispatch_table,
+       external_view_embedder =
+           std::move(view_embedder)](flutter::Shell& shell) mutable {
+        return std::make_unique<flutter::PlatformViewEmbedder>(
+            shell,                             // delegate
+            shell.GetTaskRunners(),            // task runners
+            std::move(embedder_surface),       // embedder surface
+            platform_dispatch_table,           // platform dispatch table
+            std::move(external_view_embedder)  // external view embedder
+        );
+      });
+#else
+  FML_LOG(ERROR)
+      << "This Flutter Engine does not support Direct3D 12 rendering.";
+  return nullptr;
+#endif  // defined(SHELL_ENABLE_D3D12) && defined(IMPELLER_SUPPORTS_RENDERING)
+}
+
+static flutter::Shell::CreateCallback<flutter::PlatformView>
 InferSoftwarePlatformViewCreationCallback(
     const FlutterRendererConfig* config,
     void* user_data,
@@ -845,6 +939,10 @@ InferPlatformViewCreationCallback(
           std::move(external_view_embedder), enable_impeller, impeller_flags);
     case kVulkan:
       return InferVulkanPlatformViewCreationCallback(
+          config, user_data, platform_dispatch_table,
+          std::move(external_view_embedder), enable_impeller, impeller_flags);
+    case kDirect3D12:
+      return InferD3D12PlatformViewCreationCallback(
           config, user_data, platform_dispatch_table,
           std::move(external_view_embedder), enable_impeller, impeller_flags);
     default:
@@ -1311,6 +1409,88 @@ MakeRenderTargetFromBackingStoreImpeller(
 #endif
 }
 
+static std::unique_ptr<flutter::EmbedderRenderTarget>
+MakeRenderTargetFromBackingStoreImpeller(
+    FlutterBackingStore backing_store,
+    const fml::closure& on_release,
+    const std::shared_ptr<impeller::AiksContext>& aiks_context,
+    const FlutterBackingStoreConfig& config,
+    const FlutterD3D12BackingStore* d3d12) {
+#if defined(SHELL_ENABLE_D3D12) && defined(IMPELLER_SUPPORTS_RENDERING)
+  if (!d3d12->texture.resource) {
+    FML_LOG(ERROR) << "Embedder supplied null Direct3D 12 resource.";
+    return nullptr;
+  }
+
+  const impeller::PixelFormat format =
+      impeller::FromDXGIFormat(static_cast<DXGI_FORMAT>(d3d12->texture.format));
+  if (format == impeller::PixelFormat::kUnknown) {
+    FML_LOG(ERROR) << "Embedder supplied a Direct3D 12 resource in an "
+                      "unsupported format.";
+    return nullptr;
+  }
+
+  const auto size = impeller::ISize(config.size.width, config.size.height);
+
+  impeller::TextureDescriptor resolve_tex_desc;
+  resolve_tex_desc.size = size;
+  resolve_tex_desc.format = format;
+  resolve_tex_desc.sample_count = impeller::SampleCount::kCount1;
+  resolve_tex_desc.storage_mode = impeller::StorageMode::kDevicePrivate;
+  resolve_tex_desc.usage = impeller::TextureUsage::kRenderTarget |
+                           impeller::TextureUsage::kShaderRead;
+
+  auto resolve_tex = std::make_shared<impeller::TextureD3D12>(
+      aiks_context->GetContext(), resolve_tex_desc,
+      impeller::ComPtr<ID3D12Resource>(
+          static_cast<ID3D12Resource*>(d3d12->texture.resource)),
+      D3D12_RESOURCE_STATE_COMMON, /*is_wrapped=*/true);
+  if (d3d12->texture.destruction_callback) {
+    resolve_tex->SetDestructionCallback(
+        [callback = d3d12->texture.destruction_callback,
+         user_data = d3d12->texture.user_data]() { callback(user_data); });
+  }
+
+  aiks_context->GetContext()->UpdateOffscreenLayerPixelFormat(format);
+
+  resolve_tex->SetLabel("ImpellerBackingStoreResolve");
+
+  impeller::TextureDescriptor msaa_tex_desc;
+  msaa_tex_desc.storage_mode = impeller::StorageMode::kDeviceTransient;
+  msaa_tex_desc.type = impeller::TextureType::kTexture2DMultisample;
+  msaa_tex_desc.sample_count = impeller::SampleCount::kCount4;
+  msaa_tex_desc.format = format;
+  msaa_tex_desc.size = size;
+  msaa_tex_desc.usage = impeller::TextureUsage::kRenderTarget;
+
+  auto msaa_tex =
+      aiks_context->GetContext()->GetResourceAllocator()->CreateTexture(
+          msaa_tex_desc);
+  if (!msaa_tex) {
+    FML_LOG(ERROR) << "Could not allocate MSAA color texture.";
+    return nullptr;
+  }
+  msaa_tex->SetLabel("ImpellerBackingStoreColorMSAA");
+
+  impeller::ColorAttachment color0;
+  color0.texture = msaa_tex;
+  color0.clear_color = impeller::Color::DarkSlateGray();
+  color0.load_action = impeller::LoadAction::kClear;
+  color0.store_action = impeller::StoreAction::kMultisampleResolve;
+  color0.resolve_texture = resolve_tex;
+
+  impeller::RenderTarget render_target_desc;
+  render_target_desc.SetColorAttachment(color0, 0u);
+
+  return std::make_unique<flutter::EmbedderRenderTargetImpeller>(
+      backing_store, aiks_context,
+      std::make_unique<impeller::RenderTarget>(std::move(render_target_desc)),
+      on_release, fml::closure());
+#else
+  return nullptr;
+#endif
+}
+
 static sk_sp<SkSurface> MakeSkSurfaceFromBackingStore(
     GrDirectContext* context,
     const FlutterBackingStoreConfig& config,
@@ -1532,6 +1712,16 @@ CreateEmbedderRenderTarget(
             backing_store, std::move(skia_surface), collect_callback.Release());
         break;
       }
+    }
+    case kFlutterBackingStoreTypeDirect3D12: {
+      if (!enable_impeller) {
+        FML_LOG(ERROR) << "Direct3D 12 backing stores need Impeller.";
+        break;
+      }
+      render_target = MakeRenderTargetFromBackingStoreImpeller(
+          backing_store, collect_callback.Release(), aiks_context, config,
+          &backing_store.d3d12);
+      break;
     }
   };
 
@@ -2448,6 +2638,29 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
       };
       external_texture_resolver = std::make_unique<ExternalTextureResolver>(
           external_texture_vulkan_callback);
+    }
+  }
+#endif
+#ifdef SHELL_ENABLE_D3D12
+  if (config->type == kDirect3D12) {
+    const FlutterD3D12RendererConfig* d3d12_config = &config->d3d12;
+    if (auto callback = SAFE_ACCESS(d3d12_config,
+                                    external_texture_frame_callback, nullptr)) {
+      auto external_texture_d3d12_callback =
+          [frame_callback = callback, user_data](
+              int64_t texture_identifier, size_t width,
+              size_t height) -> std::unique_ptr<FlutterD3D12ExternalTexture> {
+        std::unique_ptr<FlutterD3D12ExternalTexture> texture =
+            std::make_unique<FlutterD3D12ExternalTexture>();
+        texture->struct_size = sizeof(FlutterD3D12ExternalTexture);
+        if (!frame_callback(user_data, texture_identifier, width, height,
+                            texture.get())) {
+          return nullptr;
+        }
+        return texture;
+      };
+      external_texture_resolver = std::make_unique<ExternalTextureResolver>(
+          external_texture_d3d12_callback);
     }
   }
 #endif

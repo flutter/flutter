@@ -34,6 +34,10 @@ std::unique_ptr<ShellTestPlatformView> ShellTestPlatformView::Create(
       return CreateVulkan(
           delegate, task_runners, vsync_clock, create_vsync_waiter,
           shell_test_external_view_embedder, is_gpu_disabled_sync_switch);
+    case BackendType::kD3D12Backend:
+      return CreateD3D12(delegate, task_runners, vsync_clock,
+                         create_vsync_waiter, shell_test_external_view_embedder,
+                         is_gpu_disabled_sync_switch);
   }
 }
 
@@ -76,6 +80,20 @@ std::unique_ptr<ShellTestPlatformView> ShellTestPlatformView::CreateVulkan(
   return nullptr;
 }
 #endif  // SHELL_ENABLE_VULKAN
+
+#ifndef SHELL_ENABLE_D3D12
+std::unique_ptr<ShellTestPlatformView> ShellTestPlatformView::CreateD3D12(
+    PlatformView::Delegate& delegate,
+    const TaskRunners& task_runners,
+    const std::shared_ptr<ShellTestVsyncClock>& vsync_clock,
+    const CreateVsyncWaiter& create_vsync_waiter,
+    const std::shared_ptr<ShellTestExternalViewEmbedder>&
+        shell_test_external_view_embedder,
+    const std::shared_ptr<const fml::SyncSwitch>& is_gpu_disabled_sync_switch) {
+  FML_LOG(FATAL) << "Direct3D 12 backend not enabled in this build";
+  return nullptr;
+}
+#endif  // SHELL_ENABLE_D3D12
 
 ShellTestPlatformViewBuilder::ShellTestPlatformViewBuilder(Config config)
     : config_(std::move(config)) {}

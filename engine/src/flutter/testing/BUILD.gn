@@ -175,6 +175,30 @@ if (enable_unittests && shell_enable_vulkan) {
   }
 }
 
+if (enable_unittests && shell_enable_d3d12) {
+  source_set("d3d12") {
+    testonly = true
+
+    sources = [
+      "test_d3d12_context.cc",
+      "test_d3d12_context.h",
+      "test_d3d12_surface.cc",
+      "test_d3d12_surface.h",
+    ]
+
+    deps = [
+      ":skia",
+      "//flutter/display_list",
+      "//flutter/fml",
+    ]
+
+    libs = [
+      "d3d12.lib",
+      "dxgi.lib",
+    ]
+  }
+}
+
 if (enable_unittests) {
   test_fixtures("testing_fixtures") {
     fixtures = []

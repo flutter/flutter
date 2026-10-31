@@ -31,6 +31,7 @@
 #include "third_party/skia/include/core/SkSurface.h"
 
 #include "flutter/shell/testing/tester_context.h"
+#include "flutter/shell/testing/tester_context_d3d12_factory.h"
 #include "flutter/shell/testing/tester_context_gles_factory.h"
 #include "flutter/shell/testing/tester_context_mtl_factory.h"
 #include "flutter/shell/testing/tester_context_vk_factory.h"
@@ -60,6 +61,14 @@ std::unique_ptr<TesterContext> CreateTesterContext(const Settings& settings) {
   if (settings.enable_impeller &&
       settings.requested_rendering_backend == "opengles") {
     tester_context = TesterContextGLESFactory::Create();
+  }
+#endif
+#if TESTER_ENABLE_D3D12
+  if (settings.enable_impeller &&
+      settings.requested_rendering_backend == "d3d12") {
+    // The one validation switch covers every backend that has validation.
+    tester_context =
+        TesterContextD3D12Factory::Create(settings.enable_vulkan_validation);
   }
 #endif
 #if TESTER_ENABLE_VULKAN

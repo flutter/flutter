@@ -20,6 +20,9 @@
 #ifdef SHELL_ENABLE_VULKAN
 #include "flutter/shell/platform/embedder/embedder_external_texture_vulkan.h"
 #endif
+#ifdef SHELL_ENABLE_D3D12
+#include "flutter/shell/platform/embedder/embedder_external_texture_d3d12.h"
+#endif
 
 namespace flutter {
 class EmbedderExternalTextureResolver {
@@ -42,6 +45,10 @@ class EmbedderExternalTextureResolver {
   explicit EmbedderExternalTextureResolver(
       EmbedderExternalTextureVulkan::ExternalTextureCallback vulkan_callback);
 #endif
+#ifdef SHELL_ENABLE_D3D12
+  explicit EmbedderExternalTextureResolver(
+      EmbedderExternalTextureD3D12::ExternalTextureCallback d3d12_callback);
+#endif
 
   std::unique_ptr<Texture> ResolveExternalTexture(int64_t texture_id);
 
@@ -58,6 +65,9 @@ class EmbedderExternalTextureResolver {
 
 #ifdef SHELL_ENABLE_VULKAN
   EmbedderExternalTextureVulkan::ExternalTextureCallback vulkan_callback_;
+#endif
+#ifdef SHELL_ENABLE_D3D12
+  EmbedderExternalTextureD3D12::ExternalTextureCallback d3d12_callback_;
 #endif
   FML_DISALLOW_COPY_AND_ASSIGN(EmbedderExternalTextureResolver);
 };

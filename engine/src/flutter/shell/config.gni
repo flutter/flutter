@@ -9,6 +9,9 @@ declare_args() {
   shell_enable_metal = false
   shell_enable_vulkan = false
 
+  # Direct3D 12 is Impeller only. The logic for enabling it is in tools/gn.
+  shell_enable_d3d12 = false
+
   shell_enable_software = true
 }
 
@@ -18,5 +21,6 @@ declare_args() {
 
   # The Vulkan unittests are combined with the GL unittests.
   test_enable_vulkan = is_fuchsia || shell_enable_gl
+  test_enable_d3d12 = shell_enable_d3d12
   test_enable_software = shell_enable_software
 }

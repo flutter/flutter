@@ -3758,6 +3758,32 @@ TEST_F(ShellTest, CanCreateShellsWithMetalBackend) {
 #endif  // !SHELL_ENABLE_METAL
 }
 
+TEST_F(ShellTest, CanCreateShellsWithD3D12Backend) {
+#if !SHELL_ENABLE_D3D12
+  GTEST_SKIP();
+#else
+  auto settings = CreateSettingsForFixture();
+  // The backend is Impeller only.
+  settings.enable_impeller = true;
+  std::unique_ptr<Shell> shell = CreateShell({
+      .settings = settings,
+      .platform_view_create_callback = ShellTestPlatformViewBuilder({
+          .rendering_backend =
+              ShellTestPlatformView::BackendType::kD3D12Backend,
+      }),
+  });
+  ASSERT_NE(shell, nullptr);
+  ASSERT_TRUE(shell->IsSetup());
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  PlatformViewNotifyCreated(shell.get());
+  configuration.SetEntrypoint("emptyMain");
+  RunEngine(shell.get(), std::move(configuration));
+  PumpOneFrame(shell.get());
+  PlatformViewNotifyDestroyed(shell.get());
+  DestroyShell(std::move(shell));
+#endif  // !SHELL_ENABLE_D3D12
+}
+
 TEST_F(ShellTest, UserTagSetOnStartup) {
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
   // Make sure the shell launch does not kick off the creation of the VM

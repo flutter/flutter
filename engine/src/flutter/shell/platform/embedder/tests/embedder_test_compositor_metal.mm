@@ -35,6 +35,7 @@ void EmbedderTestCompositorMetal::SetRenderTargetType(
     case EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer:
     case EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer2:
     case EmbedderTestBackingStoreProducer::RenderTargetType::kVulkanImage:
+    case EmbedderTestBackingStoreProducer::RenderTargetType::kD3D12Texture:
       FML_LOG(FATAL) << "Unsupported render target type: " << static_cast<int>(type);
       return;
   }

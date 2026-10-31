@@ -32,6 +32,10 @@ template("shell_gpu_configuration") {
     if (invoker.enable_metal) {
       public_deps += [ "//flutter/shell/gpu:gpu_surface_metal" ]
     }
+
+    if (defined(invoker.enable_d3d12) && invoker.enable_d3d12) {
+      public_deps += [ "//flutter/shell/gpu:gpu_surface_d3d12" ]
+    }
   }
 
   config("${target_name}_config") {
@@ -48,6 +52,9 @@ template("shell_gpu_configuration") {
     }
     if (invoker.enable_metal) {
       defines += [ "SHELL_ENABLE_METAL" ]
+    }
+    if (defined(invoker.enable_d3d12) && invoker.enable_d3d12) {
+      defines += [ "SHELL_ENABLE_D3D12" ]
     }
   }
 }

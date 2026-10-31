@@ -202,6 +202,7 @@ if (enable_unittests) {
     enable_vulkan = test_enable_vulkan
     enable_gl = test_enable_gl
     enable_metal = test_enable_metal
+    enable_d3d12 = test_enable_d3d12
   }
 
   test_fixtures("shell_unittests_fixtures") {
@@ -310,6 +311,15 @@ if (enable_unittests) {
       ]
 
       public_deps += [ "//flutter/shell/platform/darwin/graphics" ]
+    }
+
+    if (test_enable_d3d12) {
+      sources += [
+        "shell_test_platform_view_d3d12.cc",
+        "shell_test_platform_view_d3d12.h",
+      ]
+
+      public_deps += [ "//flutter/shell/gpu:gpu_surface_d3d12" ]
     }
   }
 

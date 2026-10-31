@@ -32,6 +32,7 @@ void EmbedderTestCompositorVulkan::SetRenderTargetType(
                                                                    type);
       return;
     case EmbedderTestBackingStoreProducer::RenderTargetType::kMetalTexture:
+    case EmbedderTestBackingStoreProducer::RenderTargetType::kD3D12Texture:
     case EmbedderTestBackingStoreProducer::RenderTargetType::kOpenGLFramebuffer:
     case EmbedderTestBackingStoreProducer::RenderTargetType::kOpenGLSurface:
     case EmbedderTestBackingStoreProducer::RenderTargetType::kOpenGLTexture:

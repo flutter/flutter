@@ -19,6 +19,7 @@ class ShellTestPlatformView : public PlatformView {
     kGLBackend,
     kVulkanBackend,
     kMetalBackend,
+    kD3D12Backend,
   };
 
   static BackendType DefaultBackendType() {
@@ -28,6 +29,8 @@ class ShellTestPlatformView : public PlatformView {
     return BackendType::kMetalBackend;
 #elif defined(SHELL_ENABLE_VULKAN)
     return BackendType::kVulkanBackend;
+#elif defined(SHELL_ENABLE_D3D12)
+    return BackendType::kD3D12Backend;
 #else
     FML_LOG(FATAL) << "No backend is enabled in this build.";
     std::terminate();
@@ -71,6 +74,15 @@ class ShellTestPlatformView : public PlatformView {
       const std::shared_ptr<const fml::SyncSwitch>&
           is_gpu_disabled_sync_switch);
   static std::unique_ptr<ShellTestPlatformView> CreateVulkan(
+      PlatformView::Delegate& delegate,
+      const TaskRunners& task_runners,
+      const std::shared_ptr<ShellTestVsyncClock>& vsync_clock,
+      const CreateVsyncWaiter& create_vsync_waiter,
+      const std::shared_ptr<ShellTestExternalViewEmbedder>&
+          shell_test_external_view_embedder,
+      const std::shared_ptr<const fml::SyncSwitch>&
+          is_gpu_disabled_sync_switch);
+  static std::unique_ptr<ShellTestPlatformView> CreateD3D12(
       PlatformView::Delegate& delegate,
       const TaskRunners& task_runners,
       const std::shared_ptr<ShellTestVsyncClock>& vsync_clock,

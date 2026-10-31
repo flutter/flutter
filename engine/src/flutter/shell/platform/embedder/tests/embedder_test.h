@@ -20,6 +20,7 @@ class EmbedderTestContextGL;
 class EmbedderTestContextMetal;
 class EmbedderTestContextSoftware;
 class EmbedderTestContextVulkan;
+class EmbedderTestContextD3D12;
 
 class EmbedderTest : public ThreadTest {
  public:
@@ -53,6 +54,11 @@ class EmbedderTest : public ThreadTest {
     return reinterpret_cast<EmbedderTestContextVulkan&>(GetVulkanContext());
   }
 
+  template <>
+  EmbedderTestContextD3D12& GetEmbedderContext<EmbedderTestContextD3D12>() {
+    return reinterpret_cast<EmbedderTestContextD3D12&>(GetD3D12Context());
+  }
+
  protected:
   // We return the base class here and reinterpret_cast in the template
   // specializations because we're using forward declarations rather than
@@ -64,11 +70,13 @@ class EmbedderTest : public ThreadTest {
   EmbedderTestContext& GetMetalContext();
   EmbedderTestContext& GetSoftwareContext();
   EmbedderTestContext& GetVulkanContext();
+  EmbedderTestContext& GetD3D12Context();
 
   std::unique_ptr<EmbedderTestContext> gl_context_;
   std::unique_ptr<EmbedderTestContext> metal_context_;
   std::unique_ptr<EmbedderTestContext> software_context_;
   std::unique_ptr<EmbedderTestContext> vulkan_context_;
+  std::unique_ptr<EmbedderTestContext> d3d12_context_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(EmbedderTest);
 };

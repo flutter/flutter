@@ -8,6 +8,7 @@
 #include <memory>
 #include <vector>
 
+#include "flutter/fml/closure.h"
 #include "impeller/base/backend_cast.h"
 #include "impeller/base/thread.h"
 #include "impeller/core/texture.h"
@@ -44,6 +45,10 @@ class TextureD3D12 final : public Texture,
   DXGI_FORMAT GetDXGIFormat() const;
 
   bool IsWrapped() const;
+
+  /// Runs when this texture is destroyed, after the GPU is done with it. For
+  /// a wrapped resource that is when its owner may release it.
+  void SetDestructionCallback(fml::closure callback);
 
   /// Every subresource is kept in the same state outside of mipmap
   /// generation, which restores a uniform state before it finishes.
@@ -107,6 +112,7 @@ class TextureD3D12 final : public Texture,
   ComPtr<ID3D12Resource> resource_;
   DXGI_FORMAT format_ = DXGI_FORMAT_UNKNOWN;
   bool is_wrapped_ = false;
+  fml::closure destruction_callback_;
   mutable D3D12_RESOURCE_STATES state_;
   mutable Mutex views_mutex_;
   mutable std::vector<ViewKey> rtvs_ IPLR_GUARDED_BY(views_mutex_);

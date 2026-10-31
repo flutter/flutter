@@ -75,4 +75,14 @@ absl::Status CommandQueueD3D12::Submit(
   return absl::OkStatus();
 }
 
+// Submissions execute in queue order and never wait on scheduling, so no
+// receipt is needed.
+CommandQueue::SubmitResult CommandQueueD3D12::SubmitWithReceipt(
+    const std::shared_ptr<CommandBuffer>& buffer,
+    const CompletionCallback& completion_callback) {
+  return {
+      .status = Submit({buffer}, completion_callback),
+  };
+}
+
 }  // namespace impeller

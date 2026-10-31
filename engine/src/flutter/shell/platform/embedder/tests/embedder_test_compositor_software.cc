@@ -33,6 +33,7 @@ void EmbedderTestCompositorSoftware::SetRenderTargetType(
     case EmbedderTestBackingStoreProducer::RenderTargetType::kOpenGLSurface:
     case EmbedderTestBackingStoreProducer::RenderTargetType::kOpenGLTexture:
     case EmbedderTestBackingStoreProducer::RenderTargetType::kVulkanImage:
+    case EmbedderTestBackingStoreProducer::RenderTargetType::kD3D12Texture:
       FML_LOG(FATAL) << "Unsupported render target type: "
                      << static_cast<int>(type);
       return;

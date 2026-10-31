@@ -80,6 +80,39 @@ constexpr DXGI_FORMAT ToDXGIFormat(PixelFormat format) {
   return DXGI_FORMAT_UNKNOWN;
 }
 
+/// The pixel format of a resource created outside the backend. Formats the
+/// backend never renders to or samples map to `kUnknown`.
+constexpr PixelFormat FromDXGIFormat(DXGI_FORMAT format) {
+  switch (format) {
+    case DXGI_FORMAT_A8_UNORM:
+      return PixelFormat::kA8UNormInt;
+    case DXGI_FORMAT_R8_UNORM:
+      return PixelFormat::kR8UNormInt;
+    case DXGI_FORMAT_R8G8_UNORM:
+      return PixelFormat::kR8G8UNormInt;
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+      return PixelFormat::kR8G8B8A8UNormInt;
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+      return PixelFormat::kR8G8B8A8UNormIntSRGB;
+    case DXGI_FORMAT_B8G8R8A8_UNORM:
+      return PixelFormat::kB8G8R8A8UNormInt;
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+      return PixelFormat::kB8G8R8A8UNormIntSRGB;
+    case DXGI_FORMAT_R32G32B32A32_FLOAT:
+      return PixelFormat::kR32G32B32A32Float;
+    case DXGI_FORMAT_R16G16B16A16_FLOAT:
+      return PixelFormat::kR16G16B16A16Float;
+    case DXGI_FORMAT_R32_FLOAT:
+      return PixelFormat::kR32Float;
+    case DXGI_FORMAT_D24_UNORM_S8_UINT:
+      return PixelFormat::kD24UnormS8Uint;
+    case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+      return PixelFormat::kD32FloatS8UInt;
+    default:
+      return PixelFormat::kUnknown;
+  }
+}
+
 constexpr bool IsDepthStencilFormat(PixelFormat format) {
   switch (format) {
     case PixelFormat::kS8UInt:

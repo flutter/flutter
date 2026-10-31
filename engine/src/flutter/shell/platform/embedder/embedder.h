@@ -86,6 +86,8 @@ typedef enum {
   /// macOS version >= 10.14
   kMetal,
   kVulkan,
+  /// Direct3D 12 is only supported on Windows.
+  kDirect3D12,
 } FlutterRendererType;
 
 /// Additional accessibility features that may be enabled by the platform.
@@ -1072,6 +1074,118 @@ typedef struct {
   FlutterVulkanTextureFrameCallback external_texture_frame_callback;
 } FlutterVulkanRendererConfig;
 
+/// Alias for ID3D12Device*.
+typedef void* FlutterD3D12DeviceHandle;
+
+/// Alias for ID3D12CommandQueue*.
+typedef void* FlutterD3D12CommandQueueHandle;
+
+/// Alias for ID3D12Resource*.
+typedef void* FlutterD3D12ResourceHandle;
+
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterD3D12Texture).
+  size_t struct_size;
+  /// Embedder provided unique identifier to the texture. The texture is owned
+  /// by the embedder, and this identifier is given back to the embedder in the
+  /// present callback.
+  int64_t texture_id;
+  /// Handle to the ID3D12Resource that is owned by the embedder. The engine
+  /// renders the frame into this 2D texture. It must have been created with
+  /// D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET and be in
+  /// D3D12_RESOURCE_STATE_COMMON when handed to the engine. The engine
+  /// transitions it back to D3D12_RESOURCE_STATE_COMMON before the present
+  /// callback.
+  ///
+  /// A NULL resource is considered invalid.
+  FlutterD3D12ResourceHandle resource;
+  /// The DXGI_FORMAT of the resource (for example
+  /// DXGI_FORMAT_B8G8R8A8_UNORM).
+  uint32_t format;
+  /// A baton that is not interpreted by the engine in any way. It will be given
+  /// back to the embedder in the destruction callback below. Embedder resources
+  /// may be associated with this baton.
+  void* user_data;
+  /// The callback invoked by the engine when it no longer needs this texture.
+  VoidCallback destruction_callback;
+} FlutterD3D12Texture;
+
+/// Callback for when a texture is requested.
+typedef FlutterD3D12Texture (*FlutterD3D12TextureCallback)(
+    void* /* user data */,
+    const FlutterFrameInfo* /* frame info */);
+
+/// Callback for when a texture is presented. The texture is the same one
+/// handed to the engine by the `FlutterD3D12TextureCallback` callback. The
+/// rendering commands have been submitted to the command queue the embedder
+/// supplied in `FlutterD3D12RendererConfig` before this callback, so work the
+/// embedder submits to that queue afterwards is ordered after them. Use on
+/// another queue needs a fence the embedder signals itself.
+typedef bool (*FlutterD3D12PresentCallback)(
+    void* /* user data */,
+    const FlutterD3D12Texture* /* texture */);
+
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterD3D12ExternalTexture).
+  size_t struct_size;
+  /// Handle to the ID3D12Resource that is owned by the embedder. The engine
+  /// samples from this 2D texture during composition. It must be in
+  /// D3D12_RESOURCE_STATE_COMMON when provided to the engine, and the GPU work
+  /// that produced its contents must have been submitted to the command queue
+  /// the embedder supplied in `FlutterD3D12RendererConfig`, or completed.
+  FlutterD3D12ResourceHandle resource;
+  /// The DXGI_FORMAT of the resource (for example
+  /// DXGI_FORMAT_R8G8B8A8_UNORM).
+  uint32_t format;
+  /// User data to be returned on the invocation of the destruction callback.
+  void* user_data;
+  /// Callback invoked (on an engine managed thread) that asks the embedder to
+  /// collect the texture. This is optional and can be null.
+  VoidCallback destruction_callback;
+  /// Optional parameters for texture height/width, default is 0, non-zero means
+  /// the texture has the specified width/height.
+  /// Physical width of the texture.
+  size_t width;
+  /// Physical height of the texture.
+  size_t height;
+} FlutterD3D12ExternalTexture;
+
+/// Callback to provide an external texture for a given texture_id.
+/// See: external_texture_frame_callback.
+typedef bool (*FlutterD3D12TextureFrameCallback)(
+    void* /* user data */,
+    int64_t /* texture identifier */,
+    size_t /* width */,
+    size_t /* height */,
+    FlutterD3D12ExternalTexture* /* texture out */);
+
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterD3D12RendererConfig).
+  size_t struct_size;
+  /// Alias for ID3D12Device*. Must not be destroyed before
+  /// `FlutterEngineShutdown` is called.
+  FlutterD3D12DeviceHandle device;
+  /// Alias for ID3D12CommandQueue*. A direct queue on `device` that the
+  /// engine submits its rendering to. Must not be destroyed before
+  /// `FlutterEngineShutdown` is called.
+  FlutterD3D12CommandQueueHandle command_queue;
+  /// The callback that gets invoked when the engine requests the embedder for a
+  /// texture to render to.
+  ///
+  /// Not used if a FlutterCompositor is supplied in FlutterProjectArgs.
+  FlutterD3D12TextureCallback get_next_texture_callback;
+  /// The callback presented to the embedder to present a fully populated
+  /// texture to the user.
+  ///
+  /// Not used if a FlutterCompositor is supplied in FlutterProjectArgs.
+  FlutterD3D12PresentCallback present_texture_callback;
+  /// When the embedder specifies that a texture has a frame available, the
+  /// engine will call this method (on an internal engine managed thread) so
+  /// that external texture details can be supplied to the engine for subsequent
+  /// composition.
+  FlutterD3D12TextureFrameCallback external_texture_frame_callback;
+} FlutterD3D12RendererConfig;
+
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterSoftwareRendererConfig).
   size_t struct_size;
@@ -1089,6 +1203,7 @@ typedef struct {
     FlutterSoftwareRendererConfig software;
     FlutterMetalRendererConfig metal;
     FlutterVulkanRendererConfig vulkan;
+    FlutterD3D12RendererConfig d3d12;
   };
 } FlutterRendererConfig;
 
@@ -2103,6 +2218,17 @@ typedef struct {
   VoidCallback destruction_callback;
 } FlutterVulkanBackingStore;
 
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterD3D12BackingStore).
+  size_t struct_size;
+  union {
+    /// A Direct3D 12 texture for Flutter to render into. Ownership is not
+    /// transferred to Flutter; the engine holds a reference while it uses the
+    /// resource and releases it before the destruction callback.
+    FlutterD3D12Texture texture;
+  };
+} FlutterD3D12BackingStore;
+
 typedef enum {
   /// Indicates that the Flutter application requested that an opacity be
   /// applied to the platform view.
@@ -2167,6 +2293,9 @@ typedef enum {
   /// Specifies a allocation that the engine should render into using
   /// software rendering.
   kFlutterBackingStoreTypeSoftware2,
+  /// Specifies a Direct3D 12 backing store. This is backed by an
+  /// ID3D12Resource texture.
+  kFlutterBackingStoreTypeDirect3D12,
 } FlutterBackingStoreType;
 
 typedef struct {
@@ -2192,6 +2321,8 @@ typedef struct {
     FlutterMetalBackingStore metal;
     // The description of the Vulkan backing store.
     FlutterVulkanBackingStore vulkan;
+    // The description of the Direct3D 12 backing store.
+    FlutterD3D12BackingStore d3d12;
   };
 } FlutterBackingStore;
 

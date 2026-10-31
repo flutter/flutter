@@ -52,6 +52,15 @@ EmbedderTestContext& EmbedderTest::GetVulkanContext() {
 }
 #endif
 
+#ifndef SHELL_ENABLE_D3D12
+// Fallback implementation.
+// See: flutter/shell/platform/embedder/tests/embedder_test_d3d12.cc.
+EmbedderTestContext& EmbedderTest::GetD3D12Context() {
+  FML_LOG(FATAL) << "Direct3D 12 is not supported in this build";
+  std::terminate();
+}
+#endif
+
 EmbedderTestContext& EmbedderTestMultiBackend::GetEmbedderContext(
     EmbedderTestContextType type) {
   switch (type) {
@@ -63,6 +72,8 @@ EmbedderTestContext& EmbedderTestMultiBackend::GetEmbedderContext(
       return GetSoftwareContext();
     case EmbedderTestContextType::kVulkanContext:
       return GetVulkanContext();
+    case EmbedderTestContextType::kD3D12Context:
+      return GetD3D12Context();
   }
 }
 

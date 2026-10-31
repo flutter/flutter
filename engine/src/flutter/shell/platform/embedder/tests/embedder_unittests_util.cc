@@ -114,6 +114,8 @@ EmbedderTestBackingStoreProducer::RenderTargetType GetRenderTargetFromBackend(
   switch (backend) {
     case EmbedderTestContextType::kVulkanContext:
       return EmbedderTestBackingStoreProducer::RenderTargetType::kVulkanImage;
+    case EmbedderTestContextType::kD3D12Context:
+      return EmbedderTestBackingStoreProducer::RenderTargetType::kD3D12Texture;
     case EmbedderTestContextType::kOpenGLContext:
       if (opengl_framebuffer) {
         return EmbedderTestBackingStoreProducer::RenderTargetType::
@@ -134,6 +136,9 @@ void ConfigureBackingStore(FlutterBackingStore& backing_store,
   switch (backend) {
     case EmbedderTestContextType::kVulkanContext:
       backing_store.type = kFlutterBackingStoreTypeVulkan;
+      break;
+    case EmbedderTestContextType::kD3D12Context:
+      backing_store.type = kFlutterBackingStoreTypeDirect3D12;
       break;
     case EmbedderTestContextType::kOpenGLContext:
       if (opengl_framebuffer) {

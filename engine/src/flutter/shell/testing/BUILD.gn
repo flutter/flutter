@@ -21,6 +21,7 @@ shell_gpu_configuration("tester_gpu_configuration") {
   enable_gl = false
   enable_vulkan = true
   enable_metal = shell_enable_metal
+  enable_d3d12 = shell_enable_d3d12
 }
 
 shell_gpu_configuration("tester_opengles_gpu_configuration") {
@@ -28,6 +29,7 @@ shell_gpu_configuration("tester_opengles_gpu_configuration") {
   enable_gl = true
   enable_vulkan = false
   enable_metal = false
+  enable_d3d12 = false
 }
 
 template("tester") {
@@ -45,6 +47,7 @@ template("tester") {
 
     sources = [
       "tester_context.h",
+      "tester_context_d3d12_factory.h",
       "tester_context_gles_factory.h",
       "tester_context_mtl_factory.h",
       "tester_context_vk_factory.h",
@@ -99,6 +102,9 @@ tester("flutter_tester") {
     sources = [ "tester_context_vk_factory.cc" ]
     if (shell_enable_metal) {
       sources += [ "tester_context_mtl_factory.mm" ]
+    }
+    if (shell_enable_d3d12) {
+      sources += [ "tester_context_d3d12_factory.cc" ]
     }
     deps = [
       ":tester_gpu_configuration",

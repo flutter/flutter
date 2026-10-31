@@ -27,6 +27,12 @@ EmbedderExternalTextureResolver::EmbedderExternalTextureResolver(
     : vulkan_callback_(std::move(vulkan_callback)) {}
 #endif
 
+#ifdef SHELL_ENABLE_D3D12
+EmbedderExternalTextureResolver::EmbedderExternalTextureResolver(
+    EmbedderExternalTextureD3D12::ExternalTextureCallback d3d12_callback)
+    : d3d12_callback_(std::move(d3d12_callback)) {}
+#endif
+
 std::unique_ptr<Texture>
 EmbedderExternalTextureResolver::ResolveExternalTexture(int64_t texture_id) {
 #ifdef SHELL_ENABLE_GL
@@ -50,6 +56,13 @@ EmbedderExternalTextureResolver::ResolveExternalTexture(int64_t texture_id) {
   }
 #endif
 
+#ifdef SHELL_ENABLE_D3D12
+  if (d3d12_callback_) {
+    return std::make_unique<EmbedderExternalTextureD3D12>(texture_id,
+                                                          d3d12_callback_);
+  }
+#endif
+
   return nullptr;
 }
 
@@ -68,6 +81,12 @@ bool EmbedderExternalTextureResolver::SupportsExternalTextures() {
 
 #ifdef SHELL_ENABLE_VULKAN
   if (vulkan_callback_) {
+    return true;
+  }
+#endif
+
+#ifdef SHELL_ENABLE_D3D12
+  if (d3d12_callback_) {
     return true;
   }
 #endif

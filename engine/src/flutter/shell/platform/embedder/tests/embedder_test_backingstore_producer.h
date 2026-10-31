@@ -25,6 +25,7 @@ class EmbedderTestBackingStoreProducer {
     kOpenGLSurface,
     kMetalTexture,
     kVulkanImage,
+    kD3D12Texture,
   };
 
   EmbedderTestBackingStoreProducer(sk_sp<GrDirectContext> context,

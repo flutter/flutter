@@ -16,6 +16,7 @@ declare_args() {
   embedder_enable_vulkan = shell_enable_vulkan
   embedder_enable_gl = shell_enable_gl
   embedder_enable_metal = shell_enable_metal
+  embedder_enable_d3d12 = shell_enable_d3d12
 }
 
 shell_gpu_configuration("embedder_gpu_configuration") {
@@ -23,6 +24,7 @@ shell_gpu_configuration("embedder_gpu_configuration") {
   enable_vulkan = embedder_enable_vulkan
   enable_gl = embedder_enable_gl
   enable_metal = embedder_enable_metal
+  enable_d3d12 = embedder_enable_d3d12
 }
 
 _framework_binary_subpath = "Versions/A/FlutterEmbedder"
@@ -185,6 +187,21 @@ template("embedder_source_set") {
       deps += [
         "//flutter/flutter_vma:flutter_skia_vma",
         "//flutter/vulkan/procs",
+      ]
+    }
+
+    if (embedder_enable_d3d12 && impeller_supports_rendering) {
+      sources += [
+        "embedder_external_texture_d3d12.cc",
+        "embedder_external_texture_d3d12.h",
+        "embedder_surface_d3d12_impeller.cc",
+        "embedder_surface_d3d12_impeller.h",
+      ]
+
+      deps += [
+        "//flutter/impeller/display_list",
+        "//flutter/impeller/renderer/backend/d3d12",
+        "//flutter/shell/gpu:gpu_surface_d3d12",
       ]
     }
 
@@ -374,6 +391,20 @@ if (enable_unittests) {
         "//flutter/vulkan/procs",
       ]
     }
+
+    if (test_enable_d3d12) {
+      sources += [
+        "tests/embedder_test_backingstore_producer_d3d12.cc",
+        "tests/embedder_test_backingstore_producer_d3d12.h",
+        "tests/embedder_test_compositor_d3d12.cc",
+        "tests/embedder_test_compositor_d3d12.h",
+        "tests/embedder_test_context_d3d12.cc",
+        "tests/embedder_test_context_d3d12.h",
+        "tests/embedder_test_d3d12.cc",
+      ]
+
+      public_deps += [ "//flutter/testing:d3d12" ]
+    }
   }
 
   executable("embedder_unittests") {
@@ -407,6 +438,10 @@ if (enable_unittests) {
 
     if (test_enable_vulkan) {
       sources += [ "tests/embedder_vk_unittests.cc" ]
+    }
+
+    if (test_enable_d3d12) {
+      sources += [ "tests/embedder_d3d12_unittests.cc" ]
     }
   }
 
