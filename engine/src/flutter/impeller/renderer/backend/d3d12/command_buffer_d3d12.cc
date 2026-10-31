@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include "impeller/renderer/backend/d3d12/command_buffer_d3d12.h"
+#include "impeller/renderer/backend/d3d12/compute_pass_d3d12.h"
 
 #include "flutter/fml/platform/win/wstring_conversion.h"
 #include "impeller/base/validation.h"
@@ -154,9 +155,16 @@ std::shared_ptr<BlitPass> CommandBufferD3D12::OnCreateBlitPass() {
 }
 
 std::shared_ptr<ComputePass> CommandBufferD3D12::OnCreateComputePass() {
-  // TODO(d3d12): ComputePassD3D12 lands with Flutter GPU compute support.
-  VALIDATION_LOG << "Compute passes are not supported yet.";
-  return nullptr;
+  auto context = context_.lock();
+  if (!context || !IsValid()) {
+    return nullptr;
+  }
+  auto pass = std::shared_ptr<ComputePassD3D12>(
+      new ComputePassD3D12(context, shared_from_this()));
+  if (!pass->IsValid()) {
+    return nullptr;
+  }
+  return pass;
 }
 
 bool CommandBufferD3D12::OnSubmitCommands(CompletionCallback callback) {

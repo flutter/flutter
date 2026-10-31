@@ -49,7 +49,7 @@ TEST(ContextD3D12Test, HostVisibleBuffersAreMapped) {
   EXPECT_EQ(buffer->OnGetContents()[16], 1u);
   EXPECT_EQ(buffer->OnGetContents()[19], 4u);
   EXPECT_EQ(DeviceBufferD3D12::Cast(*buffer).GetHeapType(),
-            D3D12_HEAP_TYPE_UPLOAD);
+            D3D12_HEAP_TYPE_CUSTOM);
 
   DeviceBufferDescriptor private_desc;
   private_desc.storage_mode = StorageMode::kDevicePrivate;

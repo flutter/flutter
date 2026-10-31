@@ -7,6 +7,7 @@
 #include "flutter/fml/container.h"
 #include "impeller/base/promise.h"
 #include "impeller/base/validation.h"
+#include "impeller/renderer/backend/d3d12/compute_pipeline_d3d12.h"
 #include "impeller/renderer/backend/d3d12/pipeline_d3d12.h"
 #include "impeller/renderer/backend/d3d12/root_signature_d3d12.h"
 #include "impeller/renderer/backend/d3d12/shader_compiler_d3d12.h"
@@ -75,12 +76,41 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryD3D12::GetPipeline(
 PipelineFuture<ComputePipelineDescriptor> PipelineLibraryD3D12::GetPipeline(
     ComputePipelineDescriptor descriptor,
     bool async) {
-  // TODO(d3d12): compute pipelines land with ComputePassD3D12.
-  VALIDATION_LOG << "Compute pipelines are not supported yet: "
-                 << descriptor.GetLabel();
-  return {descriptor,
-          RealizedFuture<std::shared_ptr<Pipeline<ComputePipelineDescriptor>>>(
-              nullptr)};
+  Lock lock(pipelines_mutex_);
+  if (auto found = compute_pipelines_.find(descriptor);
+      found != compute_pipelines_.end()) {
+    return found->second;
+  }
+  if (!IsValid()) {
+    return {
+        descriptor,
+        RealizedFuture<std::shared_ptr<Pipeline<ComputePipelineDescriptor>>>(
+            nullptr)};
+  }
+  auto promise = std::make_shared<NoExceptionPromise<
+      std::shared_ptr<Pipeline<ComputePipelineDescriptor>>>>();
+  auto pipeline_future = PipelineFuture<ComputePipelineDescriptor>{
+      descriptor, promise->get_future(), weak_from_this()};
+  compute_pipelines_[descriptor] = pipeline_future;
+
+  auto weak_this = weak_from_this();
+  auto generation_task = [descriptor, weak_this, promise]() {
+    auto thiz = weak_this.lock();
+    if (!thiz) {
+      promise->set_value(nullptr);
+      return;
+    }
+    auto& library = PipelineLibraryD3D12::Cast(*thiz);
+    promise->set_value(ComputePipelineD3D12::Create(
+        descriptor, library.device_, *library.compiler_,
+        *library.root_signatures_, weak_this));
+  };
+  if (async) {
+    worker_task_runner_->PostTask(generation_task);
+  } else {
+    generation_task();
+  }
+  return pipeline_future;
 }
 
 bool PipelineLibraryD3D12::HasPipeline(const PipelineDescriptor& descriptor) {

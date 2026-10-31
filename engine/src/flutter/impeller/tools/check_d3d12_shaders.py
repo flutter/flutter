@@ -100,6 +100,9 @@ def main():
   pattern = os.path.join(args.build_dir, 'gen', 'flutter', 'impeller', '**',
                          'd3d12', '*.hlsl')
   files = sorted(glob.glob(pattern, recursive=True))
+  # Written to exceed the thread group limit; the backend rejects it before it
+  # reaches the shader compiler, so fxc never sees it either.
+  files = [f for f in files if 'oversized_workgroup_test' not in f]
   if not files:
     print('No HLSL files under', pattern, file=sys.stderr)
     return 2

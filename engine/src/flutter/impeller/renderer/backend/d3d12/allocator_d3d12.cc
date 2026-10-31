@@ -47,13 +47,22 @@ std::shared_ptr<DeviceBuffer> AllocatorD3D12::OnCreateBuffer(
   }
   D3D12_HEAP_TYPE heap_type = D3D12_HEAP_TYPE_DEFAULT;
   D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+  D3D12_HEAP_PROPERTIES heap = {};
   if (desc.readback) {
     heap_type = D3D12_HEAP_TYPE_READBACK;
     state = D3D12_RESOURCE_STATE_COPY_DEST;
   } else if (desc.storage_mode == StorageMode::kHostVisible) {
-    heap_type = D3D12_HEAP_TYPE_UPLOAD;
-    state = D3D12_RESOURCE_STATE_GENERIC_READ;
+    // Upload heaps are stuck in the generic read state, so a compute shader
+    // could never write a host visible buffer. A custom heap in system memory
+    // with write back caching is readable and writable on both sides and
+    // tracks states like a default heap.
+    // TODO(d3d12): measure against an upload heap for the streaming case and
+    // split the two once the descriptor says how a buffer is used.
+    heap_type = D3D12_HEAP_TYPE_CUSTOM;
+    heap.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
+    heap.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
   }
+  heap.Type = heap_type;
 
   // Constant buffer views read whole 256 byte chunks, and raw views whole 16
   // byte ones, so pad the allocation to keep the last binding in bounds.
@@ -62,9 +71,6 @@ std::shared_ptr<DeviceBuffer> AllocatorD3D12::OnCreateBuffer(
        (D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT - 1u)) &
       ~static_cast<uint64_t>(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT -
                              1u);
-
-  D3D12_HEAP_PROPERTIES heap = {};
-  heap.Type = heap_type;
 
   D3D12_RESOURCE_DESC resource_desc = {};
   resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -75,9 +81,9 @@ std::shared_ptr<DeviceBuffer> AllocatorD3D12::OnCreateBuffer(
   resource_desc.Format = DXGI_FORMAT_UNKNOWN;
   resource_desc.SampleDesc.Count = 1;
   resource_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-  resource_desc.Flags = heap_type == D3D12_HEAP_TYPE_DEFAULT
-                            ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
-                            : D3D12_RESOURCE_FLAG_NONE;
+  resource_desc.Flags = heap_type == D3D12_HEAP_TYPE_READBACK
+                            ? D3D12_RESOURCE_FLAG_NONE
+                            : D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
   ComPtr<ID3D12Resource> resource;
   HRESULT result = device_->CreateCommittedResource(
@@ -91,13 +97,10 @@ std::shared_ptr<DeviceBuffer> AllocatorD3D12::OnCreateBuffer(
 
   uint8_t* mapped = nullptr;
   if (heap_type != D3D12_HEAP_TYPE_DEFAULT) {
-    // Upload heaps are write combined and readback heaps are write back, so
-    // reading an empty range and writing nothing on unmap is the right
-    // contract for both. Uploads must not read through the pointer.
-    D3D12_RANGE read_range = {0, 0};
+    // Both heaps here are write back, so the whole buffer may be read through
+    // the pointer. Nothing is written back on unmap.
     void* data = nullptr;
-    result = resource->Map(
-        0, heap_type == D3D12_HEAP_TYPE_UPLOAD ? &read_range : nullptr, &data);
+    result = resource->Map(0, nullptr, &data);
     if (FAILED(result)) {
       VALIDATION_LOG << "Could not map buffer: " << HResultToString(result);
       return nullptr;

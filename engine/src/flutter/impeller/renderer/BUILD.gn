@@ -9,9 +9,8 @@ if (impeller_enable_compute) {
     name = "compute"
     enable_opengles = false
 
-    # HLSL rejects a thread group above 1024 at compile time; this shader
-    # exists to exceed that on backends that clamp at runtime.
-    d3d12_exclusions = [ "oversized_workgroup_test.comp" ]
+    # oversized_workgroup_test.comp exceeds the thread group limit on purpose.
+    # The Direct3D 12 pipeline rejects it before the shader is compiled.
 
     if (impeller_enable_vulkan) {
       vulkan_language_version = 130

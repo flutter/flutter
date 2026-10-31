@@ -46,11 +46,26 @@ D3D12_RESOURCE_STATES DeviceBufferD3D12::GetState() const {
 
 void DeviceBufferD3D12::TransitionTo(ID3D12GraphicsCommandList* list,
                                      D3D12_RESOURCE_STATES state) const {
-  if (heap_type_ != D3D12_HEAP_TYPE_DEFAULT) {
+  if (heap_type_ == D3D12_HEAP_TYPE_UPLOAD ||
+      heap_type_ == D3D12_HEAP_TYPE_READBACK) {
     // Upload and readback heaps may not change state.
     return;
   }
+  // One draw can read a buffer as vertex data, index data and a constant
+  // buffer at once (a host buffer arena does exactly that), so every read
+  // lands in the combined read state rather than the one that was asked for.
+  if (state != D3D12_RESOURCE_STATE_COMMON &&
+      (state & ~D3D12_RESOURCE_STATE_GENERIC_READ) == 0) {
+    state = D3D12_RESOURCE_STATE_GENERIC_READ;
+  }
   if (state_ == state || !list) {
+    return;
+  }
+  if (state == D3D12_RESOURCE_STATE_GENERIC_READ &&
+      (state_ & ~D3D12_RESOURCE_STATE_GENERIC_READ) == 0 &&
+      state_ != D3D12_RESOURCE_STATE_COMMON) {
+    // Already readable; widening a read state needs no barrier.
+    state_ = state;
     return;
   }
   D3D12_RESOURCE_BARRIER barrier = {};

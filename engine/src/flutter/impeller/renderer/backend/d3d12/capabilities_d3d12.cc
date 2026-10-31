@@ -107,8 +107,7 @@ bool CapabilitiesD3D12::SupportsFramebufferFetch() const {
 }
 
 bool CapabilitiesD3D12::SupportsCompute() const {
-  // TODO(d3d12): flip on with ComputePassD3D12.
-  return false;
+  return true;
 }
 
 bool CapabilitiesD3D12::SupportsComputeSubgroups() const {

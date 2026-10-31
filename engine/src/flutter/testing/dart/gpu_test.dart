@@ -1620,10 +1620,10 @@ void main() async {
     );
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 
-  test('GpuContext.supportsCompute is true on Metal and Vulkan only', () async {
+  test('GpuContext.supportsCompute is true on Metal, Vulkan and Direct3D 12 only', () async {
     expect(
       gpu.gpuContext.supportsCompute,
-      impellerBackend == 'metal' || impellerBackend == 'vulkan',
+      impellerBackend == 'metal' || impellerBackend == 'vulkan' || impellerBackend == 'd3d12',
     );
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 

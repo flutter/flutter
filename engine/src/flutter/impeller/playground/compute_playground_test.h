@@ -53,12 +53,12 @@ class ComputePlaygroundTest
   ComputePlaygroundTest& operator=(const ComputePlaygroundTest&) = delete;
 };
 
-#define INSTANTIATE_COMPUTE_SUITE(playground)                              \
-  INSTANTIATE_TEST_SUITE_P(                                                \
-      Compute, playground,                                                 \
-      ::testing::Values(PlaygroundBackend::kMetal,                         \
-                        PlaygroundBackend::kVulkan),                       \
-      [](const ::testing::TestParamInfo<ComputePlaygroundTest::ParamType>& \
+#define INSTANTIATE_COMPUTE_SUITE(playground)                                  \
+  INSTANTIATE_TEST_SUITE_P(                                                    \
+      Compute, playground,                                                     \
+      ::testing::Values(PlaygroundBackend::kMetal, PlaygroundBackend::kVulkan, \
+                        PlaygroundBackend::kD3D12),                            \
+      [](const ::testing::TestParamInfo<ComputePlaygroundTest::ParamType>&     \
              info) { return PlaygroundBackendToString(info.param); });
 
 }  // namespace impeller
