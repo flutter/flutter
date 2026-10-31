@@ -105,6 +105,7 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
     runPackageName,
     pubspecPath,
     includeDevDependencies: true,
+    hookEnvironment: hookEnvironmentFor(toolContext.artifacts, platform),
   );
 
   if (!platform.isMacOS && !platform.isLinux && !platform.isWindows) {

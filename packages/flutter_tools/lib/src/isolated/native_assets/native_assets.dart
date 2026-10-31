@@ -12,6 +12,7 @@ import 'package:logging/logging.dart' as logging;
 import 'package:package_config/package_config_types.dart';
 import 'package:process/process.dart';
 
+import '../../artifacts.dart';
 import '../../base/common.dart';
 import '../../base/error_handling_io.dart';
 import '../../base/file_system.dart';
@@ -552,6 +553,19 @@ abstract interface class FlutterNativeAssetsBuildRunner {
   Future<void> setCCompilerConfig(CodeAssetTarget target);
 }
 
+/// The environment hooks run with: the variables the hooks runner lets through
+/// on its own, plus `IMPELLERC`, the shader compiler that matches the engine
+/// being built against (a local engine included). A hook that compiles shader
+/// bundles with any other `impellerc` produces bundles that engine rejects.
+Map<String, String> hookEnvironmentFor(Artifacts artifacts, Platform platform) {
+  return <String, String>{
+    for (final MapEntry<String, String> entry in platform.environment.entries)
+      if (NativeAssetsBuildRunner.includeHookEnvironmentVariable(entry.key.toUpperCase()))
+        entry.key: entry.value,
+    'IMPELLERC': artifacts.getHostArtifact(HostArtifact.impellerc).path,
+  };
+}
+
 /// Uses `package:hooks_runner` for its implementation.
 class FlutterNativeAssetsBuildRunnerImpl implements FlutterNativeAssetsBuildRunner {
   FlutterNativeAssetsBuildRunnerImpl(
@@ -564,7 +578,12 @@ class FlutterNativeAssetsBuildRunnerImpl implements FlutterNativeAssetsBuildRunn
     this.runPackageName,
     this.pubspecPath, {
     required this.includeDevDependencies,
+    this.hookEnvironment,
   });
+
+  /// The environment build and link hooks run with. When null, the hooks
+  /// runner passes through its own allow list of variables.
+  final Map<String, String>? hookEnvironment;
 
   final String pubspecPath;
   final String packageConfigPath;
@@ -617,6 +636,7 @@ class FlutterNativeAssetsBuildRunnerImpl implements FlutterNativeAssetsBuildRunn
     fileSystem: fileSystem,
     packageLayout: packageLayout,
     userDefines: UserDefines(workspacePubspec: Uri.file(pubspecPath)),
+    hookEnvironment: hookEnvironment,
   );
 
   @override

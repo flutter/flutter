@@ -57,6 +57,23 @@ void main() {
     projectUri = environment.projectDir.uri;
   });
 
+  testWithoutContext('hooks run with the allow listed variables and impellerc', () {
+    final platform = FakePlatform(
+      environment: <String, String>{
+        'PATH': '/usr/bin',
+        'HOME': '/home/user',
+        'SECRET_TOKEN': 'hidden',
+        'CARGO_HOME': '/home/user/.cargo',
+      },
+    );
+    final Map<String, String> hookEnvironment = hookEnvironmentFor(artifacts, platform);
+    expect(hookEnvironment['PATH'], '/usr/bin');
+    expect(hookEnvironment['HOME'], '/home/user');
+    expect(hookEnvironment['CARGO_HOME'], '/home/user/.cargo');
+    expect(hookEnvironment.containsKey('SECRET_TOKEN'), isFalse);
+    expect(hookEnvironment['IMPELLERC'], artifacts.getHostArtifact(HostArtifact.impellerc).path);
+  });
+
   testUsingContext(
     'Native assets: non-bundled libraries require no copying',
     overrides: <Type, Generator>{ProcessManager: () => FakeProcessManager.empty()},

@@ -424,6 +424,7 @@ Future<FlutterNativeAssetsBuildRunner> createFlutterNativeAssetsBuildRunner(
     runPackageName,
     pubspecPath,
     includeDevDependencies: includeDevDependencies,
+    hookEnvironment: hookEnvironmentFor(environment.artifacts, environment.platform),
   );
 }
 
