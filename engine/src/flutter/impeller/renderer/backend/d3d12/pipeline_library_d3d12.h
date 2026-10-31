@@ -19,6 +19,12 @@ namespace impeller {
 class RootSignatureCacheD3D12;
 class ShaderCompilerD3D12;
 
+/// Pipeline state objects are built on the worker loop from bytecode the shader
+/// compiler caches. The driver's own compile of that bytecode is not cached
+/// across runs.
+/// TODO(d3d12): persist pipeline state through ID3D12PipelineLibrary under the
+/// context's cache directory, keyed by adapter LUID and driver version so a
+/// driver update invalidates it.
 class PipelineLibraryD3D12 final
     : public PipelineLibrary,
       public BackendCast<PipelineLibraryD3D12, PipelineLibrary> {

@@ -611,6 +611,15 @@ TEST_F(FlutterWindowsEngineTest, RunWithD3D12SwitchUsesD3D12Renderer) {
                   engine_instance->d3d12_manager()->device());
         EXPECT_EQ(config->d3d12.command_queue,
                   engine_instance->d3d12_manager()->queue());
+        // Compiled shaders are cached in a per executable directory that
+        // exists by the time the engine starts.
+        EXPECT_NE(config->d3d12.shader_cache_path, nullptr);
+        if (config->d3d12.shader_cache_path) {
+          const std::string cache_path = config->d3d12.shader_cache_path;
+          EXPECT_TRUE(cache_path.ends_with("flutter_d3d12_shader_cache"))
+              << cache_path;
+          EXPECT_TRUE(std::filesystem::is_directory(cache_path)) << cache_path;
+        }
 
         bool has_impeller_switch = false;
         bool has_backend_switch = false;

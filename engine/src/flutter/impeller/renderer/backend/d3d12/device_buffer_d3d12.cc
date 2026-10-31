@@ -44,6 +44,15 @@ D3D12_RESOURCE_STATES DeviceBufferD3D12::GetState() const {
   return state_;
 }
 
+namespace {
+
+bool IsReadState(D3D12_RESOURCE_STATES state) {
+  return state != D3D12_RESOURCE_STATE_COMMON &&
+         (state & ~D3D12_RESOURCE_STATE_GENERIC_READ) == 0;
+}
+
+}  // namespace
+
 void DeviceBufferD3D12::TransitionTo(ID3D12GraphicsCommandList* list,
                                      D3D12_RESOURCE_STATES state) const {
   if (heap_type_ == D3D12_HEAP_TYPE_UPLOAD ||
@@ -51,21 +60,26 @@ void DeviceBufferD3D12::TransitionTo(ID3D12GraphicsCommandList* list,
     // Upload and readback heaps may not change state.
     return;
   }
-  // One draw can read a buffer as vertex data, index data and a constant
-  // buffer at once (a host buffer arena does exactly that), so every read
-  // lands in the combined read state rather than the one that was asked for.
-  if (state != D3D12_RESOURCE_STATE_COMMON &&
-      (state & ~D3D12_RESOURCE_STATE_GENERIC_READ) == 0) {
-    state = D3D12_RESOURCE_STATE_GENERIC_READ;
-  }
-  if (state_ == state || !list) {
+  if (!list || state == D3D12_RESOURCE_STATE_COMMON ||
+      (state_ & state) == state) {
     return;
   }
-  if (state == D3D12_RESOURCE_STATE_GENERIC_READ &&
-      (state_ & ~D3D12_RESOURCE_STATE_GENERIC_READ) == 0 &&
-      state_ != D3D12_RESOURCE_STATE_COMMON) {
-    // Already readable; widening a read state needs no barrier.
+  // A buffer is promoted from the common state to any state without a
+  // barrier, and a promoted read state widens to further read states the same
+  // way. Promotion also keeps command lists correct when they execute in a
+  // different order than they were recorded (a root pass records first and
+  // runs after its subpasses): a barrier recorded from the common state would
+  // not match the state another list promoted the buffer to first.
+  // TODO(d3d12): a write recorded after a read of the same buffer but executed
+  // before it still records a barrier from the read state. No engine pass
+  // writes a buffer the GPU reads elsewhere in the same frame; a Flutter GPU
+  // compute pass that does needs its own command buffer and submission.
+  if (state_ == D3D12_RESOURCE_STATE_COMMON) {
     state_ = state;
+    return;
+  }
+  if (IsReadState(state_) && IsReadState(state)) {
+    state_ |= state;
     return;
   }
   D3D12_RESOURCE_BARRIER barrier = {};
@@ -76,6 +90,14 @@ void DeviceBufferD3D12::TransitionTo(ID3D12GraphicsCommandList* list,
   barrier.Transition.StateAfter = state;
   list->ResourceBarrier(1, &barrier);
   state_ = state;
+}
+
+void DeviceBufferD3D12::MarkDecayed() const {
+  if (heap_type_ == D3D12_HEAP_TYPE_UPLOAD ||
+      heap_type_ == D3D12_HEAP_TYPE_READBACK) {
+    return;
+  }
+  state_ = D3D12_RESOURCE_STATE_COMMON;
 }
 
 uint8_t* DeviceBufferD3D12::OnGetContents() const {

@@ -4,7 +4,12 @@
 
 #include "impeller/renderer/backend/d3d12/shader_compiler_d3d12.h"
 
+#include <cstring>
 #include <sstream>
+#include <vector>
+
+#include "flutter/fml/file.h"
+#include "flutter/fml/mapping.h"
 
 #include "flutter/fml/hash_combine.h"
 #include "flutter/fml/trace_event.h"
@@ -13,16 +18,18 @@
 
 namespace impeller {
 
-std::shared_ptr<ShaderCompilerD3D12> ShaderCompilerD3D12::Create() {
-  auto compiler =
-      std::shared_ptr<ShaderCompilerD3D12>(new ShaderCompilerD3D12());
+std::shared_ptr<ShaderCompilerD3D12> ShaderCompilerD3D12::Create(
+    fml::UniqueFD cache_directory) {
+  auto compiler = std::shared_ptr<ShaderCompilerD3D12>(
+      new ShaderCompilerD3D12(std::move(cache_directory)));
   if (!compiler->IsValid()) {
     return nullptr;
   }
   return compiler;
 }
 
-ShaderCompilerD3D12::ShaderCompilerD3D12() {
+ShaderCompilerD3D12::ShaderCompilerD3D12(fml::UniqueFD cache_directory)
+    : cache_directory_(std::move(cache_directory)) {
   // Bytecode blobs keep their vtables in the compiler DLL and outlive this
   // object (pipelines hold them), so the module is never unloaded.
   HMODULE module = ::LoadLibraryW(L"d3dcompiler_47.dll");
@@ -42,6 +49,73 @@ ShaderCompilerD3D12::ShaderCompilerD3D12() {
     return;
   }
   compile_ = proc.value();
+  // Cached bytecode is handed back in blobs so pipelines never see the
+  // difference. Without this entry point the disk cache is read only.
+  if (auto create_blob =
+          library_->ResolveFunction<CreateBlobProc>("D3DCreateBlob");
+      create_blob.has_value()) {
+    create_blob_ = create_blob.value();
+  }
+}
+
+namespace {
+
+/// A cache file holds the key it was written for, so a hash collision reads
+/// as a miss rather than as the wrong shader.
+std::string CacheFileName(const std::string& key) {
+  std::stringstream stream;
+  stream << "shader_" << std::hex << std::hash<std::string>{}(key) << ".dxbc";
+  return stream.str();
+}
+
+}  // namespace
+
+ComPtr<ID3DBlob> ShaderCompilerD3D12::LoadFromDisk(
+    const std::string& key) const {
+  if (!cache_directory_.is_valid() || !create_blob_) {
+    return nullptr;
+  }
+  auto mapping =
+      fml::FileMapping::CreateReadOnly(cache_directory_, CacheFileName(key));
+  if (!mapping || mapping->GetSize() < sizeof(uint32_t)) {
+    return nullptr;
+  }
+  const uint8_t* data = mapping->GetMapping();
+  uint32_t key_length = 0u;
+  std::memcpy(&key_length, data, sizeof(key_length));
+  const size_t header = sizeof(key_length) + key_length;
+  if (key_length != key.size() || mapping->GetSize() <= header ||
+      std::memcmp(data + sizeof(key_length), key.data(), key_length) != 0) {
+    return nullptr;
+  }
+  const size_t bytecode_size = mapping->GetSize() - header;
+  ComPtr<ID3DBlob> blob;
+  if (FAILED(create_blob_(bytecode_size, &blob))) {
+    return nullptr;
+  }
+  std::memcpy(blob->GetBufferPointer(), data + header, bytecode_size);
+  return blob;
+}
+
+void ShaderCompilerD3D12::SaveToDisk(const std::string& key,
+                                     ID3DBlob* bytecode) const {
+  if (!cache_directory_.is_valid() || !bytecode) {
+    return;
+  }
+  const uint32_t key_length = static_cast<uint32_t>(key.size());
+  std::vector<uint8_t> file;
+  file.reserve(sizeof(key_length) + key.size() + bytecode->GetBufferSize());
+  file.insert(
+      file.end(), reinterpret_cast<const uint8_t*>(&key_length),
+      reinterpret_cast<const uint8_t*>(&key_length) + sizeof(key_length));
+  file.insert(file.end(), key.begin(), key.end());
+  const auto* code = static_cast<const uint8_t*>(bytecode->GetBufferPointer());
+  file.insert(file.end(), code, code + bytecode->GetBufferSize());
+  fml::NonOwnedMapping mapping(file.data(), file.size());
+  if (!fml::WriteAtomically(cache_directory_, CacheFileName(key).c_str(),
+                            mapping)) {
+    VALIDATION_LOG << "Could not write a shader to the cache directory.";
+  }
 }
 
 ShaderCompilerD3D12::~ShaderCompilerD3D12() = default;
@@ -92,8 +166,13 @@ ComPtr<ID3DBlob> ShaderCompilerD3D12::Compile(const std::string& source,
     return nullptr;
   }
 
+  UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
+#ifdef IMPELLER_DEBUG
+  flags |= D3DCOMPILE_DEBUG;
+#endif  // IMPELLER_DEBUG
+
   std::stringstream key_stream;
-  key_stream << profile << '|' << entry_point << '|';
+  key_stream << profile << '|' << entry_point << '|' << flags << '|';
   for (const auto& macro : macros) {
     key_stream << macro.name << '=' << macro.value << ';';
   }
@@ -107,6 +186,11 @@ ComPtr<ID3DBlob> ShaderCompilerD3D12::Compile(const std::string& source,
       return found->second;
     }
   }
+  if (ComPtr<ID3DBlob> cached = LoadFromDisk(key)) {
+    Lock lock(cache_mutex_);
+    cache_[key] = cached;
+    return cached;
+  }
 
   TRACE_EVENT1("impeller", "D3DCompile", "shader", source_name.c_str());
 
@@ -116,11 +200,6 @@ ComPtr<ID3DBlob> ShaderCompilerD3D12::Compile(const std::string& source,
     d3d_macros.push_back({macro.name.c_str(), macro.value.c_str()});
   }
   d3d_macros.push_back({nullptr, nullptr});
-
-  UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
-#ifdef IMPELLER_DEBUG
-  flags |= D3DCOMPILE_DEBUG;
-#endif  // IMPELLER_DEBUG
 
   ComPtr<ID3DBlob> bytecode;
   ComPtr<ID3DBlob> errors;
@@ -143,6 +222,7 @@ ComPtr<ID3DBlob> ShaderCompilerD3D12::Compile(const std::string& source,
     return nullptr;
   }
 
+  SaveToDisk(key, bytecode.Get());
   Lock lock(cache_mutex_);
   cache_[key] = bytecode;
   return bytecode;

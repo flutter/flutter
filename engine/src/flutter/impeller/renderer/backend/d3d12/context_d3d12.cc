@@ -173,6 +173,18 @@ bool ContextD3D12::Setup() {
     queue_->SetName(L"Impeller Direct Queue");
   }
   if (device_name_.empty()) {
+    // An embedder supplied device still names its adapter through the LUID.
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter1> adapter;
+    DXGI_ADAPTER_DESC1 adapter_desc = {};
+    if (SUCCEEDED(::CreateDXGIFactory2(0u, IID_PPV_ARGS(&factory))) &&
+        SUCCEEDED(factory->EnumAdapterByLuid(device_->GetAdapterLuid(),
+                                             IID_PPV_ARGS(&adapter))) &&
+        SUCCEEDED(adapter->GetDesc1(&adapter_desc))) {
+      device_name_ = fml::WideStringToUtf8(adapter_desc.Description);
+    }
+  }
+  if (device_name_.empty()) {
     device_name_ = "Direct3D 12 Device";
   }
 
@@ -215,7 +227,8 @@ bool ContextD3D12::Setup() {
   worker_loop_ = fml::ConcurrentMessageLoop::Create(worker_count);
   worker_task_runner_ = worker_loop_->GetTaskRunner();
 
-  shader_compiler_ = ShaderCompilerD3D12::Create();
+  shader_compiler_ =
+      ShaderCompilerD3D12::Create(std::move(settings_.cache_directory));
   if (!shader_compiler_) {
     return false;
   }
@@ -310,17 +323,36 @@ void ContextD3D12::Shutdown() {
 
 bool ContextD3D12::EnqueueCommandBuffer(
     std::shared_ptr<CommandBuffer> command_buffer) {
-  // TODO(d3d12): batch the frame's command lists into one ExecuteCommandLists
-  // call once the renderer's submission pattern has been measured.
-  return GetCommandQueue()->Submit({std::move(command_buffer)}).ok();
+  if (!command_buffer) {
+    return false;
+  }
+  // Each ExecuteCommandLists call costs a queue round trip, so a frame's
+  // lists are collected here and submitted together when the frame flushes.
+  Lock lock(pending_mutex_);
+  pending_command_buffers_.push_back(std::move(command_buffer));
+  return true;
+}
+
+std::vector<std::shared_ptr<CommandBuffer>>
+ContextD3D12::TakePendingCommandBuffers() const {
+  Lock lock(pending_mutex_);
+  return std::move(pending_command_buffers_);
+}
+
+bool ContextD3D12::SubmitPendingCommandBuffers() const {
+  auto pending = TakePendingCommandBuffers();
+  if (pending.empty()) {
+    return true;
+  }
+  return command_queue_->Submit(pending).ok();
 }
 
 bool ContextD3D12::FlushCommandBuffers() {
-  return true;
+  return SubmitPendingCommandBuffers();
 }
 
 bool ContextD3D12::FinishQueue() {
-  return true;
+  return SubmitPendingCommandBuffers();
 }
 
 std::shared_ptr<const IdleWaiter> ContextD3D12::GetIdleWaiter() const {
@@ -428,6 +460,7 @@ void ContextD3D12::WaitIdle() const {
   if (!fence_waiter_ || !queue_) {
     return;
   }
+  SubmitPendingCommandBuffers();
   const uint64_t value = fence_waiter_->Signal(queue_.Get(), nullptr);
   fence_waiter_->WaitFor(value);
 }

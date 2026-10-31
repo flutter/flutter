@@ -223,6 +223,14 @@ bool Presenter::SubmitAndPresent(UINT index) {
   const HRESULT result = swapchain_->Present(vsync_enabled_ ? 1u : 0u, 0u);
   if (FAILED(result)) {
     FML_LOG(ERROR) << "Present failed with 0x" << std::hex << result << ".";
+    if (result == DXGI_ERROR_DEVICE_REMOVED ||
+        result == DXGI_ERROR_DEVICE_RESET) {
+      // TODO(d3d12): recreate the device and the view's presenter, or fall
+      // back to ANGLE, instead of failing every later frame.
+      FML_LOG(ERROR) << "The Direct3D 12 device was removed: 0x" << std::hex
+                     << manager_->device()->GetDeviceRemovedReason() << ".";
+      is_valid_ = false;
+    }
     return false;
   }
   fence_values_[index] = ++fence_value_;

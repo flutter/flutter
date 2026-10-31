@@ -4,6 +4,8 @@
 
 #include "impeller/renderer/backend/d3d12/tracked_objects_d3d12.h"
 
+#include "impeller/renderer/backend/d3d12/device_buffer_d3d12.h"
+
 namespace impeller {
 
 TrackedObjectsD3D12::TrackedObjectsD3D12(std::shared_ptr<CommandPoolD3D12> pool,
@@ -47,6 +49,12 @@ void TrackedObjectsD3D12::Track(std::shared_ptr<const Texture> texture) {
     return;
   }
   textures_.push_back(std::move(texture));
+}
+
+void TrackedObjectsD3D12::MarkBuffersDecayed() const {
+  for (const auto& buffer : buffers_) {
+    DeviceBufferD3D12::Cast(*buffer).MarkDecayed();
+  }
 }
 
 void TrackedObjectsD3D12::Track(ComPtr<IUnknown> object) {

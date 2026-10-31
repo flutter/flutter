@@ -10,6 +10,7 @@
 #include <shared_mutex>
 #include <sstream>
 
+#include "flutter/fml/file.h"
 #include "flutter/fml/logging.h"
 #include "flutter/fml/paths.h"
 #include "flutter/fml/platform/win/wstring_conversion.h"
@@ -56,12 +57,43 @@ static std::chrono::nanoseconds SnapToNextTick(
 // compositor, so the acquire and present callbacks are never reached.
 // The user_data received by the render callbacks refers to the
 // FlutterWindowsEngine.
-FlutterRendererConfig GetD3D12RendererConfig(d3d12::Manager* manager) {
+// Where compiled Direct3D 12 shaders are kept between runs, under the user's
+// local app data in a directory named after the executable. Created here.
+// Empty when that location is unavailable, in which case nothing is cached.
+std::string D3D12ShaderCacheDirectory(const std::string& executable_name) {
+  const char* local_app_data = std::getenv("LOCALAPPDATA");
+  if (local_app_data == nullptr || local_app_data[0] == 0) {
+    return "";
+  }
+  std::string stem = executable_name;
+  if (stem.size() > 4 && stem.compare(stem.size() - 4, 4, ".exe") == 0) {
+    stem.resize(stem.size() - 4);
+  }
+  if (stem.empty()) {
+    return "";
+  }
+  const char* leaf = "flutter_d3d12_shader_cache";
+  fml::UniqueFD base =
+      fml::OpenDirectory(local_app_data, /*create_if_necessary=*/false,
+                         fml::FilePermission::kRead);
+  if (!base.is_valid() ||
+      !fml::CreateDirectory(base, {stem, leaf}, fml::FilePermission::kReadWrite)
+           .is_valid()) {
+    return "";
+  }
+  return std::string(local_app_data) + "\\" + stem + "\\" + leaf;
+}
+
+FlutterRendererConfig GetD3D12RendererConfig(
+    d3d12::Manager* manager,
+    const std::string& shader_cache_path) {
   FlutterRendererConfig config = {};
   config.type = kDirect3D12;
   config.d3d12.struct_size = sizeof(config.d3d12);
   config.d3d12.device = manager->device();
   config.d3d12.command_queue = manager->queue();
+  config.d3d12.shader_cache_path =
+      shader_cache_path.empty() ? nullptr : shader_cache_path.c_str();
   config.d3d12.get_next_texture_callback =
       [](void* user_data, const FlutterFrameInfo* info) -> FlutterD3D12Texture {
     FML_UNREACHABLE();
@@ -600,8 +632,12 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
 
   FlutterRendererConfig renderer_config;
 
+  // Read by the engine inside Run, so a local string suffices.
+  std::string d3d12_shader_cache_path;
   if (d3d12_manager_) {
-    renderer_config = GetD3D12RendererConfig(d3d12_manager_.get());
+    d3d12_shader_cache_path = D3D12ShaderCacheDirectory(executable_name);
+    renderer_config =
+        GetD3D12RendererConfig(d3d12_manager_.get(), d3d12_shader_cache_path);
   } else if (enable_impeller_) {
     // Impeller does not support a Software backend. Avoid falling back and
     // confusing the engine on which renderer is selected.

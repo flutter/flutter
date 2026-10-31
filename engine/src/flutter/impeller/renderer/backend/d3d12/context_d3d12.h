@@ -164,8 +164,14 @@ class ContextD3D12 final : public Context,
 
   bool HasValidation() const;
 
-  /// Blocks until every submitted command list has completed.
+  /// Submits every enqueued command buffer, then blocks until all submitted
+  /// command lists have completed.
   void WaitIdle() const;
+
+  /// Hands over the command buffers enqueued since the last flush, oldest
+  /// first. The command queue takes them ahead of a direct submission so that
+  /// work executes in the order it was recorded.
+  std::vector<std::shared_ptr<CommandBuffer>> TakePendingCommandBuffers() const;
 
  private:
   class IdleWaiterD3D12;
@@ -196,12 +202,17 @@ class ContextD3D12 final : public Context,
   std::shared_ptr<GpuSubmissionTracker> submission_tracker_ =
       std::make_shared<GpuSubmissionTracker>();
   std::shared_ptr<const IdleWaiter> idle_waiter_;
-  std::vector<std::shared_ptr<CommandBuffer>> pending_command_buffers_;
+  mutable Mutex pending_mutex_;
+  mutable std::vector<std::shared_ptr<CommandBuffer>> pending_command_buffers_
+      IPLR_GUARDED_BY(pending_mutex_);
   bool is_valid_ = false;
 
   explicit ContextD3D12(Settings settings);
 
   bool Setup();
+
+  /// Submits the enqueued command buffers as one batch.
+  bool SubmitPendingCommandBuffers() const;
 
   // |Context|
   bool FinishQueue() override;

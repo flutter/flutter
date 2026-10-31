@@ -32,6 +32,7 @@ class EmbedderSurfaceD3D12Impeller final : public EmbedderSurface,
       FlutterD3D12DeviceHandle device,
       FlutterD3D12CommandQueueHandle command_queue,
       D3D12DispatchTable dispatch_table,
+      const char* shader_cache_path,
       std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder,
       impeller::Flags impeller_flags = {});
 

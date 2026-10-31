@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "flutter/fml/native_library.h"
+#include "flutter/fml/unique_fd.h"
 #include "impeller/base/thread.h"
 #include "impeller/core/shader_types.h"
 #include "impeller/renderer/backend/d3d12/d3d12.h"
@@ -21,10 +22,9 @@ class ShaderFunctionD3D12;
 
 /// Compiles HLSL text to DXBC through d3dcompiler_47.dll, loaded on demand so
 /// the engine still loads where the DLL is missing. Results are cached in
-/// memory by source, entry point and macros.
-///
-/// TODO(d3d12): persist the cache under the context's cache directory so a
-/// warm start skips compilation altogether.
+/// memory by source, entry point, macros and compile flags, and on disk under
+/// the context's cache directory when it has one, so a warm start reads
+/// bytecode instead of compiling.
 class ShaderCompilerD3D12 {
  public:
   struct Macro {
@@ -32,7 +32,10 @@ class ShaderCompilerD3D12 {
     std::string value;
   };
 
-  static std::shared_ptr<ShaderCompilerD3D12> Create();
+  /// Compiled bytecode is kept in memory for the life of the compiler and,
+  /// when `cache_directory` is valid, on disk across runs.
+  static std::shared_ptr<ShaderCompilerD3D12> Create(
+      fml::UniqueFD cache_directory = {});
 
   ~ShaderCompilerD3D12();
 
@@ -51,13 +54,21 @@ class ShaderCompilerD3D12 {
                            std::string* error);
 
  private:
+  using CreateBlobProc = HRESULT(WINAPI*)(SIZE_T, ID3DBlob**);
+
   fml::RefPtr<fml::NativeLibrary> library_;
   pD3DCompile compile_ = nullptr;
+  CreateBlobProc create_blob_ = nullptr;
+  fml::UniqueFD cache_directory_;
   Mutex cache_mutex_;
   std::unordered_map<std::string, ComPtr<ID3DBlob>> cache_
       IPLR_GUARDED_BY(cache_mutex_);
 
-  ShaderCompilerD3D12();
+  explicit ShaderCompilerD3D12(fml::UniqueFD cache_directory);
+
+  ComPtr<ID3DBlob> LoadFromDisk(const std::string& key) const;
+
+  void SaveToDisk(const std::string& key, ID3DBlob* bytecode) const;
 
   ShaderCompilerD3D12(const ShaderCompilerD3D12&) = delete;
   ShaderCompilerD3D12& operator=(const ShaderCompilerD3D12&) = delete;

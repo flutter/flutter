@@ -1184,6 +1184,10 @@ typedef struct {
   /// that external texture details can be supplied to the engine for subsequent
   /// composition.
   FlutterD3D12TextureFrameCallback external_texture_frame_callback;
+  /// Optional. A directory the engine may write compiled shader bytecode to
+  /// and read it back from on later runs, so startup does not recompile every
+  /// shader. Created if it does not exist. Null or empty disables the cache.
+  const char* shader_cache_path;
 } FlutterD3D12RendererConfig;
 
 typedef struct {

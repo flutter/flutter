@@ -35,6 +35,10 @@ class TrackedObjectsD3D12 {
 
   void Track(ComPtr<IUnknown> object);
 
+  /// Called once the list has been submitted. Buffers decay to the common
+  /// state when the batch finishes, so their tracking restarts from there.
+  void MarkBuffersDecayed() const;
+
  private:
   std::shared_ptr<CommandPoolD3D12> pool_;
   CommandListEntryD3D12 entry_;

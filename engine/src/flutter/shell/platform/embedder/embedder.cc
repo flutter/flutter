@@ -849,10 +849,12 @@ InferD3D12PlatformViewCreationCallback(
   std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
       std::move(external_view_embedder);
 
+  const FlutterD3D12RendererConfig* d3d12_config = &config->d3d12;
   std::unique_ptr<flutter::EmbedderSurfaceD3D12Impeller> embedder_surface =
       std::make_unique<flutter::EmbedderSurfaceD3D12Impeller>(
-          config->d3d12.device, config->d3d12.command_queue, dispatch_table,
-          view_embedder, impeller_flags);
+          d3d12_config->device, d3d12_config->command_queue, dispatch_table,
+          SAFE_ACCESS(d3d12_config, shader_cache_path, nullptr), view_embedder,
+          impeller_flags);
 
   return fml::MakeCopyable(
       [embedder_surface = std::move(embedder_surface), platform_dispatch_table,

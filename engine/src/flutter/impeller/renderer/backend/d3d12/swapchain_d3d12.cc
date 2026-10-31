@@ -225,6 +225,12 @@ bool SwapchainD3D12::Present(const std::shared_ptr<TextureD3D12>& back_buffer) {
   const HRESULT result = swapchain_->Present(1u, 0u);
   if (FAILED(result) && result != DXGI_STATUS_OCCLUDED) {
     VALIDATION_LOG << "Could not present: " << HResultToString(result);
+    if (result == DXGI_ERROR_DEVICE_REMOVED ||
+        result == DXGI_ERROR_DEVICE_RESET) {
+      VALIDATION_LOG << "The Direct3D 12 device was removed: "
+                     << HResultToString(
+                            context->GetDevice()->GetDeviceRemovedReason());
+    }
     return false;
   }
   return true;

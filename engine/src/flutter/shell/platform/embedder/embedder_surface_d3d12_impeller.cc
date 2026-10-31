@@ -6,6 +6,7 @@
 
 #include <utility>
 
+#include "flutter/fml/file.h"
 #include "flutter/fml/logging.h"
 #include "flutter/impeller/entity/d3d12/entity_shaders_d3d12.h"
 #include "flutter/impeller/entity/d3d12/modern_shaders_d3d12.h"
@@ -18,6 +19,7 @@ EmbedderSurfaceD3D12Impeller::EmbedderSurfaceD3D12Impeller(
     FlutterD3D12DeviceHandle device,
     FlutterD3D12CommandQueueHandle command_queue,
     D3D12DispatchTable dispatch_table,
+    const char* shader_cache_path,
     std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder,
     impeller::Flags impeller_flags)
     : dispatch_table_(std::move(dispatch_table)),
@@ -41,6 +43,15 @@ EmbedderSurfaceD3D12Impeller::EmbedderSurfaceD3D12Impeller(
   settings.flags = impeller_flags;
   settings.device = static_cast<ID3D12Device*>(device);
   settings.command_queue = static_cast<ID3D12CommandQueue*>(command_queue);
+  if (shader_cache_path && shader_cache_path[0] != '\0') {
+    settings.cache_directory =
+        fml::OpenDirectory(shader_cache_path, /*create_if_necessary=*/true,
+                           fml::FilePermission::kReadWrite);
+    if (!settings.cache_directory.is_valid()) {
+      FML_LOG(WARNING) << "Could not open the shader cache directory "
+                       << shader_cache_path << ". Shaders will not be cached.";
+    }
+  }
   // TODO(d3d12): plumb a switch that turns the debug layer on for an embedder
   // supplied device, the way --enable-vulkan-validation does for Vulkan.
 

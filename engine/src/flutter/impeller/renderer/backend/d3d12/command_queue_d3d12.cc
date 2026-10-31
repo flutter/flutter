@@ -38,11 +38,17 @@ absl::Status CommandQueueD3D12::Submit(
     return absl::Status(absl::StatusCode::kCancelled, "Device lost.");
   }
 
+  // Anything enqueued on the context but not yet flushed was recorded before
+  // these buffers, so it goes first.
+  std::vector<std::shared_ptr<CommandBuffer>> ordered =
+      context->TakePendingCommandBuffers();
+  ordered.insert(ordered.end(), buffers.begin(), buffers.end());
+
   std::vector<ID3D12CommandList*> lists;
   std::vector<std::shared_ptr<TrackedObjectsD3D12>> tracked;
-  lists.reserve(buffers.size());
-  tracked.reserve(buffers.size());
-  for (const auto& buffer : buffers) {
+  lists.reserve(ordered.size());
+  tracked.reserve(ordered.size());
+  for (const auto& buffer : ordered) {
     auto& command_buffer = CommandBufferD3D12::Cast(*buffer);
     if (!command_buffer.Close()) {
       return absl::Status(absl::StatusCode::kCancelled,
@@ -54,6 +60,22 @@ absl::Status CommandQueueD3D12::Submit(
 
   context->GetQueue()->ExecuteCommandLists(static_cast<UINT>(lists.size()),
                                            lists.data());
+
+  // A removed device fails every call from here on. Say why once it is
+  // noticed; the context is not recreated, the shell owns that decision.
+  // TODO(d3d12): surface this to the shell so it can fall back or restart.
+  if (const HRESULT removed = context->GetDevice()->GetDeviceRemovedReason();
+      FAILED(removed)) {
+    VALIDATION_LOG << "The Direct3D 12 device was removed: "
+                   << HResultToString(removed);
+    return absl::Status(absl::StatusCode::kCancelled, "Device removed.");
+  }
+
+  // Buffers are back in the common state once this batch has run, so lists
+  // recorded from here on start their tracking there.
+  for (const auto& objects : tracked) {
+    objects->MarkBuffersDecayed();
+  }
 
   if (const auto& debug = context->GetDebug()) {
     debug->DrainMessages();

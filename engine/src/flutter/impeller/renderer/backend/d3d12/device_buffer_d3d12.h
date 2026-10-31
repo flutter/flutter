@@ -29,14 +29,20 @@ class DeviceBufferD3D12 final
 
   D3D12_HEAP_TYPE GetHeapType() const;
 
-  /// Upload and readback heap buffers have one fixed state for life. Default
-  /// heap buffers track theirs here, and the command list that changes the
-  /// state records the barrier.
+  /// Upload and readback heap buffers have one fixed state for life. Other
+  /// buffers track theirs here in recording order, as the union of the read
+  /// states used since the last write or decay.
   D3D12_RESOURCE_STATES GetState() const;
 
-  /// Records a barrier to `state` when the buffer is not already in it.
+  /// Makes the buffer usable in `state`. Reads are reached by promotion from
+  /// the common state and by widening, so only a write state, or leaving one,
+  /// records a barrier.
   void TransitionTo(ID3D12GraphicsCommandList* list,
                     D3D12_RESOURCE_STATES state) const;
+
+  /// Records that the batch the buffer was used in has been submitted, after
+  /// which the buffer is back in the common state.
+  void MarkDecayed() const;
 
   // |DeviceBuffer|
   uint8_t* OnGetContents() const override;
