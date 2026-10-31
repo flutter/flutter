@@ -40,6 +40,13 @@ class FlutterWindowsTextureRegistrar {
   // Attempts to populate the given |texture| by copying the
   // contents of the texture identified by |texture_id|.
   // Returns true on success.
+  // Attempts to populate the given |texture| with the Direct3D 12 resource of
+  // the texture with |texture_id|. Returns true on success.
+  bool PopulateD3D12Texture(int64_t texture_id,
+                            size_t width,
+                            size_t height,
+                            FlutterD3D12ExternalTexture* texture);
+
   bool PopulateTexture(int64_t texture_id,
                        size_t width,
                        size_t height,

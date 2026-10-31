@@ -71,6 +71,19 @@ class EngineModifier {
   // engine unless overwritten again.
   void ReleaseEGLManager() { engine_->egl_manager_.release(); }
 
+  // Override the Direct3D 12 manager used by the engine. A non-null manager
+  // makes the engine render with Direct3D 12 instead of ANGLE.
+  //
+  // Modifications are to the engine, and will last for the lifetime of the
+  // engine unless overwritten again.
+  void SetD3D12Manager(std::unique_ptr<d3d12::Manager> manager) {
+    engine_->d3d12_manager_ = std::move(manager);
+  }
+
+  // Explicitly releases the d3d12::Manager being used by the engine, for the
+  // same reason as ReleaseEGLManager.
+  void ReleaseD3D12Manager() { engine_->d3d12_manager_.release(); }
+
   // Run the FlutterWindowsEngine's handler that runs right before an engine
   // restart. This resets the keyboard's state if it exists.
   void Restart() { engine_->OnPreEngineRestart(); }

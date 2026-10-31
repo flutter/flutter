@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <d3d11.h>
+
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/windows/egl/proc_table.h"
@@ -329,6 +331,156 @@ TEST(FlutterWindowsTextureRegistrarTest, PopulateInvalidTexture) {
 
   auto result = registrar.PopulateTexture(1, 640, 480, nullptr);
   EXPECT_FALSE(result);
+}
+
+TEST(FlutterWindowsTextureRegistrarTest, PopulateD3D12PixelBufferTexture) {
+  std::unique_ptr<FlutterWindowsEngine> engine = GetTestEngine();
+  auto manager = d3d12::Manager::Create(d3d12::GpuPreference::NoPreference,
+                                        /*use_warp=*/true,
+                                        /*enable_debug_layer=*/false);
+  ASSERT_NE(manager, nullptr);
+  EngineModifier modifier(engine.get());
+  modifier.SetEGLManager(nullptr);
+  modifier.SetD3D12Manager(std::move(manager));
+  auto gl = std::make_shared<egl::MockProcTable>();
+  FlutterWindowsTextureRegistrar registrar(engine.get(), gl);
+
+  // A 2x2 red and blue checker.
+  static const uint8_t pixels[2 * 2 * 4] = {255, 0, 0,   255, 0,   0, 255, 255,
+                                            0,   0, 255, 255, 255, 0, 0,   255};
+  static const FlutterDesktopPixelBuffer pixel_buffer = {
+      .buffer = pixels,
+      .width = 2,
+      .height = 2,
+  };
+
+  FlutterDesktopTextureInfo texture_info = {};
+  texture_info.type = kFlutterDesktopPixelBufferTexture;
+  texture_info.pixel_buffer_config.callback =
+      [](size_t width, size_t height,
+         void* user_data) -> const FlutterDesktopPixelBuffer* {
+    return &pixel_buffer;
+  };
+
+  auto texture_id = registrar.RegisterTexture(&texture_info);
+  EXPECT_NE(texture_id, -1);
+
+  FlutterD3D12ExternalTexture texture = {};
+  ASSERT_TRUE(registrar.PopulateD3D12Texture(texture_id, 640, 480, &texture));
+  ASSERT_NE(texture.resource, nullptr);
+  EXPECT_EQ(texture.format, DXGI_FORMAT_R8G8B8A8_UNORM);
+  EXPECT_EQ(texture.width, 2u);
+  EXPECT_EQ(texture.height, 2u);
+  auto* resource = static_cast<ID3D12Resource*>(texture.resource);
+  EXPECT_EQ(resource->GetDesc().Width, 2u);
+
+  // The texture is reused across frames.
+  FlutterD3D12ExternalTexture next = {};
+  ASSERT_TRUE(registrar.PopulateD3D12Texture(texture_id, 640, 480, &next));
+  EXPECT_EQ(next.resource, texture.resource);
+
+  // The OpenGL path is not available for a Direct3D 12 texture.
+  FlutterOpenGLTexture gl_texture = {};
+  EXPECT_FALSE(registrar.PopulateTexture(texture_id, 640, 480, &gl_texture));
+
+  fml::AutoResetWaitableEvent latch;
+  registrar.UnregisterTexture(texture_id, [&]() { latch.Signal(); });
+  latch.Wait();
+}
+
+TEST(FlutterWindowsTextureRegistrarTest, PopulateD3D12SharedHandleTexture) {
+  std::unique_ptr<FlutterWindowsEngine> engine = GetTestEngine();
+  auto manager = d3d12::Manager::Create(d3d12::GpuPreference::NoPreference,
+                                        /*use_warp=*/true,
+                                        /*enable_debug_layer=*/false);
+  ASSERT_NE(manager, nullptr);
+  EngineModifier modifier(engine.get());
+  modifier.SetEGLManager(nullptr);
+  modifier.SetD3D12Manager(std::move(manager));
+  auto gl = std::make_shared<egl::MockProcTable>();
+  FlutterWindowsTextureRegistrar registrar(engine.get(), gl);
+
+  // The plugin side: a Direct3D 11 device on the software adapter sharing a
+  // texture through a legacy shared handle.
+  ComPtr<ID3D11Device> plugin_device;
+  ComPtr<ID3D11DeviceContext> plugin_context;
+  ASSERT_HRESULT_SUCCEEDED(::D3D11CreateDevice(
+      nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+      nullptr, 0u, D3D11_SDK_VERSION, &plugin_device, nullptr,
+      &plugin_context));
+  D3D11_TEXTURE2D_DESC desc = {};
+  desc.Width = 4u;
+  desc.Height = 4u;
+  desc.MipLevels = 1u;
+  desc.ArraySize = 1u;
+  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.SampleDesc.Count = 1u;
+  desc.Usage = D3D11_USAGE_DEFAULT;
+  desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+  desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
+  uint32_t pixels[16];
+  for (uint32_t& pixel : pixels) {
+    pixel = 0xFF0000FFu;
+  }
+  D3D11_SUBRESOURCE_DATA initial = {pixels, 4u * 4u, 0u};
+  ComPtr<ID3D11Texture2D> plugin_texture;
+  ASSERT_HRESULT_SUCCEEDED(
+      plugin_device->CreateTexture2D(&desc, &initial, &plugin_texture));
+  ComPtr<IDXGIResource> dxgi_resource;
+  ASSERT_HRESULT_SUCCEEDED(plugin_texture.As(&dxgi_resource));
+  HANDLE shared_handle = nullptr;
+  ASSERT_HRESULT_SUCCEEDED(dxgi_resource->GetSharedHandle(&shared_handle));
+
+  static FlutterDesktopGpuSurfaceDescriptor surface_descriptor;
+  static int release_count;
+  surface_descriptor = {};
+  surface_descriptor.struct_size = sizeof(FlutterDesktopGpuSurfaceDescriptor);
+  surface_descriptor.handle = shared_handle;
+  surface_descriptor.width = 4u;
+  surface_descriptor.height = 4u;
+  surface_descriptor.visible_width = 4u;
+  surface_descriptor.visible_height = 4u;
+  surface_descriptor.format = kFlutterDesktopPixelFormatBGRA8888;
+  surface_descriptor.release_callback = [](void* release_context) {
+    release_count++;
+  };
+  release_count = 0;
+
+  FlutterDesktopTextureInfo texture_info = {};
+  texture_info.type = kFlutterDesktopGpuSurfaceTexture;
+  texture_info.gpu_surface_config.struct_size =
+      sizeof(FlutterDesktopGpuSurfaceTextureConfig);
+  texture_info.gpu_surface_config.type =
+      kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle;
+  texture_info.gpu_surface_config.callback =
+      [](size_t width, size_t height,
+         void* user_data) -> const FlutterDesktopGpuSurfaceDescriptor* {
+    return &surface_descriptor;
+  };
+
+  auto texture_id = registrar.RegisterTexture(&texture_info);
+  EXPECT_NE(texture_id, -1);
+
+  FlutterD3D12ExternalTexture texture = {};
+  ASSERT_TRUE(registrar.PopulateD3D12Texture(texture_id, 640, 480, &texture));
+  ASSERT_NE(texture.resource, nullptr);
+  EXPECT_EQ(texture.format, DXGI_FORMAT_B8G8R8A8_UNORM);
+  EXPECT_EQ(texture.width, 4u);
+  EXPECT_EQ(texture.height, 4u);
+  EXPECT_EQ(release_count, 1);
+  auto* resource = static_cast<ID3D12Resource*>(texture.resource);
+  EXPECT_EQ(resource->GetDesc().Width, 4u);
+  EXPECT_EQ(resource->GetDesc().Format, DXGI_FORMAT_B8G8R8A8_UNORM);
+
+  // The same handle keeps the same engine texture.
+  FlutterD3D12ExternalTexture next = {};
+  ASSERT_TRUE(registrar.PopulateD3D12Texture(texture_id, 640, 480, &next));
+  EXPECT_EQ(next.resource, texture.resource);
+  EXPECT_EQ(release_count, 2);
+
+  fml::AutoResetWaitableEvent latch;
+  registrar.UnregisterTexture(texture_id, [&]() { latch.Signal(); });
+  latch.Wait();
 }
 
 TEST(FlutterWindowsTextureRegistrarTest,

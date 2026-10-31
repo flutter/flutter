@@ -107,6 +107,14 @@ class FlutterProjectBundle {
     return max_d3d_feature_level_;
   }
 
+  // Whether the Direct3D 12 renderer uses the software adapter. Set through
+  // FLUTTER_WINDOWS_D3D12_WARP in debug and profile builds.
+  bool d3d12_use_warp() const { return d3d12_use_warp_; }
+
+  // Whether the Direct3D 12 renderer turns the debug layer on. Set through
+  // FLUTTER_WINDOWS_D3D12_DEBUG_LAYER in debug and profile builds.
+  bool d3d12_debug_layer() const { return d3d12_debug_layer_; }
+
  private:
   std::filesystem::path assets_path_;
   std::filesystem::path icu_path_;
@@ -142,6 +150,10 @@ class FlutterProjectBundle {
   // FLUTTER_WINDOWS_MAX_D3D_FEATURE_LEVEL environment variable in debug and
   // profile builds.
   std::optional<egl::D3DFeatureLevel> max_d3d_feature_level_;
+
+  bool d3d12_use_warp_ = false;
+
+  bool d3d12_debug_layer_ = false;
 };
 
 }  // namespace flutter

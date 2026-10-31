@@ -302,6 +302,9 @@ IDXGIAdapter* FlutterDesktopViewGetGraphicsAdapter(FlutterDesktopViewRef view) {
 
 bool FlutterDesktopEngineGetGraphicsAdapter(FlutterDesktopEngineRef engine,
                                             IDXGIAdapter** adapter_out) {
+  if (auto d3d12_manager = EngineFromHandle(engine)->d3d12_manager()) {
+    return d3d12_manager->GetAdapter(adapter_out);
+  }
   auto egl_manager = EngineFromHandle(engine)->egl_manager();
   if (egl_manager) {
     Microsoft::WRL::ComPtr<ID3D11Device> d3d_device;

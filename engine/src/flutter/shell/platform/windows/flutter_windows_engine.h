@@ -27,6 +27,7 @@
 #include "flutter/shell/platform/windows/accessibility_plugin.h"
 #include "flutter/shell/platform/windows/compositor.h"
 #include "flutter/shell/platform/windows/cursor_handler.h"
+#include "flutter/shell/platform/windows/d3d12/manager.h"
 #include "flutter/shell/platform/windows/egl/manager.h"
 #include "flutter/shell/platform/windows/egl/proc_table.h"
 #include "flutter/shell/platform/windows/flutter_desktop_messenger.h"
@@ -182,6 +183,10 @@ class FlutterWindowsEngine {
   // The EGL manager object. If this is nullptr, then we are
   // rendering using software instead of OpenGL.
   egl::Manager* egl_manager() const { return egl_manager_.get(); }
+
+  // The Direct3D 12 manager object. Set when rendering with the Direct3D 12
+  // backend, in which case there is no EGL manager.
+  d3d12::Manager* d3d12_manager() const { return d3d12_manager_.get(); }
 
   WindowProcDelegateManager* window_proc_delegate_manager() {
     return window_proc_delegate_manager_.get();
@@ -460,6 +465,11 @@ class FlutterWindowsEngine {
   // surfaces. If nullptr, ANGLE failed to initialize and software rendering
   // should be used instead.
   std::unique_ptr<egl::Manager> egl_manager_;
+
+  // The Direct3D 12 device the engine renders on when --impeller-backend=d3d12
+  // is set and a device could be created. Null otherwise, in which case ANGLE
+  // or software rendering is used.
+  std::unique_ptr<d3d12::Manager> d3d12_manager_;
 
   // The compositor that creates backing stores for the engine to render into
   // and then presents them onto views.

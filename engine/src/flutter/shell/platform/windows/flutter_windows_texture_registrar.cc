@@ -9,6 +9,7 @@
 #include "flutter/fml/logging.h"
 #include "flutter/shell/platform/embedder/embedder_struct_macros.h"
 #include "flutter/shell/platform/windows/external_texture_d3d.h"
+#include "flutter/shell/platform/windows/external_texture_d3d12.h"
 #include "flutter/shell/platform/windows/external_texture_pixelbuffer.h"
 #include "flutter/shell/platform/windows/flutter_windows_engine.h"
 
@@ -25,6 +26,38 @@ FlutterWindowsTextureRegistrar::FlutterWindowsTextureRegistrar(
 
 int64_t FlutterWindowsTextureRegistrar::RegisterTexture(
     const FlutterDesktopTextureInfo* texture_info) {
+  if (d3d12::Manager* manager = engine_->d3d12_manager()) {
+    if (texture_info->type == kFlutterDesktopPixelBufferTexture) {
+      if (!texture_info->pixel_buffer_config.callback) {
+        FML_LOG(ERROR) << "Invalid pixel buffer texture callback.";
+        return kInvalidTexture;
+      }
+      return EmplaceTexture(
+          std::make_unique<flutter::ExternalTextureD3D12PixelBuffer>(
+              texture_info->pixel_buffer_config.callback,
+              texture_info->pixel_buffer_config.user_data, manager));
+    } else if (texture_info->type == kFlutterDesktopGpuSurfaceTexture) {
+      const FlutterDesktopGpuSurfaceTextureConfig* gpu_surface_config =
+          &texture_info->gpu_surface_config;
+      auto surface_type = SAFE_ACCESS(gpu_surface_config, type,
+                                      kFlutterDesktopGpuSurfaceTypeNone);
+      if (surface_type == kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle ||
+          surface_type == kFlutterDesktopGpuSurfaceTypeD3d11Texture2D) {
+        auto callback = SAFE_ACCESS(gpu_surface_config, callback, nullptr);
+        if (!callback) {
+          FML_LOG(ERROR) << "Invalid GPU surface descriptor callback.";
+          return kInvalidTexture;
+        }
+        auto user_data = SAFE_ACCESS(gpu_surface_config, user_data, nullptr);
+        return EmplaceTexture(
+            std::make_unique<flutter::ExternalTextureD3D12Surface>(
+                surface_type, callback, user_data, manager));
+      }
+    }
+    FML_LOG(ERROR) << "Attempted to register texture of unsupport type.";
+    return kInvalidTexture;
+  }
+
   if (!gl_) {
     return kInvalidTexture;
   }
@@ -123,6 +156,23 @@ bool FlutterWindowsTextureRegistrar::PopulateTexture(
     texture = it->second.get();
   }
   return texture->PopulateTexture(width, height, opengl_texture);
+}
+
+bool FlutterWindowsTextureRegistrar::PopulateD3D12Texture(
+    int64_t texture_id,
+    size_t width,
+    size_t height,
+    FlutterD3D12ExternalTexture* texture) {
+  flutter::ExternalTexture* external_texture;
+  {
+    std::lock_guard<std::mutex> lock(map_mutex_);
+    auto it = textures_.find(texture_id);
+    if (it == textures_.end()) {
+      return false;
+    }
+    external_texture = it->second.get();
+  }
+  return external_texture->PopulateD3D12Texture(width, height, texture);
 }
 
 };  // namespace flutter

@@ -19,6 +19,7 @@
 #include "flutter/shell/platform/common/client_wrapper/include/flutter/plugin_registrar.h"
 #include "flutter/shell/platform/embedder/embedder.h"
 #include "flutter/shell/platform/windows/accessibility_bridge_windows.h"
+#include "flutter/shell/platform/windows/d3d12/presenter.h"
 #include "flutter/shell/platform/windows/flutter_windows_engine.h"
 #include "flutter/shell/platform/windows/public/flutter_windows.h"
 #include "flutter/shell/platform/windows/window_binding_handler.h"
@@ -88,6 +89,11 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
   //
   // This might be nullptr or an invalid surface.
   egl::WindowSurface* surface() const;
+
+  // Get the Direct3D 12 presenter that shows the Flutter view.
+  //
+  // This might be nullptr or an invalid presenter.
+  d3d12::Presenter* presenter() const;
 
   // Return the currently configured HWND.
   virtual HWND GetWindowHandle() const;
@@ -359,6 +365,15 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
   // Width and height are the surface's desired physical pixel dimensions.
   bool ResizeRenderSurface(size_t width, size_t height);
 
+  // Whether the view has an EGL surface or a Direct3D 12 presenter that can
+  // show frames.
+  bool HasValidRenderSurface() const;
+
+  // The physical pixel size of the EGL surface or the Direct3D 12 presenter.
+  // Only valid when |HasValidRenderSurface|.
+  size_t RenderSurfaceWidth() const;
+  size_t RenderSurfaceHeight() const;
+
   // Sends a window metrics update to the Flutter engine using current window
   // dimensions in physical pixels.
   void SendWindowMetrics(size_t width, size_t height, double pixel_ratio) const;
@@ -482,6 +497,12 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
   // Null if using software rasterization, the surface hasn't been created yet,
   // or if surface creation failed.
   std::unique_ptr<egl::WindowSurface> surface_ = nullptr;
+
+  // The Direct3D 12 presenter showing the view.
+  //
+  // Null unless rendering with Direct3D 12, or if the presenter could not be
+  // created.
+  std::unique_ptr<d3d12::Presenter> presenter_ = nullptr;
 
   // Keeps track of pointer states in relation to the window.
   std::unordered_map<int32_t, std::unique_ptr<PointerState>> pointer_states_;

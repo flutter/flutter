@@ -68,6 +68,21 @@ std::optional<egl::D3DFeatureLevel> GetMaxD3DFeatureLevelFromEnvironment() {
 #endif  // !FLUTTER_RELEASE
 }
 
+// Whether an environment knob is set to anything but empty, 0 or false. Only
+// read in debug and profile, like the engine switches.
+bool GetBoolFromEnvironment(const char* key) {
+#ifndef FLUTTER_RELEASE
+  const char* value = std::getenv(key);
+  if (value == nullptr || value[0] == 0) {
+    return false;
+  }
+  const std::string_view text(value);
+  return text != "0" && text != "false";
+#else
+  return false;
+#endif  // !FLUTTER_RELEASE
+}
+
 }  // namespace
 
 FlutterProjectBundle::FlutterProjectBundle(
@@ -102,6 +117,9 @@ FlutterProjectBundle::FlutterProjectBundle(
   enable_flutter_gpu_ = properties.enable_flutter_gpu;
 
   max_d3d_feature_level_ = GetMaxD3DFeatureLevelFromEnvironment();
+  d3d12_use_warp_ = GetBoolFromEnvironment("FLUTTER_WINDOWS_D3D12_WARP");
+  d3d12_debug_layer_ =
+      GetBoolFromEnvironment("FLUTTER_WINDOWS_D3D12_DEBUG_LAYER");
 
   // Resolve any relative paths.
   if (assets_path_.is_relative() || icu_path_.is_relative() ||

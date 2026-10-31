@@ -26,6 +26,16 @@ class ExternalTexture {
   virtual bool PopulateTexture(size_t width,
                                size_t height,
                                FlutterOpenGLTexture* opengl_texture) = 0;
+
+  // Attempts to populate the specified |texture| with the Direct3D 12 resource
+  // to sample and its format and size. Only textures registered while the
+  // engine renders with Direct3D 12 support this.
+  // Returns true on success.
+  virtual bool PopulateD3D12Texture(size_t width,
+                                    size_t height,
+                                    FlutterD3D12ExternalTexture* texture) {
+    return false;
+  }
 };
 
 }  // namespace flutter

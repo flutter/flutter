@@ -565,6 +565,102 @@ TEST_F(FlutterWindowsEngineTest, RunWithDefaultEnablesImpeller) {
   modifier.ReleaseEGLManager();
 }
 
+TEST_F(FlutterWindowsEngineTest, RunWithD3D12SwitchUsesD3D12Renderer) {
+  FlutterWindowsEngineBuilder builder{GetContext()};
+  builder.SetSwitches({"--enable-impeller", "--impeller-backend=d3d12"});
+  std::unique_ptr<FlutterWindowsEngine> engine = builder.Build();
+  EngineModifier modifier(engine.get());
+
+  // Render on the software adapter so the test does not depend on the GPU.
+  auto manager = d3d12::Manager::Create(d3d12::GpuPreference::NoPreference,
+                                        /*use_warp=*/true,
+                                        /*enable_debug_layer=*/false);
+  ASSERT_NE(manager, nullptr);
+  modifier.SetD3D12Manager(std::move(manager));
+  modifier.SetEGLManager(nullptr);
+
+  modifier.embedder_api().NotifyDisplayUpdate =
+      MOCK_ENGINE_PROC(NotifyDisplayUpdate,
+                       ([engine_instance = engine.get()](
+                            FLUTTER_API_SYMBOL(FlutterEngine) raw_engine,
+                            const FlutterEngineDisplaysUpdateType update_type,
+                            const FlutterEngineDisplay* embedder_displays,
+                            size_t display_count) { return kSuccess; }));
+  modifier.embedder_api().UpdateAccessibilityFeatures = MOCK_ENGINE_PROC(
+      UpdateAccessibilityFeatures,
+      [](FLUTTER_API_SYMBOL(FlutterEngine) engine,
+         FlutterAccessibilityFeature flags) { return kSuccess; });
+  modifier.embedder_api().UpdateLocales = MOCK_ENGINE_PROC(
+      UpdateLocales, ([](auto engine, const FlutterLocale** locales,
+                         size_t locales_count) { return kSuccess; }));
+  modifier.embedder_api().SendPlatformMessage =
+      MOCK_ENGINE_PROC(SendPlatformMessage,
+                       ([](auto engine, auto message) { return kSuccess; }));
+
+  bool run_called = false;
+  modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+      Run, ([&run_called, engine_instance = engine.get()](
+                size_t version, const FlutterRendererConfig* config,
+                const FlutterProjectArgs* args, void* user_data,
+                FLUTTER_API_SYMBOL(FlutterEngine)* engine_out) {
+        run_called = true;
+        *engine_out = reinterpret_cast<FLUTTER_API_SYMBOL(FlutterEngine)>(1);
+
+        EXPECT_EQ(config->type, kDirect3D12);
+        EXPECT_EQ(config->d3d12.device,
+                  engine_instance->d3d12_manager()->device());
+        EXPECT_EQ(config->d3d12.command_queue,
+                  engine_instance->d3d12_manager()->queue());
+
+        bool has_impeller_switch = false;
+        bool has_backend_switch = false;
+        bool has_sdf_switch = false;
+        for (int i = 0; i < args->command_line_argc; ++i) {
+          if (strcmp(args->command_line_argv[i], "--enable-impeller") == 0) {
+            has_impeller_switch = true;
+          }
+          if (strcmp(args->command_line_argv[i], "--impeller-backend=d3d12") ==
+              0) {
+            has_backend_switch = true;
+          }
+          if (strcmp(args->command_line_argv[i], "--impeller-use-sdfs=true") ==
+              0) {
+            has_sdf_switch = true;
+          }
+        }
+        EXPECT_TRUE(has_impeller_switch);
+        EXPECT_TRUE(has_backend_switch);
+        // Signed distance field text is a GLES workaround.
+        EXPECT_FALSE(has_sdf_switch);
+        return kSuccess;
+      }));
+
+  engine->Run();
+
+  EXPECT_TRUE(run_called);
+
+  modifier.embedder_api().Shutdown = [](auto engine) { return kSuccess; };
+}
+
+TEST_F(FlutterWindowsEngineTest, D3D12SwitchIgnoredWithoutImpeller) {
+  FlutterWindowsEngineBuilder builder{GetContext()};
+  builder.SetSwitches({"--enable-impeller=false", "--impeller-backend=d3d12"});
+  std::unique_ptr<FlutterWindowsEngine> engine = builder.Build();
+
+  EXPECT_EQ(engine->d3d12_manager(), nullptr);
+}
+
+TEST_F(FlutterWindowsEngineTest, D3D12SwitchFallsBackToANGLE) {
+  FlutterWindowsEngineBuilder builder{GetContext()};
+  builder.SetSwitches({"--enable-impeller", "--impeller-backend=d3d12"});
+  std::unique_ptr<FlutterWindowsEngine> engine = builder.Build();
+
+  // A hardware device is created when there is one. Either way one renderer
+  // is ready, and never both.
+  EXPECT_NE(engine->d3d12_manager() == nullptr,
+            engine->egl_manager() == nullptr);
+}
+
 TEST_F(FlutterWindowsEngineTest, RunWithProjectFlagEnableImpeller) {
   FlutterWindowsEngineBuilder builder{GetContext()};
   builder.SetImpellerSwitch(EnabledImpeller);

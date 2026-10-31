@@ -105,6 +105,17 @@ void DestroyWindowSurface(const FlutterWindowsEngine& engine,
   }
 }
 
+/// Destroys a Direct3D 12 presenter that backs a Flutter view.
+void DestroyPresenter(const FlutterWindowsEngine& engine,
+                      std::unique_ptr<d3d12::Presenter> presenter) {
+  // The presenter is used on the raster thread if the engine is running, so
+  // destroy it there to avoid racing a present. Destruction waits for the GPU.
+  if (engine.running()) {
+    engine.PostRasterThreadTask(
+        fml::MakeCopyable([presenter = std::move(presenter)] {}));
+  }
+}
+
 }  // namespace
 
 FlutterWindowsView::FlutterWindowsView(
@@ -138,13 +149,16 @@ FlutterWindowsView::~FlutterWindowsView() {
   if (surface_) {
     DestroyWindowSurface(*engine_, std::move(surface_));
   }
+  if (presenter_) {
+    DestroyPresenter(*engine_, std::move(presenter_));
+  }
 }
 
 bool FlutterWindowsView::OnEmptyFrameGenerated() {
   // Called on the raster thread.
   std::unique_lock<std::mutex> lock(resize_mutex_);
 
-  if (surface_ == nullptr || !surface_->IsValid()) {
+  if (!HasValidRenderSurface()) {
     return false;
   }
 
@@ -175,7 +189,7 @@ bool FlutterWindowsView::OnFrameGenerated(size_t width, size_t height) {
     return true;
   }
 
-  if (surface_ == nullptr || !surface_->IsValid()) {
+  if (!HasValidRenderSurface()) {
     return false;
   }
 
@@ -214,20 +228,20 @@ bool FlutterWindowsView::OnWindowSizeChanged(size_t width, size_t height) {
     return true;
   }
 
-  if (!engine_->egl_manager()) {
+  if (!engine_->egl_manager() && !engine_->d3d12_manager()) {
     SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
     return true;
   }
 
-  if (!surface_ || !surface_->IsValid()) {
+  if (!HasValidRenderSurface()) {
     SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
     return true;
   }
 
-  // We're using OpenGL rendering. Resizing the surface must happen on the
-  // raster thread.
-  bool surface_will_update =
-      SurfaceWillUpdate(surface_->width(), surface_->height(), width, height);
+  // We're using GPU rendering. Resizing the surface must happen on the raster
+  // thread.
+  bool surface_will_update = SurfaceWillUpdate(
+      RenderSurfaceWidth(), RenderSurfaceHeight(), width, height);
   if (!surface_will_update) {
     SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
     return true;
@@ -806,6 +820,22 @@ bool FlutterWindowsView::IsImplicitView() const {
 
 void FlutterWindowsView::CreateRenderSurface() {
   FML_DCHECK(surface_ == nullptr);
+  FML_DCHECK(presenter_ == nullptr);
+
+  if (engine_->d3d12_manager()) {
+    PhysicalWindowBounds bounds = binding_handler_->GetPhysicalWindowBounds();
+    presenter_ = engine_->d3d12_manager()->CreatePresenter(
+        GetWindowHandle(), bounds.width, bounds.height);
+    if (presenter_) {
+      presenter_->SetVSyncEnabled(NeedsVsync());
+    } else {
+      FML_LOG(ERROR) << "Could not create a Direct3D 12 presenter.";
+    }
+
+    resize_target_width_ = bounds.width;
+    resize_target_height_ = bounds.height;
+    return;
+  }
 
   if (engine_->egl_manager()) {
     PhysicalWindowBounds bounds = binding_handler_->GetPhysicalWindowBounds();
@@ -820,6 +850,10 @@ void FlutterWindowsView::CreateRenderSurface() {
 }
 
 bool FlutterWindowsView::ResizeRenderSurface(size_t width, size_t height) {
+  if (presenter_) {
+    return presenter_->Resize(width, height);
+  }
+
   FML_DCHECK(surface_ != nullptr);
 
   // No-op if the surface is already the desired size.
@@ -859,6 +893,25 @@ bool FlutterWindowsView::ResizeRenderSurface(size_t width, size_t height) {
 
 egl::WindowSurface* FlutterWindowsView::surface() const {
   return surface_.get();
+}
+
+d3d12::Presenter* FlutterWindowsView::presenter() const {
+  return presenter_.get();
+}
+
+bool FlutterWindowsView::HasValidRenderSurface() const {
+  if (presenter_) {
+    return presenter_->IsValid();
+  }
+  return surface_ != nullptr && surface_->IsValid();
+}
+
+size_t FlutterWindowsView::RenderSurfaceWidth() const {
+  return presenter_ ? presenter_->width() : surface_->width();
+}
+
+size_t FlutterWindowsView::RenderSurfaceHeight() const {
+  return presenter_ ? presenter_->height() : surface_->height();
 }
 
 void FlutterWindowsView::OnHighContrastChanged() {
@@ -916,6 +969,10 @@ void FlutterWindowsView::UpdateSemanticsEnabled(bool enabled) {
 }
 
 void FlutterWindowsView::OnDwmCompositionChanged() {
+  if (presenter_) {
+    presenter_->SetVSyncEnabled(NeedsVsync());
+    return;
+  }
   UpdateVsync(*engine_, surface_.get(), NeedsVsync());
 }
 

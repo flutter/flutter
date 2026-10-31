@@ -44,6 +44,8 @@ source_set("flutter_windows_source") {
     "accessibility_plugin.cc",
     "accessibility_plugin.h",
     "compositor.h",
+    "compositor_d3d12.cc",
+    "compositor_d3d12.h",
     "compositor_opengl.cc",
     "compositor_opengl.h",
     "compositor_software.cc",
@@ -56,6 +58,10 @@ source_set("flutter_windows_source") {
     "display_manager.h",
     "dpi_utils.cc",
     "dpi_utils.h",
+    "d3d12/manager.cc",
+    "d3d12/manager.h",
+    "d3d12/presenter.cc",
+    "d3d12/presenter.h",
     "egl/context.cc",
     "egl/context.h",
     "egl/egl.cc",
@@ -73,6 +79,8 @@ source_set("flutter_windows_source") {
     "external_texture.h",
     "external_texture_d3d.cc",
     "external_texture_d3d.h",
+    "external_texture_d3d12.cc",
+    "external_texture_d3d12.h",
     "external_texture_pixelbuffer.cc",
     "external_texture_pixelbuffer.h",
     "flutter_key_map.g.cc",
@@ -154,7 +162,11 @@ source_set("flutter_windows_source") {
   ]
 
   libs = [
+    "d3d11.lib",
+    "d3d12.lib",
+    "dcomp.lib",
     "dwmapi.lib",
+    "dxgi.lib",
     "imm32.lib",
   ]
 
@@ -225,6 +237,7 @@ executable("flutter_windows_unittests") {
   sources = [
     "accessibility_bridge_windows_unittests.cc",
     "accessibility_plugin_unittests.cc",
+    "compositor_d3d12_unittests.cc",
     "compositor_opengl_angle_unittests.cc",
     "compositor_opengl_unittests.cc",
     "compositor_software_unittests.cc",
@@ -232,6 +245,8 @@ executable("flutter_windows_unittests") {
     "direct_manipulation_unittests.cc",
     "display_manager_unittests.cc",
     "dpi_utils_unittests.cc",
+    "d3d12/manager_unittests.cc",
+    "d3d12/presenter_unittests.cc",
     "egl/manager_unittests.cc",
     "flutter_project_bundle_unittests.cc",
     "flutter_window_unittests.cc",
@@ -249,6 +264,8 @@ executable("flutter_windows_unittests") {
     "settings_plugin_unittests.cc",
     "system_utils_unittests.cc",
     "task_runner_unittests.cc",
+    "testing/d3d12/mock_manager.h",
+    "testing/d3d12/mock_presenter.h",
     "testing/egl/mock_context.h",
     "testing/egl/mock_manager.h",
     "testing/egl/mock_proc_table.h",

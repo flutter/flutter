@@ -19,6 +19,7 @@
 #include "flutter/shell/platform/common/path_utils.h"
 #include "flutter/shell/platform/embedder/embedder_struct_macros.h"
 #include "flutter/shell/platform/windows/accessibility_bridge_windows.h"
+#include "flutter/shell/platform/windows/compositor_d3d12.h"
 #include "flutter/shell/platform/windows/compositor_opengl.h"
 #include "flutter/shell/platform/windows/compositor_software.h"
 #include "flutter/shell/platform/windows/display_manager.h"
@@ -48,6 +49,38 @@ static std::chrono::nanoseconds SnapToNextTick(
   if (offset != std::chrono::nanoseconds::zero())
     offset = offset + tick_interval;
   return value + offset;
+}
+
+// Creates and returns a FlutterRendererConfig that renders to the view (if any)
+// of a FlutterWindowsEngine, using Direct3D 12. Frames always go through the
+// compositor, so the acquire and present callbacks are never reached.
+// The user_data received by the render callbacks refers to the
+// FlutterWindowsEngine.
+FlutterRendererConfig GetD3D12RendererConfig(d3d12::Manager* manager) {
+  FlutterRendererConfig config = {};
+  config.type = kDirect3D12;
+  config.d3d12.struct_size = sizeof(config.d3d12);
+  config.d3d12.device = manager->device();
+  config.d3d12.command_queue = manager->queue();
+  config.d3d12.get_next_texture_callback =
+      [](void* user_data, const FlutterFrameInfo* info) -> FlutterD3D12Texture {
+    FML_UNREACHABLE();
+  };
+  config.d3d12.present_texture_callback =
+      [](void* user_data, const FlutterD3D12Texture* texture) -> bool {
+    FML_UNREACHABLE();
+  };
+  config.d3d12.external_texture_frame_callback =
+      [](void* user_data, int64_t texture_id, size_t width, size_t height,
+         FlutterD3D12ExternalTexture* texture) -> bool {
+    auto host = static_cast<FlutterWindowsEngine*>(user_data);
+    if (!host->texture_registrar()) {
+      return false;
+    }
+    return host->texture_registrar()->PopulateD3D12Texture(texture_id, width,
+                                                           height, texture);
+  };
+  return config;
 }
 
 // Creates and returns a FlutterRendererConfig that renders to the view (if any)
@@ -218,11 +251,33 @@ FlutterWindowsEngine::FlutterWindowsEngine(
                      << max_d3d_feature_level->minor << ".";
   }
 
-  // Only Impeller knows how to render into a top-left origin default
-  // framebuffer. The Skia path still expects OpenGL's bottom-left origin.
-  egl_manager_ = egl::Manager::Create(
-      static_cast<egl::GpuPreference>(project_->gpu_preference()),
-      /*allow_inverted_surface=*/enable_impeller_, max_d3d_feature_level);
+  // Direct3D 12 is opt in, through the same switch that picks a backend on
+  // mobile. It needs Impeller, and ANGLE stays the fallback when no device
+  // can be created.
+  const bool request_d3d12 =
+      std::find(switches.begin(), switches.end(), "--impeller-backend=d3d12") !=
+      switches.end();
+  if (request_d3d12 && !enable_impeller_) {
+    FML_LOG(WARNING) << "Ignoring --impeller-backend=d3d12 because Impeller "
+                        "is disabled.";
+  }
+  if (request_d3d12 && enable_impeller_) {
+    d3d12_manager_ = d3d12::Manager::Create(
+        static_cast<d3d12::GpuPreference>(project_->gpu_preference()),
+        project_->d3d12_use_warp(), project_->d3d12_debug_layer());
+    if (!d3d12_manager_) {
+      FML_LOG(ERROR) << "Could not create a Direct3D 12 device. Falling back "
+                        "to ANGLE.";
+    }
+  }
+
+  if (!d3d12_manager_) {
+    // Only Impeller knows how to render into a top-left origin default
+    // framebuffer. The Skia path still expects OpenGL's bottom-left origin.
+    egl_manager_ = egl::Manager::Create(
+        static_cast<egl::GpuPreference>(project_->gpu_preference()),
+        /*allow_inverted_surface=*/enable_impeller_, max_d3d_feature_level);
+  }
   window_proc_delegate_manager_ = std::make_unique<WindowProcDelegateManager>();
 
   display_manager_ = std::make_shared<DisplayManagerWin32>(this);
@@ -315,7 +370,10 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
   std::vector<const char*> argv = {executable_name.c_str()};
   std::vector<std::string> switches = project_->GetSwitches();
   if (enable_impeller_) {
-    if (std::find(switches.begin(), switches.end(),
+    // Signed distance field text works around the GLES backend's glyph atlas
+    // uploads. The Direct3D 12 backend renders glyphs the standard way.
+    if (!d3d12_manager_ &&
+        std::find(switches.begin(), switches.end(),
                   "--impeller-use-sdfs=true") == switches.end() &&
         std::find(switches.begin(), switches.end(),
                   "--impeller-use-sdfs=false") == switches.end()) {
@@ -491,7 +549,9 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
     platform_view_plugin_ = std::make_unique<PlatformViewPlugin>(
         messenger_wrapper_.get(), task_runner_.get());
   }
-  if (egl_manager_) {
+  if (d3d12_manager_) {
+    compositor_ = std::make_unique<CompositorD3D12>(this);
+  } else if (egl_manager_) {
     auto resolver = [](const char* name) -> void* {
       return reinterpret_cast<void*>(::eglGetProcAddress(name));
     };
@@ -540,7 +600,9 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
 
   FlutterRendererConfig renderer_config;
 
-  if (enable_impeller_) {
+  if (d3d12_manager_) {
+    renderer_config = GetD3D12RendererConfig(d3d12_manager_.get());
+  } else if (enable_impeller_) {
     // Impeller does not support a Software backend. Avoid falling back and
     // confusing the engine on which renderer is selected.
     if (!egl_manager_) {
