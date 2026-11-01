@@ -430,6 +430,101 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertTrue([childClippingView pointInside:CGPointMake(199, 199) withEvent:nil]);
 }
 
+// Composites a 10x10 platform view with `stack` into a 10x10 Flutter view, and returns that view.
+- (UIView*)flutterViewWithPlatformViewMutators:(const flutter::MutatorsStack&)stack {
+  FlutterPlatformViewsController* controller = CreateTestPlatformViewsController(self.name);
+  FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
+  [controller registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  [controller
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @2,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager"
+                                                     }]
+            result:^(id result){
+            }];
+
+  UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+  controller.flutterView = flutterView;
+
+  flutter::DlScalar screenScale = [UIScreen mainScreen].scale;
+  flutter::DlMatrix screenScaleMatrix = flutter::DlMatrix::MakeScale({screenScale, screenScale, 1});
+  flutter::EmbeddedViewParams params(screenScaleMatrix, flutter::DlSize(10, 10), stack);
+  CompositeView(controller, 2, params);
+
+  [flutterView addSubview:gMockPlatformView.superview.superview];
+  [flutterView setNeedsLayout];
+  [flutterView layoutIfNeeded];
+  return flutterView;
+}
+
+static flutter::MutatorsStack ScreenScaleStack() {
+  flutter::MutatorsStack stack;
+  flutter::DlScalar screenScale = [UIScreen mainScreen].scale;
+  stack.PushTransform(flutter::DlMatrix::MakeScale({screenScale, screenScale, 1}));
+  return stack;
+}
+
+// Verify that points inside the platform view but outside the clip rect are not hit.
+// See https://github.com/flutter/flutter/issues/195738
+- (void)testPlatformViewIsNotHitTestedOutsideClipRect {
+  flutter::MutatorsStack stack = ScreenScaleStack();
+  stack.PushClipRect(flutter::DlRect::MakeXYWH(2, 2, 3, 3));
+  UIView* flutterView = [self flutterViewWithPlatformViewMutators:stack];
+
+  XCTAssertNotEqual([flutterView hitTest:CGPointMake(3, 3) withEvent:nil], flutterView);
+  XCTAssertEqual([flutterView hitTest:CGPointMake(8, 8) withEvent:nil], flutterView);
+}
+
+- (void)testPlatformViewHitTestingAccountsForTransformedClipRect {
+  flutter::MutatorsStack stack = ScreenScaleStack();
+  stack.PushTransform(flutter::DlMatrix::MakeTranslation({2, 2, 0}));
+  stack.PushClipRect(flutter::DlRect::MakeXYWH(0, 0, 3, 3));
+  UIView* flutterView = [self flutterViewWithPlatformViewMutators:stack];
+
+  XCTAssertNotEqual([flutterView hitTest:CGPointMake(3, 3) withEvent:nil], flutterView);
+  XCTAssertEqual([flutterView hitTest:CGPointMake(8, 8) withEvent:nil], flutterView);
+}
+
+- (void)testPlatformViewIsNotHitTestedOutsideClipRRectCorners {
+  flutter::MutatorsStack stack = ScreenScaleStack();
+  stack.PushClipRRect(
+      flutter::DlRoundRect::MakeRectXY(flutter::DlRect::MakeXYWH(0, 0, 10, 10), 4, 4));
+  UIView* flutterView = [self flutterViewWithPlatformViewMutators:stack];
+
+  XCTAssertNotEqual([flutterView hitTest:CGPointMake(5, 5) withEvent:nil], flutterView);
+  XCTAssertEqual([flutterView hitTest:CGPointMake(0, 0) withEvent:nil], flutterView);
+}
+
+// Verify that no points are hit when the clip rect doesn't intersect the platform view.
+- (void)testPlatformViewIsNotHitTestedWhenClipRectRemovesAllOfIt {
+  flutter::MutatorsStack stack = ScreenScaleStack();
+  stack.PushClipRect(flutter::DlRect::MakeXYWH(0, 20, 10, 10));
+  UIView* flutterView = [self flutterViewWithPlatformViewMutators:stack];
+
+  for (int x = 0; x < 10; x++) {
+    for (int y = 0; y < 10; y++) {
+      XCTAssertEqual([flutterView hitTest:CGPointMake(x, y) withEvent:nil], flutterView);
+    }
+  }
+}
+
+// Verify that when there are no clips (and so no mask view) only the subviews are hit tested.
+- (void)testChildClippingViewHitTestsAreUnchangedWithoutAMaskView {
+  ChildClippingView* childClippingView =
+      [[ChildClippingView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
+  UIView* childView = [[UIView alloc] initWithFrame:CGRectMake(100, 100, 100, 100)];
+  [childClippingView addSubview:childView];
+
+  XCTAssertNil(childClippingView.maskView);
+  XCTAssertTrue([childClippingView pointInside:CGPointMake(150, 150) withEvent:nil]);
+  XCTAssertFalse([childClippingView pointInside:CGPointMake(50, 50) withEvent:nil]);
+}
+
 - (void)testReleasesBackdropFilterSubviewsOnChildClippingViewDealloc {
   __weak NSMutableArray<UIVisualEffectView*>* weakBackdropFilterSubviews = nil;
   __weak UIVisualEffectView* weakVisualEffectView1 = nil;

@@ -122,6 +122,8 @@ static BOOL _preparedOnce = NO;
 @property(nonatomic, copy) NSArray<PlatformViewFilter*>* filters;
 @property(nonatomic) NSMutableArray<UIVisualEffectView*>* backdropFilterSubviews;
 
+- (BOOL)maskContainsPoint:(CGPoint)point;
+
 @end
 
 @implementation ChildClippingView
@@ -129,13 +131,34 @@ static BOOL _preparedOnce = NO;
 // The ChildClippingView's frame is the bounding rect of the platform view. we only want touches to
 // be hit tested and consumed by this view if they are inside the embedded platform view which could
 // be smaller the embedded platform view is rotated.
+//
+// The frame doesn't account for clips, so we also check the point against the clip paths in
+// `maskView` so that the platform view ignores touches outside the clips.
+// See https://github.com/flutter/flutter/issues/195738
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent*)event {
+  if (![self maskContainsPoint:point]) {
+    return NO;
+  }
   for (UIView* view in self.subviews) {
     if ([view pointInside:[self convertPoint:point toView:view] withEvent:event]) {
       return YES;
     }
   }
   return NO;
+}
+
+// Returns whether `point`, in this view's coordinates, is inside the clip paths of `maskView`.
+// Returns YES if `maskView` is not a `FlutterClippingMaskView`.
+- (BOOL)maskContainsPoint:(CGPoint)point {
+  UIView* maskView = self.maskView;
+  if (![maskView isKindOfClass:[FlutterClippingMaskView class]]) {
+    return YES;
+  }
+  // Convert `point` from ChildClippingView coordinates to the Flutter view coordinates used by
+  // the clip paths.
+  CGRect maskFrame = maskView.frame;
+  CGPoint pointInMask = CGPointMake(point.x - maskFrame.origin.x, point.y - maskFrame.origin.y);
+  return [(FlutterClippingMaskView*)maskView containsPoint:pointInMask];
 }
 
 - (void)applyBlurBackdropFilters:(NSArray<PlatformViewFilter*>*)filters {
@@ -255,6 +278,17 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
 // See https://github.com/flutter/flutter/issues/66044
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent*)event {
   return NO;
+}
+
+- (BOOL)containsPoint:(CGPoint)point {
+  for (const auto& path : paths_) {
+    // CGPaths don't have a fill type, so we use the non-zero rule, as used in `drawRect:` and
+    // `shapeLayer`.
+    if (!CGPathContainsPoint(path, nullptr, point, /*eoFill=*/NO)) {
+      return NO;
+    }
+  }
+  return YES;
 }
 
 - (void)drawRect:(CGRect)rect {
