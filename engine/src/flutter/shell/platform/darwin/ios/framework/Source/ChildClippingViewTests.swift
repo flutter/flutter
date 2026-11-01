@@ -38,6 +38,9 @@ private func makeFilter(visualEffectView: UIVisualEffectView) -> PlatformViewFil
     #expect(childClippingView.point(inside: CGPoint(x: 100, y: 199), with: nil))
     #expect(childClippingView.point(inside: CGPoint(x: 199, y: 199), with: nil))
 
+    // With no clips there is no mask, so only the subviews decide what gets hit.
+    #expect(childClippingView.mask == nil)
+
     // The clipping view never takes a touch itself.
     #expect(childClippingView.hitTest(CGPoint(x: 150, y: 150), with: nil) === childView)
     childView.isUserInteractionEnabled = false
