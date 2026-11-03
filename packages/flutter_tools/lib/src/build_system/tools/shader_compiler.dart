@@ -5,6 +5,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionShaderTarget;
 import 'package:meta/meta.dart';
 import 'package:pool/pool.dart';
 import 'package:process/process.dart';
@@ -21,6 +22,58 @@ import '../../convert.dart';
 import '../../devfs.dart';
 import '../build_system.dart';
 import '../depfile.dart';
+
+/// Build environment define key for the target operating system name provided
+/// by a tool extension's `BuildTarget.targetOs`.
+const kExtensionTargetOs = 'ExtensionTargetOs';
+
+/// Build environment define key for the comma-separated list of
+/// [ExtensionShaderTarget] names provided by a tool extension's
+/// `BuildTarget.shaderTargets`.
+const kExtensionShaderTargets = 'ExtensionShaderTargets';
+
+/// Parses a comma-separated [kExtensionShaderTargets] define string into a
+/// set of [ExtensionShaderTarget] values, or returns `null` if [raw] is null or empty.
+Set<ExtensionShaderTarget>? parseExtensionShaderTargets(String? raw) {
+  if (raw == null || raw.isEmpty) {
+    return null;
+  }
+  final targets = <ExtensionShaderTarget>{};
+  for (final String token in raw.split(',')) {
+    final String trimmed = token.trim();
+    if (trimmed.isNotEmpty) {
+      try {
+        targets.add(ExtensionShaderTarget.fromName(trimmed));
+      } on FormatException {
+        throwToolExit('Invalid $kExtensionShaderTargets value "$trimmed".');
+      }
+    }
+  }
+  return targets.isEmpty ? null : targets;
+}
+
+/// Returns the default [ExtensionShaderTarget] set for a tool extension
+/// [targetOs], or `null` if [targetOs] is `null` or empty.
+///
+/// Unrecognized custom operating system strings default to
+/// `{ExtensionShaderTarget.sksl}`.
+Set<ExtensionShaderTarget>? defaultExtensionShaderTargetsForOs(String? targetOs) {
+  if (targetOs == null || targetOs.isEmpty) {
+    return null;
+  }
+  return switch (targetOs) {
+    'android' ||
+    'linux' ||
+    'windows' => const <ExtensionShaderTarget>{.sksl, .impellerOpenGLES, .impellerVulkan},
+    'ios' => const <ExtensionShaderTarget>{.impellerMetalIOS},
+    'macos' => const <ExtensionShaderTarget>{.sksl, .impellerMetalDesktop},
+    'fuchsia' ||
+    'tester' ||
+    'flutter-tester' => const <ExtensionShaderTarget>{.sksl, .impellerVulkan},
+    'web' => const <ExtensionShaderTarget>{.sksl},
+    _ => const <ExtensionShaderTarget>{.sksl},
+  };
+}
 
 /// A wrapper around [ShaderCompiler] to support hot reload of shader sources.
 class DevelopmentShaderCompiler {
@@ -179,12 +232,27 @@ class ShaderCompiler {
       case .fuchsia || .tester:
         return <String>['--sksl', '--runtime-stage-vulkan'];
 
-      case .web:
+      case .web || .unsupported:
         return <String>['--sksl'];
-
-      case .unsupported:
-        TargetPlatform.throwUnsupportedTarget();
     }
+  }
+
+  List<String> _shaderTargetsFromExtensionShaderTargets(Set<ExtensionShaderTarget> shaderTargets) {
+    final flags = <String>{};
+    for (final target in shaderTargets) {
+      switch (target) {
+        case .sksl:
+          flags.add('--sksl');
+        case .impellerOpenGLES || .impellerOpenGLDesktop:
+          flags.add('--runtime-stage-gles');
+          flags.add('--runtime-stage-gles3');
+        case .impellerVulkan:
+          flags.add('--runtime-stage-vulkan');
+        case .impellerMetalIOS || .impellerMetalDesktop:
+          flags.add('--runtime-stage-metal');
+      }
+    }
+    return flags.toList();
   }
 
   /// The [Source] inputs that targets using this should depend on.
@@ -209,6 +277,7 @@ class ShaderCompiler {
     required File input,
     required String outputPath,
     required TargetPlatform targetPlatform,
+    Set<ExtensionShaderTarget>? shaderTargets,
     bool fatal = true,
     String? depfilePath,
   }) async {
@@ -239,13 +308,15 @@ class ShaderCompiler {
       var failure = false;
       var retryWithoutSksl = false;
 
-      final List<String> shaderTargets = _shaderTargetsFromTargetPlatform(targetPlatform);
-      final List<String> cmd = makeImpellercCommand(shaderTargets);
+      final List<String> resolvedShaderTargets = shaderTargets != null && shaderTargets.isNotEmpty
+          ? _shaderTargetsFromExtensionShaderTargets(shaderTargets)
+          : _shaderTargetsFromTargetPlatform(targetPlatform);
+      final List<String> cmd = makeImpellercCommand(resolvedShaderTargets);
       _logger.printTrace('impellerc command: $cmd');
       ProcessResult result = await _runCommand(cmd);
       if (result.exitCode != 0) {
         // Maybe retry impellerc command without --sksl.
-        if (!(shaderTargets.length > 1 && shaderTargets.contains('--sksl'))) {
+        if (!(resolvedShaderTargets.length > 1 && resolvedShaderTargets.contains('--sksl'))) {
           // The original command did not target sksl or targeted only sksl, so
           // we can't retry without --sksl.
           _logger.printError('impellerc failure: ${result.stderr}');
@@ -256,8 +327,8 @@ class ShaderCompiler {
       }
 
       if (retryWithoutSksl) {
-        shaderTargets.remove('--sksl');
-        final List<String> retryCmd = makeImpellercCommand(shaderTargets);
+        resolvedShaderTargets.remove('--sksl');
+        final List<String> retryCmd = makeImpellercCommand(resolvedShaderTargets);
         _logger.printTrace('Retrying impellerc command without sksl: $retryCmd');
         final ProcessResult retryResult = await _runCommand(retryCmd);
         if (retryResult.exitCode != 0) {

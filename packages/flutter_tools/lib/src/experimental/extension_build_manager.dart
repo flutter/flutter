@@ -10,6 +10,8 @@ import 'package:meta/meta.dart';
 
 import '../base/config.dart';
 import '../base/logger.dart';
+import '../build_system/tools/shader_compiler.dart'
+    show kExtensionShaderTargets, kExtensionTargetOs;
 import '../features.dart';
 import 'config.dart';
 import 'extension_discovery.dart';
@@ -161,6 +163,88 @@ base class ExtensionBuildManager {
     }
 
     return targets;
+  }
+
+  /// Returns the `Environment.defines` entries (`kExtensionTargetOs` and
+  /// `kExtensionShaderTargets`) for the given [target].
+  static Map<String, String> environmentDefinesForTarget(ExtensionBuildTarget target) {
+    final ExtensionBuildTarget(:Set<ExtensionShaderTarget>? shaderTargets, :String? targetOs) =
+        target;
+    return <String, String>{
+      if (targetOs != null && targetOs.isNotEmpty) kExtensionTargetOs: targetOs,
+      if (shaderTargets != null && shaderTargets.isNotEmpty)
+        kExtensionShaderTargets: shaderTargets.map((ExtensionShaderTarget e) => e.name).join(','),
+    };
+  }
+
+  /// Returns the `Environment.defines` entries (`kExtensionTargetOs` and
+  /// `kExtensionShaderTargets`) for the [ExtensionBuildTarget] matching
+  /// [buildTargetName] or the extension that owns [assembleTargetName].
+  Future<Map<String, String>> getAssembleEnvironmentDefines({
+    String? assembleTargetName,
+    String? buildTargetName,
+    String? targetPlatform,
+  }) async {
+    if (!_featureFlags.isToolExtensionsEnabled) {
+      return const <String, String>{};
+    }
+    try {
+      await _extensionManager.ensureInitialized();
+    } on Object catch (e) {
+      _logger.printTrace('Failed to initialize extension manager: $e');
+      return const <String, String>{};
+    }
+    if (_cachedBuildTargets == null) {
+      await getBuildTargets();
+    }
+    final List<ExtensionBuildTarget>? buildTargets = _cachedBuildTargets;
+    if (buildTargets == null || buildTargets.isEmpty) {
+      return const <String, String>{};
+    }
+    if (buildTargetName != null) {
+      final ExtensionBuildTarget? target = buildTargets
+          .where((ExtensionBuildTarget t) => t.name == buildTargetName)
+          .firstOrNull;
+      return target != null ? environmentDefinesForTarget(target) : const <String, String>{};
+    }
+    ExtensionConnection? connection;
+    var resolvedPlatform = targetPlatform;
+    if (assembleTargetName != null) {
+      if (_cachedAssembleTargets == null) {
+        await getAssembleTargets();
+      }
+      connection = _assembleTargetToConnection[assembleTargetName];
+      resolvedPlatform ??= _cachedAssembleTargets
+          ?.where((ExtensionAssembleTarget t) => t.name == assembleTargetName)
+          .firstOrNull
+          ?.targetPlatform;
+    }
+    Iterable<ExtensionBuildTarget> candidates = buildTargets;
+    if (connection != null) {
+      candidates = candidates.where(
+        (ExtensionBuildTarget t) => _buildTargetToConnection[t.name] == connection,
+      );
+    }
+    if (resolvedPlatform != null) {
+      final ExtensionBuildTarget? platformMatch = candidates
+          .where(
+            (ExtensionBuildTarget t) =>
+                t.name == resolvedPlatform ||
+                t.targetPlatform == resolvedPlatform ||
+                t.targetPlatforms.contains(resolvedPlatform),
+          )
+          .firstOrNull;
+      if (platformMatch != null) {
+        return environmentDefinesForTarget(platformMatch);
+      }
+    }
+    if (connection != null) {
+      final ExtensionBuildTarget? firstForExtension = candidates.firstOrNull;
+      if (firstForExtension != null) {
+        return environmentDefinesForTarget(firstForExtension);
+      }
+    }
+    return const <String, String>{};
   }
 
   /// Returns the snapshot of extension-owned `flutter config` values for the

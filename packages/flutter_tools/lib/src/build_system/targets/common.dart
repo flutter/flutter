@@ -173,6 +173,14 @@ class KernelSnapshot extends Target {
 
   static const dillName = 'app.dill';
   static const recordedUsesFileName = 'recorded_uses.json';
+  static const _supportedFrontendServerTargetOs = <String>{
+    'android',
+    'fuchsia',
+    'ios',
+    'linux',
+    'macos',
+    'windows',
+  };
 
   /// The content of an empty recorded uses file.
   ///
@@ -204,7 +212,19 @@ class KernelSnapshot extends Target {
     final String targetFileAbsolute = environment.fileSystem.file(targetFile).absolute.path;
     // everything besides 'false' is considered to be enabled.
     final trackWidgetCreation = environment.defines[kTrackWidgetCreation] != 'false';
-    final targetPlatform = TargetPlatform.fromName(targetPlatformEnvironment);
+    final String? extensionTargetOs = switch (environment.defines[kExtensionTargetOs]) {
+      final String value when value.isNotEmpty => value,
+      _ => null,
+    };
+    TargetPlatform targetPlatform;
+    try {
+      targetPlatform = TargetPlatform.fromName(targetPlatformEnvironment);
+    } on Exception {
+      if (extensionTargetOs == null) {
+        rethrow;
+      }
+      targetPlatform = TargetPlatform.unsupported;
+    }
 
     // This configuration is all optional.
     final String? frontendServerStarterPath = environment.defines[kFrontendServerStarterPath];
@@ -254,19 +274,31 @@ class KernelSnapshot extends Target {
       case TargetPlatform.web_javascript:
         forceLinkPlatform = false;
       case TargetPlatform.unsupported:
-        TargetPlatform.throwUnsupportedTarget();
+        if (extensionTargetOs == null) {
+          TargetPlatform.throwUnsupportedTarget();
+        }
+        forceLinkPlatform = switch (extensionTargetOs) {
+          'android' || 'fuchsia' || 'ios' => false,
+          _ => true,
+        };
     }
 
-    final String? targetOS = switch (targetPlatform.os) {
-      .fuchsia => 'fuchsia',
-      .android => 'android',
-      .macos => 'macos',
-      .ios => 'ios',
-      .linux => 'linux',
-      .windows => 'windows',
-      .tester || .web => null,
-      .unsupported => TargetPlatform.throwUnsupportedTarget(),
-    };
+    final bool hasExplicitTargetOs = extraFrontEndOptions.any(
+      (String option) => option == '--target-os' || option.startsWith('--target-os='),
+    );
+    final String? resolvedTargetOs = extensionTargetOs != null
+        ? (_supportedFrontendServerTargetOs.contains(extensionTargetOs) ? extensionTargetOs : null)
+        : switch (targetPlatform.os) {
+            .fuchsia => 'fuchsia',
+            .android => 'android',
+            .macos => 'macos',
+            .ios => 'ios',
+            .linux => 'linux',
+            .windows => 'windows',
+            .tester || .web => null,
+            .unsupported => TargetPlatform.throwUnsupportedTarget(),
+          };
+    final String? targetOS = hasExplicitTargetOs ? null : resolvedTargetOs;
 
     final PackageConfig packageConfig = await loadPackageConfigWithLogging(
       packagesFile,
@@ -281,7 +313,7 @@ class KernelSnapshot extends Target {
     final CompilerOutput? output = await compiler.compile(
       sdkRoot: environment.artifacts.getArtifactPath(
         Artifact.flutterPatchedSdkPath,
-        platform: targetPlatform,
+        platform: targetPlatform == TargetPlatform.unsupported ? null : targetPlatform,
         mode: buildMode,
       ),
       aot: buildMode.isPrecompiled,

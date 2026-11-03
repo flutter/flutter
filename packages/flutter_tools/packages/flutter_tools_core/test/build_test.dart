@@ -826,6 +826,108 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('ExtensionShaderTarget and ExtensionBuildTarget targetOs and shaderTargets', () {
+      for (final ExtensionShaderTarget value in ExtensionShaderTarget.values) {
+        expect(ExtensionShaderTarget.fromName(value.name), value);
+      }
+      expect(
+        ExtensionShaderTarget.values.map((ExtensionShaderTarget e) => e.name),
+        equals(const <String>[
+          'impellerOpenGLES',
+          'impellerOpenGLDesktop',
+          'impellerVulkan',
+          'impellerMetalIOS',
+          'impellerMetalDesktop',
+          'sksl',
+        ]),
+      );
+      expect(() => ExtensionShaderTarget.fromName('invalidTarget'), throwsFormatException);
+
+      final target = ExtensionBuildTarget(
+        description: 'Custom embedder target',
+        name: 'custom-embedder',
+        outputDir: '{OUTPUT_DIR}/embedder',
+        targetPlatform: 'custom-embedder-arm64',
+        targetOs: 'linux',
+        shaderTargets: const <ExtensionShaderTarget>{
+          ExtensionShaderTarget.sksl,
+          ExtensionShaderTarget.impellerOpenGLES,
+        },
+      );
+      final targetReorderedShaders = ExtensionBuildTarget(
+        description: 'Custom embedder target',
+        name: 'custom-embedder',
+        outputDir: '{OUTPUT_DIR}/embedder',
+        targetPlatform: 'custom-embedder-arm64',
+        targetOs: 'linux',
+        shaderTargets: const <ExtensionShaderTarget>{
+          ExtensionShaderTarget.impellerOpenGLES,
+          ExtensionShaderTarget.sksl,
+        },
+      );
+
+      final Map<String, Object?> map = target.toMap();
+      expect(map[ExtensionBuildTarget.targetOsKey], 'linux');
+      expect(
+        map[ExtensionBuildTarget.shaderTargetsKey],
+        equals(const <String>['sksl', 'impellerOpenGLES']),
+      );
+
+      final parsed = ExtensionBuildTarget.fromJson(map);
+      expect(parsed, equals(target));
+      expect(parsed, equals(targetReorderedShaders));
+      expect(parsed.hashCode, equals(targetReorderedShaders.hashCode));
+      expect(parsed.targetOs, 'linux');
+      expect(
+        parsed.shaderTargets,
+        equals(const <ExtensionShaderTarget>{
+          ExtensionShaderTarget.sksl,
+          ExtensionShaderTarget.impellerOpenGLES,
+        }),
+      );
+      expect(parsed.toString(), contains('targetOs: linux'));
+      expect(parsed.toString(), contains('shaderTargets: {ExtensionShaderTarget.sksl'));
+
+      final defaultTarget = ExtensionBuildTarget(
+        description: 'Default target',
+        name: 'default-target',
+        outputDir: '{OUTPUT_DIR}/default',
+      );
+      expect(defaultTarget.targetOs, isNull);
+      expect(defaultTarget.shaderTargets, isNull);
+      expect(defaultTarget.toMap().containsKey(ExtensionBuildTarget.targetOsKey), isFalse);
+      expect(defaultTarget.toMap().containsKey(ExtensionBuildTarget.shaderTargetsKey), isFalse);
+      expect(defaultTarget, isNot(equals(target)));
+
+      expect(
+        () => ExtensionBuildTarget(
+          description: 'Empty targetOs',
+          name: 'empty-target-os',
+          outputDir: '{OUTPUT_DIR}/invalid',
+          targetOs: '',
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'Empty targetOs',
+          'name': 'empty-target-os',
+          'outputDir': '{OUTPUT_DIR}/invalid',
+          'targetOs': '',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'Invalid shaderTargets element',
+          'name': 'invalid-shaders',
+          'outputDir': '{OUTPUT_DIR}/invalid',
+          'shaderTargets': <Object?>['sksl', 'unknownShader'],
+        }),
+        throwsFormatException,
+      );
+    });
   });
 
   group('ExtensionBuildContext and ExtensionAssembleContext', () {

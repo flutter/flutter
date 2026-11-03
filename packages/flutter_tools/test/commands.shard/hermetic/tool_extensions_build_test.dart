@@ -14,11 +14,17 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/build_info.dart'
+    show TargetPlatform, kBuildMode, kExtraFrontEndOptions, kTargetPlatform;
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/targets/assets.dart';
+import 'package:flutter_tools/src/build_system/targets/common.dart';
+import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/assemble.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/commands/build_bundle.dart';
+import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
@@ -30,9 +36,13 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 
 import '../../src/common.dart';
 import '../../src/context.dart';
+import '../../src/fake_process_manager.dart' show hasNoRemainingExpectations;
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
+
+const _kBoundaryKey = '4d2d9609-c662-4571-afde-314bc9f8ab2e';
 
 final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
   _RecordingExtensionBuildManager()
@@ -371,6 +381,15 @@ final class _CapturingBuildTarget extends BuildTarget {
 
   @override
   String get name => 'capturing-build';
+
+  @override
+  String? get targetOs => 'linux';
+
+  @override
+  Set<ExtensionShaderTarget>? get shaderTargets => const <ExtensionShaderTarget>{
+    ExtensionShaderTarget.impellerVulkan,
+    ExtensionShaderTarget.sksl,
+  };
 
   @override
   List<BuildFlag> get buildFlags => const <BuildFlag>[
@@ -1550,6 +1569,637 @@ void main() {
       );
 
       await manager.dispose();
+    });
+
+    testWithoutContext('ExtensionBuildManager and AssembleCommand propagate kExtensionTargetOs and kExtensionShaderTargets into Environment.defines', () async {
+      final captureReceivePort = ReceivePort();
+      addTearDown(captureReceivePort.close);
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final manager = ExtensionManager(
+        hostPlatform: HostPlatform.linux_x64,
+        logger: logger,
+        entryPoints: <ExtensionEntryPoint>[
+          _createCapturingExtensionEntryPoint(captureReceivePort.sendPort),
+        ],
+        featureFlags: featureFlags,
+      );
+      final buildManager = ExtensionBuildManager(
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+      final List<ExtensionBuildTarget> buildTargets = await buildManager.getBuildTargets();
+      final ExtensionBuildTarget capturingTarget = buildTargets.single;
+      expect(capturingTarget.targetOs, equals('linux'));
+      expect(
+        capturingTarget.shaderTargets,
+        equals(const <ExtensionShaderTarget>{
+          ExtensionShaderTarget.impellerVulkan,
+          ExtensionShaderTarget.sksl,
+        }),
+      );
+      expect(
+        ExtensionBuildManager.environmentDefinesForTarget(capturingTarget),
+        equals(const <String, String>{
+          kExtensionTargetOs: 'linux',
+          kExtensionShaderTargets: 'impellerVulkan,sksl',
+        }),
+      );
+      expect(
+        await buildManager.getAssembleEnvironmentDefines(buildTargetName: 'capturing-build'),
+        equals(const <String, String>{
+          kExtensionTargetOs: 'linux',
+          kExtensionShaderTargets: 'impellerVulkan,sksl',
+        }),
+      );
+      expect(
+        await buildManager.getAssembleEnvironmentDefines(assembleTargetName: 'capturing-assemble'),
+        equals(const <String, String>{
+          kExtensionTargetOs: 'linux',
+          kExtensionShaderTargets: 'impellerVulkan,sksl',
+        }),
+      );
+
+      Environment? capturedEnv;
+      final toolContext = FakeToolContext(
+        artifacts: Artifacts.test(fileSystem: fs),
+        cache: Cache.test(processManager: FakeProcessManager.any()),
+        fs: fs,
+        logger: logger,
+        processManager: FakeProcessManager.any(),
+      );
+      final command = AssembleCommand(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+          Target target,
+          Environment environment,
+        ) {
+          capturedEnv = environment;
+        }),
+        extensionBuildManager: buildManager,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      );
+      final CommandRunner<void> runner = createTestCommandRunner(command);
+      await runner.run(<String>[
+        'assemble',
+        '-o',
+        '/out',
+        '-d',
+        'BuildMode=debug',
+        'capturing-assemble',
+      ]);
+
+      expect(capturedEnv, isNotNull);
+      expect(capturedEnv!.defines[kExtensionTargetOs], equals('linux'));
+      expect(capturedEnv!.defines[kExtensionShaderTargets], equals('impellerVulkan,sksl'));
+
+      // Explicit -d CLI defines take precedence over extension defaults.
+      Environment? overriddenEnv;
+      final overrideCommand = AssembleCommand(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+          Target target,
+          Environment environment,
+        ) {
+          overriddenEnv = environment;
+        }),
+        extensionBuildManager: buildManager,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      );
+      final CommandRunner<void> overrideRunner = createTestCommandRunner(overrideCommand);
+      await overrideRunner.run(<String>[
+        'assemble',
+        '-o',
+        '/out',
+        '-d',
+        'BuildMode=debug',
+        '-d',
+        '$kExtensionTargetOs=fuchsia',
+        '-d',
+        '$kExtensionShaderTargets=sksl',
+        'capturing-assemble',
+      ]);
+      expect(overriddenEnv, isNotNull);
+      expect(overriddenEnv!.defines[kExtensionTargetOs], equals('fuchsia'));
+      expect(overriddenEnv!.defines[kExtensionShaderTargets], equals('sksl'));
+
+      await manager.dispose();
+    });
+
+    testWithoutContext('KernelSnapshot passes --target-os from kExtensionTargetOs for custom target platforms, omits --target-os for non-built-in OS, and links platform kernel in debug mode', () async {
+      final logger = BufferLogger.test();
+      final artifacts = Artifacts.test(fileSystem: fs);
+      fs.file('/.dart_tool/package_config.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"configVersion": 2, "packages":[]}');
+
+      final String flutterPatchedSdkPath = artifacts.getArtifactPath(
+        Artifact.flutterPatchedSdkPath,
+        mode: BuildMode.release,
+      );
+      final String debugFlutterPatchedSdkPath = artifacts.getArtifactPath(
+        Artifact.flutterPatchedSdkPath,
+        mode: BuildMode.debug,
+      );
+      final processManager = FakeProcessManager.empty();
+      final customEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/custom_env')..createSync(recursive: true),
+        defines: <String, String>{
+          kBuildMode: 'release',
+          kTargetPlatform: 'custom-embedder-arm64',
+          kExtensionTargetOs: 'linux',
+        },
+        fileSystem: fs,
+        logger: logger,
+        processManager: processManager,
+      )..buildDir.createSync(recursive: true);
+      final explicitOptionEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/explicit_env')
+          ..createSync(recursive: true),
+        defines: <String, String>{
+          kBuildMode: 'release',
+          kTargetPlatform: 'custom-embedder-arm64',
+          kExtensionTargetOs: 'linux',
+          kExtraFrontEndOptions: '--target-os=android',
+        },
+        fileSystem: fs,
+        logger: logger,
+        processManager: processManager,
+      )..buildDir.createSync(recursive: true);
+      final customOsReleaseEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/freertos_release_env')
+          ..createSync(recursive: true),
+        defines: <String, String>{
+          kBuildMode: 'release',
+          kTargetPlatform: 'custom-embedder-arm64',
+          kExtensionTargetOs: 'freertos',
+        },
+        fileSystem: fs,
+        logger: logger,
+        processManager: processManager,
+      )..buildDir.createSync(recursive: true);
+      final customOsDebugEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/freertos_debug_env')
+          ..createSync(recursive: true),
+        defines: <String, String>{
+          kBuildMode: 'debug',
+          kTargetPlatform: 'custom-embedder-arm64',
+          kExtensionTargetOs: 'freertos',
+        },
+        fileSystem: fs,
+        logger: logger,
+        processManager: processManager,
+      )..buildDir.createSync(recursive: true);
+      final mobileOsDebugEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/android_debug_env')
+          ..createSync(recursive: true),
+        defines: <String, String>{
+          kBuildMode: 'debug',
+          kTargetPlatform: 'custom-embedder-arm64',
+          kExtensionTargetOs: 'android',
+        },
+        fileSystem: fs,
+        logger: logger,
+        processManager: processManager,
+      )..buildDir.createSync(recursive: true);
+
+      final String customBuildDir = customEnv.buildDir.path;
+      final String explicitBuildDir = explicitOptionEnv.buildDir.path;
+      final String customOsReleaseBuildDir = customOsReleaseEnv.buildDir.path;
+      final String customOsDebugBuildDir = customOsDebugEnv.buildDir.path;
+      final String mobileOsDebugBuildDir = mobileOsDebugEnv.buildDir.path;
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+            artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+            '--sdk-root',
+            '$flutterPatchedSdkPath/',
+            '--target=flutter',
+            '--no-print-incremental-dependencies',
+            ...buildModeOptions(BuildMode.release, <String>[]),
+            '--aot',
+            '--tfa',
+            '--target-os',
+            'linux',
+            '--packages',
+            '/.dart_tool/package_config.json',
+            '--output-dill',
+            '$customBuildDir/app.dill',
+            '--depfile',
+            '$customBuildDir/kernel_snapshot_program.d',
+            '--verbosity=error',
+            '--recorded-uses=$customBuildDir/recorded_uses.json',
+            'file:///lib/main.dart',
+          ],
+          stdout:
+              'result $_kBoundaryKey\n$_kBoundaryKey\n$_kBoundaryKey $customBuildDir/app.dill 0\n',
+          onRun: (_) {
+            fs.file('$customBuildDir/recorded_uses.json').createSync(recursive: true);
+          },
+        ),
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+            artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+            '--sdk-root',
+            '$flutterPatchedSdkPath/',
+            '--target=flutter',
+            '--no-print-incremental-dependencies',
+            ...buildModeOptions(BuildMode.release, <String>[]),
+            '--aot',
+            '--tfa',
+            '--packages',
+            '/.dart_tool/package_config.json',
+            '--output-dill',
+            '$explicitBuildDir/app.dill',
+            '--depfile',
+            '$explicitBuildDir/kernel_snapshot_program.d',
+            '--verbosity=error',
+            '--target-os=android',
+            '--recorded-uses=$explicitBuildDir/recorded_uses.json',
+            'file:///lib/main.dart',
+          ],
+          stdout:
+              'result $_kBoundaryKey\n$_kBoundaryKey\n$_kBoundaryKey $explicitBuildDir/app.dill 0\n',
+          onRun: (_) {
+            fs.file('$explicitBuildDir/recorded_uses.json').createSync(recursive: true);
+          },
+        ),
+        // Non-built-in kExtensionTargetOs ('freertos') in release mode omits --target-os.
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+            artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+            '--sdk-root',
+            '$flutterPatchedSdkPath/',
+            '--target=flutter',
+            '--no-print-incremental-dependencies',
+            ...buildModeOptions(BuildMode.release, <String>[]),
+            '--aot',
+            '--tfa',
+            '--packages',
+            '/.dart_tool/package_config.json',
+            '--output-dill',
+            '$customOsReleaseBuildDir/app.dill',
+            '--depfile',
+            '$customOsReleaseBuildDir/kernel_snapshot_program.d',
+            '--verbosity=error',
+            '--recorded-uses=$customOsReleaseBuildDir/recorded_uses.json',
+            'file:///lib/main.dart',
+          ],
+          stdout:
+              'result $_kBoundaryKey\n$_kBoundaryKey\n$_kBoundaryKey $customOsReleaseBuildDir/app.dill 0\n',
+          onRun: (_) {
+            fs.file('$customOsReleaseBuildDir/recorded_uses.json').createSync(recursive: true);
+          },
+        ),
+        // Non-built-in kExtensionTargetOs ('freertos') in debug mode links platform kernel (no --no-link-platform).
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+            artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+            '--sdk-root',
+            '$debugFlutterPatchedSdkPath/',
+            '--target=flutter',
+            '--no-print-incremental-dependencies',
+            ...buildModeOptions(BuildMode.debug, <String>[]),
+            '--track-creation-locations',
+            '--packages',
+            '/.dart_tool/package_config.json',
+            '--output-dill',
+            '$customOsDebugBuildDir/app.dill',
+            '--depfile',
+            '$customOsDebugBuildDir/kernel_snapshot_program.d',
+            '--incremental',
+            '--initialize-from-dill',
+            '$customOsDebugBuildDir/app.dill',
+            '--verbosity=error',
+            'file:///lib/main.dart',
+          ],
+          stdout:
+              'result $_kBoundaryKey\n$_kBoundaryKey\n$_kBoundaryKey $customOsDebugBuildDir/app.dill 0\n',
+        ),
+        // Mobile kExtensionTargetOs ('android') in debug mode passes --no-link-platform.
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+            artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+            '--sdk-root',
+            '$debugFlutterPatchedSdkPath/',
+            '--target=flutter',
+            '--no-print-incremental-dependencies',
+            ...buildModeOptions(BuildMode.debug, <String>[]),
+            '--track-creation-locations',
+            '--no-link-platform',
+            '--packages',
+            '/.dart_tool/package_config.json',
+            '--output-dill',
+            '$mobileOsDebugBuildDir/app.dill',
+            '--depfile',
+            '$mobileOsDebugBuildDir/kernel_snapshot_program.d',
+            '--incremental',
+            '--initialize-from-dill',
+            '$mobileOsDebugBuildDir/app.dill',
+            '--verbosity=error',
+            'file:///lib/main.dart',
+          ],
+          stdout:
+              'result $_kBoundaryKey\n$_kBoundaryKey\n$_kBoundaryKey $mobileOsDebugBuildDir/app.dill 0\n',
+        ),
+      ]);
+
+      await const KernelSnapshot().build(customEnv);
+      await const KernelSnapshot().build(explicitOptionEnv);
+      await const KernelSnapshot().build(customOsReleaseEnv);
+      await const KernelSnapshot().build(customOsDebugEnv);
+      await const KernelSnapshot().build(mobileOsDebugEnv);
+
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    testWithoutContext('ShaderCompiler and CopyAssets map ExtensionShaderTarget values via kExtensionShaderTargets and derive defaults from kExtensionTargetOs', () async {
+      final logger = BufferLogger.test();
+      final artifacts = Artifacts.test(fileSystem: fs);
+      final String impellerc = artifacts.getHostArtifact(HostArtifact.impellerc).path;
+      const fragPath = '/shaders/my_shader.frag';
+      const outputPath = '/output/shaders/my_shader.frag';
+      fs.file(impellerc).createSync(recursive: true);
+      fs.file(fragPath).createSync(recursive: true);
+
+      expect(
+        parseExtensionShaderTargets(
+          'impellerOpenGLES,impellerOpenGLDesktop,impellerVulkan,impellerMetalIOS,impellerMetalDesktop,sksl',
+        ),
+        equals(const <ExtensionShaderTarget>{
+          ExtensionShaderTarget.impellerOpenGLES,
+          ExtensionShaderTarget.impellerOpenGLDesktop,
+          ExtensionShaderTarget.impellerVulkan,
+          ExtensionShaderTarget.impellerMetalIOS,
+          ExtensionShaderTarget.impellerMetalDesktop,
+          ExtensionShaderTarget.sksl,
+        }),
+      );
+      expect(
+        () => parseExtensionShaderTargets('invalidTarget'),
+        throwsToolExit(message: 'Invalid $kExtensionShaderTargets value'),
+      );
+      expect(defaultExtensionShaderTargetsForOs(null), isNull);
+      expect(
+        defaultExtensionShaderTargetsForOs('macos'),
+        equals(const <ExtensionShaderTarget>{
+          ExtensionShaderTarget.sksl,
+          ExtensionShaderTarget.impellerMetalDesktop,
+        }),
+      );
+      expect(
+        defaultExtensionShaderTargetsForOs('freertos'),
+        equals(const <ExtensionShaderTarget>{ExtensionShaderTarget.sksl}),
+      );
+
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--runtime-stage-gles',
+            '--runtime-stage-gles3',
+            '--runtime-stage-vulkan',
+            '--sksl',
+            '--iplr',
+            '--sl=$outputPath',
+            '--spirv=$outputPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fs.file(outputPath).createSync(recursive: true);
+          },
+        ),
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--runtime-stage-metal',
+            '--iplr',
+            '--sl=$outputPath',
+            '--spirv=$outputPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fs.file(outputPath).createSync(recursive: true);
+          },
+        ),
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--runtime-stage-metal',
+            '--iplr',
+            '--sl=$outputPath',
+            '--spirv=$outputPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fs.file(outputPath).createSync(recursive: true);
+          },
+        ),
+        // TargetPlatform.unsupported with shaderTargets: null defaults to --sksl.
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--sksl',
+            '--iplr',
+            '--sl=$outputPath',
+            '--spirv=$outputPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fs.file(outputPath).createSync(recursive: true);
+          },
+        ),
+      ]);
+
+      final shaderCompiler = ShaderCompiler(
+        artifacts: artifacts,
+        fileSystem: fs,
+        logger: logger,
+        platform: FakePlatform(),
+        processManager: processManager,
+      );
+
+      expect(
+        await shaderCompiler.compileShader(
+          input: fs.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{
+            ExtensionShaderTarget.impellerOpenGLES,
+            ExtensionShaderTarget.impellerOpenGLDesktop,
+            ExtensionShaderTarget.impellerVulkan,
+            ExtensionShaderTarget.sksl,
+          },
+        ),
+        isTrue,
+      );
+      expect(
+        await shaderCompiler.compileShader(
+          input: fs.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{ExtensionShaderTarget.impellerMetalIOS},
+        ),
+        isTrue,
+      );
+      expect(
+        await shaderCompiler.compileShader(
+          input: fs.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{ExtensionShaderTarget.impellerMetalDesktop},
+        ),
+        isTrue,
+      );
+      expect(
+        await shaderCompiler.compileShader(
+          input: fs.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+        ),
+        isTrue,
+      );
+      expect(processManager, hasNoRemainingExpectations);
+
+      // Verify CopyAssets reads kExtensionShaderTargets instead of falling back to Android.
+      writePackageConfigFiles(directory: fs.currentDirectory, mainLibName: 'shader_app');
+      fs.file('/pubspec.yaml').writeAsStringSync('''
+name: shader_app
+flutter:
+  shaders:
+    - shaders/my_shader.frag
+''');
+      final assetsProcessManager = FakeProcessManager.empty();
+      final assetsEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/assets_env')..createSync(recursive: true),
+        defines: <String, String>{kBuildMode: 'debug', kExtensionShaderTargets: 'sksl'},
+        fileSystem: fs,
+        logger: logger,
+        processManager: assetsProcessManager,
+      )..buildDir.createSync(recursive: true);
+      final macosOsAssetsEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/macos_os_assets_env')
+          ..createSync(recursive: true),
+        defines: <String, String>{
+          kBuildMode: 'debug',
+          kTargetPlatform: 'custom-macos-arm64',
+          kExtensionTargetOs: 'macos',
+        },
+        fileSystem: fs,
+        logger: logger,
+        processManager: assetsProcessManager,
+      )..buildDir.createSync(recursive: true);
+      final customOsAssetsEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/freertos_os_assets_env')
+          ..createSync(recursive: true),
+        defines: <String, String>{
+          kBuildMode: 'debug',
+          kTargetPlatform: 'custom-freertos-arm64',
+          kExtensionTargetOs: 'freertos',
+        },
+        fileSystem: fs,
+        logger: logger,
+        processManager: assetsProcessManager,
+      )..buildDir.createSync(recursive: true);
+      final copyAssetsOutputPath =
+          '${assetsEnv.buildDir.path}/flutter_assets/shaders/my_shader.frag';
+      final macosCopyAssetsOutputPath =
+          '${macosOsAssetsEnv.buildDir.path}/flutter_assets/shaders/my_shader.frag';
+      final customOsCopyAssetsOutputPath =
+          '${customOsAssetsEnv.buildDir.path}/flutter_assets/shaders/my_shader.frag';
+      assetsProcessManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--sksl',
+            '--iplr',
+            '--sl=$copyAssetsOutputPath',
+            '--spirv=$copyAssetsOutputPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fs.file(copyAssetsOutputPath).createSync(recursive: true);
+          },
+        ),
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--sksl',
+            '--runtime-stage-metal',
+            '--iplr',
+            '--sl=$macosCopyAssetsOutputPath',
+            '--spirv=$macosCopyAssetsOutputPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fs.file(macosCopyAssetsOutputPath).createSync(recursive: true);
+          },
+        ),
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--sksl',
+            '--iplr',
+            '--sl=$customOsCopyAssetsOutputPath',
+            '--spirv=$customOsCopyAssetsOutputPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fs.file(customOsCopyAssetsOutputPath).createSync(recursive: true);
+          },
+        ),
+      ]);
+      await const CopyAssets().build(assetsEnv);
+      await const CopyAssets().build(macosOsAssetsEnv);
+      await const CopyAssets().build(customOsAssetsEnv);
+      expect(assetsProcessManager, hasNoRemainingExpectations);
+      expect(fs.file(copyAssetsOutputPath).existsSync(), isTrue);
+      expect(fs.file(macosCopyAssetsOutputPath).existsSync(), isTrue);
+      expect(fs.file(customOsCopyAssetsOutputPath).existsSync(), isTrue);
     });
   });
 }

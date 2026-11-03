@@ -50,6 +50,14 @@ class CustomLinuxBuildTarget extends BuildTarget {
   String get name => LinuxBuildService.customLinuxBuildTargetName;
 
   @override
+  String? get targetOs => 'linux';
+
+  @override
+  Set<ExtensionShaderTarget>? get shaderTargets => const <ExtensionShaderTarget>{
+    ExtensionShaderTarget.sksl,
+  };
+
+  @override
   Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{
     LinuxArtifacts.linuxHeaders,
     LinuxArtifacts.linuxDesktopPath,

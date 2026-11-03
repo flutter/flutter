@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionShaderTarget;
 import 'package:pool/pool.dart';
 
 import '../../artifacts.dart';
@@ -23,6 +24,36 @@ import 'common.dart';
 import 'icon_tree_shaker.dart';
 import 'native_assets.dart';
 
+TargetPlatform _resolveCopyAssetsTargetPlatform(Environment environment) {
+  final String? targetPlatformDefine = environment.defines[kTargetPlatform];
+  if (targetPlatformDefine != null && targetPlatformDefine.isNotEmpty) {
+    try {
+      return TargetPlatform.fromName(targetPlatformDefine);
+    } on Exception {
+      // Fall through to kExtensionTargetOs or TargetPlatform.unsupported for
+      // custom extension target platform names.
+    }
+  }
+  final String? extensionTargetOs = environment.defines[kExtensionTargetOs];
+  if (extensionTargetOs != null && extensionTargetOs.isNotEmpty) {
+    return switch (extensionTargetOs) {
+      'android' => TargetPlatform.android,
+      'fuchsia' => TargetPlatform.fuchsia_arm64,
+      'ios' => TargetPlatform.ios,
+      'linux' => TargetPlatform.linux_x64,
+      'macos' => TargetPlatform.darwin,
+      'tester' || 'flutter-tester' => TargetPlatform.tester,
+      'web' => TargetPlatform.web_javascript,
+      'windows' => TargetPlatform.windows_x64,
+      _ => TargetPlatform.unsupported,
+    };
+  }
+  if (targetPlatformDefine != null && targetPlatformDefine.isNotEmpty) {
+    return TargetPlatform.unsupported;
+  }
+  return TargetPlatform.android;
+}
+
 /// A helper function to copy an asset bundle into an [environment]'s output
 /// directory.
 ///
@@ -41,8 +72,24 @@ Future<Depfile> copyAssets(
   required BuildMode buildMode,
   List<File> additionalInputs = const <File>[],
   String? flavor,
+  Set<ExtensionShaderTarget>? shaderTargets,
 }) async {
+  final Set<ExtensionShaderTarget>? resolvedShaderTargets =
+      shaderTargets ??
+      parseExtensionShaderTargets(environment.defines[kExtensionShaderTargets]) ??
+      defaultExtensionShaderTargetsForOs(environment.defines[kExtensionTargetOs]);
   final File pubspecFile = environment.projectDir.childFile('pubspec.yaml');
+  final FlutterProject flutterProject;
+  try {
+    flutterProject = FlutterProjectFactory(
+      fileSystem: environment.fileSystem,
+      logger: environment.logger,
+    ).fromDirectory(environment.projectDir);
+  } on Exception catch (e) {
+    environment.logger.printStatus('Error detected in pubspec.yaml:', emphasis: true);
+    environment.logger.printError('$e');
+    throw Exception('Failed to bundle asset files.');
+  }
   // Only the default asset bundle style is supported in assemble.
   final AssetBundle assetBundle = AssetBundleFactory.defaultInstance(
     logger: environment.logger,
@@ -50,14 +97,25 @@ Future<Depfile> copyAssets(
     platform: environment.platform,
     splitDeferredAssets: buildMode != BuildMode.debug && buildMode != BuildMode.jitRelease,
   ).createBundle();
-  final int resultCode = await assetBundle.build(
-    flutterHookResult: dartHookResult.asFlutterResult,
-    manifestPath: pubspecFile.path,
-    packageConfigPath: findPackageConfigFileOrDefault(environment.projectDir).path,
-    deferredComponentsEnabled: environment.defines[kDeferredComponents] == 'true',
-    targetPlatform: targetPlatform,
-    flavor: flavor,
-  );
+  final int resultCode = switch (assetBundle) {
+    final ManifestAssetBundle manifestBundle => await manifestBundle.build(
+      flutterHookResult: dartHookResult.asFlutterResult,
+      flutterProject: flutterProject,
+      manifestPath: pubspecFile.path,
+      packageConfigPath: findPackageConfigFileOrDefault(environment.projectDir).path,
+      deferredComponentsEnabled: environment.defines[kDeferredComponents] == 'true',
+      targetPlatform: targetPlatform,
+      flavor: flavor,
+    ),
+    _ => await assetBundle.build(
+      flutterHookResult: dartHookResult.asFlutterResult,
+      manifestPath: pubspecFile.path,
+      packageConfigPath: findPackageConfigFileOrDefault(environment.projectDir).path,
+      deferredComponentsEnabled: environment.defines[kDeferredComponents] == 'true',
+      targetPlatform: targetPlatform,
+      flavor: flavor,
+    ),
+  };
   if (resultCode != 0) {
     throw Exception('Failed to bundle asset files.');
   }
@@ -186,6 +244,7 @@ Future<Depfile> copyAssets(
                 input: inputToCompiler,
                 outputPath: file.path,
                 targetPlatform: targetPlatform,
+                shaderTargets: resolvedShaderTargets,
               );
           }
           if (doCopy) {
@@ -209,8 +268,7 @@ Future<Depfile> copyAssets(
       assetBundle.deferredComponentsEntries.entries.map<Future<void>>((
         MapEntry<String, Map<String, AssetBundleEntry>> componentEntries,
       ) async {
-        final Directory componentOutputDir = FlutterProject.fromDirectory(environment.projectDir)
-            .buildDirectory
+        final Directory componentOutputDir = flutterProject.buildDirectory
             .childDirectory(componentEntries.key)
             .childDirectory('intermediates')
             .childDirectory('flutter');
@@ -295,10 +353,7 @@ class CopyAssets extends Target {
   List<String> get depfiles => const <String>['flutter_assets.d'];
 
   @override
-  Future<void> build(
-    Environment environment, {
-    TargetPlatform targetPlatform = TargetPlatform.android,
-  }) async {
+  Future<void> build(Environment environment, {TargetPlatform? targetPlatform}) async {
     final String? buildModeEnvironment = environment.defines[kBuildMode];
     if (buildModeEnvironment == null) {
       throw MissingDefineException(kBuildMode, name);
@@ -307,13 +362,19 @@ class CopyAssets extends Target {
     final Directory output = environment.buildDir.childDirectory('flutter_assets');
     output.createSync(recursive: true);
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
+    final TargetPlatform resolvedTargetPlatform =
+        targetPlatform ?? _resolveCopyAssetsTargetPlatform(environment);
+    final Set<ExtensionShaderTarget>? shaderTargets =
+        parseExtensionShaderTargets(environment.defines[kExtensionShaderTargets]) ??
+        defaultExtensionShaderTargetsForOs(environment.defines[kExtensionTargetOs]);
     final Depfile depfile = await copyAssets(
       environment,
       output,
       dartHookResult: dartHookResult,
-      targetPlatform: targetPlatform,
+      targetPlatform: resolvedTargetPlatform,
       buildMode: buildMode,
       flavor: environment.defines[kFlavor],
+      shaderTargets: shaderTargets,
     );
     environment.depFileService.writeToFile(
       depfile,

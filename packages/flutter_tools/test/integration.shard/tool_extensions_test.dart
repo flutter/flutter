@@ -205,4 +205,52 @@ void main() {
       expect(result.exitCode, isNot(0));
     }
   });
+
+  testWithoutContext('flutter assemble custom-linux-assemble-only-debug succeeds with extension targetOs and shaderTargets', () async {
+    if (!isLinux) {
+      return;
+    }
+    final Directory projectDir = tempHome.childDirectory('custom_assemble_app');
+    if (projectDir.existsSync()) {
+      projectDir.deleteSync(recursive: true);
+    }
+
+    final ProcessResult createResult = await processManager.run(
+      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
+      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+    );
+    expect(
+      createResult.exitCode,
+      0,
+      reason: 'stdout: ${createResult.stdout}\nstderr: ${createResult.stderr}',
+    );
+
+    final Directory outputDir = projectDir.childDirectory('build').childDirectory('custom_out');
+    final ProcessResult assembleResult = await processManager.run(
+      <String>[
+        flutterBin,
+        'assemble',
+        '--output=${outputDir.path}',
+        '-dTargetPlatform=linux-x64',
+        '-dBuildMode=debug',
+        'custom-linux-assemble-only-debug',
+      ],
+      workingDirectory: projectDir.path,
+      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+    );
+    expect(
+      assembleResult.exitCode,
+      0,
+      reason: 'stdout: ${assembleResult.stdout}\nstderr: ${assembleResult.stderr}',
+    );
+    expect(
+      outputDir
+          .childDirectory('bundle')
+          .childDirectory('data')
+          .childDirectory('flutter_assets')
+          .childFile('kernel_blob.bin')
+          .existsSync(),
+      isTrue,
+    );
+  });
 }

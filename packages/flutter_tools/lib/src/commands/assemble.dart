@@ -210,6 +210,15 @@ class AssembleCommand extends FlutterCommand {
     buildBundleIsModule: project.isModule,
   );
 
+  static bool _isBuiltInTargetPlatform(String platform) {
+    try {
+      TargetPlatform.fromName(platform);
+      return true;
+    } on Exception {
+      return false;
+    }
+  }
+
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
     final String? platform = _environment.defines[kTargetPlatform];
@@ -217,7 +226,15 @@ class AssembleCommand extends FlutterCommand {
       return super.requiredArtifacts;
     }
 
-    final targetPlatform = TargetPlatform.fromName(platform);
+    TargetPlatform targetPlatform;
+    try {
+      targetPlatform = TargetPlatform.fromName(platform);
+    } on Exception {
+      if (!_featureFlags.isToolExtensionsEnabled) {
+        rethrow;
+      }
+      targetPlatform = TargetPlatform.unsupported;
+    }
     final DevelopmentArtifact? artifact = artifactFromTargetPlatform(targetPlatform, _featureFlags);
     if (artifact != null) {
       return <DevelopmentArtifact>{artifact};
@@ -409,6 +426,19 @@ class AssembleCommand extends FlutterCommand {
       if (extensionTargets.isNotEmpty) {
         final targetConfigs = <String, Map<String, String?>>{};
         for (final extTarget in extensionTargets) {
+          final Map<String, String> targetEnvDefines = await extensionBuildManager
+              .getAssembleEnvironmentDefines(
+                assembleTargetName: extTarget.name,
+                targetPlatform:
+                    _environment.defines[kTargetPlatform] ??
+                    extTarget.assembleTarget.targetPlatform,
+              );
+          for (final MapEntry(:String key, :String value) in targetEnvDefines.entries) {
+            if (!_environment.defines.containsKey(key) && !_extensionDefines.containsKey(key)) {
+              _extensionDefines[key] = value;
+              _cachedEnvironment = null;
+            }
+          }
           final Map<String, String?> config = await extensionBuildManager
               .getAssembleTargetConfiguration(extTarget.name);
           if (config.isNotEmpty) {
@@ -420,6 +450,16 @@ class AssembleCommand extends FlutterCommand {
             targetConfigs,
           );
           _cachedEnvironment = null;
+        }
+      } else if (_environment.defines[kTargetPlatform] case final String platformDefine
+          when !_isBuiltInTargetPlatform(platformDefine)) {
+        final Map<String, String> targetEnvDefines = await extensionBuildManager
+            .getAssembleEnvironmentDefines(targetPlatform: platformDefine);
+        for (final MapEntry(:String key, :String value) in targetEnvDefines.entries) {
+          if (!_environment.defines.containsKey(key) && !_extensionDefines.containsKey(key)) {
+            _extensionDefines[key] = value;
+            _cachedEnvironment = null;
+          }
         }
       }
     }

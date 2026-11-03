@@ -83,6 +83,14 @@ abstract class BuildTarget {
   /// Host-side build tool or library artifacts required by this build target.
   Set<ExtensionHostArtifact> get hostArtifacts => const <ExtensionHostArtifact>{};
 
+  /// The set of shader compilation targets used when bundling shaders for this target,
+  /// or `null` to use default platform shader compilation behavior.
+  Set<ExtensionShaderTarget>? get shaderTargets => null;
+
+  /// The target operating system name (e.g. `'linux'`, `'android'`, `'fuchsia'`)
+  /// passed as `--target-os` to the Dart front-end compiler, or `null` if unspecified.
+  String? get targetOs => null;
+
   /// Performs the actual compilation/build steps in the extension process/isolate.
   ///
   /// Access resolved artifact paths from [ExtensionBuildContext.resolvedArtifacts] using
@@ -271,6 +279,8 @@ abstract base class BuildService extends ToolExtensionService {
             hostArtifacts: target.hostArtifacts,
             name: target.name,
             outputDir: target.outputDir,
+            shaderTargets: target.shaderTargets,
+            targetOs: target.targetOs,
             targetPlatform: target.targetPlatform,
             targetPlatforms: target.targetPlatforms,
           ).toMap(),

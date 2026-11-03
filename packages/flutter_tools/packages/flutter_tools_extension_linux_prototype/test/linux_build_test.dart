@@ -69,6 +69,11 @@ void main() {
           contains(CustomLinuxBuildTarget.bundleLabelOption),
         );
         expect(buildTargets.single.targetPlatforms, equals(const <String>{'linux-x64'}));
+        expect(buildTargets.single.targetOs, 'linux');
+        expect(
+          buildTargets.single.shaderTargets,
+          equals(const <ExtensionShaderTarget>{ExtensionShaderTarget.sksl}),
+        );
 
         final Object? assembleTargetsResult = await handlers['getAssembleTargets']!(
           const <String, Object?>{},
