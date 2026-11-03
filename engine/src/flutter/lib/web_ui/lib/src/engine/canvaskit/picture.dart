@@ -35,7 +35,6 @@ class CkPicture implements BackendPicture {
   bool get toImageSyncIsDeferred => false;
 
   @override
-  @override
   BackendImage toImageSync(int width, int height, ui.TargetPixelFormat targetFormat) {
     final SkImage? rasterImage;
     try {
@@ -85,11 +84,17 @@ class CkPicture implements BackendPicture {
         throw StateError('Unable to convert image pixels into SkImage.');
       }
     } on Error {
+      // Dart errors and exceptions (including the StateErrors thrown above)
+      // propagate unchanged. Only non-Dart values thrown by CanvasKit are
+      // wrapped, so callers never observe a bare JavaScript value.
       rethrow;
     } on Exception {
       rethrow;
-    } catch (error) {
-      throw StateError('Failed to render picture to image: ${_describeJsError(error)}');
+    } catch (error, stackTrace) {
+      Error.throwWithStackTrace(
+        StateError('Failed to render picture to image: ${_describeJsError(error)}'),
+        stackTrace,
+      );
     }
     return CkImageDelegate(rasterImage);
   }
