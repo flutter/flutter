@@ -220,9 +220,7 @@ VULKAN_SYNC_VALIDATION_TESTS = [
     ## TODO(https://github.com/flutter/flutter/issues/195598):
     ## BlitPassVK::ResizeTexture barrier.
     # 'Play/BlitPassTest.CanResizeTextures/Vulkan',
-    ## TODO(https://github.com/flutter/flutter/issues/194987):
-    ## BlitPassVK::OnCopyTextureToBufferCommand barrier.
-    # 'Play/RendererTest.CanBlitTextureToBuffer/Vulkan',
+    'Play/RendererTest.CanBlitTextureToBuffer/Vulkan',
     ## TODO(https://github.com/flutter/flutter/issues/194987):
     ## BlitPassVK::OnGenerateMipmapCommand barrier.
     # 'Play/RendererTest.CanGenerateMipmaps/Vulkan',
