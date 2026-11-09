@@ -42,7 +42,12 @@
 @property(nonatomic, readonly) BOOL enableFlutterGPU;
 
 /**
- * Whether Apple Unicode (SkUnicode_apple) is enabled.
+ * Whether the SkoreText (CoreText + Apple Unicode) text layout pipeline is enabled.
+ */
+@property(nonatomic, readonly) BOOL enableSkoreText;
+
+/**
+ * Whether Apple Unicode (SkUnicode_apple) is enabled independently of SkoreText.
  */
 @property(nonatomic, readonly) BOOL enableSkUnicodeApple;
 
