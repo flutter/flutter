@@ -1673,6 +1673,7 @@ server:
         '--native-null-assertions',
         '--enable-impeller',
         '--enable-flutter-gpu',
+        '--enable-skoretext',
         '--enable-skunicode-apple',
         '--enable-vulkan-validation',
         '--trace-systrace',
@@ -1701,6 +1702,7 @@ server:
     expect(options.traceSystrace, true);
     expect(options.enableImpeller, ImpellerStatus.enabled);
     expect(options.enableFlutterGpu, true);
+    expect(options.enableSkoretext, true);
     expect(options.enableSkunicodeApple, true);
     expect(options.enableVulkanValidation, true);
     expect(options.enableSoftwareRendering, true);
@@ -1708,6 +1710,27 @@ server:
     expect(options.usingCISystem, true);
     expect(options.debugLogsDirectoryPath, 'path/to/logs');
   });
+
+  test(
+    '--no-enable-skoretext and omitted enable-skoretext propagate to debugging options',
+    () async {
+      final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+      final disabledCommand = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+      final CommandRunner<void> disabledRunner = createTestCommandRunner(disabledCommand);
+      await expectLater(
+        () => disabledRunner.run(<String>['run', '--no-enable-skoretext']),
+        throwsToolExit(),
+      );
+      final DebuggingOptions disabledOptions = await disabledCommand.createDebuggingOptions();
+      expect(disabledOptions.enableSkoretext, isFalse);
+
+      final defaultCommand = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+      final CommandRunner<void> defaultRunner = createTestCommandRunner(defaultCommand);
+      await expectLater(() => defaultRunner.run(<String>['run']), throwsToolExit());
+      final DebuggingOptions defaultOptions = await defaultCommand.createDebuggingOptions();
+      expect(defaultOptions.enableSkoretext, isNull);
+    },
+  );
 
   test(
     '--no-enable-skunicode-apple and omitted enable-skunicode-apple propagate to debugging options',
