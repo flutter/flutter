@@ -315,6 +315,7 @@ ParagraphBuilder::ParagraphBuilder(
                                         ->GetFontCollection();
 
   auto* dart_state = UIDartState::Current();
+  style.enable_skoretext = dart_state->IsSkoreTextEnabled();
   style.enable_skunicode_apple = dart_state->IsSkUnicodeAppleEnabled();
   auto impeller_enabled = dart_state->IsImpellerEnabled();
   m_paragraph_builder_ = txt::ParagraphBuilder::CreateSkiaBuilder(

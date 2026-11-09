@@ -238,6 +238,18 @@ flutter::Settings FLTDefaultSettingsForBundle(NSBundle* bundle, NSProcessInfo* p
     settings.enable_flutter_gpu = enableFlutterGPU.boolValue;
   }
 
+  if (!command_line.HasOption(flutter::FlagForSwitch(flutter::Switch::kEnableSkoretext))) {
+    NSNumber* enableSkoreText = (hasExplicitBundle && bundle != nil)
+                                    ? [bundle objectForInfoDictionaryKey:@"FLTEnableSkoreText"]
+                                    : nil;
+    if (enableSkoreText == nil) {
+      enableSkoreText = [mainBundle objectForInfoDictionaryKey:@"FLTEnableSkoreText"];
+    }
+    if (enableSkoreText != nil) {
+      settings.enable_skoretext = enableSkoreText.boolValue;
+    }
+  }
+
   if (!command_line.HasOption(flutter::FlagForSwitch(flutter::Switch::kEnableSkunicodeApple))) {
     NSNumber* enableSkUnicodeApple =
         (hasExplicitBundle && bundle != nil)

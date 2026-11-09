@@ -35,6 +35,18 @@ SkFontStyle MakeSkFontStyle(int font_weight, txt::FontStyle font_style) {
                          : SkFontStyle::Slant::kItalic_Slant);
 }
 
+bool ShouldUseSkoreText(const ParagraphStyle& style) {
+#if defined(SK_PARAGRAPH_NATIVE_CORETEXT)
+#if defined(SK_PARAGRAPH_DISABLE_HARFBUZZ)
+  return true;
+#else
+  return style.enable_skoretext;
+#endif
+#else
+  return false;
+#endif
+}
+
 sk_sp<SkUnicode> MakeUnicode(bool use_apple_unicode) {
 #if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
   if (use_apple_unicode) {
@@ -56,7 +68,7 @@ bool ParagraphBuilderSkia::ShouldUseAppleUnicode(const ParagraphStyle& style) {
 #if !defined(SK_UNICODE_ICU_IMPLEMENTATION)
   return true;
 #else
-  return style.enable_skunicode_apple;
+  return ShouldUseSkoreText(style) || style.enable_skunicode_apple;
 #endif
 #else
   return false;
@@ -180,6 +192,9 @@ skt::ParagraphStyle ParagraphBuilderSkia::TxtToSkia(const ParagraphStyle& txt) {
   skia.setRenderSoftHyphens(txt.render_soft_hyphens);
   if (txt.soft_hyphen_string.has_value()) {
     skia.setSoftHyphenString(txt.soft_hyphen_string.value());
+  }
+  if (ShouldUseSkoreText(txt)) {
+    skia.setTextShapingEngine(skt::TextShapingEngine::kCoreText);
   }
 
   return skia;

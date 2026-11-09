@@ -848,6 +848,7 @@ void main() {
         DebuggingOptionDescriptors.enableImpeller,
         DebuggingOptionDescriptors.enableFlutterGpu,
         DebuggingOptionDescriptors.enableHcpp,
+        DebuggingOptionDescriptors.enableSkoretext,
         DebuggingOptionDescriptors.enableSkunicodeApple,
         DebuggingOptionDescriptors.enableVulkanValidation,
         DebuggingOptionDescriptors.enableEmbedderApi,
