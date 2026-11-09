@@ -1980,6 +1980,57 @@ dev_dependencies:
     });
 
     test(
+      'forwards an explicit --[no-]enable-skoretext and defaults to null when omitted',
+      () async {
+        final testRunner = FakeFlutterTestRunner(0);
+
+        final enabledCommand = TestCommand(
+          assetBundleFactory: AssetBundleFactory.defaultInstance(
+            fileSystem: fs,
+            flutterRoot: '',
+            logger: logger,
+            platform: toolContext.platform,
+          ),
+          templateRenderer: const MustacheTemplateRenderer(),
+          context: TestFlutterCommandContext(toolContext: toolContext),
+          testRunner: testRunner,
+        );
+        await createTestCommandRunner(enabledCommand)
+            .run(const <String>['test', '--no-pub', '--enable-skoretext']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkoretext, isTrue);
+
+        final disabledCommand = TestCommand(
+          assetBundleFactory: AssetBundleFactory.defaultInstance(
+            fileSystem: fs,
+            flutterRoot: '',
+            logger: logger,
+            platform: toolContext.platform,
+          ),
+          templateRenderer: const MustacheTemplateRenderer(),
+          context: TestFlutterCommandContext(toolContext: toolContext),
+          testRunner: testRunner,
+        );
+        await createTestCommandRunner(disabledCommand)
+            .run(const <String>['test', '--no-pub', '--no-enable-skoretext']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkoretext, isFalse);
+
+        final defaultCommand = TestCommand(
+          assetBundleFactory: AssetBundleFactory.defaultInstance(
+            fileSystem: fs,
+            flutterRoot: '',
+            logger: logger,
+            platform: toolContext.platform,
+          ),
+          templateRenderer: const MustacheTemplateRenderer(),
+          context: TestFlutterCommandContext(toolContext: toolContext),
+          testRunner: testRunner,
+        );
+        await createTestCommandRunner(defaultCommand).run(const <String>['test', '--no-pub']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkoretext, isNull);
+      },
+    );
+
+    test(
       'forwards an explicit --[no-]enable-skunicode-apple and defaults to null when omitted',
       () async {
         final testRunner = FakeFlutterTestRunner(0);
@@ -2396,6 +2447,7 @@ resolution: workspace
           'machine',
           'enable-flutter-gpu',
           'enable-hcpp',
+          'enable-skoretext',
           'enable-skunicode-apple',
           'enable-embedder-api',
           'deprecated-js-interop',

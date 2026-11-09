@@ -330,6 +330,9 @@ abstract class DesktopDevice extends Device {
     if (debuggingOptions.enableFlutterGpu) {
       addFlag('enable-flutter-gpu=true');
     }
+    if (debuggingOptions.enableSkoretext != null) {
+      addFlag('enable-skoretext=${debuggingOptions.enableSkoretext}');
+    }
     if (debuggingOptions.enableSkunicodeApple != null) {
       addFlag('enable-skunicode-apple=${debuggingOptions.enableSkunicodeApple}');
     }

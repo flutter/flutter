@@ -104,6 +104,7 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
       CommonOptions.machine,
       DebuggingOptionDescriptors.enableFlutterGpu,
       DebuggingOptionDescriptors.enableHcpp,
+      DebuggingOptionDescriptors.enableSkoretext,
       DebuggingOptionDescriptors.enableSkunicodeApple,
       DebuggingOptionDescriptors.enableEmbedderApi,
       WebOptions.deprecatedJsInterop,
@@ -614,6 +615,7 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
       ],
       printDtd: getValue(CommonOptions.printDtd),
       enableHcpp: explicitEnableHcpp,
+      enableSkoretext: enableSkoretext,
       enableSkunicodeApple: enableSkunicodeApple,
       uninstallApp: getValue(_uninstall),
     );

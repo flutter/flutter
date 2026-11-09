@@ -550,6 +550,7 @@ void main() {
         '--native-null-assertions',
         '--enable-impeller',
         '--enable-flutter-gpu',
+        '--enable-skoretext',
         '--enable-skunicode-apple',
         '--trace-systrace',
         '--profile-microtasks',
@@ -576,6 +577,7 @@ void main() {
     expect(options.webConfig.nativeNullAssertions, true);
     expect(options.enableImpeller, ImpellerStatus.enabled);
     expect(options.enableFlutterGpu, true);
+    expect(options.enableSkoretext, true);
     expect(options.enableSkunicodeApple, true);
     expect(options.traceSystrace, true);
     expect(options.enableSoftwareRendering, true);

@@ -74,6 +74,7 @@ std::unique_ptr<RuntimeController> RuntimeController::Spawn(
       context_.runtime_stage_backend,
       context_.enable_impeller,
       context_.enable_flutter_gpu,
+      context_.enable_skoretext,
       context_.enable_skunicode_apple,
   };
   auto result =

@@ -173,6 +173,7 @@ abstract final class FlutterOptions {
   static const kWebResourcesCdnFlag = 'web-resources-cdn';
   static const kWebWasmFlag = 'wasm';
   static const kEnableImpeller = 'enable-impeller';
+  static const kEnableSkoretext = 'enable-skoretext';
   static const kEnableSkunicodeApple = 'enable-skunicode-apple';
   static const kCodesignIdentity = 'codesign-identity';
   static const kCodesign = 'codesign';
@@ -644,6 +645,16 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
       );
     }
     return Event.flutterBuildInfo(label: 'hcpp-default', buildType: 'android', command: name);
+  }
+
+  /// The explicit `--[no-]enable-skoretext` value, or null when the flag was
+  /// not passed (or the command does not define it).
+  bool? get enableSkoretext {
+    if (!hasOption(DebuggingOptionDescriptors.enableSkoretext) ||
+        !wasParsed(DebuggingOptionDescriptors.enableSkoretext)) {
+      return null;
+    }
+    return getValue(DebuggingOptionDescriptors.enableSkoretext);
   }
 
   /// The explicit `--[no-]enable-skunicode-apple` value, or null when the flag
