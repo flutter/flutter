@@ -2,12 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <chrono>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
 
 #include "impeller/renderer/backend/vulkan/android/android_test_utils.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
+#include "impeller/renderer/backend/vulkan/fence_waiter_vk.h"
 #include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_swapchain_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
@@ -22,11 +25,13 @@ using impeller::testing::MockVulkanContextBuilder;
 
 class FakeSurfaceControl : public SurfaceControl {
  public:
-  bool IsValid() const override { return true; }
+  bool IsValid() const override { return valid; }
 
   ASurfaceControl* GetHandle() const override { return nullptr; }
 
   bool RemoveFromParent() const override { return true; }
+
+  bool valid = true;
 };
 
 // The completion callback registered on a fake transaction.
@@ -274,6 +279,93 @@ TEST(AndroidAHBSwapchainTest, KeepsAcquiringWhilePresentsComplete) {
   for (size_t i = 0; i < 2 * kMaxOutstandingPresents; ++i) {
     ASSERT_TRUE(RenderAndPresentFrame(context, *swapchain));
   }
+}
+
+TEST(AndroidAHBSwapchainTest, AHBSwapchainTracksOnscreenSubmissions) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/true);
+  const auto context = MockVulkanContextBuilder()
+                           .SetDeviceExtensions(kAndroidDeviceExtensions)
+                           .Build();
+  auto tracker = context->GetSubmissionTracker();
+  ASSERT_NE(tracker, nullptr);
+  EXPECT_EQ(tracker->LatestSubmission(), 0u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+  ASSERT_TRUE(ahb_swapchain->IsValid());
+
+  // Frame 0: AddFinalCommandBuffer + Present() exercises
+  // SubmitSignalForPresentReady and FenceWaiterVK async completion.
+  auto frame0 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  auto cmd0 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd0, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(cmd0);
+  EXPECT_EQ(tracker->LatestSubmission(), 1u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+  EXPECT_TRUE(frame0->Present());
+  for (int i = 0; i < 1000 && tracker->CompletedThrough() < 1u; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+
+  // Terminate FenceWaiterVK so we also exercise the synchronous WaitForFence
+  // backstop when cycling back to the same synchronizer slot.
+  context->GetFenceWaiter()->Terminate();
+
+  auto frame1 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame1, nullptr);
+  auto cmd1 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd1, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(cmd1);
+  EXPECT_EQ(tracker->LatestSubmission(), 2u);
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+  EXPECT_TRUE(frame1->Present());
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+
+  auto frame2 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame2, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
+  EXPECT_TRUE(frame2->Present());
+
+  // Cycling back to frame1's slot runs WaitForFence on a pending fence.
+  auto frame3 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame3, nullptr);
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
+
+  // Presenting without AddFinalCommandBuffer must not reuse frame1's stale
+  // final_cmd_buffer (which would fail or double-end an already-submitted cmd).
+  EXPECT_FALSE(frame3->Present());
+
+  ahb_swapchain.reset();
+  EXPECT_EQ(tracker->CompletedThrough(), 3u);
+}
+
+TEST(AndroidAHBSwapchainTest, AHBSwapchainPresentFailureCompletesSubmission) {
+  const auto context = MockVulkanContextBuilder()
+                           .SetDeviceExtensions(kAndroidDeviceExtensions)
+                           .Build();
+  context->GetFenceWaiter()->Terminate();
+  auto tracker = context->GetSubmissionTracker();
+  ASSERT_NE(tracker, nullptr);
+
+  auto surface_control = std::make_shared<FakeSurfaceControl>();
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(
+      new AHBSwapchainVK(context, surface_control, {}, {100, 100}, false));
+  ASSERT_TRUE(ahb_swapchain->IsValid());
+
+  auto frame0 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
+  EXPECT_EQ(tracker->LatestSubmission(), 1u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+
+  // Invalidating the surface control makes Present() fail before Queue::Submit,
+  // which must immediately complete the pending submission.
+  surface_control->valid = false;
+  EXPECT_FALSE(frame0->Present());
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
 }
 
 }  // namespace impeller::android::testing
