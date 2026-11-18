@@ -74,10 +74,13 @@ Future<Depfile> copyAssets(
   String? flavor,
   Set<ExtensionShaderTarget>? shaderTargets,
 }) async {
+  final String? extensionTargetOs = environment.defines[kExtensionTargetOs];
   final Set<ExtensionShaderTarget>? resolvedShaderTargets =
       shaderTargets ??
       parseExtensionShaderTargets(environment.defines[kExtensionShaderTargets]) ??
-      defaultExtensionShaderTargetsForOs(environment.defines[kExtensionTargetOs]);
+      (extensionTargetOs != null && extensionTargetOs.isNotEmpty
+          ? defaultExtensionShaderTargetsForOs(extensionTargetOs)
+          : null);
   final File pubspecFile = environment.projectDir.childFile('pubspec.yaml');
   final FlutterProject flutterProject;
   try {
@@ -362,9 +365,6 @@ class CopyAssets extends Target {
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final TargetPlatform resolvedTargetPlatform =
         targetPlatform ?? _resolveCopyAssetsTargetPlatform(environment);
-    final Set<ExtensionShaderTarget>? shaderTargets =
-        parseExtensionShaderTargets(environment.defines[kExtensionShaderTargets]) ??
-        defaultExtensionShaderTargetsForOs(environment.defines[kExtensionTargetOs]);
     final Depfile depfile = await copyAssets(
       environment,
       output,
@@ -372,7 +372,6 @@ class CopyAssets extends Target {
       targetPlatform: resolvedTargetPlatform,
       buildMode: buildMode,
       flavor: environment.defines[kFlavor],
-      shaderTargets: shaderTargets,
     );
     environment.depFileService.writeToFile(
       depfile,

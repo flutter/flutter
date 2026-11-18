@@ -13,7 +13,7 @@ import '../base/config.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../build_system/tools/shader_compiler.dart'
-    show kExtensionShaderTargets, kExtensionTargetOs;
+    show defaultExtensionShaderTargetsForOs, kExtensionShaderTargets, kExtensionTargetOs;
 import '../features.dart';
 import 'config.dart';
 import 'extension_discovery.dart';
@@ -192,10 +192,14 @@ base class ExtensionBuildManager {
   static Map<String, String> environmentDefinesForTarget(ExtensionBuildTarget target) {
     final ExtensionBuildTarget(:Set<ExtensionShaderTarget>? shaderTargets, :String? targetOs) =
         target;
+    final Set<ExtensionShaderTarget> resolvedShaderTargets =
+        shaderTargets ?? defaultExtensionShaderTargetsForOs(targetOs);
     return <String, String>{
       if (targetOs != null && targetOs.isNotEmpty) kExtensionTargetOs: targetOs,
-      if (shaderTargets != null && shaderTargets.isNotEmpty)
-        kExtensionShaderTargets: shaderTargets.map((ExtensionShaderTarget e) => e.name).join(','),
+      if (resolvedShaderTargets.isNotEmpty)
+        kExtensionShaderTargets: resolvedShaderTargets
+            .map((ExtensionShaderTarget e) => e.name)
+            .join(','),
     };
   }
 

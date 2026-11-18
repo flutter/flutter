@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/devfs.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionShaderTarget;
 
 import '../../../src/common.dart';
 import '../../../src/fake_process_manager.dart';
@@ -432,6 +433,58 @@ void main() {
       );
 
       expect(await content!.contentsAsBytes(), <int>[1, 2, 3, 4]);
+      expect(processManager.hasRemainingExpectations, false);
+    },
+  );
+
+  testWithoutContext(
+    'DevelopmentShaderCompiler passes explicit ExtensionShaderTarget flags on custom platforms',
+    () async {
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--sksl',
+            '--runtime-stage-gles',
+            '--runtime-stage-vulkan',
+            '--iplr',
+            '--sl=/.tmp_rand0/0.8255140718871702.temp',
+            '--spirv=/.tmp_rand0/0.8255140718871702.temp.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=$fragDir',
+            '--include=$shaderLibDir',
+            '--depfile=/.tmp_rand0/0.8863148172405516.d',
+          ],
+          onRun: (_) {
+            fileSystem.file('/.tmp_rand0/0.8255140718871702.temp.spirv').createSync();
+            fileSystem.file('/.tmp_rand0/0.8255140718871702.temp')
+              ..createSync()
+              ..writeAsBytesSync(<int>[5, 6, 7, 8]);
+          },
+        ),
+      ]);
+      fileSystem.file(fragPath).writeAsBytesSync(<int>[1, 2, 3, 4]);
+      final shaderCompiler = ShaderCompiler(
+        processManager: processManager,
+        logger: logger,
+        fileSystem: fileSystem,
+        artifacts: artifacts,
+        platform: FakePlatform(),
+      );
+      final developmentShaderCompiler = DevelopmentShaderCompiler(
+        shaderCompiler: shaderCompiler,
+        shaderTargets: const <ExtensionShaderTarget>{.sksl, .gles, .vulkan},
+        fileSystem: fileSystem,
+        logger: logger,
+        random: math.Random(0),
+      )..configureCompiler(TargetPlatform.unsupported);
+
+      final DevFSContent? content = await developmentShaderCompiler.recompileShader(
+        DevFSFileContent(fileSystem.file(fragPath)),
+      );
+
+      expect(await content!.contentsAsBytes(), <int>[5, 6, 7, 8]);
       expect(processManager.hasRemainingExpectations, false);
     },
   );

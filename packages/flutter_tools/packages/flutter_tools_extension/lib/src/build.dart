@@ -20,6 +20,8 @@ abstract base class BuildTarget {
   const BuildTarget({
     required this.description,
     required this.outputDir,
+    this.shaderTargets,
+    this.targetOs,
     this.targetPlatforms = const <String>{},
   });
 
@@ -41,6 +43,14 @@ abstract base class BuildTarget {
   /// [BuiltInPlaceholders.buildMode], and [BuiltInPlaceholders.targetPlatform]
   /// (when [targetPlatforms] is non-empty).
   final String outputDir;
+
+  /// Explicit set of shader targets to compile for this target during asset
+  /// bundling, or `null` to derive defaults from [targetOs].
+  final Set<ExtensionShaderTarget>? shaderTargets;
+
+  /// Underlying operating system identifier for this target (such as `'linux'`
+  /// for Linux-based custom embedders, or a custom OS identifier).
+  final String? targetOs;
 
   /// Supported target platform identifiers for this build target, preserving
   /// insertion order.
@@ -81,14 +91,6 @@ abstract base class BuildTarget {
 
   /// Host-side build tool or library artifacts required by this build target.
   Set<ExtensionHostArtifact> get hostArtifacts => const <ExtensionHostArtifact>{};
-
-  /// The set of shader compilation targets used when bundling shaders for this target,
-  /// or `null` to use default platform shader compilation behavior.
-  Set<ExtensionShaderTarget>? get shaderTargets => null;
-
-  /// The target operating system name (e.g. `'linux'`, `'android'`, `'fuchsia'`)
-  /// passed as `--target-os` to the Dart front-end compiler, or `null` if unspecified.
-  String? get targetOs => null;
 
   /// Executes the build target, returning an [ExtensionBuildResult] on success
   /// or throwing a [ToolExtensionException] on failure.

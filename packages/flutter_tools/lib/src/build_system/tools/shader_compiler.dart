@@ -43,8 +43,8 @@ Set<ExtensionShaderTarget>? parseExtensionShaderTargets(String? raw) {
     final String trimmed = token.trim();
     if (trimmed.isNotEmpty) {
       try {
-        targets.add(ExtensionShaderTarget.fromName(trimmed));
-      } on FormatException {
+        targets.add(ExtensionShaderTarget.values.byName(trimmed));
+      } on ArgumentError {
         throwToolExit('Invalid $kExtensionShaderTargets value "$trimmed".');
       }
     }
@@ -53,27 +53,20 @@ Set<ExtensionShaderTarget>? parseExtensionShaderTargets(String? raw) {
 }
 
 /// Returns the default [ExtensionShaderTarget] set for a tool extension
-/// [targetOs], or `null` if [targetOs] is `null` or empty.
+/// [targetOs].
 ///
-/// Unrecognized custom operating system strings default to
+/// When [targetOs] is `null` or an unrecognized custom identifier, defaults to
 /// `{ExtensionShaderTarget.sksl}`.
-Set<ExtensionShaderTarget>? defaultExtensionShaderTargetsForOs(String? targetOs) {
-  if (targetOs == null || targetOs.isEmpty) {
-    return null;
-  }
-  return switch (targetOs) {
-    'android' ||
-    'linux' ||
-    'windows' => const <ExtensionShaderTarget>{.sksl, .impellerOpenGLES, .impellerVulkan},
-    'ios' => const <ExtensionShaderTarget>{.impellerMetalIOS},
-    'macos' => const <ExtensionShaderTarget>{.sksl, .impellerMetalDesktop},
-    'fuchsia' ||
-    'tester' ||
-    'flutter-tester' => const <ExtensionShaderTarget>{.sksl, .impellerVulkan},
-    'web' => const <ExtensionShaderTarget>{.sksl},
-    _ => const <ExtensionShaderTarget>{.sksl},
-  };
-}
+Set<ExtensionShaderTarget> defaultExtensionShaderTargetsForOs(String? targetOs) =>
+    switch (targetOs) {
+      'android' ||
+      'linux' ||
+      'windows' => const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan},
+      'macos' => const <ExtensionShaderTarget>{.sksl, .metal},
+      'ios' => const <ExtensionShaderTarget>{.metal},
+      'fuchsia' => const <ExtensionShaderTarget>{.sksl, .vulkan},
+      _ => const <ExtensionShaderTarget>{.sksl},
+    };
 
 /// A wrapper around [ShaderCompiler] to support hot reload of shader sources.
 class DevelopmentShaderCompiler {
@@ -82,12 +75,14 @@ class DevelopmentShaderCompiler {
     required FileSystem fileSystem,
     required Logger logger,
     @visibleForTesting math.Random? random,
+    this._shaderTargets,
   }) : _fileSystem = fileSystem,
        _logger = logger,
        _depfileService = DepfileService(fileSystem: fileSystem, logger: logger),
        _random = random ?? math.Random();
 
   final ShaderCompiler _shaderCompiler;
+  final Set<ExtensionShaderTarget>? _shaderTargets;
   final FileSystem _fileSystem;
   final Logger _logger;
   final DepfileService _depfileService;
@@ -134,6 +129,7 @@ class DevelopmentShaderCompiler {
         input: inputFile,
         outputPath: output.path,
         targetPlatform: _targetPlatform,
+        shaderTargets: _shaderTargets,
         fatal: false,
         depfilePath: depfile.path,
       );
@@ -238,21 +234,16 @@ class ShaderCompiler {
   }
 
   List<String> _shaderTargetsFromExtensionShaderTargets(Set<ExtensionShaderTarget> shaderTargets) {
-    final flags = <String>{};
-    for (final target in shaderTargets) {
-      switch (target) {
-        case .sksl:
-          flags.add('--sksl');
-        case .impellerOpenGLES || .impellerOpenGLDesktop:
-          flags.add('--runtime-stage-gles');
-          flags.add('--runtime-stage-gles3');
-        case .impellerVulkan:
-          flags.add('--runtime-stage-vulkan');
-        case .impellerMetalIOS || .impellerMetalDesktop:
-          flags.add('--runtime-stage-metal');
-      }
-    }
-    return flags.toList();
+    return <String>[
+      for (final ExtensionShaderTarget target in shaderTargets)
+        switch (target) {
+          .sksl => '--sksl',
+          .gles => '--runtime-stage-gles',
+          .gles3 => '--runtime-stage-gles3',
+          .vulkan => '--runtime-stage-vulkan',
+          .metal => '--runtime-stage-metal',
+        },
+    ];
   }
 
   /// The [Source] inputs that targets using this should depend on.

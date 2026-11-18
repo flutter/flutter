@@ -33,6 +33,8 @@ final class CustomLinuxBuildTarget extends BuildTarget {
         description: 'A custom Linux build target from prototype extension.',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/linux_extension/x64/${BuiltInPlaceholders.buildMode}',
+        shaderTargets: const <ExtensionShaderTarget>{.sksl},
+        targetOs: 'linux',
         targetPlatforms: const <String>{_kLinuxX64Platform},
       );
 
@@ -47,14 +49,6 @@ final class CustomLinuxBuildTarget extends BuildTarget {
 
   @override
   String get name => LinuxBuildService.customLinuxBuildTargetName;
-
-  @override
-  String? get targetOs => 'linux';
-
-  @override
-  Set<ExtensionShaderTarget>? get shaderTargets => const <ExtensionShaderTarget>{
-    ExtensionShaderTarget.sksl,
-  };
 
   @override
   Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{

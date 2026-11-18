@@ -413,6 +413,8 @@ final class _CapturingBuildTarget extends BuildTarget {
         description: 'Capturing build target.',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/captured/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}',
+        shaderTargets: const <ExtensionShaderTarget>{.vulkan, .sksl},
+        targetOs: 'linux',
         targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
       );
 
@@ -420,15 +422,6 @@ final class _CapturingBuildTarget extends BuildTarget {
 
   @override
   String get name => 'capturing-build';
-
-  @override
-  String? get targetOs => 'linux';
-
-  @override
-  Set<ExtensionShaderTarget>? get shaderTargets => const <ExtensionShaderTarget>{
-    ExtensionShaderTarget.impellerVulkan,
-    ExtensionShaderTarget.sksl,
-  };
 
   @override
   bool get supportsFlavors => true;
@@ -2070,32 +2063,26 @@ void main() {
       final List<ExtensionBuildTarget> buildTargets = await buildManager.getBuildTargets();
       final ExtensionBuildTarget capturingTarget = buildTargets.single;
       expect(capturingTarget.targetOs, equals('linux'));
-      expect(
-        capturingTarget.shaderTargets,
-        equals(const <ExtensionShaderTarget>{
-          ExtensionShaderTarget.impellerVulkan,
-          ExtensionShaderTarget.sksl,
-        }),
-      );
+      expect(capturingTarget.shaderTargets, equals(const <ExtensionShaderTarget>{.vulkan, .sksl}));
       expect(
         ExtensionBuildManager.environmentDefinesForTarget(capturingTarget),
         equals(const <String, String>{
           kExtensionTargetOs: 'linux',
-          kExtensionShaderTargets: 'impellerVulkan,sksl',
+          kExtensionShaderTargets: 'vulkan,sksl',
         }),
       );
       expect(
         await buildManager.getAssembleEnvironmentDefines(buildTargetName: 'capturing-build'),
         equals(const <String, String>{
           kExtensionTargetOs: 'linux',
-          kExtensionShaderTargets: 'impellerVulkan,sksl',
+          kExtensionShaderTargets: 'vulkan,sksl',
         }),
       );
       expect(
         await buildManager.getAssembleEnvironmentDefines(assembleTargetName: 'capturing-assemble'),
         equals(const <String, String>{
           kExtensionTargetOs: 'linux',
-          kExtensionShaderTargets: 'impellerVulkan,sksl',
+          kExtensionShaderTargets: 'vulkan,sksl',
         }),
       );
 
@@ -2132,7 +2119,7 @@ void main() {
 
       expect(capturedEnv, isNotNull);
       expect(capturedEnv!.defines[kExtensionTargetOs], equals('linux'));
-      expect(capturedEnv!.defines[kExtensionShaderTargets], equals('impellerVulkan,sksl'));
+      expect(capturedEnv!.defines[kExtensionShaderTargets], equals('vulkan,sksl'));
 
       // Explicit -d CLI defines take precedence over extension defaults.
       Environment? overriddenEnv;
@@ -2421,59 +2408,48 @@ void main() {
       fs.file(fragPath).createSync(recursive: true);
 
       expect(
-        parseExtensionShaderTargets(
-          'impellerOpenGLES,impellerOpenGLDesktop,impellerVulkan,impellerMetalIOS,impellerMetalDesktop,sksl',
-        ),
-        equals(const <ExtensionShaderTarget>{
-          ExtensionShaderTarget.impellerOpenGLES,
-          ExtensionShaderTarget.impellerOpenGLDesktop,
-          ExtensionShaderTarget.impellerVulkan,
-          ExtensionShaderTarget.impellerMetalIOS,
-          ExtensionShaderTarget.impellerMetalDesktop,
-          ExtensionShaderTarget.sksl,
-        }),
+        parseExtensionShaderTargets('sksl,gles,gles3,vulkan,metal'),
+        equals(const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan, .metal}),
       );
       expect(
         () => parseExtensionShaderTargets('invalidTarget'),
         throwsToolExit(message: 'Invalid $kExtensionShaderTargets value'),
       );
-      expect(defaultExtensionShaderTargetsForOs(null), isNull);
+      for (final os in const <String>['linux', 'android', 'windows']) {
+        expect(
+          defaultExtensionShaderTargetsForOs(os),
+          equals(const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan}),
+        );
+      }
       expect(
         defaultExtensionShaderTargetsForOs('macos'),
-        equals(const <ExtensionShaderTarget>{
-          ExtensionShaderTarget.sksl,
-          ExtensionShaderTarget.impellerMetalDesktop,
-        }),
+        equals(const <ExtensionShaderTarget>{.sksl, .metal}),
+      );
+      expect(
+        defaultExtensionShaderTargetsForOs('ios'),
+        equals(const <ExtensionShaderTarget>{.metal}),
+      );
+      expect(
+        defaultExtensionShaderTargetsForOs('fuchsia'),
+        equals(const <ExtensionShaderTarget>{.sksl, .vulkan}),
       );
       expect(
         defaultExtensionShaderTargetsForOs('freertos'),
-        equals(const <ExtensionShaderTarget>{ExtensionShaderTarget.sksl}),
+        equals(const <ExtensionShaderTarget>{.sksl}),
+      );
+      expect(
+        defaultExtensionShaderTargetsForOs(null),
+        equals(const <ExtensionShaderTarget>{.sksl}),
       );
 
       final processManager = FakeProcessManager.list(<FakeCommand>[
         FakeCommand(
           command: <String>[
             impellerc,
+            '--sksl',
             '--runtime-stage-gles',
             '--runtime-stage-gles3',
             '--runtime-stage-vulkan',
-            '--sksl',
-            '--iplr',
-            '--sl=$outputPath',
-            '--spirv=$outputPath.spirv',
-            '--input=$fragPath',
-            '--input-type=frag',
-            '--include=/shaders',
-            '--include=/./shader_lib',
-          ],
-          onRun: (_) {
-            fs.file(outputPath).createSync(recursive: true);
-          },
-        ),
-        FakeCommand(
-          command: <String>[
-            impellerc,
-            '--runtime-stage-metal',
             '--iplr',
             '--sl=$outputPath',
             '--spirv=$outputPath.spirv',
@@ -2534,12 +2510,7 @@ void main() {
           input: fs.file(fragPath),
           outputPath: outputPath,
           targetPlatform: TargetPlatform.unsupported,
-          shaderTargets: const <ExtensionShaderTarget>{
-            ExtensionShaderTarget.impellerOpenGLES,
-            ExtensionShaderTarget.impellerOpenGLDesktop,
-            ExtensionShaderTarget.impellerVulkan,
-            ExtensionShaderTarget.sksl,
-          },
+          shaderTargets: const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan},
         ),
         isTrue,
       );
@@ -2548,16 +2519,7 @@ void main() {
           input: fs.file(fragPath),
           outputPath: outputPath,
           targetPlatform: TargetPlatform.unsupported,
-          shaderTargets: const <ExtensionShaderTarget>{ExtensionShaderTarget.impellerMetalIOS},
-        ),
-        isTrue,
-      );
-      expect(
-        await shaderCompiler.compileShader(
-          input: fs.file(fragPath),
-          outputPath: outputPath,
-          targetPlatform: TargetPlatform.unsupported,
-          shaderTargets: const <ExtensionShaderTarget>{ExtensionShaderTarget.impellerMetalDesktop},
+          shaderTargets: const <ExtensionShaderTarget>{.metal},
         ),
         isTrue,
       );
@@ -2579,6 +2541,45 @@ flutter:
   shaders:
     - shaders/my_shader.frag
 ''');
+      final macosTarget = ExtensionBuildTarget(
+        description: 'Custom macOS target',
+        name: 'custom-macos-build',
+        outputDir: '${BuiltInPlaceholders.outputDir}/macos',
+        targetOs: 'macos',
+        targetPlatforms: const <String>{'custom-macos-arm64'},
+      );
+      final customOsTarget = ExtensionBuildTarget(
+        description: 'Custom FreeRTOS target',
+        name: 'custom-freertos-build',
+        outputDir: '${BuiltInPlaceholders.outputDir}/freertos',
+        targetOs: 'freertos',
+        targetPlatforms: const <String>{'custom-freertos-arm64'},
+      );
+      final defaultShadersTarget = ExtensionBuildTarget(
+        description: 'Custom target with null targetOs and shaderTargets',
+        name: 'custom-default-shaders-build',
+        outputDir: '${BuiltInPlaceholders.outputDir}/default_shaders',
+        targetPlatforms: const <String>{'linux-x64'},
+      );
+      expect(
+        ExtensionBuildManager.environmentDefinesForTarget(macosTarget),
+        equals(const <String, String>{
+          kExtensionTargetOs: 'macos',
+          kExtensionShaderTargets: 'sksl,metal',
+        }),
+      );
+      expect(
+        ExtensionBuildManager.environmentDefinesForTarget(customOsTarget),
+        equals(const <String, String>{
+          kExtensionTargetOs: 'freertos',
+          kExtensionShaderTargets: 'sksl',
+        }),
+      );
+      expect(
+        ExtensionBuildManager.environmentDefinesForTarget(defaultShadersTarget),
+        equals(const <String, String>{kExtensionShaderTargets: 'sksl'}),
+      );
+
       final assetsProcessManager = FakeProcessManager.empty();
       final assetsEnv = Environment.test(
         fs.currentDirectory,
@@ -2596,7 +2597,7 @@ flutter:
           ..createSync(recursive: true),
         defines: <String, String>{
           kBuildMode: 'debug',
-          kTargetPlatform: 'custom-macos-arm64',
+          kTargetPlatform: 'linux-x64',
           kExtensionTargetOs: 'macos',
         },
         fileSystem: fs,
@@ -2610,8 +2611,22 @@ flutter:
           ..createSync(recursive: true),
         defines: <String, String>{
           kBuildMode: 'debug',
-          kTargetPlatform: 'custom-freertos-arm64',
+          kTargetPlatform: 'linux-x64',
           kExtensionTargetOs: 'freertos',
+        },
+        fileSystem: fs,
+        logger: logger,
+        processManager: assetsProcessManager,
+      )..buildDir.createSync(recursive: true);
+      final defaultShadersAssetsEnv = Environment.test(
+        fs.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fs.directory('/.dart_tool/flutter_build/default_shaders_assets_env')
+          ..createSync(recursive: true),
+        defines: <String, String>{
+          kBuildMode: 'debug',
+          kTargetPlatform: 'linux-x64',
+          ...ExtensionBuildManager.environmentDefinesForTarget(defaultShadersTarget),
         },
         fileSystem: fs,
         logger: logger,
@@ -2623,6 +2638,8 @@ flutter:
           '${macosOsAssetsEnv.buildDir.path}/flutter_assets/shaders/my_shader.frag';
       final customOsCopyAssetsOutputPath =
           '${customOsAssetsEnv.buildDir.path}/flutter_assets/shaders/my_shader.frag';
+      final defaultShadersCopyAssetsOutputPath =
+          '${defaultShadersAssetsEnv.buildDir.path}/flutter_assets/shaders/my_shader.frag';
       assetsProcessManager.addCommands(<FakeCommand>[
         FakeCommand(
           command: <String>[
@@ -2673,14 +2690,32 @@ flutter:
             fs.file(customOsCopyAssetsOutputPath).createSync(recursive: true);
           },
         ),
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--sksl',
+            '--iplr',
+            '--sl=$defaultShadersCopyAssetsOutputPath',
+            '--spirv=$defaultShadersCopyAssetsOutputPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fs.file(defaultShadersCopyAssetsOutputPath).createSync(recursive: true);
+          },
+        ),
       ]);
       await const CopyAssets().build(assetsEnv);
       await const CopyAssets().build(macosOsAssetsEnv);
       await const CopyAssets().build(customOsAssetsEnv);
+      await const CopyAssets().build(defaultShadersAssetsEnv);
       expect(assetsProcessManager, hasNoRemainingExpectations);
       expect(fs.file(copyAssetsOutputPath).existsSync(), isTrue);
       expect(fs.file(macosCopyAssetsOutputPath).existsSync(), isTrue);
       expect(fs.file(customOsCopyAssetsOutputPath).existsSync(), isTrue);
+      expect(fs.file(defaultShadersCopyAssetsOutputPath).existsSync(), isTrue);
     });
   });
 }

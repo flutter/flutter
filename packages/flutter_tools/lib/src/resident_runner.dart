@@ -4,6 +4,8 @@
 
 import 'dart:async';
 
+import 'package:flutter_tools_core/flutter_tools_core.dart'
+    show ExtensionBuildTarget, ExtensionShaderTarget;
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
@@ -40,6 +42,7 @@ import 'context/tool_context.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'experimental/extension_device_manager.dart';
 import 'hook_runner.dart' show FlutterHookRunner;
 import 'ios/application_package.dart';
 import 'ios/devices.dart';
@@ -71,6 +74,7 @@ class FlutterDevice {
     required ToolContext toolContext,
     required BuildInfo buildInfo,
     required String? target,
+    @visibleForTesting ResidentCompilerFactory? compilerFactory,
     TargetModel? targetModelOverride,
     String? userIdentifier,
   }) async {
@@ -85,6 +89,13 @@ class FlutterDevice {
     ) = toolContext;
 
     final TargetPlatform targetPlatform = await device.targetPlatform;
+    Set<ExtensionShaderTarget>? shaderTargets;
+    if (device is ExtensionBackedDevice) {
+      if (await device.resolveBuildTarget() case final ExtensionBuildTarget buildTarget) {
+        shaderTargets =
+            buildTarget.shaderTargets ?? defaultExtensionShaderTargetsForOs(buildTarget.targetOs);
+      }
+    }
 
     final shaderCompiler = DevelopmentShaderCompiler(
       shaderCompiler: ShaderCompiler(
@@ -96,9 +107,10 @@ class FlutterDevice {
       ),
       fileSystem: fs,
       logger: logger,
+      shaderTargets: shaderTargets,
     );
 
-    final ResidentCompiler generator = residentCompilerFactory.create(
+    final ResidentCompiler generator = (compilerFactory ?? residentCompilerFactory).create(
       artifacts: artifacts,
       processManager: processManager,
       logger: logger,

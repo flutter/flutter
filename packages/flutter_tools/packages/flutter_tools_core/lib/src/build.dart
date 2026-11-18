@@ -92,33 +92,23 @@ enum BuildMode {
   String toString() => cliName;
 }
 
-/// Shader compilation targets supported by custom [ExtensionBuildTarget]s.
+/// Shader compilation targets supported by the Flutter tool's `impellerc`
+/// shader compiler.
 enum ExtensionShaderTarget {
-  /// Impeller runtime stage shader targeting OpenGL ES.
-  impellerOpenGLES,
+  /// Skia Shading Language (SkSL) runtime stage bundle.
+  sksl,
 
-  /// Impeller runtime stage shader targeting desktop OpenGL.
-  impellerOpenGLDesktop,
+  /// OpenGL ES 2.0 Impeller shader target.
+  gles,
 
-  /// Impeller runtime stage shader targeting Vulkan.
-  impellerVulkan,
+  /// OpenGL ES 3.0 Impeller shader target.
+  gles3,
 
-  /// Impeller runtime stage shader targeting iOS Metal.
-  impellerMetalIOS,
+  /// Vulkan Impeller shader target.
+  vulkan,
 
-  /// Impeller runtime stage shader targeting desktop Metal.
-  impellerMetalDesktop,
-
-  /// Skia Shading Language (SkSL) runtime effect shader.
-  sksl;
-
-  /// Resolves an [ExtensionShaderTarget] from its enum [name].
-  ///
-  /// Throws a [FormatException] if [name] does not match any [ExtensionShaderTarget].
-  factory ExtensionShaderTarget.fromName(String name) => values.firstWhere(
-    (ExtensionShaderTarget target) => target.name == name,
-    orElse: () => throw FormatException('Invalid ExtensionShaderTarget: "$name".'),
-  );
+  /// Apple Metal Impeller shader target.
+  metal,
 }
 
 /// Context passed to an extension target's `BuildTarget.build` method.
@@ -593,13 +583,20 @@ class ExtensionBuildTarget {
       }
       supportedBuildModes = Set<BuildMode>.unmodifiable(modes);
     }
-    final Set<ExtensionShaderTarget>? shaderTargets =
-        json.containsKey(shaderTargetsKey) && json[shaderTargetsKey] != null
-        ? <ExtensionShaderTarget>{
-            for (final String name in json.stringIterable(shaderTargetsKey))
-              ExtensionShaderTarget.fromName(name),
-          }
-        : null;
+    Set<ExtensionShaderTarget>? shaderTargets;
+    if (json[shaderTargetsKey] != null) {
+      final targets = <ExtensionShaderTarget>{};
+      for (final String rawTarget in json.stringIterable(shaderTargetsKey)) {
+        try {
+          targets.add(ExtensionShaderTarget.values.byName(rawTarget));
+        } on ArgumentError {
+          throw FormatException(
+            'Invalid "$shaderTargetsKey" element in ExtensionBuildTarget: "$rawTarget".',
+          );
+        }
+      }
+      shaderTargets = Set<ExtensionShaderTarget>.unmodifiable(targets);
+    }
     return ExtensionBuildTarget(
       description: json.requiredField<String>(descriptionKey),
       name: name,

@@ -9,6 +9,7 @@ import 'dart:isolate';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -19,6 +20,8 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
+import 'package:flutter_tools/src/compile.dart';
+import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
@@ -26,6 +29,7 @@ import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart'
     show
         BuiltInPlaceholders,
@@ -33,6 +37,7 @@ import 'package:flutter_tools_core/flutter_tools_core.dart'
         ExtensionBuildResult,
         ExtensionDebuggingOptions,
         ExtensionFlutterProject,
+        ExtensionShaderTarget,
         TargetDevice,
         ToolExtensionException;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -41,6 +46,7 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/context.dart';
+import '../../src/fake_process_manager.dart' show hasNoRemainingExpectations;
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -51,8 +57,11 @@ final class _TestBuildTarget extends BuildTarget {
     this.errorMessage,
     this.executableUri,
     super.outputDir = '${BuiltInPlaceholders.outputDir}/custom',
+    super.shaderTargets,
     this.shouldSucceed = true,
-  }) : super(targetPlatforms: const <String>{'linux-x64'});
+    super.targetOs,
+    super.targetPlatforms = const <String>{'linux-x64'},
+  });
 
   @override
   final String name;
@@ -84,6 +93,23 @@ final class _FakeTestBuildService extends BuildService {
       shouldSucceed: false,
       errorMessage: 'Simulated build error',
     ),
+    const _TestBuildTarget(
+      description: 'Custom target with explicit shaderTargets',
+      name: 'custom-explicit-shaders-build',
+      shaderTargets: <ExtensionShaderTarget>{.sksl, .vulkan},
+      targetOs: 'linux',
+      targetPlatforms: <String>{'custom-embedder-arm64'},
+    ),
+    const _TestBuildTarget(
+      description: 'Custom target deriving shaderTargets from targetOs',
+      name: 'custom-target-os-build',
+      targetOs: 'linux',
+      targetPlatforms: <String>{'custom-embedder-arm64'},
+    ),
+    const _TestBuildTarget(
+      description: 'Custom target with null targetOs and shaderTargets',
+      name: 'custom-default-shaders-build',
+    ),
   ];
 }
 
@@ -107,6 +133,30 @@ final class _FakeTestDeviceService extends DeviceService {
         id: 'no_target_device',
         name: 'No Target Device',
         ephemeral: false,
+      ),
+      TargetDevice(
+        category: Category.other,
+        id: 'custom_explicit_shaders_device',
+        name: 'Custom Explicit Shaders Device',
+        buildTarget: 'custom-explicit-shaders-build',
+        ephemeral: false,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      TargetDevice(
+        category: Category.other,
+        id: 'custom_target_os_device',
+        name: 'Custom Target OS Device',
+        buildTarget: 'custom-target-os-build',
+        ephemeral: false,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      TargetDevice(
+        category: Category.desktop,
+        id: 'custom_default_shaders_device',
+        name: 'Custom Default Shaders Device',
+        buildTarget: 'custom-default-shaders-build',
+        ephemeral: false,
+        targetPlatform: 'linux-x64',
       ),
       TargetDevice(
         category: Category.desktop,
@@ -643,6 +693,92 @@ flutter:
           expect(await missingVmServiceDevice.stopApp(null), isFalse);
         },
       );
+
+      testWithoutContext('FlutterDevice.create wires BuildTarget shaderTargets and targetOs into DevelopmentShaderCompiler', () async {
+        final (_, BufferLogger logger, MemoryFileSystem fileSystem, List<Device> devices) =
+            await setUpTestDevices();
+        final artifacts = Artifacts.test(fileSystem: fileSystem);
+        final String impellerc = artifacts.getHostArtifact(HostArtifact.impellerc).path;
+        const fragPath = '/shaders/my_shader.frag';
+        fileSystem.file(impellerc).createSync(recursive: true);
+        fileSystem.file(fragPath)
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(const <int>[1, 2, 3, 4]);
+
+        FakeCommand expectedImpellerc(List<String> targetFlags, List<int> compiledBytes) {
+          return FakeCommand(
+            command: <Pattern>[
+              impellerc,
+              ...targetFlags,
+              '--iplr',
+              RegExp(r'^--sl=.*\.temp$'),
+              RegExp(r'^--spirv=.*\.temp\.spirv$'),
+              '--input=$fragPath',
+              '--input-type=frag',
+              '--include=/shaders',
+              '--include=/./shader_lib',
+              RegExp(r'^--depfile=.*\.d$'),
+            ],
+            onRun: (List<String> command) {
+              final String slPath = command
+                  .firstWhere((String arg) => arg.startsWith('--sl='))
+                  .substring('--sl='.length);
+              fileSystem.file(slPath)
+                ..createSync(recursive: true)
+                ..writeAsBytesSync(compiledBytes);
+            },
+          );
+        }
+
+        final cases = <(String deviceId, List<String> expectedFlags, List<int> expectedBytes)>[
+          (
+            'custom_explicit_shaders_device',
+            const <String>['--sksl', '--runtime-stage-vulkan'],
+            const <int>[10, 20],
+          ),
+          (
+            'custom_target_os_device',
+            const <String>[
+              '--sksl',
+              '--runtime-stage-gles',
+              '--runtime-stage-gles3',
+              '--runtime-stage-vulkan',
+            ],
+            const <int>[30, 40],
+          ),
+          ('custom_default_shaders_device', const <String>['--sksl'], const <int>[50, 60]),
+          ('no_target_device', const <String>['--sksl'], const <int>[70, 80]),
+        ];
+
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          for (final (_, List<String> flags, List<int> bytes) in cases)
+            expectedImpellerc(flags, bytes),
+        ]);
+        final toolContext = FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        );
+
+        for (final (String deviceId, _, List<int> expectedBytes) in cases) {
+          final Device device = devices.firstWhere((Device d) => d.id == deviceId);
+          final FlutterDevice flutterDevice = await FlutterDevice.create(
+            device,
+            buildInfo: BuildInfo.debug,
+            compilerFactory: const ResidentCompilerFactory(),
+            target: 'lib/main.dart',
+            toolContext: toolContext,
+          );
+          flutterDevice.developmentShaderCompiler.configureCompiler(flutterDevice.targetPlatform);
+          final DevFSContent? content = await flutterDevice.developmentShaderCompiler
+              .recompileShader(DevFSFileContent(fileSystem.file(fragPath)));
+          expect(content, isNotNull);
+          expect(await content!.contentsAsBytes(), equals(expectedBytes));
+        }
+
+        expect(processManager, hasNoRemainingExpectations);
+      });
     });
   });
 }
