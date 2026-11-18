@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
+import 'package:flutter_tools_core/json.dart';
 import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:meta/meta.dart';
 
@@ -15,50 +16,20 @@ import 'protocol_base/service.dart';
 /// Extensions should extend this class to contribute top-level `flutter build`
 /// subcommands via [BuildService.buildTargets].
 @immutable
-abstract class BuildTarget {
-  BuildTarget({
+abstract base class BuildTarget {
+  const BuildTarget({
     required this.description,
     required this.outputDir,
-    this.targetPlatform,
-    this._targetPlatforms = const <String>{},
-  }) : assert(targetPlatform == null || targetPlatform != ''),
-       assert(
-         _targetPlatforms.every((String platform) => platform.isNotEmpty),
-         'targetPlatforms must not contain empty platform names.',
-       ),
-       assert(
-         targetPlatform == null ||
-             _targetPlatforms.isEmpty ||
-             _targetPlatforms.contains(targetPlatform),
-         'targetPlatforms must contain targetPlatform when both are specified.',
-       );
+    this.targetPlatforms = const <String>{},
+  });
 
   /// The user-readable name of the target (exposed as `flutter build <name>`).
+  ///
+  /// Must match [ExtensionBuildTarget.isValidName].
   String get name;
 
   /// Description of what this target builds.
   final String description;
-
-  /// The default target platform identifier (e.g. `'linux-x64'`, `'custom-embedder-arm64'`),
-  /// or `null` if this target is platform-agnostic.
-  ///
-  /// This is an open [String] rather than an enum so that extensions for custom
-  /// embedders can declare platform identifiers that are not built into Flutter.
-  /// Used to substitute [BuiltInPlaceholders.targetPlatform] in [outputDir], and as the
-  /// default artifact platform when it matches a built-in Flutter target platform.
-  final String? targetPlatform;
-
-  final Set<String> _targetPlatforms;
-
-  /// The set of target platform identifiers supported by this build target.
-  ///
-  /// Defaults to `{targetPlatform!}` when [targetPlatform] is non-null, or `{}`
-  /// when platform-agnostic. Override or pass `targetPlatforms` to declare
-  /// multiple supported target platforms (for example, `{'linux-x64', 'linux-arm64'}`),
-  /// which causes `flutter build <name>` to expose a `--target-platform` option.
-  Set<String> get targetPlatforms => _targetPlatforms.isNotEmpty
-      ? _targetPlatforms
-      : (targetPlatform != null ? <String>{targetPlatform!} : const <String>{});
 
   /// The directory pattern used by `flutter build` to determine this target's
   /// output directory, for example
@@ -67,18 +38,46 @@ abstract class BuildTarget {
   /// Supports [BuiltInPlaceholders.outputDir] (the project's configured build
   /// output root from `flutter config --build-dir`, defaulting to
   /// `<project>/build`), [BuiltInPlaceholders.projectDir],
-  /// [BuiltInPlaceholders.buildMode], and [BuiltInPlaceholders.targetPlatform].
+  /// [BuiltInPlaceholders.buildMode], and [BuiltInPlaceholders.targetPlatform]
+  /// (when [targetPlatforms] is non-empty).
   final String outputDir;
 
-  /// Engine artifacts required by this build target, resolved for [targetPlatform]
-  /// and the active [BuildMode].
+  /// Supported target platform identifiers for this build target, preserving
+  /// insertion order.
+  ///
+  /// * When empty (`const <String>{}`), no `--target-platform` CLI option is
+  ///   registered and [ExtensionBuildContext.targetPlatform] is `null`.
+  /// * When containing a single platform, `targetPlatforms.single` is passed
+  ///   automatically as [ExtensionBuildContext.targetPlatform] without adding a
+  ///   redundant `--target-platform` CLI option.
+  /// * When containing multiple platforms, `flutter build <name>` registers a
+  ///   `--target-platform` CLI option defaulting to `targetPlatforms.first`.
+  final Set<String> targetPlatforms;
+
+  /// Custom boolean CLI flags registered on `flutter build <name>` and
+  /// passed via [ExtensionBuildContext.buildFlags].
+  List<ExtensionFlag> get flags => const <ExtensionFlag>[];
+
+  /// Custom single-value CLI options registered on `flutter build <name>` and
+  /// passed via [ExtensionBuildContext.buildOptions].
+  List<ExtensionOption> get options => const <ExtensionOption>[];
+
+  /// Compilation modes supported by this target on `flutter build <name>`
+  /// (registering `--debug`, `--profile`, and `--release` flags accordingly).
+  Set<BuildMode> get supportedBuildModes => const <BuildMode>{.debug, .profile, .release};
+
+  /// Whether this target supports `--flavor` on `flutter build <name>` and
+  /// `flutter run` (passing the parsed value via
+  /// [ExtensionBuildContext.flavor]).
+  bool get supportsFlavors => false;
+
+  /// Whether this target supports `--analyze-size` and
+  /// `--code-size-directory` on `flutter build <name>`.
+  bool get supportsSizeAnalysis => false;
+
+  /// Engine artifacts required by this build target, resolved for the active
+  /// target platform and [BuildMode].
   Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{};
-
-  /// Custom boolean CLI flags exposed on `flutter build <name>`.
-  List<BuildFlag> get buildFlags => const <BuildFlag>[];
-
-  /// Custom string CLI options exposed on `flutter build <name>`.
-  List<BuildOption> get buildOptions => const <BuildOption>[];
 
   /// Host-side build tool or library artifacts required by this build target.
   Set<ExtensionHostArtifact> get hostArtifacts => const <ExtensionHostArtifact>{};
@@ -91,11 +90,8 @@ abstract class BuildTarget {
   /// passed as `--target-os` to the Dart front-end compiler, or `null` if unspecified.
   String? get targetOs => null;
 
-  /// Performs the actual compilation/build steps in the extension process/isolate.
-  ///
-  /// Access resolved artifact paths from [ExtensionBuildContext.resolvedArtifacts] using
-  /// [ExtensionArtifact.name] or [ExtensionHostArtifact.name] as keys.
-  /// Returns an [ExtensionBuildResult] indicating whether the build succeeded.
+  /// Executes the build target, returning an [ExtensionBuildResult] on success
+  /// or throwing a [ToolExtensionException] on failure.
   Future<ExtensionBuildResult> build(ExtensionBuildContext context);
 }
 
@@ -104,7 +100,7 @@ abstract class BuildTarget {
 /// Extensions should extend this class to contribute `flutter assemble` targets
 /// with tracked [dependencies], [inputs], and [outputs] via [BuildService.assembleTargets].
 @immutable
-abstract class AssembleTarget {
+abstract base class AssembleTarget {
   const AssembleTarget({required this.description, required this.targetPlatform});
 
   /// The user-readable name of the assemble target.
@@ -125,9 +121,19 @@ abstract class AssembleTarget {
 
   /// Names of `.d` dependency files written by this target into the build directory.
   ///
+  /// Extensions that declare [depfiles] can use [Depfile.format] to write `.d`
+  /// files into their build directory and [Depfile.parse] to read them back.
+  ///
+  /// Each entry must match [ExtensionAssembleTarget.isValidDepfileName].
+  /// Relative paths inside each depfile are resolved against the project root
+  /// directory and rewritten in place with normalized paths by the host after
+  /// a successful build. If a declared depfile is missing or invalid after a
+  /// successful build, the host logs an error and disables incremental build
+  /// caching for this target without failing the build.
+  ///
   /// See also:
   ///
-  /// * [ExtensionDepfile], which formats and parses `.d` dependency files.
+  /// * [Depfile], which formats and parses `.d` dependency files.
   List<String> get depfiles => const <String>[];
 
   /// The input [ExtensionSource]s for this target.
@@ -137,12 +143,9 @@ abstract class AssembleTarget {
   /// `ExtensionSource.pattern('${BuiltInPlaceholders.outputDir}/app.bundle')`).
   List<ExtensionSource> get outputs => const <ExtensionSource>[];
 
-  /// Performs the actual compilation/build steps in the extension process/isolate.
-  ///
-  /// Access resolved artifact paths from [ExtensionAssembleContext.resolvedArtifacts] using
-  /// [ExtensionArtifact.name] or [ExtensionHostArtifact.name] as keys.
-  /// Returns an [ExtensionBuildResult] indicating whether the build succeeded.
-  Future<ExtensionBuildResult> build(ExtensionAssembleContext context);
+  /// Executes the assemble step in the extension isolate, writing declared
+  /// [outputs] and [depfiles] or throwing a [ToolExtensionException] on failure.
+  Future<void> build(ExtensionAssembleContext context);
 }
 
 /// Extension service interface for custom builds.
@@ -273,15 +276,17 @@ abstract base class BuildService extends ToolExtensionService {
         .map(
           (BuildTarget target) => ExtensionBuildTarget(
             artifacts: target.artifacts,
-            buildFlags: target.buildFlags,
-            buildOptions: target.buildOptions,
             description: target.description,
+            flags: target.flags,
             hostArtifacts: target.hostArtifacts,
             name: target.name,
+            options: target.options,
             outputDir: target.outputDir,
             shaderTargets: target.shaderTargets,
+            supportedBuildModes: target.supportedBuildModes,
+            supportsFlavors: target.supportsFlavors,
+            supportsSizeAnalysis: target.supportsSizeAnalysis,
             targetOs: target.targetOs,
-            targetPlatform: target.targetPlatform,
             targetPlatforms: target.targetPlatforms,
           ).toMap(),
         )
@@ -338,10 +343,7 @@ abstract base class BuildService extends ToolExtensionService {
         .where((BuildTarget t) => t.name == targetName)
         .firstOrNull;
     if (target == null) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Unknown build target: $targetName',
-      ).toMap();
+      throw ToolExtensionException('Unknown build target: $targetName');
     }
     final ExtensionBuildResult result = await target.build(context);
     return result.toMap();
@@ -353,12 +355,9 @@ abstract base class BuildService extends ToolExtensionService {
         .where((AssembleTarget t) => t.name == targetName)
         .firstOrNull;
     if (target == null) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Unknown assemble target: $targetName',
-      ).toMap();
+      throw ToolExtensionException('Unknown assemble target: $targetName');
     }
-    final ExtensionBuildResult result = await target.build(context);
-    return result.toMap();
+    await target.build(context);
+    return <String, Object?>{};
   }
 }

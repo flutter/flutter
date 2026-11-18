@@ -81,10 +81,7 @@ Future<Depfile> copyAssets(
   final File pubspecFile = environment.projectDir.childFile('pubspec.yaml');
   final FlutterProject flutterProject;
   try {
-    flutterProject = FlutterProjectFactory(
-      fileSystem: environment.fileSystem,
-      logger: environment.logger,
-    ).fromDirectory(environment.projectDir);
+    flutterProject = environment.projectFactory.fromDirectory(environment.projectDir);
   } on Exception catch (e) {
     environment.logger.printStatus('Error detected in pubspec.yaml:', emphasis: true);
     environment.logger.printError('$e');
@@ -94,6 +91,7 @@ Future<Depfile> copyAssets(
   final AssetBundle assetBundle = AssetBundleFactory.defaultInstance(
     logger: environment.logger,
     fileSystem: environment.fileSystem,
+    flutterRoot: environment.flutterRootDir.path,
     platform: environment.platform,
     splitDeferredAssets: buildMode != BuildMode.debug && buildMode != BuildMode.jitRelease,
   ).createBundle();
