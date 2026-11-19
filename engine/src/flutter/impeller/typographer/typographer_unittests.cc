@@ -634,6 +634,123 @@ TEST_P(TypographerTest, AlphaBitmapAtlasWithLightGlyphsSkiaBitmapIsRGBA8888) {
   EXPECT_EQ(image_info.colorType(), kRGBA_8888_SkColorType);
 }
 
+TEST(TypographerTest, SubpixelGlyphHashIsConsistentWithEquality) {
+  const Glyph glyph_a(42, Glyph::Type::kPath);
+  const Glyph glyph_b(43, Glyph::Type::kPath);
+  const Glyph glyph_high(0xFF42, Glyph::Type::kPath);
+  const Glyph glyph_a_bitmap(42, Glyph::Type::kBitmap);
+
+  GlyphProperties dark;
+  GlyphProperties dark_copy;
+  GlyphProperties light;
+  light.tone_or_color = GlyphProperties::kLightTone;
+  GlyphProperties light_copy;
+  light_copy.tone_or_color = GlyphProperties::kLightTone;
+  GlyphProperties transparent;
+  transparent.tone_or_color = Color::BlackTransparent();
+  GlyphProperties red;
+  red.tone_or_color = Color::Red();
+  GlyphProperties red_copy;
+  red_copy.tone_or_color = Color::Red();
+  GlyphProperties blue;
+  blue.tone_or_color = Color::Blue();
+  GlyphProperties stroked_default;
+  stroked_default.stroke = StrokeParameters{};
+  GlyphProperties stroked_neg_zero;
+  stroked_neg_zero.stroke = StrokeParameters{.width = -0.0f};
+  GlyphProperties stroked;
+  stroked.stroke = StrokeParameters{.width = 2.0f};
+  GlyphProperties stroked_copy;
+  stroked_copy.stroke = StrokeParameters{.width = 2.0f};
+  GlyphProperties stroked_wide;
+  stroked_wide.stroke = StrokeParameters{.width = 3.0f};
+  GlyphProperties stroked_round;
+  stroked_round.stroke = StrokeParameters{.width = 2.0f, .cap = Cap::kRound};
+  GlyphProperties stroked_bevel;
+  stroked_bevel.stroke = StrokeParameters{.width = 2.0f, .join = Join::kBevel};
+  GlyphProperties stroked_miter;
+  stroked_miter.stroke = StrokeParameters{.width = 2.0f, .miter_limit = 8.0f};
+  GlyphProperties red_stroked;
+  red_stroked.tone_or_color = Color::Red();
+  red_stroked.stroke = StrokeParameters{.width = 2.0f};
+  GlyphProperties red_stroked_copy;
+  red_stroked_copy.tone_or_color = Color::Red();
+  red_stroked_copy.stroke = StrokeParameters{.width = 2.0f};
+
+  // Keys that compare equal must hash equally.
+  const absl::Hash<SubpixelGlyph> hash;
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel00, dark)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, dark_copy)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel00, light)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, light_copy)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel10, red)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel10, red_copy)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel01, stroked)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel01, stroked_copy)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel01, stroked_default)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel01, stroked_neg_zero)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel33, red_stroked)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel33, red_stroked_copy)));
+
+  // Varying any hashed field should change the hash.
+  const SubpixelGlyph base(glyph_a, kSubpixel00, dark);
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_b, kSubpixel00, dark)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_high, kSubpixel00, dark)));
+  EXPECT_NE(hash(SubpixelGlyph(glyph_high, kSubpixel00, dark)),
+            hash(SubpixelGlyph(glyph_high, kSubpixel10, dark)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel10, dark)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel01, dark)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel00, light)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel00, transparent)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel00, red)));
+  EXPECT_NE(hash(SubpixelGlyph(glyph_a, kSubpixel00, red)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, blue)));
+  EXPECT_NE(hash(base),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_default)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked)));
+  const SubpixelGlyph base_stroked(glyph_a, kSubpixel00, stroked);
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_wide)));
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_round)));
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_bevel)));
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_miter)));
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, red_stroked)));
+
+  // Every distinct combination of glyph, subpixel offset and properties must
+  // be a distinct key in a hash map, and each must be found again.
+  absl::flat_hash_map<SubpixelGlyph, size_t, absl::Hash<SubpixelGlyph>,
+                      SubpixelGlyph::Equal>
+      map;
+  std::vector<SubpixelGlyph> keys;
+  for (const Glyph& glyph : {glyph_a, glyph_b, glyph_high, glyph_a_bitmap}) {
+    for (SubpixelPosition subpixel :
+         {kSubpixel00, kSubpixel10, kSubpixel01, kSubpixel33}) {
+      for (const GlyphProperties& properties :
+           {dark, light, transparent, red, blue, stroked_default, stroked,
+            stroked_wide, stroked_round, stroked_bevel, stroked_miter,
+            red_stroked}) {
+        keys.emplace_back(glyph, subpixel, properties);
+      }
+    }
+  }
+  for (size_t i = 0; i < keys.size(); i++) {
+    EXPECT_TRUE(map.emplace(keys[i], i).second) << i;
+  }
+  EXPECT_EQ(map.size(), keys.size());
+  for (size_t i = 0; i < keys.size(); i++) {
+    auto found = map.find(keys[i]);
+    ASSERT_NE(found, map.end()) << i;
+    EXPECT_EQ(found->second, i);
+  }
+  // An equal key is found rather than inserted again.
+  EXPECT_FALSE(
+      map.emplace(SubpixelGlyph(glyph_a, kSubpixel10, red_copy), 0u).second);
+}
+
 }  // namespace testing
 }  // namespace impeller
 
