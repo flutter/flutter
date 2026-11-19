@@ -140,40 +140,30 @@ class ExtensionBuildContext {
   });
 
   /// Deserializes an [ExtensionBuildContext] from a JSON-serializable map.
-  factory ExtensionBuildContext.fromJson(Map<String, Object?> json) {
-    final String rawBuildMode = json.requiredField<String>(buildModeKey);
-    final BuildMode mode;
-    try {
-      mode = BuildMode.fromCliName(rawBuildMode);
-    } on ArgumentError {
-      throw const FormatException('Missing or invalid "$buildModeKey" parameter.');
-    }
-
-    return ExtensionBuildContext(
-      buildMode: mode,
-      flutterRoot: _parseDirectoryUri(json, flutterRootKey),
-      mainPath: json.requiredField<String>(mainPathKey),
-      outputDir: _parseDirectoryUri(json, outputDirKey),
-      projectRoot: _parseDirectoryUri(json, projectRootKey),
-      resolvedArtifacts: _parseRequiredStringMap(json, resolvedArtifactsKey),
-      trackWidgetCreation: json.requiredField<bool>(trackWidgetCreationKey),
-      treeShakeIcons: json.requiredField<bool>(treeShakeIconsKey),
-      buildFlags: _parseOptionalBoolMap(json, buildFlagsKey),
-      buildName: json.nullableField<String>(buildNameKey),
-      buildNumber: json.nullableField<String>(buildNumberKey),
-      buildOptions: _parseOptionalStringMap(json, buildOptionsKey),
-      codeSizeDirectory: _parseOptionalDirectoryUri(json, codeSizeDirectoryKey),
-      configuration: _parseOptionalConfigurationMap(json, configurationKey),
-      dartDefines: _parseOptionalStringMap(json, dartDefinesKey),
-      dartObfuscation: json.requiredField<bool>(dartObfuscationKey),
-      extraFrontEndOptions: json.stringIterable(extraFrontEndOptionsKey).toList(),
-      extraGenSnapshotOptions: json.stringIterable(extraGenSnapshotOptionsKey).toList(),
-      flavor: json.nullableField<String>(flavorKey),
-      splitDebugInfo: _parseOptionalDirectoryUri(json, splitDebugInfoKey),
-      targetDeviceId: json.nullableField<String>(targetDeviceIdKey),
-      targetPlatform: json.nullableField<String>(targetPlatformKey),
-    );
-  }
+  factory ExtensionBuildContext.fromJson(Map<String, Object?> json) => ExtensionBuildContext(
+    buildMode: _parseBuildMode(json, buildModeKey),
+    flutterRoot: _parseDirectoryUri(json, flutterRootKey),
+    mainPath: json.requiredField<String>(mainPathKey),
+    outputDir: _parseDirectoryUri(json, outputDirKey),
+    projectRoot: _parseDirectoryUri(json, projectRootKey),
+    resolvedArtifacts: _parseRequiredStringMap(json, resolvedArtifactsKey),
+    trackWidgetCreation: json.requiredField<bool>(trackWidgetCreationKey),
+    treeShakeIcons: json.requiredField<bool>(treeShakeIconsKey),
+    buildFlags: _parseOptionalBoolMap(json, buildFlagsKey),
+    buildName: json.nullableField<String>(buildNameKey),
+    buildNumber: json.nullableField<String>(buildNumberKey),
+    buildOptions: _parseOptionalStringMap(json, buildOptionsKey),
+    codeSizeDirectory: _parseOptionalDirectoryUri(json, codeSizeDirectoryKey),
+    configuration: _parseOptionalConfigurationMap(json, configurationKey),
+    dartDefines: _parseOptionalStringMap(json, dartDefinesKey),
+    dartObfuscation: json.requiredField<bool>(dartObfuscationKey),
+    extraFrontEndOptions: json.stringIterable(extraFrontEndOptionsKey).toList(),
+    extraGenSnapshotOptions: json.stringIterable(extraGenSnapshotOptionsKey).toList(),
+    flavor: json.nullableField<String>(flavorKey),
+    splitDebugInfo: _parseOptionalDirectoryUri(json, splitDebugInfoKey),
+    targetDeviceId: json.nullableField<String>(targetDeviceIdKey),
+    targetPlatform: json.nullableField<String>(targetPlatformKey),
+  );
 
   /// Map key for [buildFlags].
   static const String buildFlagsKey = 'buildFlags';
@@ -354,37 +344,33 @@ class ExtensionBuildContext {
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        (other.runtimeType == ExtensionBuildContext &&
-            other is ExtensionBuildContext &&
-            _sameBuildFields(other));
+        (other is ExtensionBuildContext &&
+            other.buildMode == buildMode &&
+            other.flutterRoot == flutterRoot &&
+            other.mainPath == mainPath &&
+            other.outputDir == outputDir &&
+            other.projectRoot == projectRoot &&
+            _mapEquals(other.resolvedArtifacts, resolvedArtifacts) &&
+            other.trackWidgetCreation == trackWidgetCreation &&
+            other.treeShakeIcons == treeShakeIcons &&
+            _mapEquals(other.buildFlags, buildFlags) &&
+            other.buildName == buildName &&
+            other.buildNumber == buildNumber &&
+            _mapEquals(other.buildOptions, buildOptions) &&
+            other.codeSizeDirectory == codeSizeDirectory &&
+            _mapEquals(other.configuration, configuration) &&
+            _mapEquals(other.dartDefines, dartDefines) &&
+            other.dartObfuscation == dartObfuscation &&
+            _listEquals(other.extraFrontEndOptions, extraFrontEndOptions) &&
+            _listEquals(other.extraGenSnapshotOptions, extraGenSnapshotOptions) &&
+            other.flavor == flavor &&
+            other.splitDebugInfo == splitDebugInfo &&
+            other.targetDeviceId == targetDeviceId &&
+            other.targetPlatform == targetPlatform);
   }
 
-  bool _sameBuildFields(ExtensionBuildContext other) {
-    return other.buildMode == buildMode &&
-        other.flutterRoot == flutterRoot &&
-        other.mainPath == mainPath &&
-        other.outputDir == outputDir &&
-        other.projectRoot == projectRoot &&
-        _mapEquals(other.resolvedArtifacts, resolvedArtifacts) &&
-        other.trackWidgetCreation == trackWidgetCreation &&
-        other.treeShakeIcons == treeShakeIcons &&
-        _mapEquals(other.buildFlags, buildFlags) &&
-        other.buildName == buildName &&
-        other.buildNumber == buildNumber &&
-        _mapEquals(other.buildOptions, buildOptions) &&
-        other.codeSizeDirectory == codeSizeDirectory &&
-        _mapEquals(other.configuration, configuration) &&
-        _mapEquals(other.dartDefines, dartDefines) &&
-        other.dartObfuscation == dartObfuscation &&
-        _listEquals(other.extraFrontEndOptions, extraFrontEndOptions) &&
-        _listEquals(other.extraGenSnapshotOptions, extraGenSnapshotOptions) &&
-        other.flavor == flavor &&
-        other.splitDebugInfo == splitDebugInfo &&
-        other.targetDeviceId == targetDeviceId &&
-        other.targetPlatform == targetPlatform;
-  }
-
-  int get _buildFieldsHash => Object.hashAll(<Object?>[
+  @override
+  int get hashCode => Object.hashAll(<Object?>[
     buildMode,
     flutterRoot,
     mainPath,
@@ -408,72 +394,64 @@ class ExtensionBuildContext {
     targetDeviceId,
     targetPlatform,
   ]);
-
-  @override
-  int get hashCode => _buildFieldsHash;
 }
 
-/// Context passed to an extension target's `AssembleTarget.build` method.
+/// Context passed to an extension target's `AssembleTarget.build` method,
+/// containing only the build inputs hashed into the `flutter assemble` environment.
 @immutable
-class ExtensionAssembleContext extends ExtensionBuildContext {
+class ExtensionAssembleContext {
   const ExtensionAssembleContext({
     required this.buildDir,
-    required super.buildMode,
-    required super.flutterRoot,
-    required super.mainPath,
-    required super.outputDir,
-    required super.projectRoot,
-    required super.resolvedArtifacts,
-    required super.trackWidgetCreation,
-    required super.treeShakeIcons,
-    super.buildFlags,
-    super.buildName,
-    super.buildNumber,
-    super.buildOptions,
-    super.codeSizeDirectory,
-    super.configuration,
-    super.dartDefines,
-    super.dartObfuscation,
+    required this.buildMode,
+    required this.flutterRoot,
+    required this.mainPath,
+    required this.outputDir,
+    required this.projectRoot,
+    required this.resolvedArtifacts,
+    required this.trackWidgetCreation,
+    required this.treeShakeIcons,
+    this.buildName,
+    this.buildNumber,
+    this.codeSizeDirectory,
+    this.configuration = const <String, Object?>{},
+    this.dartDefines = const <String, String>{},
+    this.dartObfuscation = false,
     this.extraDefines = const <String, String>{},
-    super.extraFrontEndOptions,
-    super.extraGenSnapshotOptions,
-    super.flavor,
-    super.splitDebugInfo,
-    super.targetDeviceId,
-    super.targetPlatform,
+    this.extraFrontEndOptions = const <String>[],
+    this.extraGenSnapshotOptions = const <String>[],
+    this.flavor,
+    this.splitDebugInfo,
+    this.targetPlatform,
   });
 
   /// Deserializes an [ExtensionAssembleContext] from a JSON-serializable map.
-  factory ExtensionAssembleContext.fromJson(Map<String, Object?> json) {
-    final baseContext = ExtensionBuildContext.fromJson(json);
-    final Uri buildDir = _parseDirectoryUri(json, buildDirKey);
-    return ExtensionAssembleContext(
-      buildDir: buildDir,
-      buildMode: baseContext.buildMode,
-      flutterRoot: baseContext.flutterRoot,
-      mainPath: baseContext.mainPath,
-      outputDir: baseContext.outputDir,
-      projectRoot: baseContext.projectRoot,
-      resolvedArtifacts: baseContext.resolvedArtifacts,
-      trackWidgetCreation: baseContext.trackWidgetCreation,
-      treeShakeIcons: baseContext.treeShakeIcons,
-      buildFlags: baseContext.buildFlags,
-      buildName: baseContext.buildName,
-      buildNumber: baseContext.buildNumber,
-      buildOptions: baseContext.buildOptions,
-      codeSizeDirectory: baseContext.codeSizeDirectory,
-      configuration: baseContext.configuration,
-      dartDefines: baseContext.dartDefines,
-      dartObfuscation: baseContext.dartObfuscation,
-      extraDefines: _parseOptionalStringMap(json, extraDefinesKey),
-      extraFrontEndOptions: baseContext.extraFrontEndOptions,
-      extraGenSnapshotOptions: baseContext.extraGenSnapshotOptions,
-      flavor: baseContext.flavor,
-      splitDebugInfo: baseContext.splitDebugInfo,
-      targetDeviceId: baseContext.targetDeviceId,
-      targetPlatform: baseContext.targetPlatform,
-    );
-  }
+  factory ExtensionAssembleContext.fromJson(Map<String, Object?> json) => ExtensionAssembleContext(
+    buildDir: _parseDirectoryUri(json, buildDirKey),
+    buildMode: _parseBuildMode(json, ExtensionBuildContext.buildModeKey),
+    flutterRoot: _parseDirectoryUri(json, ExtensionBuildContext.flutterRootKey),
+    mainPath: json.requiredField<String>(ExtensionBuildContext.mainPathKey),
+    outputDir: _parseDirectoryUri(json, ExtensionBuildContext.outputDirKey),
+    projectRoot: _parseDirectoryUri(json, ExtensionBuildContext.projectRootKey),
+    resolvedArtifacts: _parseRequiredStringMap(json, ExtensionBuildContext.resolvedArtifactsKey),
+    trackWidgetCreation: json.requiredField<bool>(ExtensionBuildContext.trackWidgetCreationKey),
+    treeShakeIcons: json.requiredField<bool>(ExtensionBuildContext.treeShakeIconsKey),
+    buildName: json.nullableField<String>(ExtensionBuildContext.buildNameKey),
+    buildNumber: json.nullableField<String>(ExtensionBuildContext.buildNumberKey),
+    codeSizeDirectory: _parseOptionalDirectoryUri(json, ExtensionBuildContext.codeSizeDirectoryKey),
+    configuration: _parseOptionalConfigurationMap(json, ExtensionBuildContext.configurationKey),
+    dartDefines: _parseOptionalStringMap(json, ExtensionBuildContext.dartDefinesKey),
+    dartObfuscation: json.requiredField<bool>(ExtensionBuildContext.dartObfuscationKey),
+    extraDefines: _parseOptionalStringMap(json, extraDefinesKey),
+    extraFrontEndOptions: json
+        .stringIterable(ExtensionBuildContext.extraFrontEndOptionsKey)
+        .toList(),
+    extraGenSnapshotOptions: json
+        .stringIterable(ExtensionBuildContext.extraGenSnapshotOptionsKey)
+        .toList(),
+    flavor: json.nullableField<String>(ExtensionBuildContext.flavorKey),
+    splitDebugInfo: _parseOptionalDirectoryUri(json, ExtensionBuildContext.splitDebugInfoKey),
+    targetPlatform: json.nullableField<String>(ExtensionBuildContext.targetPlatformKey),
+  );
 
   /// Map key for [buildDir].
   static const String buildDirKey = 'buildDir';
@@ -481,19 +459,94 @@ class ExtensionAssembleContext extends ExtensionBuildContext {
   /// Map key for [extraDefines].
   static const String extraDefinesKey = 'extraDefines';
 
-  /// The absolute directory URI (ending with `/`) used for intermediate build
-  /// artifacts (matching [BuiltInPlaceholders.buildDir]).
+  /// The absolute directory URI (ending with `/`) for intermediate assemble artifacts.
   final Uri buildDir;
 
-  /// Non-standard `-dKey=Value` defines passed to `flutter assemble` or produced
-  /// by upstream assemble targets.
+  /// The compilation mode for the build.
+  final BuildMode buildMode;
+
+  /// The user-visible build name (e.g. `'1.0.0'`), if specified.
+  final String? buildName;
+
+  /// The build number (e.g. `'42'`), if specified.
+  final String? buildNumber;
+
+  /// Directory `file:` URI where code size analysis files should be written, if requested.
+  final Uri? codeSizeDirectory;
+
+  /// Snapshot of the extension's owned `flutter config` settings hashed into assemble inputs.
+  final Map<String, Object?> configuration;
+
+  /// Compile-time environment declarations passed via `--dart-define` and `--dart-define-from-file`.
+  final Map<String, String> dartDefines;
+
+  /// Whether Dart symbol obfuscation (`--obfuscate`) is enabled.
+  final bool dartObfuscation;
+
+  /// Non-standard `-dKey=Value` defines passed to `flutter assemble`.
   final Map<String, String> extraDefines;
 
-  @override
+  /// Additional options passed to the Dart front-end compiler (`--extra-front-end-options`).
+  final List<String> extraFrontEndOptions;
+
+  /// Additional options passed to `gen_snapshot` (`--extra-gen-snapshot-options`).
+  final List<String> extraGenSnapshotOptions;
+
+  /// The application flavor (`--flavor`), if specified.
+  final String? flavor;
+
+  /// The absolute directory URI (ending with `/`) to the Flutter SDK root directory.
+  final Uri flutterRoot;
+
+  /// The path to the main entrypoint file (typically `<project>/lib/main.dart`).
+  final String mainPath;
+
+  /// The absolute directory URI (ending with `/`) where final build outputs should be placed.
+  final Uri outputDir;
+
+  /// The absolute directory URI (ending with `/`) to the root directory of the Flutter project being built.
+  final Uri projectRoot;
+
+  /// Resolved engine and host artifact names mapped to their absolute paths on the host.
+  final Map<String, String> resolvedArtifacts;
+
+  /// Directory `file:` URI where split debug symbols (`--split-debug-info`) should be written, if requested.
+  final Uri? splitDebugInfo;
+
+  /// The active target platform identifier for this assemble invocation (e.g. `'linux-x64'`).
+  final String? targetPlatform;
+
+  /// Whether widget creation locations are tracked by the kernel transformer.
+  final bool trackWidgetCreation;
+
+  /// Whether icon font tree shaking (`--tree-shake-icons`) is enabled.
+  final bool treeShakeIcons;
+
+  /// Serializes this [ExtensionAssembleContext] to a JSON-serializable map.
   Map<String, Object?> toMap() => <String, Object?>{
-    ...super.toMap(),
     buildDirKey: buildDir.toString(),
+    ExtensionBuildContext.buildModeKey: buildMode.cliName,
+    ExtensionBuildContext.buildNameKey: ?buildName,
+    ExtensionBuildContext.buildNumberKey: ?buildNumber,
+    ExtensionBuildContext.codeSizeDirectoryKey: ?codeSizeDirectory?.toString(),
+    if (configuration.isNotEmpty) ExtensionBuildContext.configurationKey: configuration,
+    if (dartDefines.isNotEmpty) ExtensionBuildContext.dartDefinesKey: dartDefines,
+    ExtensionBuildContext.dartObfuscationKey: dartObfuscation,
     if (extraDefines.isNotEmpty) extraDefinesKey: extraDefines,
+    if (extraFrontEndOptions.isNotEmpty)
+      ExtensionBuildContext.extraFrontEndOptionsKey: extraFrontEndOptions,
+    if (extraGenSnapshotOptions.isNotEmpty)
+      ExtensionBuildContext.extraGenSnapshotOptionsKey: extraGenSnapshotOptions,
+    ExtensionBuildContext.flavorKey: ?flavor,
+    ExtensionBuildContext.flutterRootKey: flutterRoot.toString(),
+    ExtensionBuildContext.mainPathKey: mainPath,
+    ExtensionBuildContext.outputDirKey: outputDir.toString(),
+    ExtensionBuildContext.projectRootKey: projectRoot.toString(),
+    ExtensionBuildContext.resolvedArtifactsKey: resolvedArtifacts,
+    ExtensionBuildContext.splitDebugInfoKey: ?splitDebugInfo?.toString(),
+    ExtensionBuildContext.targetPlatformKey: ?targetPlatform,
+    ExtensionBuildContext.trackWidgetCreationKey: trackWidgetCreation,
+    ExtensionBuildContext.treeShakeIconsKey: treeShakeIcons,
   };
 
   @override
@@ -508,21 +561,59 @@ class ExtensionAssembleContext extends ExtensionBuildContext {
       'codeSizeDirectory: $codeSizeDirectory, '
       'extraFrontEndOptions: $extraFrontEndOptions, '
       'extraGenSnapshotOptions: $extraGenSnapshotOptions, '
-      'targetDeviceId: $targetDeviceId, configuration: $configuration, '
-      'buildFlags: $buildFlags, buildOptions: $buildOptions, '
-      'extraDefines: $extraDefines)';
+      'configuration: $configuration, extraDefines: $extraDefines)';
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
         (other is ExtensionAssembleContext &&
-            _sameBuildFields(other) &&
             other.buildDir == buildDir &&
-            _mapEquals(other.extraDefines, extraDefines));
+            other.buildMode == buildMode &&
+            other.flutterRoot == flutterRoot &&
+            other.mainPath == mainPath &&
+            other.outputDir == outputDir &&
+            other.projectRoot == projectRoot &&
+            _mapEquals(other.resolvedArtifacts, resolvedArtifacts) &&
+            other.trackWidgetCreation == trackWidgetCreation &&
+            other.treeShakeIcons == treeShakeIcons &&
+            other.buildName == buildName &&
+            other.buildNumber == buildNumber &&
+            other.codeSizeDirectory == codeSizeDirectory &&
+            _mapEquals(other.configuration, configuration) &&
+            _mapEquals(other.dartDefines, dartDefines) &&
+            other.dartObfuscation == dartObfuscation &&
+            _mapEquals(other.extraDefines, extraDefines) &&
+            _listEquals(other.extraFrontEndOptions, extraFrontEndOptions) &&
+            _listEquals(other.extraGenSnapshotOptions, extraGenSnapshotOptions) &&
+            other.flavor == flavor &&
+            other.splitDebugInfo == splitDebugInfo &&
+            other.targetPlatform == targetPlatform);
   }
 
   @override
-  int get hashCode => Object.hash(_buildFieldsHash, buildDir, _mapHash(extraDefines));
+  int get hashCode => Object.hashAll(<Object?>[
+    buildDir,
+    buildMode,
+    flutterRoot,
+    mainPath,
+    outputDir,
+    projectRoot,
+    _mapHash(resolvedArtifacts),
+    trackWidgetCreation,
+    treeShakeIcons,
+    buildName,
+    buildNumber,
+    codeSizeDirectory,
+    _mapHash(configuration),
+    _mapHash(dartDefines),
+    dartObfuscation,
+    _mapHash(extraDefines),
+    Object.hashAll(extraFrontEndOptions),
+    Object.hashAll(extraGenSnapshotOptions),
+    flavor,
+    splitDebugInfo,
+    targetPlatform,
+  ]);
 }
 
 /// Representation of a custom `flutter build` subcommand target provided by a tool extension.
@@ -1070,6 +1161,14 @@ class ExtensionBuildResult {
 
 bool _isValidFileName(String name) =>
     name.isNotEmpty && name != '.' && name != '..' && !name.contains('/') && !name.contains(r'\');
+
+BuildMode _parseBuildMode(Map<String, Object?> json, String key) {
+  try {
+    return BuildMode.fromCliName(json.requiredField<String>(key));
+  } on ArgumentError {
+    throw FormatException('Missing or invalid "$key" parameter.');
+  }
+}
 
 Uri _parseDirectoryUri(Map<String, Object?> json, String key) {
   final String raw = json.requiredField<String>(key);
