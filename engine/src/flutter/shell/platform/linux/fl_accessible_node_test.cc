@@ -359,6 +359,11 @@ TEST_F(FlAccessibleNodeTest, HeadingLevel) {
   EXPECT_STREQ(attribute->name, "level");
   EXPECT_STREQ(attribute->value, "2");
   atk_attribute_set_free(attributes);
+
+  fl_accessible_node_set_heading_level(node, 0);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+  attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  EXPECT_EQ(attributes, nullptr);
 }
 
 // Checks the node's name is exposed through the AtkText interface so that
