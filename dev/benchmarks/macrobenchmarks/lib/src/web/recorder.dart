@@ -392,12 +392,18 @@ abstract class ParagraphRecorder extends Recorder {
       canvas.drawParagraph(paragraphs[i], paragraphOffset(i, baseOffset));
     }
     final Picture picture = pictureRecorder.endRecording();
-    final sceneBuilder = SceneBuilder()..addPicture(Offset.zero, picture);
-    final Scene scene = sceneBuilder.build();
-    // On the web, render is asynchronous.
-    await (PlatformDispatcher.instance as dynamic).render(scene);
-    picture.dispose();
-    scene.dispose();
+    try {
+      final sceneBuilder = SceneBuilder()..addPicture(Offset.zero, picture);
+      final Scene scene = sceneBuilder.build();
+      try {
+        // On the web, render is asynchronous.
+        await (PlatformDispatcher.instance as dynamic).render(scene);
+      } finally {
+        scene.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
   }
 
   @override
@@ -414,7 +420,15 @@ abstract class ParagraphRecorder extends Recorder {
           startMeasureFrame(_profile!);
         }
       } catch (error, stackTrace) {
-        profileCompleter.completeError(error, stackTrace);
+        PlatformDispatcher.instance.onBeginFrame = null;
+        PlatformDispatcher.instance.onDrawFrame = null;
+        for (final Paragraph paragraph in _currentParagraphs) {
+          paragraph.dispose();
+        }
+        _currentParagraphs = const <Paragraph>[];
+        if (!profileCompleter.isCompleted) {
+          profileCompleter.completeError(error, stackTrace);
+        }
         rethrow;
       }
     };
@@ -470,15 +484,21 @@ abstract class ParagraphRecorder extends Recorder {
           if (shouldContinue()) {
             PlatformDispatcher.instance.scheduleFrame();
           } else {
+            PlatformDispatcher.instance.onBeginFrame = null;
+            PlatformDispatcher.instance.onDrawFrame = null;
             profileCompleter.complete(_profile!);
           }
         }
       } catch (error, stackTrace) {
+        PlatformDispatcher.instance.onBeginFrame = null;
+        PlatformDispatcher.instance.onDrawFrame = null;
         for (final Paragraph paragraph in _currentParagraphs) {
           paragraph.dispose();
         }
         _currentParagraphs = const <Paragraph>[];
-        profileCompleter.completeError(error, stackTrace);
+        if (!profileCompleter.isCompleted) {
+          profileCompleter.completeError(error, stackTrace);
+        }
         rethrow;
       }
     };
