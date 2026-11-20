@@ -945,6 +945,206 @@ TEST_F(EmbedderTest, CanRenderImplicitViewUsingPresentLayersCallback) {
   latch.Wait();
 }
 
+namespace {
+
+// A software compositor that answers
+// |FlutterCompositor.populate_view_existing_damage_callback| as configured, and
+// records the |FlutterPresentViewInfo.painted_region| of each frame.
+class PartialRepaintCompositor {
+ public:
+  explicit PartialRepaintCompositor(EmbedderTestBackingStoreProducer* producer)
+      : producer_(producer) {}
+
+  // Whether the existing damage callback is set at all.
+  bool use_existing_damage_callback = true;
+  // What the existing damage callback answers.
+  bool holds_previous_frame = true;
+  std::vector<FlutterRect> existing_damage;
+
+  FlutterCompositor GetCompositor() {
+    FlutterViewExistingDamageCallback existing_damage_callback = nullptr;
+    if (use_existing_damage_callback) {
+      existing_damage_callback = [](const FlutterViewExistingDamageInfo* info) {
+        return static_cast<PartialRepaintCompositor*>(info->user_data)
+            ->PopulateExistingDamage(info);
+      };
+    }
+    return FlutterCompositor{
+        .struct_size = sizeof(FlutterCompositor),
+        .user_data = this,
+        .create_backing_store_callback =
+            [](const FlutterBackingStoreConfig* config,
+               FlutterBackingStore* backing_store_out, void* user_data) {
+              return static_cast<PartialRepaintCompositor*>(user_data)
+                  ->producer_->Create(config, backing_store_out);
+            },
+        .collect_backing_store_callback =
+            [](const FlutterBackingStore* backing_store, void* user_data) {
+              return true;
+            },
+        .present_layers_callback = nullptr,
+        .avoid_backing_store_cache = false,
+        .present_view_callback =
+            [](const FlutterPresentViewInfo* info) {
+              static_cast<PartialRepaintCompositor*>(info->user_data)
+                  ->Present(info);
+              return true;
+            },
+        .populate_view_existing_damage_callback = existing_damage_callback,
+    };
+  }
+
+  // Waits for the next frame and returns its painted region, std::nullopt
+  // when the whole view was painted.
+  std::optional<FlutterRect> WaitForPaintedRegion() {
+    presented_.Wait();
+    return painted_region_;
+  }
+
+ private:
+  bool PopulateExistingDamage(const FlutterViewExistingDamageInfo* info) {
+    EXPECT_EQ(info->view_id, kFlutterImplicitViewId);
+    EXPECT_EQ(info->existing_damage->num_rects, 0u);
+    info->existing_damage->num_rects = existing_damage.size();
+    info->existing_damage->damage = existing_damage.data();
+    return holds_previous_frame;
+  }
+
+  void Present(const FlutterPresentViewInfo* info) {
+    painted_region_ = info->painted_region
+                          ? std::optional<FlutterRect>(*info->painted_region)
+                          : std::nullopt;
+    presented_.Signal();
+  }
+
+  EmbedderTestBackingStoreProducer* producer_;
+  std::optional<FlutterRect> painted_region_;
+  fml::AutoResetWaitableEvent presented_;
+};
+
+// Renders two frames of the |render_changing_box| fixtures, which only differ
+// by a 10x10 box at (10, 10), and returns the painted region of the second.
+std::optional<FlutterRect> PaintedRegionOfSecondFrame(
+    EmbedderTestContextSoftware& context,
+    PartialRepaintCompositor& compositor,
+    const std::string& entrypoint) {
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetCompositor();
+  builder.GetCompositor() = compositor.GetCompositor();
+  builder.SetDartEntrypoint(entrypoint);
+  UniqueEngine engine = builder.LaunchEngine();
+  EXPECT_TRUE(engine.is_valid());
+
+  FlutterWindowMetricsEvent event = {
+      .struct_size = sizeof(FlutterWindowMetricsEvent),
+      .width = 800,
+      .height = 600,
+      .pixel_ratio = 1.0,
+  };
+  // Each metrics event makes the fixture render a frame.
+  EXPECT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+  compositor.WaitForPaintedRegion();
+  EXPECT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+  return compositor.WaitForPaintedRegion();
+}
+
+void ExpectRect(const std::optional<FlutterRect>& rect,
+                const FlutterRect& expected) {
+  ASSERT_TRUE(rect.has_value());
+  EXPECT_EQ(rect->left, expected.left);
+  EXPECT_EQ(rect->top, expected.top);
+  EXPECT_EQ(rect->right, expected.right);
+  EXPECT_EQ(rect->bottom, expected.bottom);
+}
+
+}  // namespace
+
+TEST_F(EmbedderTest, CompositorPartialRepaintPaintsOnlyWhatChanged) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderTestBackingStoreProducerSoftware producer(
+      nullptr,
+      EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer);
+  PartialRepaintCompositor compositor(&producer);
+
+  ExpectRect(
+      PaintedRegionOfSecondFrame(context, compositor, "render_changing_box"),
+      {.left = 10, .top = 10, .right = 20, .bottom = 20});
+}
+
+TEST_F(EmbedderTest, CompositorPartialRepaintRepaintsExistingDamage) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderTestBackingStoreProducerSoftware producer(
+      nullptr,
+      EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer);
+  PartialRepaintCompositor compositor(&producer);
+  // Several rectangles are repainted as their union.
+  compositor.existing_damage = {
+      {.left = 100, .top = 100, .right = 150, .bottom = 150},
+      {.left = 200, .top = 100, .right = 250, .bottom = 120},
+  };
+
+  ExpectRect(
+      PaintedRegionOfSecondFrame(context, compositor, "render_changing_box"),
+      {.left = 10, .top = 10, .right = 250, .bottom = 150});
+}
+
+TEST_F(EmbedderTest, CompositorPartialRepaintRepaintsAViewItLost) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderTestBackingStoreProducerSoftware producer(
+      nullptr,
+      EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer);
+  PartialRepaintCompositor compositor(&producer);
+  compositor.holds_previous_frame = false;
+
+  EXPECT_FALSE(
+      PaintedRegionOfSecondFrame(context, compositor, "render_changing_box")
+          .has_value());
+}
+
+TEST_F(EmbedderTest, CompositorWithoutPartialRepaintPaintsWholeViews) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderTestBackingStoreProducerSoftware producer(
+      nullptr,
+      EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer);
+  PartialRepaintCompositor compositor(&producer);
+  compositor.use_existing_damage_callback = false;
+
+  EXPECT_FALSE(
+      PaintedRegionOfSecondFrame(context, compositor, "render_changing_box")
+          .has_value());
+}
+
+TEST_F(EmbedderTest,
+       CompositorPartialRepaintPaintsWholeViewsWithPlatformViews) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderTestBackingStoreProducerSoftware producer(
+      nullptr,
+      EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer);
+  PartialRepaintCompositor compositor(&producer);
+
+  EXPECT_FALSE(
+      PaintedRegionOfSecondFrame(context, compositor,
+                                 "render_changing_box_with_platform_view")
+          .has_value());
+}
+
+TEST_F(EmbedderTest, CompositorPartialRepaintRequiresPresentViewCallback) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetCompositor(/*avoid_backing_store_cache=*/false,
+                        /*use_present_layers_callback=*/true);
+  builder.GetCompositor().populate_view_existing_damage_callback =
+      [](const FlutterViewExistingDamageInfo* info) { return true; };
+  builder.SetDartEntrypoint("render_implicit_view");
+
+  UniqueEngine engine = builder.LaunchEngine();
+  EXPECT_FALSE(engine.is_valid());
+}
+
 //------------------------------------------------------------------------------
 /// Test the layer structure and pixels rendered when using a custom software
 /// compositor.

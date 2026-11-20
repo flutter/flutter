@@ -2299,6 +2299,12 @@ typedef struct {
 
   /// The |FlutterCompositor.user_data|.
   void* user_data;
+
+  /// With |FlutterCompositor.populate_view_existing_damage_callback|, the
+  /// part of the backing stores the engine painted for this frame, in
+  /// physical pixels: the rest holds nothing of this frame. Null when the
+  /// whole view was painted.
+  const FlutterRect* painted_region;
 } FlutterPresentViewInfo;
 
 typedef bool (*FlutterBackingStoreCreateCallback)(
@@ -2319,6 +2325,31 @@ typedef bool (*FlutterLayersPresentCallback)(const FlutterLayer** layers,
 /// The |FlutterPresentViewInfo| will be deallocated once the callback returns.
 typedef bool (*FlutterPresentViewCallback)(
     const FlutterPresentViewInfo* /* present info */);
+
+typedef struct {
+  /// The size of this struct.
+  /// Must be sizeof(FlutterViewExistingDamageInfo).
+  size_t struct_size;
+
+  /// The identifier of the view the engine is about to paint.
+  FlutterViewId view_id;
+
+  /// Filled in by the compositor: the part of the view, in physical pixels,
+  /// that no longer holds the view's previous frame and must be repainted
+  /// along with what changed since that frame. The engine passes it empty;
+  /// the rectangles only need to stay valid until the callback returns.
+  FlutterDamage* existing_damage;
+
+  /// The |FlutterCompositor.user_data|.
+  void* user_data;
+} FlutterViewExistingDamageInfo;
+
+/// Asks the compositor, before the engine paints a view, whether it still
+/// holds the view's previous frame. Returning true makes the engine paint
+/// only what changed since that frame, plus |existing_damage|. Returning
+/// false repaints the whole view.
+typedef bool (*FlutterViewExistingDamageCallback)(
+    const FlutterViewExistingDamageInfo* /* existing damage info */);
 
 typedef struct {
   /// This size of this struct. Must be sizeof(FlutterCompositor).
@@ -2382,6 +2413,14 @@ typedef struct {
   ///
   /// The callback should return true if the operation was successful.
   FlutterPresentViewCallback present_view_callback;
+  /// Enables partial repaint of the views presented through
+  /// `present_view_callback`, which it requires. The compositor must keep
+  /// each view's last complete frame, and update it with the
+  /// |FlutterPresentViewInfo.painted_region| of every frame.
+  ///
+  /// Views with platform views, or with a root surface transformation, are
+  /// repainted whole.
+  FlutterViewExistingDamageCallback populate_view_existing_damage_callback;
 } FlutterCompositor;
 
 typedef struct {

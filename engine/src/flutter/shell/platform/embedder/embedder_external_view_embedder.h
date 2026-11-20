@@ -34,10 +34,17 @@ class EmbedderExternalViewEmbedder final : public ExternalViewEmbedder {
           GrDirectContext* context,
           const std::shared_ptr<impeller::AiksContext>& aiks_context,
           const FlutterBackingStoreConfig& config)>;
+  /// `painted` is the part of the layers' render targets painted this frame;
+  /// `std::nullopt` when all of it was.
   using PresentCallback =
       std::function<bool(FlutterViewId view_id,
-                         const std::vector<const FlutterLayer*>& layers)>;
+                         const std::vector<const FlutterLayer*>& layers,
+                         const std::optional<DlIRect>& painted)>;
   using SurfaceTransformationCallback = std::function<DlMatrix(void)>;
+  /// The part of a view's render target that does not hold its previous
+  /// frame; `std::nullopt` to repaint the whole view.
+  using ExistingDamageCallback =
+      std::function<std::optional<DlIRect>(FlutterViewId view_id)>;
 
   //----------------------------------------------------------------------------
   /// @brief      Creates an external view embedder used by the generic embedder
@@ -55,11 +62,14 @@ class EmbedderExternalViewEmbedder final : public ExternalViewEmbedder {
   ///                                     collection of layers (backed by
   ///                                     fulfilled render targets) to the
   ///                                     embedder for presentation.
+  /// @param[in]  existing_damage_callback  Enables partial repaint (see
+  ///                                     `GetExistingDamage`); may be null.
   ///
   EmbedderExternalViewEmbedder(
       bool avoid_backing_store_cache,
       const CreateRenderTargetCallback& create_render_target_callback,
-      const PresentCallback& present_callback);
+      const PresentCallback& present_callback,
+      ExistingDamageCallback existing_damage_callback);
 
   //----------------------------------------------------------------------------
   /// @brief      Collects the external view embedder.
@@ -68,6 +78,9 @@ class EmbedderExternalViewEmbedder final : public ExternalViewEmbedder {
 
   // |ExternalViewEmbedder|
   void CollectView(int64_t view_id) override;
+
+  // |ExternalViewEmbedder|
+  std::optional<DlIRect> GetExistingDamage(int64_t view_id) override;
 
   //----------------------------------------------------------------------------
   /// @brief      Sets the surface transformation callback used by the external
@@ -115,6 +128,7 @@ class EmbedderExternalViewEmbedder final : public ExternalViewEmbedder {
   const bool avoid_backing_store_cache_;
   const CreateRenderTargetCallback create_render_target_callback_;
   const PresentCallback present_callback_;
+  const ExistingDamageCallback existing_damage_callback_;
   SurfaceTransformationCallback surface_transformation_callback_;
   DlISize pending_frame_size_;
   double pending_device_pixel_ratio_ = 1.0;

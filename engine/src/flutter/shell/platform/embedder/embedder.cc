@@ -8,6 +8,7 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -1668,6 +1669,8 @@ InferExternalViewEmbedderFromArgs(const FlutterCompositor* compositor,
       SAFE_ACCESS(compositor, present_layers_callback, nullptr);
   auto c_present_view_callback =
       SAFE_ACCESS(compositor, present_view_callback, nullptr);
+  auto c_existing_damage_callback =
+      SAFE_ACCESS(compositor, populate_view_existing_damage_callback, nullptr);
   bool avoid_backing_store_cache =
       SAFE_ACCESS(compositor, avoid_backing_store_cache, false);
 
@@ -1682,6 +1685,13 @@ InferExternalViewEmbedderFromArgs(const FlutterCompositor* compositor,
     return absl::Status(absl::StatusCode::kInvalidArgument,
                         "Either present_layers_callback or "
                         "present_view_callback must be provided but not both.");
+  }
+  // Partial repaint relies on the compositor keeping each view's last frame,
+  // which only the per-view presentation reports updates to.
+  if (c_existing_damage_callback && !c_present_view_callback) {
+    return absl::Status(absl::StatusCode::kInvalidArgument,
+                        "populate_view_existing_damage_callback requires "
+                        "present_view_callback.");
   }
 
   FlutterCompositor captured_compositor = *compositor;
@@ -1700,7 +1710,8 @@ InferExternalViewEmbedderFromArgs(const FlutterCompositor* compositor,
   flutter::EmbedderExternalViewEmbedder::PresentCallback present_callback;
   if (c_present_callback) {
     present_callback = [c_present_callback, user_data = compositor->user_data](
-                           FlutterViewId view_id, const auto& layers) {
+                           FlutterViewId view_id, const auto& layers,
+                           const auto& painted) {
       TRACE_EVENT0("flutter", "FlutterCompositorPresentLayers");
       return c_present_callback(const_cast<const FlutterLayer**>(layers.data()),
                                 layers.size(), user_data);
@@ -1709,24 +1720,71 @@ InferExternalViewEmbedderFromArgs(const FlutterCompositor* compositor,
     FML_DCHECK(c_present_view_callback != nullptr);
     present_callback = [c_present_view_callback,
                         user_data = compositor->user_data](
-                           FlutterViewId view_id, const auto& layers) {
+                           FlutterViewId view_id, const auto& layers,
+                           const std::optional<flutter::DlIRect>& painted) {
       TRACE_EVENT0("flutter", "FlutterCompositorPresentLayers");
 
+      FlutterRect painted_region = {};
+      if (painted.has_value()) {
+        painted_region = {
+            .left = static_cast<double>(painted->GetLeft()),
+            .top = static_cast<double>(painted->GetTop()),
+            .right = static_cast<double>(painted->GetRight()),
+            .bottom = static_cast<double>(painted->GetBottom()),
+        };
+      }
       FlutterPresentViewInfo info = {
           .struct_size = sizeof(FlutterPresentViewInfo),
           .view_id = view_id,
           .layers = const_cast<const FlutterLayer**>(layers.data()),
           .layers_count = layers.size(),
           .user_data = user_data,
+          .painted_region = painted.has_value() ? &painted_region : nullptr,
       };
 
       return c_present_view_callback(&info);
     };
   }
 
+  flutter::EmbedderExternalViewEmbedder::ExistingDamageCallback
+      existing_damage_callback;
+  if (c_existing_damage_callback) {
+    existing_damage_callback =
+        [c_existing_damage_callback, user_data = compositor->user_data](
+            FlutterViewId view_id) -> std::optional<flutter::DlIRect> {
+      FlutterDamage existing_damage = {
+          .struct_size = sizeof(FlutterDamage),
+          .num_rects = 0,
+          .damage = nullptr,
+      };
+      FlutterViewExistingDamageInfo info = {
+          .struct_size = sizeof(FlutterViewExistingDamageInfo),
+          .view_id = view_id,
+          .existing_damage = &existing_damage,
+          .user_data = user_data,
+      };
+      if (!c_existing_damage_callback(&info)) {
+        return std::nullopt;
+      }
+      if (existing_damage.num_rects > 0 && existing_damage.damage == nullptr) {
+        FML_LOG(ERROR) << "The existing damage has rects but no rect array: "
+                          "repainting the whole view.";
+        return std::nullopt;
+      }
+      flutter::DlIRect damage;
+      for (size_t i = 0; i < existing_damage.num_rects; i++) {
+        const FlutterRect& rect = existing_damage.damage[i];
+        damage =
+            damage.Union(flutter::DlIRect::RoundOut(flutter::DlRect::MakeLTRB(
+                rect.left, rect.top, rect.right, rect.bottom)));
+      }
+      return damage;
+    };
+  }
+
   return std::make_unique<flutter::EmbedderExternalViewEmbedder>(
       avoid_backing_store_cache, create_render_target_callback,
-      present_callback);
+      present_callback, existing_damage_callback);
 }
 
 // Translates embedder metrics to engine metrics, or returns a string on error.
