@@ -14,7 +14,7 @@ import 'recorder.dart';
 
 const List<(String, String)> _kBenchmarkFonts = <(String, String)>[
   (
-    'Roboto',
+    'BenchRobotoCondensed',
     'assets/packages/flutter_gallery_assets/fonts/google_fonts/RobotoCondensed-Regular.ttf',
   ),
   (
@@ -37,6 +37,9 @@ Future<void> _ensureBenchmarkFontsLoaded() async {
   }
   for (final (String family, String assetUrl) in _kBenchmarkFonts) {
     final web.Response response = await web.window.fetch(assetUrl.toJS).toDart;
+    if (!response.ok) {
+      throw StateError('Failed to load font "$family" from $assetUrl: ${response.status}');
+    }
     final JSArrayBuffer buffer = await response.arrayBuffer().toDart;
     final Uint8List bytes = buffer.toDart.asUint8List();
     await ui.loadFontFromList(bytes, fontFamily: family);
@@ -163,9 +166,13 @@ class BenchTextParagraphTiny extends BenchParagraphBase {
 
   @override
   List<ui.Paragraph> buildParagraphs(int iteration) {
-    final paragraphStyle = ui.ParagraphStyle(fontFamily: 'Roboto', fontSize: 13.0, maxLines: 1);
+    final paragraphStyle = ui.ParagraphStyle(
+      fontFamily: 'BenchRobotoCondensed',
+      fontSize: 13.0,
+      maxLines: 1,
+    );
     final textStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 13.0,
       color: const ui.Color(0xFF202124),
     );
@@ -216,9 +223,13 @@ class BenchTextParagraphSmall extends BenchParagraphBase {
 
   @override
   List<ui.Paragraph> buildParagraphs(int iteration) {
-    final paragraphStyle = ui.ParagraphStyle(fontFamily: 'Roboto', fontSize: 14.0, maxLines: 1);
+    final paragraphStyle = ui.ParagraphStyle(
+      fontFamily: 'BenchRobotoCondensed',
+      fontSize: 14.0,
+      maxLines: 1,
+    );
     final textStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 14.0,
       color: const ui.Color(0xFF202124),
     );
@@ -269,9 +280,9 @@ class BenchTextParagraphMedium extends BenchParagraphBase {
 
   @override
   List<ui.Paragraph> buildParagraphs(int iteration) {
-    final paragraphStyle = ui.ParagraphStyle(fontFamily: 'Roboto', fontSize: 14.0);
+    final paragraphStyle = ui.ParagraphStyle(fontFamily: 'BenchRobotoCondensed', fontSize: 14.0);
     final textStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 14.0,
       color: const ui.Color(0xFF202124),
     );
@@ -320,9 +331,9 @@ class BenchTextParagraphLarge extends BenchParagraphBase {
 
   @override
   List<ui.Paragraph> buildParagraphs(int iteration) {
-    final paragraphStyle = ui.ParagraphStyle(fontFamily: 'Roboto', fontSize: 12.0);
+    final paragraphStyle = ui.ParagraphStyle(fontFamily: 'BenchRobotoCondensed', fontSize: 12.0);
     final textStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 12.0,
       color: const ui.Color(0xFF202124),
     );
@@ -336,7 +347,7 @@ class BenchTextParagraphLarge extends BenchParagraphBase {
 
 /// Benchmarks 10 rich-text paragraphs (~250 chars each, 8 styled spans per paragraph).
 ///
-/// Exercises multi-span style resolution, multiple font families (`Roboto`,
+/// Exercises multi-span style resolution, multiple font families (`BenchRobotoCondensed`,
 /// `Merriweather`, `RobotoMono`), font weights/italics, background fills,
 /// text decorations (underline, lineThrough, wavy), letterSpacing, and shadows.
 class BenchTextParagraphRich extends BenchParagraphBase {
@@ -364,15 +375,15 @@ class BenchTextParagraphRich extends BenchParagraphBase {
 
   @override
   List<ui.Paragraph> buildParagraphs(int iteration) {
-    final paragraphStyle = ui.ParagraphStyle(fontFamily: 'Roboto', fontSize: 13.0);
+    final paragraphStyle = ui.ParagraphStyle(fontFamily: 'BenchRobotoCondensed', fontSize: 13.0);
     final boldHeaderStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 14.0,
       fontWeight: ui.FontWeight.w700,
       color: const ui.Color(0xFF1A73E8),
     );
     final bodyStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 13.0,
       color: const ui.Color(0xFF202124),
     );
@@ -389,7 +400,7 @@ class BenchTextParagraphRich extends BenchParagraphBase {
       background: ui.Paint()..color = const ui.Color(0xFFE6F4EA),
     );
     final linkStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 13.0,
       color: const ui.Color(0xFF1967D2),
       decoration: ui.TextDecoration.underline,
@@ -398,14 +409,14 @@ class BenchTextParagraphRich extends BenchParagraphBase {
       letterSpacing: 0.4,
     );
     final strikeStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 13.0,
       color: const ui.Color(0xFF5F6368),
       decoration: ui.TextDecoration.lineThrough,
       decorationColor: const ui.Color(0xFFD93025),
     );
     final wavyStyle = ui.TextStyle(
-      fontFamily: 'Roboto',
+      fontFamily: 'BenchRobotoCondensed',
       fontSize: 13.0,
       color: const ui.Color(0xFFB06000),
       decoration: ui.TextDecoration.underline,
@@ -508,7 +519,7 @@ class BenchTextParagraphBidi extends BenchParagraphBase {
     );
     final textStyle = ui.TextStyle(
       fontFamily: 'Rubik',
-      fontFamilyFallback: const <String>['Eczar', 'Roboto'],
+      fontFamilyFallback: const <String>['Eczar', 'BenchRobotoCondensed'],
       fontSize: 13.0,
       color: const ui.Color(0xFF202124),
     );
