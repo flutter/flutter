@@ -7,6 +7,7 @@ import 'dart:convert' show JsonEncoder, LineSplitter, json, utf8;
 import 'dart:io' as io;
 import 'dart:math' as math;
 
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
@@ -36,6 +37,7 @@ class ChromeOptions {
     this.headless,
     this.debugPort,
     this.enableWasmGC = false,
+    this.enableExtendedTextMetrics = false,
     this.silent = false,
   });
 
@@ -68,6 +70,9 @@ class ChromeOptions {
 
   /// Whether to enable experimental WasmGC flags
   final bool enableWasmGC;
+
+  /// Whether to enable Blink's experimental `ExtendedTextMetrics` feature.
+  final bool enableExtendedTextMetrics;
 
   /// Disables Chrome stdio outputs.
   final bool silent;
@@ -108,11 +113,37 @@ class Chrome {
       print('Launching Chrome...');
     }
 
+    final withDebugging = options.debugPort != null;
+    final List<String> args = buildChromeArgs(options);
+
+    final (:io.Process process, :int? remoteDebuggingPort) = await _spawnChromiumProcess(
+      _findSystemChromeExecutable(),
+      args,
+      silent: options.silent,
+      workingDirectory: workingDirectory,
+    );
+
+    WipConnection? debugConnection;
+    if (withDebugging) {
+      final int? port = options.debugPort == 0 ? remoteDebuggingPort : options.debugPort;
+      if (port == null || port == 0) {
+        process.kill();
+        throw StateError('Failed to determine Chrome remote debugging port.');
+      }
+      debugConnection = await _connectToChromeDebugPort(port, options.url);
+    }
+
+    return Chrome._(process, onError, debugConnection);
+  }
+
+  /// Builds the Chrome command-line flags for [options].
+  @visibleForTesting
+  static List<String> buildChromeArgs(ChromeOptions options) {
     final String jsFlags = options.enableWasmGC
         ? <String>['--experimental-wasm-gc', '--experimental-wasm-type-reflection'].join(' ')
         : '';
     final withDebugging = options.debugPort != null;
-    final args = <String>[
+    return <String>[
       if (options.userDataDirectory != null) '--user-data-dir=${options.userDataDirectory}',
       ?options.url,
       if (io.Platform.environment['CHROME_NO_SANDBOX'] == 'true') '--no-sandbox',
@@ -127,7 +158,7 @@ class Chrome {
       ],
       if (withDebugging) '--remote-debugging-port=${options.debugPort}',
       '--window-size=${options.windowWidth},${options.windowHeight}',
-      '--enable-experimental-web-platform-features',
+      if (options.enableExtendedTextMetrics) '--enable-blink-features=ExtendedTextMetrics',
       '--disable-extensions',
       '--disable-popup-blocking',
       '--disable-background-timer-throttling',
@@ -148,25 +179,6 @@ class Chrome {
       if (io.Platform.isMacOS) '--use-mock-keychain',
       if (jsFlags.isNotEmpty) '--js-flags=$jsFlags',
     ];
-
-    final (:io.Process process, :int? remoteDebuggingPort) = await _spawnChromiumProcess(
-      _findSystemChromeExecutable(),
-      args,
-      silent: options.silent,
-      workingDirectory: workingDirectory,
-    );
-
-    WipConnection? debugConnection;
-    if (withDebugging) {
-      final int? port = options.debugPort == 0 ? remoteDebuggingPort : options.debugPort;
-      if (port == null || port == 0) {
-        process.kill();
-        throw StateError('Failed to determine Chrome remote debugging port.');
-      }
-      debugConnection = await _connectToChromeDebugPort(port, options.url);
-    }
-
-    return Chrome._(process, onError, debugConnection);
   }
 
   /// Connects to an existing Chrome process with the given [options].

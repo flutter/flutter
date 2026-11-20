@@ -69,7 +69,7 @@ abstract class BenchParagraphBase extends ParagraphRecorder {
     if (useWebParagraph && !_browserSupportsTextClusters()) {
       throw StateError(
         'Benchmark "$name" requires CanvasRenderingContext2D.getTextClusters. '
-        'Launch Chrome with --enable-experimental-web-platform-features.',
+        'Launch Chrome with --enable-blink-features=ExtendedTextMetrics.',
       );
     }
     await _ensureBenchmarkFontsLoaded();
