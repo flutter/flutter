@@ -36,7 +36,8 @@
                 "--use-glfw-swiftshader",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_debug_framework",
             "timeout": 240,
@@ -108,7 +109,8 @@
                 "--use-glfw-swiftshader",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_debug",
             "timeout": 240,
@@ -168,7 +170,8 @@
                 "--use-glfw-swiftshader",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_debug_gen_snapshot",
             "timeout": 240,
@@ -236,7 +239,8 @@
                 "--build-embedder-examples",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_profile",
             "timeout": 240,
@@ -292,7 +296,8 @@
                 "--build-embedder-examples",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_profile_framework",
             "timeout": 240,
@@ -348,7 +353,8 @@
                 "--build-embedder-examples",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_profile_gen_snapshot",
             "timeout": 240,
@@ -417,7 +423,8 @@
                 "--use-glfw-swiftshader",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_release",
             "timeout": 240,
@@ -476,7 +483,8 @@
                 "--use-glfw-swiftshader",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_release_framework",
             "timeout": 240,
@@ -534,7 +542,8 @@
                 "--use-glfw-swiftshader",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/host_release_gen_snapshot",
             "timeout": 240,
@@ -606,7 +615,8 @@
                 "--prebuilt-dart-sdk",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_debug_arm64",
             "timeout": 240,
@@ -668,7 +678,8 @@
                 "--prebuilt-dart-sdk",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_debug_framework_arm64",
             "timeout": 240,
@@ -729,7 +740,8 @@
                 "--prebuilt-dart-sdk",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_debug_gen_snapshot_arm64",
             "timeout": 240,
@@ -800,7 +812,8 @@
                 "--prebuilt-dart-sdk",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_profile_arm64",
             "timeout": 240,
@@ -860,7 +873,8 @@
                 "--prebuilt-dart-sdk",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_profile_framework_arm64",
             "timeout": 240,
@@ -920,7 +934,8 @@
                 "--prebuilt-dart-sdk",
                 "--no-rbe",
                 "--xcode-symlinks",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_profile_gen_snapshot_arm64",
             "timeout": 240,
@@ -993,7 +1008,8 @@
                 "--no-rbe",
                 "--xcode-symlinks",
                 "--use-glfw-swiftshader",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_release_arm64",
             "timeout": 240,
@@ -1056,7 +1072,8 @@
                 "--no-rbe",
                 "--xcode-symlinks",
                 "--use-glfw-swiftshader",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_release_framework_arm64",
             "timeout": 240,
@@ -1118,7 +1135,8 @@
                 "--no-rbe",
                 "--xcode-symlinks",
                 "--use-glfw-swiftshader",
-                "--bazel"
+                "--bazel",
+                "--bazel-rbe"
             ],
             "name": "ci/mac_release_gen_snapshot_arm64",
             "timeout": 240,
