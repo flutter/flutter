@@ -59,7 +59,7 @@ FakeCommand _pkgConfigPresentCommand(String version) {
 FakeCommand _libstdcxxCheckCommand({bool present = true}) {
   return FakeCommand(
     command: const <String>['clang++', '-print-file-name=libstdc++.so'],
-    stdout: present ? '/usr/bin/../lib/gcc/x86_64-linux-gnu/14/libstdc++.so\n' : 'libstdc++.so\n',
+    stdout: present ? '/usr/lib/gcc/x86_64-linux-gnu/14/libstdc++.so\n' : 'libstdc++.so\n',
   );
 }
 
