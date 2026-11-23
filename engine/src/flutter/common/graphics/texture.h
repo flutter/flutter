@@ -70,9 +70,23 @@ class Texture : public ContextListener {
   // Called on raster thread.
   virtual std::optional<uint64_t> GetFrameId() const { return std::nullopt; }
 
+  // The part of a texture that changed, in pixels of its current frame.
+  struct Damage {
+    DlISize frame_size;
+    DlIRect rect;
+  };
+
+  // The damage since the texture presented frame |frame_id| (see
+  // |GetFrameId|), or std::nullopt (the default) when it is not known: the
+  // whole texture is then damaged.
+  //
+  // Called on raster thread.
+  virtual std::optional<Damage> GetDamageSince(uint64_t frame_id) const {
+    return std::nullopt;
+  }
+
   int64_t Id() { return id_; }
 
- protected:
   // A frame identifier no texture has used yet, for |GetFrameId|.
   static uint64_t NextFrameId();
 

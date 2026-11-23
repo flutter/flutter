@@ -38,6 +38,12 @@ class MockTexture : public Texture {
     }
   }
   std::optional<uint64_t> GetFrameId() const override { return frame_id_; }
+  std::optional<Damage> GetDamageSince(uint64_t frame_id) const override {
+    return damage_;
+  }
+
+  // Sets the damage |GetDamageSince| returns, whatever the frame.
+  void set_damage(std::optional<Damage> damage) { damage_ = damage; }
 
   // Makes the texture identify its frames (see Texture::GetFrameId), which
   // it does not by default.
@@ -54,6 +60,7 @@ class MockTexture : public Texture {
   bool gr_context_destroyed_ = false;
   bool unregistered_ = false;
   std::optional<uint64_t> frame_id_;
+  std::optional<Damage> damage_;
 };
 
 }  // namespace testing

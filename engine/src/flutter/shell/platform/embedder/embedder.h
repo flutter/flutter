@@ -726,6 +726,23 @@ typedef struct {
   FlutterDamage buffer_damage;
 } FlutterPresentInfo;
 
+/// This information is passed to the engine when a new frame of an external
+/// texture is marked available.
+///
+/// See: \ref FlutterEngineMarkExternalTextureFrameAvailableWithInfo.
+typedef struct {
+  /// The size of this struct. Must be
+  /// sizeof(FlutterExternalTextureFrameInfo).
+  size_t struct_size;
+  /// The size of the new frame, in pixels. When it is empty, the new frame is
+  /// damaged as a whole.
+  FlutterUIntSize size;
+  /// Damage representing the area of the new frame that differs from the
+  /// previous frame of the texture, in pixels of the new frame. A frame whose
+  /// size differs from the previous frame's is damaged as a whole.
+  FlutterDamage damage;
+} FlutterExternalTextureFrameInfo;
+
 /// Callback for when a surface is presented.
 typedef bool (*BoolPresentInfoCallback)(
     void* /* user data */,
@@ -3327,6 +3344,32 @@ FlutterEngineResult FlutterEngineMarkExternalTextureFrameAvailable(
     int64_t texture_identifier);
 
 //------------------------------------------------------------------------------
+/// @brief      Mark that a new texture frame is available for a given texture
+///             identifier, with the area of that frame that differs from the
+///             previous one.
+///
+///             Texture damage is needed for dirty region management of
+///             external textures: with it, only the damaged area of the
+///             texture is rendered again. A frame marked with
+///             `FlutterEngineMarkExternalTextureFrameAvailable` is damaged as
+///             a whole.
+///
+/// @see        FlutterEngineMarkExternalTextureFrameAvailable()
+///
+/// @param[in]  engine              A running engine instance.
+/// @param[in]  texture_identifier  The identifier of the texture whose frame
+///                                 has been updated.
+/// @param[in]  frame_info          The size and damage of the new frame.
+///
+/// @return     The result of the call.
+///
+FLUTTER_EXPORT
+FlutterEngineResult FlutterEngineMarkExternalTextureFrameAvailableWithInfo(
+    FLUTTER_API_SYMBOL(FlutterEngine) engine,
+    int64_t texture_identifier,
+    const FlutterExternalTextureFrameInfo* frame_info);
+
+//------------------------------------------------------------------------------
 /// @brief      Enable or disable accessibility semantics.
 ///
 /// @param[in]  engine     A running engine instance.
@@ -3769,6 +3812,11 @@ typedef FlutterEngineResult (
     *FlutterEngineMarkExternalTextureFrameAvailableFnPtr)(
     FLUTTER_API_SYMBOL(FlutterEngine) engine,
     int64_t texture_identifier);
+typedef FlutterEngineResult (
+    *FlutterEngineMarkExternalTextureFrameAvailableWithInfoFnPtr)(
+    FLUTTER_API_SYMBOL(FlutterEngine) engine,
+    int64_t texture_identifier,
+    const FlutterExternalTextureFrameInfo* frame_info);
 typedef FlutterEngineResult (*FlutterEngineUpdateSemanticsEnabledFnPtr)(
     FLUTTER_API_SYMBOL(FlutterEngine) engine,
     bool enabled);
@@ -3887,6 +3935,8 @@ typedef struct {
   FlutterEngineRemoveViewFnPtr RemoveView;
   FlutterEngineSendViewFocusEventFnPtr SendViewFocusEvent;
   FlutterEngineSendSemanticsActionFnPtr SendSemanticsAction;
+  FlutterEngineMarkExternalTextureFrameAvailableWithInfoFnPtr
+      MarkExternalTextureFrameAvailableWithInfo;
 } FlutterEngineProcTable;
 
 //------------------------------------------------------------------------------

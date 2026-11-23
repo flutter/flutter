@@ -10,13 +10,13 @@
 #include <optional>
 #include <vector>
 #include "display_list/utils/dl_matrix_clip_tracker.h"
+#include "flutter/common/graphics/texture.h"
 #include "flutter/flow/paint_region.h"
 #include "flutter/fml/macros.h"
 
 namespace flutter {
 
 class Layer;
-class TextureRegistry;
 
 // Represents area that needs to be updated in front buffer (frame_damage) and
 // area that is going to be painted to in back buffer (buffer_damage).
@@ -119,6 +119,13 @@ class DiffContext {
   // coordinates.
   void AddLayerBounds(const DlRect& rect);
 
+  // Adds the part of a layer that changed to damage, without marking the
+  // subtree dirty: for a layer that paints the same as in previous frame
+  // except for |rect|, such as a texture with a partially damaged new frame.
+  // Rect is in "local" (layer) coordinates, and goes through the same
+  // transform and filter bounds adjustments as layer bounds.
+  void AddLayerDamage(const DlRect& rect);
+
   // Add entire paint region of retained layer for current subtree. This can
   // only be used in subtrees that are not dirty, otherwise ancestor transforms
   // or clips may result in different paint region.
@@ -178,6 +185,14 @@ class DiffContext {
   // frames.
   bool IsOldLayerTextureFrameCurrent(const Layer* layer,
                                      int64_t texture_id) const;
+
+  // The damage of texture |texture_id| since the frame associated with
+  // specified layer and previous frame layer tree, in pixels of the texture's
+  // current frame (see Texture::GetDamageSince), or std::nullopt when that is
+  // not known.
+  std::optional<Texture::Damage> GetOldLayerTextureDamage(
+      const Layer* layer,
+      int64_t texture_id) const;
 
   // Whether or not a raster cache is being used. If so, we must snap
   // all transformations to physical pixels if the layer may be raster
@@ -253,6 +268,10 @@ class DiffContext {
   };
 
   void MakeTransformIntegral(DisplayListMatrixClipState& matrix_clip);
+
+  // Maps |rect|, in local (layer) coordinates, to the device rect the layer
+  // paints, or std::nullopt when it is culled.
+  std::optional<DlRect> MapLayerRect(const DlRect& rect);
 
   std::shared_ptr<std::vector<DlRect>> rects_;
   State state_;

@@ -5,9 +5,12 @@
 #ifndef FLUTTER_SHELL_PLATFORM_EMBEDDER_EMBEDDER_EXTERNAL_TEXTURE_GL_H_
 #define FLUTTER_SHELL_PLATFORM_EMBEDDER_EMBEDDER_EXTERNAL_TEXTURE_GL_H_
 
+#include <memory>
+
 #include "flutter/common/graphics/texture.h"
 #include "flutter/fml/macros.h"
 #include "flutter/shell/platform/embedder/embedder.h"
+#include "flutter/shell/platform/embedder/embedder_external_texture_frames.h"
 #include "third_party/skia/include/core/SkSize.h"
 
 namespace flutter {
@@ -17,8 +20,10 @@ class EmbedderExternalTextureGL : public flutter::Texture {
   using ExternalTextureCallback = std::function<
       std::unique_ptr<FlutterOpenGLTexture>(int64_t, size_t, size_t)>;
 
-  EmbedderExternalTextureGL(int64_t texture_identifier,
-                            const ExternalTextureCallback& callback);
+  EmbedderExternalTextureGL(
+      int64_t texture_identifier,
+      const ExternalTextureCallback& callback,
+      std::shared_ptr<EmbedderExternalTextureFrames> frames = nullptr);
 
   ~EmbedderExternalTextureGL();
 
@@ -41,13 +46,18 @@ class EmbedderExternalTextureGL : public flutter::Texture {
   std::optional<uint64_t> GetFrameId() const override;
 
   // |flutter::Texture|
+  std::optional<Damage> GetDamageSince(uint64_t frame_id) const override;
+
+  // |flutter::Texture|
   void OnTextureUnregistered() override;
 
  private:
   const ExternalTextureCallback& external_texture_callback_;
   sk_sp<DlImage> last_image_;
-  // The frame of |last_image_|, renewed by |MarkNewFrameAvailable|.
-  uint64_t frame_id_ = NextFrameId();
+  // The frames marked available on this texture, with their damage.
+  std::shared_ptr<EmbedderExternalTextureFrames> frames_;
+  // The frame of |last_image_| and those before it.
+  EmbedderExternalTextureFrames::History history_;
 
   sk_sp<DlImage> ResolveTexture(int64_t texture_id,
                                 GrDirectContext* context,

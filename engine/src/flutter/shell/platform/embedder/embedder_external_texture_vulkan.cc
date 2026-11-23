@@ -4,6 +4,8 @@
 
 #include "flutter/shell/platform/embedder/embedder_external_texture_vulkan.h"
 
+#include <utility>
+
 #include "flutter/display_list/image/dl_image_skia.h"
 #include "flutter/fml/logging.h"
 #include "flutter/shell/platform/embedder/embedder_struct_macros.h"
@@ -301,8 +303,11 @@ EmbedderExternalTextureSourceVulkan::GetYUVConversion() const {
 
 EmbedderExternalTextureVulkan::EmbedderExternalTextureVulkan(
     int64_t texture_identifier,
-    const ExternalTextureCallback& callback)
-    : Texture(texture_identifier), external_texture_callback_(callback) {
+    const ExternalTextureCallback& callback,
+    std::shared_ptr<EmbedderExternalTextureFrames> frames)
+    : Texture(texture_identifier),
+      external_texture_callback_(callback),
+      frames_(std::move(frames)) {
   FML_DCHECK(external_texture_callback_);
 }
 
@@ -486,12 +491,18 @@ void EmbedderExternalTextureVulkan::OnGrContextDestroyed() {
 // |flutter::Texture|
 void EmbedderExternalTextureVulkan::MarkNewFrameAvailable() {
   last_image_ = nullptr;
-  frame_id_ = NextFrameId();
+  history_.AddFrame(frames_ ? frames_->TakeFrame(Id()) : std::nullopt);
 }
 
 // |flutter::Texture|
 std::optional<uint64_t> EmbedderExternalTextureVulkan::GetFrameId() const {
-  return frame_id_;
+  return history_.frame_id();
+}
+
+// |flutter::Texture|
+std::optional<Texture::Damage> EmbedderExternalTextureVulkan::GetDamageSince(
+    uint64_t frame_id) const {
+  return history_.DamageSince(frame_id);
 }
 
 // |flutter::Texture|
