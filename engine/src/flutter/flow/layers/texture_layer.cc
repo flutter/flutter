@@ -24,9 +24,14 @@ void TextureLayer::Diff(DiffContext* context, const Layer* old_layer) {
   if (!context->IsSubtreeDirty()) {
     FML_DCHECK(old_layer);
     auto prev = old_layer->as_texture_layer();
-    // TODO(knopp) It would be nice to be able to determine that a texture is
-    // dirty
-    context->MarkSubtreeDirty(context->GetOldLayerPaintRegion(prev));
+    // A texture that identifies its frames is only repainted when it presents
+    // a new one; any other texture may change on every paint.
+    if (prev->offset_ != offset_ || prev->size_ != size_ ||
+        prev->texture_id_ != texture_id_ || prev->freeze_ != freeze_ ||
+        prev->sampling_ != sampling_ ||
+        !context->IsOldLayerTextureFrameCurrent(prev, texture_id_)) {
+      context->MarkSubtreeDirty(context->GetOldLayerPaintRegion(prev));
+    }
   }
 
   // Make sure DiffContext knows there is a TextureLayer in this subtree.
@@ -37,6 +42,7 @@ void TextureLayer::Diff(DiffContext* context, const Layer* old_layer) {
   context->MarkSubtreeHasTextureLayer();
   context->AddLayerBounds(DlRect::MakeOriginSize(offset_, size_));
   context->SetLayerPaintRegion(this, context->CurrentSubtreeRegion());
+  context->SetLayerTextureFrame(this, texture_id_);
 }
 
 void TextureLayer::Preroll(PrerollContext* context) {

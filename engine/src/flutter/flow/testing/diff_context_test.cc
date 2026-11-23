@@ -23,7 +23,8 @@ Damage DiffContextTest::DiffLayerTree(MockLayerTree& layer_tree,
 
   DiffContext dc(layer_tree.size(), layer_tree.paint_region_map(),
                  old_layer_tree.paint_region_map(), use_raster_cache,
-                 impeller_enabled);
+                 impeller_enabled, layer_tree.texture_frame_map(),
+                 old_layer_tree.texture_frame_map(), texture_registry().get());
   dc.PushCullRect(DlRect::MakeSize(layer_tree.size()));
   layer_tree.root()->Diff(&dc, old_layer_tree.root());
   return dc.ComputeDamage(additional_damage, horizontal_clip_alignment,

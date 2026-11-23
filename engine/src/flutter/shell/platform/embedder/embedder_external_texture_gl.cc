@@ -213,6 +213,12 @@ void EmbedderExternalTextureGL::OnGrContextDestroyed() {}
 // |flutter::Texture|
 void EmbedderExternalTextureGL::MarkNewFrameAvailable() {
   last_image_ = nullptr;
+  frame_id_ = NextFrameId();
+}
+
+// |flutter::Texture|
+std::optional<uint64_t> EmbedderExternalTextureGL::GetFrameId() const {
+  return frame_id_;
 }
 
 // |flutter::Texture|
