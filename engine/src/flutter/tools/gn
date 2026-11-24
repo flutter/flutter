@@ -532,6 +532,9 @@ def to_gn_args(args):
     gn_args['target_cpu'] = get_target_cpu(args)
     gn_args['dart_target_arch'] = gn_args['target_cpu']
 
+  if gn_args['target_os'] in ['ios', 'mac']:
+    gn_args['skia_use_apple_unicode'] = True
+
   if not args.build_engine_artifacts:
     gn_args['flutter_build_engine_artifacts'] = False
 

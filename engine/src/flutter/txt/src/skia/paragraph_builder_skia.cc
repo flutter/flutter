@@ -7,7 +7,12 @@
 
 #include "third_party/skia/modules/skparagraph/include/ParagraphStyle.h"
 #include "third_party/skia/modules/skparagraph/include/TextStyle.h"
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+#include "third_party/skia/modules/skunicode/include/SkUnicode_apple.h"
+#endif
+#if defined(SK_UNICODE_ICU_IMPLEMENTATION)
 #include "third_party/skia/modules/skunicode/include/SkUnicode_icu.h"
+#endif
 #include "txt/paragraph_style.h"
 
 namespace skt = skia::textlayout;
@@ -30,7 +35,33 @@ SkFontStyle MakeSkFontStyle(int font_weight, txt::FontStyle font_style) {
                          : SkFontStyle::Slant::kItalic_Slant);
 }
 
+sk_sp<SkUnicode> MakeUnicode(bool use_apple_unicode) {
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+  if (use_apple_unicode) {
+    return SkUnicodes::Apple::Make();
+  }
+#endif
+#if defined(SK_UNICODE_ICU_IMPLEMENTATION)
+  return SkUnicodes::ICU::Make();
+#else
+  return nullptr;
+#endif
+}
+
 }  // anonymous namespace
+
+// static
+bool ParagraphBuilderSkia::ShouldUseAppleUnicode(const ParagraphStyle& style) {
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+#if !defined(SK_UNICODE_ICU_IMPLEMENTATION)
+  return true;
+#else
+  return style.enable_skunicode_apple;
+#endif
+#else
+  return false;
+#endif
+}
 
 ParagraphBuilderSkia::ParagraphBuilderSkia(
     const ParagraphStyle& style,
@@ -39,7 +70,7 @@ ParagraphBuilderSkia::ParagraphBuilderSkia(
     : base_style_(style.GetTextStyle()), impeller_enabled_(impeller_enabled) {
   builder_ = skt::ParagraphBuilder::make(
       TxtToSkia(style), font_collection->CreateSktFontCollection(),
-      SkUnicodes::ICU::Make());
+      MakeUnicode(ShouldUseAppleUnicode(style)));
 }
 
 ParagraphBuilderSkia::~ParagraphBuilderSkia() = default;
