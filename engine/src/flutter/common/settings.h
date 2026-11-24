@@ -242,6 +242,10 @@ struct Settings {
 
   bool enable_flutter_gpu = false;
 
+  // Enable Apple Unicode (SkUnicode_apple) on macOS and iOS. Ignored on other
+  // platforms.
+  bool enable_skunicode_apple = false;
+
   // Enable android surface control swapchains where supported.
   bool enable_surface_control = false;
 

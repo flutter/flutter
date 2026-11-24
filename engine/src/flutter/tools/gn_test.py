@@ -65,6 +65,13 @@ class GNTestCase(unittest.TestCase):
     with self.assertRaises(Exception):
       self._gn_args(['--ios', '--enable-unittests'])
 
+  def test_apple_unicode_args(self):
+    ios_args = self._gn_args(['--ios'])
+    self.assertEqual(ios_args['skia_use_apple_unicode'], True)
+
+    android_args = self._gn_args(['--android'])
+    self.assertNotIn('skia_use_apple_unicode', android_args)
+
   def test_parse_size(self):
     self.assertEqual(gn.parse_size('5B'), 5)
     self.assertEqual(gn.parse_size('5KB'), 5 * 2**10)
