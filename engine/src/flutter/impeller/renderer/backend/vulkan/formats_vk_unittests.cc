@@ -35,5 +35,16 @@ TEST(FormatsVKTest, Float16FormatMapping) {
   EXPECT_FALSE(PixelFormatIsDepthStencil(PixelFormat::kR16G16Float));
 }
 
+TEST(FormatsVKTest, Texture3DMapping) {
+  EXPECT_EQ(ToVKImageType(TextureType::kTexture3D), vk::ImageType::e3D);
+  EXPECT_EQ(ToVKImageType(TextureType::kTexture2DArray), vk::ImageType::e2D);
+  EXPECT_EQ(ToVKImageViewType(TextureType::kTexture3D), vk::ImageViewType::e3D);
+  EXPECT_EQ(ToVKImageCreateFlags(TextureType::kTexture3D),
+            vk::ImageCreateFlags{});
+  // Depth slices are not array layers.
+  TextureDescriptor desc = {.type = TextureType::kTexture3D, .depth = 16};
+  EXPECT_EQ(ToArrayLayerCount(desc), 1u);
+}
+
 }  // namespace testing
 }  // namespace impeller
