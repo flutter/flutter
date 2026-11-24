@@ -755,7 +755,7 @@ void main() {
 
   Future<FlutterWebPlatform> startPlatformWithLauncher(
     ChromiumLauncher chromiumLauncher, {
-    BrowserManager? browserManager,
+    Future<BrowserManager> Function(Runtime)? browserManagerFactory,
   }) {
     return FlutterWebPlatform.start(
       tempDir.path,
@@ -783,7 +783,7 @@ void main() {
       serverFactory: () async => FakeServer(),
       testPackageUri: Uri.parse('test'),
       templateRenderer: const MustacheTemplateRenderer(),
-      browserManager: browserManager,
+      browserManagerFactory: browserManagerFactory,
     );
   }
 
@@ -811,9 +811,10 @@ void main() {
       logger: logger,
     );
     late FlutterWebPlatform webPlatform;
-    startPlatformWithLauncher(chromiumLauncher, browserManager: manager).then((
-      FlutterWebPlatform value,
-    ) {
+    startPlatformWithLauncher(
+      chromiumLauncher,
+      browserManagerFactory: (_) => Future<BrowserManager>.value(manager),
+    ).then((FlutterWebPlatform value) {
       webPlatform = value;
     });
     time.flushMicrotasks();
@@ -1190,4 +1191,69 @@ void main() {
       expect(launcher.launchCount, 1);
     },
   );
+
+  testWithoutContext('FlutterWebPlatform.load closes newly launched BrowserManager if closed while launch is in flight', () {
+    FakeAsync().run((FakeAsync time) {
+      logger = BufferLogger.test(verbose: true);
+      final exitCode = Completer<int>();
+      final controller = StreamChannelController<Object?>();
+      final launchGate = Completer<BrowserManager>();
+      final BrowserManager manager = createBrowserManager(
+        controller,
+        FakeProcess(exitCode: exitCode.future),
+      );
+      final chromiumLauncher = ChromiumLauncher(
+        fileSystem: fileSystem,
+        platform: platform,
+        processManager: processManager,
+        operatingSystemUtils: operatingSystemUtils,
+        browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+        logger: logger,
+      );
+      late FlutterWebPlatform webPlatform;
+      startPlatformWithLauncher(
+        chromiumLauncher,
+        browserManagerFactory: (_) => launchGate.future,
+      ).then((FlutterWebPlatform value) {
+        webPlatform = value;
+      });
+      time.flushMicrotasks();
+
+      Object? firstError;
+      webPlatform
+          .load(
+            tempDir.childDirectory('test').childFile('first_test.dart').path,
+            SuitePlatform(Runtime.chrome),
+            SuiteConfiguration.empty,
+            <String, Object?>{},
+          )
+          .then<void>((_) {}, onError: (Object error) => firstError = error);
+      Object? queuedError;
+      webPlatform
+          .load(
+            tempDir.childDirectory('test').childFile('queued_test.dart').path,
+            SuitePlatform(Runtime.chrome),
+            SuiteConfiguration.empty,
+            <String, Object?>{},
+          )
+          .then<void>((_) {}, onError: (Object error) => queuedError = error);
+      time.flushMicrotasks();
+
+      // Close the platform while _browserManager is still null, so _closeMemo
+      // runs before the in-flight browser launch completes.
+      webPlatform.close();
+      time.flushMicrotasks();
+      expect(logger.traceText, isNot(contains('Shutting down Chromium.')));
+
+      launchGate.complete(manager);
+      time.flushMicrotasks();
+
+      expect(firstError, isA<StateError>());
+      expect(queuedError, isA<StateError>());
+      expect(logger.traceText, contains('Shutting down Chromium.'));
+
+      exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
 }

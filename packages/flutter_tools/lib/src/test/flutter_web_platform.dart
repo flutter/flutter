@@ -119,7 +119,7 @@ class FlutterWebPlatform extends PlatformPlugin {
     required TemplateRenderer templateRenderer,
     required this._toolContext,
     TestTimeRecorder? testTimeRecorder,
-    this._browserManager,
+    this._browserManagerFactory,
   }) {
     final shelf.Cascade cascade = shelf.Cascade()
         .add(_webSocketHandler.handler)
@@ -187,6 +187,7 @@ class FlutterWebPlatform extends PlatformPlugin {
   /// to lead to flaky tests.
   final _suiteLock = Pool(1);
 
+  final Future<BrowserManager> Function(Runtime)? _browserManagerFactory;
   BrowserManager? _browserManager;
   late final TestGoldenComparator _testGoldenComparator;
 
@@ -212,7 +213,7 @@ class FlutterWebPlatform extends PlatformPlugin {
     TestTimeRecorder? testTimeRecorder,
     Uri? testPackageUri,
     bool updateGoldens = false,
-    @visibleForTesting BrowserManager? browserManager,
+    @visibleForTesting Future<BrowserManager> Function(Runtime)? browserManagerFactory,
   }) async {
     final shelf.Server server = await serverFactory();
     final FileSystem fs = toolContext.fs;
@@ -244,7 +245,7 @@ class FlutterWebPlatform extends PlatformPlugin {
       useWasm: useWasm,
       crossOriginIsolation: crossOriginIsolation,
       testTimeRecorder: testTimeRecorder,
-      browserManager: browserManager,
+      browserManagerFactory: browserManagerFactory,
     );
   }
 
@@ -615,7 +616,7 @@ window.\$dartLoader.loader.nextAttempt();
 
     final Runtime browser = platform.runtime;
     try {
-      _browserManager ??= await _launchBrowser(browser);
+      _browserManager ??= await (_browserManagerFactory ?? _launchBrowser)(browser);
     } on Error catch (_) {
       releaseSuiteLock();
       await _suiteLock.close();
@@ -626,6 +627,7 @@ window.\$dartLoader.loader.nextAttempt();
     }
 
     if (_closed) {
+      unawaited(_browserManager!.close());
       releaseSuiteLock();
       throw StateError('Load called on a closed FlutterWebPlatform');
     }
