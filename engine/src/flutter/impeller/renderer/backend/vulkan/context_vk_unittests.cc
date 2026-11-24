@@ -2,11 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
@@ -265,6 +268,65 @@ TEST(CapabilitiesVKTest, ReportsVertexFormatSupport) {
       VertexAttributeFormat::kUNorm8x4BGRA));
   EXPECT_FALSE(
       capabilities_vk->SupportsVertexFormat(VertexAttributeFormat::kInvalid));
+}
+
+namespace {
+
+// Reports the formats a context needs to initialize, plus sampling, linear
+// filtering and copy support for every format in `sampleable`.
+std::function<void(VkPhysicalDevice, VkFormat, VkFormatProperties*)>
+FormatPropertiesWithSampleable(std::vector<VkFormat> sampleable) {
+  return [sampleable = std::move(sampleable)](
+             VkPhysicalDevice physicalDevice, VkFormat format,
+             VkFormatProperties* pFormatProperties) {
+    if (format == VK_FORMAT_R8G8B8A8_UNORM) {
+      pFormatProperties->optimalTilingFeatures =
+          static_cast<VkFormatFeatureFlags>(
+              vk::FormatFeatureFlagBits::eColorAttachment);
+    } else if (format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+      pFormatProperties->optimalTilingFeatures =
+          static_cast<VkFormatFeatureFlags>(
+              vk::FormatFeatureFlagBits::eDepthStencilAttachment);
+    } else if (std::find(sampleable.begin(), sampleable.end(), format) !=
+               sampleable.end()) {
+      pFormatProperties->optimalTilingFeatures =
+          static_cast<VkFormatFeatureFlags>(
+              vk::FormatFeatureFlagBits::eSampledImage |
+              vk::FormatFeatureFlagBits::eSampledImageFilterLinear |
+              vk::FormatFeatureFlagBits::eTransferSrc |
+              vk::FormatFeatureFlagBits::eTransferDst);
+    }
+  };
+}
+
+}  // namespace
+
+TEST(CapabilitiesVKTest, ReportsNorm16FormatSupport) {
+  const std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetPhysicalDeviceFormatPropertiesCallback(
+              FormatPropertiesWithSampleable({
+                  VK_FORMAT_R16_UNORM,
+                  VK_FORMAT_R16_SNORM,
+                  VK_FORMAT_R16G16_UNORM,
+                  VK_FORMAT_R16G16_SNORM,
+                  VK_FORMAT_R16G16B16A16_UNORM,
+              }))
+          .Build();
+  ASSERT_NE(context, nullptr);
+  EXPECT_TRUE(context->GetCapabilities()->SupportsNorm16Formats());
+}
+
+TEST(CapabilitiesVKTest, Norm16FormatsNeedEveryFormat) {
+  // A device with R16 but without SNorm or RGBA16 reports no support.
+  const std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetPhysicalDeviceFormatPropertiesCallback(
+              FormatPropertiesWithSampleable(
+                  {VK_FORMAT_R16_UNORM, VK_FORMAT_R16G16_UNORM}))
+          .Build();
+  ASSERT_NE(context, nullptr);
+  EXPECT_FALSE(context->GetCapabilities()->SupportsNorm16Formats());
 }
 
 // Impeller's 2D renderer relies on hardware support for a combined

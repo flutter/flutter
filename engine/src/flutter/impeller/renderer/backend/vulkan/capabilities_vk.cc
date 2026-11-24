@@ -351,6 +351,20 @@ static bool HasSuitableColorFormat(const vk::PhysicalDevice& device,
             vk::FormatFeatureFlagBits::eColorAttachment);
 }
 
+// Whether `format` can be sampled and linearly filtered with optimal tiling.
+// Transfer source and destination are required too, since `AllocatorVK` adds
+// both usages to every non-transient image for uploads and blits.
+static bool HasSampleableFilterableFormat(const vk::PhysicalDevice& device,
+                                          vk::Format format) {
+  constexpr vk::FormatFeatureFlags kRequired =
+      vk::FormatFeatureFlagBits::eSampledImage |
+      vk::FormatFeatureFlagBits::eSampledImageFilterLinear |
+      vk::FormatFeatureFlagBits::eTransferSrc |
+      vk::FormatFeatureFlagBits::eTransferDst;
+  const auto props = device.getFormatProperties(format);
+  return (props.optimalTilingFeatures & kRequired) == kRequired;
+}
+
 static bool HasSuitableDepthStencilFormat(const vk::PhysicalDevice& device,
                                           vk::Format format) {
   const auto props = device.getFormatProperties(format);
@@ -693,6 +707,15 @@ bool CapabilitiesVK::SetPhysicalDevice(
           .get<vk::PhysicalDeviceTextureCompressionASTCHDRFeatures>()
           .textureCompressionASTC_HDR;
 
+  // The 16-bit normalized formats are optional in Vulkan. Require all of
+  // them so the capability means the same thing for every format it covers.
+  supports_norm16_formats_ =
+      HasSampleableFilterableFormat(device, vk::Format::eR16Unorm) &&
+      HasSampleableFilterableFormat(device, vk::Format::eR16Snorm) &&
+      HasSampleableFilterableFormat(device, vk::Format::eR16G16Unorm) &&
+      HasSampleableFilterableFormat(device, vk::Format::eR16G16Snorm) &&
+      HasSampleableFilterableFormat(device, vk::Format::eR16G16B16A16Unorm);
+
   max_render_pass_attachment_size_ =
       ISize{device_properties_.limits.maxFramebufferWidth,
             device_properties_.limits.maxFramebufferHeight};
@@ -966,6 +989,10 @@ bool CapabilitiesVK::SupportsFloat16Formats() const {
   // mandatory in Vulkan (and transfer with them, since Vulkan 1.1). See
   // https://docs.vulkan.org/spec/latest/chapters/formats.html#formats-mandatory-features-16bit
   return true;
+}
+
+bool CapabilitiesVK::SupportsNorm16Formats() const {
+  return supports_norm16_formats_;
 }
 
 }  // namespace impeller
