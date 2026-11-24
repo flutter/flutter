@@ -293,10 +293,11 @@ AHBTextureSourceVK::AHBTextureSourceVK(
 
 // |TextureSourceVK|
 AHBTextureSourceVK::~AHBTextureSourceVK() {
-  // The ASurfaceTransaction completion callback may hold the last reference
-  // to the AHBTextureSourceVK and can be deleted after the ContextVK and
-  // VkDevice have been destroyed.  If the VkDevice is gone, then do not call
-  // APIs to delete Vulkan objects.
+  // If a binder-thread ASurfaceTransaction completion callback promotes its
+  // weak reference to AHBSwapchainImplVK right before swapchain teardown,
+  // AHBTextureSourceVK can still be destroyed after ContextVK and VkDevice
+  // have been destroyed. If the VkDevice is gone, do not call APIs to delete
+  // Vulkan objects.
   if (auto device = device_holder_.lock(); !device) {
     image_view_.release();
     image_.release();
@@ -338,6 +339,11 @@ std::shared_ptr<YUVConversionVK> AHBTextureSourceVK::GetYUVConversion() const {
 
 const android::HardwareBuffer* AHBTextureSourceVK::GetBackingStore() const {
   return backing_store_.get();
+}
+
+std::shared_ptr<android::HardwareBuffer>
+AHBTextureSourceVK::GetSharedBackingStore() const {
+  return backing_store_;
 }
 
 vk::UniqueImage AHBTextureSourceVK::CreateVKImageWrapperForAndroidHarwareBuffer(
