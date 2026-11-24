@@ -173,6 +173,7 @@ abstract final class FlutterOptions {
   static const kWebResourcesCdnFlag = 'web-resources-cdn';
   static const kWebWasmFlag = 'wasm';
   static const kEnableImpeller = 'enable-impeller';
+  static const kEnableSkunicodeApple = 'enable-skunicode-apple';
   static const kCodesignIdentity = 'codesign-identity';
   static const kCodesign = 'codesign';
   static const kAdbLogFiltering = 'adb-log-filtering';
@@ -643,6 +644,16 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
       );
     }
     return Event.flutterBuildInfo(label: 'hcpp-default', buildType: 'android', command: name);
+  }
+
+  /// The explicit `--[no-]enable-skunicode-apple` value, or null when the flag
+  /// was not passed (or the command does not define it).
+  bool? get enableSkunicodeApple {
+    if (!hasOption(DebuggingOptionDescriptors.enableSkunicodeApple) ||
+        !wasParsed(DebuggingOptionDescriptors.enableSkunicodeApple)) {
+      return null;
+    }
+    return getValue(DebuggingOptionDescriptors.enableSkunicodeApple);
   }
 
   /// Returns a [FlutterProject] view of the current directory or a ToolExit error,
