@@ -609,123 +609,118 @@ window.\$dartLoader.loader.nextAttempt();
       lockResource.release();
     }
 
-    if (_closed) {
-      releaseSuiteLock();
-      throw StateError('Load called on a closed FlutterWebPlatform');
-    }
-
-    final Runtime browser = platform.runtime;
     try {
-      _browserManager ??= await (_browserManagerFactory ?? _launchBrowser)(browser);
-    } on Error catch (_) {
-      releaseSuiteLock();
-      await _suiteLock.close();
-      rethrow;
-    } on Object {
-      releaseSuiteLock();
-      rethrow;
-    }
-
-    if (_closed) {
-      unawaited(_browserManager!.close());
-      releaseSuiteLock();
-      throw StateError('Load called on a closed FlutterWebPlatform');
-    }
-
-    if (_logger.isVerbose) {
-      _logger.printTrace('Running test suite $relativePath.');
-    }
-
-    Timer? watchdogTimer45s;
-    Timer? watchdogTimer3m;
-    Completer<Never>? timeoutCompleter;
-
-    if (!_config.pauseAfterLoad) {
-      timeoutCompleter = Completer<Never>();
-
-      watchdogTimer45s = Timer(const Duration(seconds: 45), () async {
-        try {
-          if (_browserManager != null) {
-            final String diagnostic = await _browserManager!.diagnoseHang();
-            _logger.printStatus(diagnostic);
-          }
-        } on Object catch (e, st) {
-          _logger.printTrace('Failed to diagnose hang during 45s warning: $e\n$st');
-        }
-      });
-
-      watchdogTimer3m = Timer(const Duration(minutes: 3), () async {
-        try {
-          if (_browserManager != null) {
-            final String diagnostic = await _browserManager!.diagnoseHang();
-            _logger.printError(
-              '[flutter_tools] Hard timeout of 3 minutes reached for test suite $relativePath.\n'
-              '$diagnostic',
-            );
-          }
-        } on Object catch (e, st) {
-          _logger.printError('[flutter_tools] Failed to diagnose hang: $e\n$st');
-        } finally {
-          if (timeoutCompleter != null && !timeoutCompleter.isCompleted) {
-            timeoutCompleter.completeWithToolExit(
-              'Test suite $relativePath timed out after 3 minutes (stalled CanvasKit WASM fetch or unresponsive browser). '
-              'Failing this suite so the remaining suites can run.',
-            );
-          }
-        }
-      });
-    }
-
-    void cancelWatchdogs() {
-      watchdogTimer45s?.cancel();
-      watchdogTimer3m?.cancel();
-    }
-
-    final cancelLoad = Completer<void>.sync();
-    final RunnerSuite suite;
-    try {
-      final Future<RunnerSuite> loadFuture = _browserManager!.load(
-        relativePath,
-        suiteUrl,
-        suiteConfig,
-        message,
-        onDone: () {
-          releaseSuiteLock();
-          if (_logger.isVerbose) {
-            _logger.printTrace('Test suite $relativePath finished.');
-          }
-        },
-        cancel: cancelLoad.future,
-      );
-
-      if (!_config.pauseAfterLoad && timeoutCompleter != null) {
-        suite = await Future.any<RunnerSuite>(<Future<RunnerSuite>>[
-          loadFuture,
-          timeoutCompleter.future,
-        ]);
-      } else {
-        suite = await loadFuture;
+      if (_closed) {
+        throw StateError('Load called on a closed FlutterWebPlatform');
       }
-    } on Object {
-      // A stalled iframe never closes its suite channel, so onDone never runs.
-      // Close the iframe and release the lock here, or every later load() waits
-      // on it forever.
-      if (!cancelLoad.isCompleted) {
+
+      final Runtime browser = platform.runtime;
+      try {
+        _browserManager ??= await (_browserManagerFactory ?? _launchBrowser)(browser);
+      } on Error {
+        releaseSuiteLock();
+        await _suiteLock.close();
+        rethrow;
+      }
+
+      if (_closed) {
+        unawaited(_browserManager!.close());
+        throw StateError('Load called on a closed FlutterWebPlatform');
+      }
+
+      if (_logger.isVerbose) {
+        _logger.printTrace('Running test suite $relativePath.');
+      }
+
+      Timer? watchdogTimer45s;
+      Timer? watchdogTimer3m;
+      Completer<Never>? timeoutCompleter;
+
+      if (!_config.pauseAfterLoad) {
+        timeoutCompleter = Completer<Never>();
+
+        watchdogTimer45s = Timer(const Duration(seconds: 45), () async {
+          try {
+            if (_browserManager != null) {
+              final String diagnostic = await _browserManager!.diagnoseHang();
+              _logger.printStatus(diagnostic);
+            }
+          } on Object catch (e, st) {
+            _logger.printTrace('Failed to diagnose hang during 45s warning: $e\n$st');
+          }
+        });
+
+        watchdogTimer3m = Timer(const Duration(minutes: 3), () async {
+          try {
+            if (_browserManager != null) {
+              final String diagnostic = await _browserManager!.diagnoseHang();
+              _logger.printError(
+                '[flutter_tools] Hard timeout of 3 minutes reached for test suite $relativePath.\n'
+                '$diagnostic',
+              );
+            }
+          } on Object catch (e, st) {
+            _logger.printError('[flutter_tools] Failed to diagnose hang: $e\n$st');
+          } finally {
+            if (timeoutCompleter != null && !timeoutCompleter.isCompleted) {
+              timeoutCompleter.completeWithToolExit(
+                'Test suite $relativePath timed out after 3 minutes (stalled CanvasKit WASM fetch or unresponsive browser). '
+                'Failing this suite so the remaining suites can run.',
+              );
+            }
+          }
+        });
+      }
+
+      void cancelWatchdogs() {
+        watchdogTimer45s?.cancel();
+        watchdogTimer3m?.cancel();
+      }
+
+      final cancelLoad = Completer<void>.sync();
+      final RunnerSuite suite;
+      try {
+        final Future<RunnerSuite> loadFuture = _browserManager!.load(
+          relativePath,
+          suiteUrl,
+          suiteConfig,
+          message,
+          onDone: () {
+            releaseSuiteLock();
+            if (_logger.isVerbose) {
+              _logger.printTrace('Test suite $relativePath finished.');
+            }
+          },
+          cancel: cancelLoad.future,
+        );
+
+        if (!_config.pauseAfterLoad && timeoutCompleter != null) {
+          suite = await Future.any<RunnerSuite>(<Future<RunnerSuite>>[
+            loadFuture,
+            timeoutCompleter.future,
+          ]);
+        } else {
+          suite = await loadFuture;
+        }
+      } on Object {
+        // A stalled iframe never closes its suite channel, so close it
+        // explicitly here; the outer catch releases _suiteLock.
         cancelLoad.complete();
+        rethrow;
+      } finally {
+        cancelWatchdogs();
       }
+
+      if (_closed) {
+        unawaited(suite.close());
+        throw StateError('Load called on a closed FlutterWebPlatform');
+      }
+
+      return suite;
+    } on Object {
       releaseSuiteLock();
       rethrow;
-    } finally {
-      cancelWatchdogs();
     }
-
-    if (_closed) {
-      unawaited(suite.close());
-      releaseSuiteLock();
-      throw StateError('Load called on a closed FlutterWebPlatform');
-    }
-
-    return suite;
   }
 
   /// Returns the [BrowserManager] for [browser], which should be a browser.

@@ -79,7 +79,7 @@ class _ThrowingChromiumLauncher extends ChromiumLauncher {
     required this.onLaunch,
   });
 
-  final FutureOr<Never> Function(int callCount) onLaunch;
+  final FutureOr<Never> Function() onLaunch;
   int launchCount = 0;
 
   @override
@@ -91,7 +91,8 @@ class _ThrowingChromiumLauncher extends ChromiumLauncher {
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
   }) async {
-    return await onLaunch(++launchCount);
+    launchCount++;
+    return await onLaunch();
   }
 }
 
@@ -852,6 +853,27 @@ void main() {
     };
   }
 
+  Future<RunnerSuite> loadSuite(FlutterWebPlatform webPlatform, String fileName) {
+    return webPlatform.load(
+      tempDir.childDirectory('test').childFile(fileName).path,
+      SuitePlatform(Runtime.chrome),
+      SuiteConfiguration.empty,
+      <String, Object?>{},
+    );
+  }
+
+  _ThrowingChromiumLauncher createThrowingLauncher(FutureOr<Never> Function() onLaunch) {
+    return _ThrowingChromiumLauncher(
+      fileSystem: fileSystem,
+      platform: platform,
+      processManager: processManager,
+      operatingSystemUtils: operatingSystemUtils,
+      browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+      logger: logger,
+      onLaunch: onLaunch,
+    );
+  }
+
   testWithoutContext(
     'FlutterWebPlatform.load releases _suiteLock and closes stalled iframe on 3m timeout',
     () {
@@ -859,14 +881,10 @@ void main() {
         final _WebPlatformHarness harness = createWebPlatformHarness(time);
 
         Object? firstError;
-        harness.webPlatform
-            .load(
-              tempDir.childDirectory('test').childFile('stalled_test.dart').path,
-              SuitePlatform(Runtime.chrome),
-              SuiteConfiguration.empty,
-              <String, Object?>{},
-            )
-            .then<void>((_) {}, onError: (Object error) => firstError = error);
+        loadSuite(
+          harness.webPlatform,
+          'stalled_test.dart',
+        ).then<void>((_) {}, onError: (Object error) => firstError = error);
         time.flushMicrotasks();
 
         final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
@@ -917,17 +935,10 @@ void main() {
         // Next suite must acquire _suiteLock immediately rather than deadlocking.
         RunnerSuite? secondSuite;
         Object? secondError;
-        harness.webPlatform
-            .load(
-              tempDir.childDirectory('test').childFile('healthy_test.dart').path,
-              SuitePlatform(Runtime.chrome),
-              SuiteConfiguration.empty,
-              <String, Object?>{},
-            )
-            .then<void>(
-              (RunnerSuite suite) => secondSuite = suite,
-              onError: (Object error) => secondError = error,
-            );
+        loadSuite(harness.webPlatform, 'healthy_test.dart').then<void>(
+          (RunnerSuite suite) => secondSuite = suite,
+          onError: (Object error) => secondError = error,
+        );
         time.flushMicrotasks();
 
         final VirtualChannel<Object?> secondSuiteChannel = suiteChannelForLoad(
@@ -966,14 +977,10 @@ void main() {
       final _WebPlatformHarness harness = createWebPlatformHarness(time);
 
       Object? firstError;
-      harness.webPlatform
-          .load(
-            tempDir.childDirectory('test').childFile('failing_test.dart').path,
-            SuitePlatform(Runtime.chrome),
-            SuiteConfiguration.empty,
-            <String, Object?>{},
-          )
-          .then<void>((_) {}, onError: (Object error) => firstError = error);
+      loadSuite(
+        harness.webPlatform,
+        'failing_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
       time.flushMicrotasks();
 
       final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
@@ -999,14 +1006,10 @@ void main() {
       expect(logger.errorText, isEmpty);
 
       RunnerSuite? secondSuite;
-      harness.webPlatform
-          .load(
-            tempDir.childDirectory('test').childFile('healthy_test.dart').path,
-            SuitePlatform(Runtime.chrome),
-            SuiteConfiguration.empty,
-            <String, Object?>{},
-          )
-          .then<void>((RunnerSuite suite) => secondSuite = suite);
+      loadSuite(
+        harness.webPlatform,
+        'healthy_test.dart',
+      ).then<void>((RunnerSuite suite) => secondSuite = suite);
       time.flushMicrotasks();
 
       final VirtualChannel<Object?> secondSuiteChannel = suiteChannelForLoad(
@@ -1031,33 +1034,17 @@ void main() {
   testWithoutContext(
     'FlutterWebPlatform.load releases _suiteLock when _launchBrowser throws Exception',
     () async {
-      final launcher = _ThrowingChromiumLauncher(
-        fileSystem: fileSystem,
-        platform: platform,
-        processManager: processManager,
-        operatingSystemUtils: operatingSystemUtils,
-        browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
-        logger: logger,
-        onLaunch: (_) => throw const _TestBrowserLaunchException(),
+      final _ThrowingChromiumLauncher launcher = createThrowingLauncher(
+        () => throw const _TestBrowserLaunchException(),
       );
       final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
 
       await expectLater(
-        webPlatform.load(
-          tempDir.childDirectory('test').childFile('first_test.dart').path,
-          SuitePlatform(Runtime.chrome),
-          SuiteConfiguration.empty,
-          <String, Object?>{},
-        ),
+        loadSuite(webPlatform, 'first_test.dart'),
         throwsA(isA<_TestBrowserLaunchException>()),
       );
       await expectLater(
-        webPlatform.load(
-          tempDir.childDirectory('test').childFile('second_test.dart').path,
-          SuitePlatform(Runtime.chrome),
-          SuiteConfiguration.empty,
-          <String, Object?>{},
-        ),
+        loadSuite(webPlatform, 'second_test.dart'),
         throwsA(isA<_TestBrowserLaunchException>()),
       );
       expect(launcher.launchCount, 2);
@@ -1067,35 +1054,13 @@ void main() {
   );
 
   testWithoutContext('FlutterWebPlatform.load releases _suiteLock before closing pool when _launchBrowser throws Error', () async {
-    final launcher = _ThrowingChromiumLauncher(
-      fileSystem: fileSystem,
-      platform: platform,
-      processManager: processManager,
-      operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
-      logger: logger,
-      onLaunch: (_) => throw StateError('launch failed'),
+    final _ThrowingChromiumLauncher launcher = createThrowingLauncher(
+      () => throw StateError('launch failed'),
     );
     final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
 
-    await expectLater(
-      webPlatform.load(
-        tempDir.childDirectory('test').childFile('first_test.dart').path,
-        SuitePlatform(Runtime.chrome),
-        SuiteConfiguration.empty,
-        <String, Object?>{},
-      ),
-      throwsA(isA<StateError>()),
-    );
-    await expectLater(
-      webPlatform.load(
-        tempDir.childDirectory('test').childFile('second_test.dart').path,
-        SuitePlatform(Runtime.chrome),
-        SuiteConfiguration.empty,
-        <String, Object?>{},
-      ),
-      throwsA(isA<StateError>()),
-    );
+    await expectLater(loadSuite(webPlatform, 'first_test.dart'), throwsA(isA<StateError>()));
+    await expectLater(loadSuite(webPlatform, 'second_test.dart'), throwsA(isA<StateError>()));
     expect(launcher.launchCount, 1);
 
     await webPlatform.close();
@@ -1108,25 +1073,17 @@ void main() {
         final _WebPlatformHarness harness = createWebPlatformHarness(time);
 
         Object? firstError;
-        harness.webPlatform
-            .load(
-              tempDir.childDirectory('test').childFile('first_test.dart').path,
-              SuitePlatform(Runtime.chrome),
-              SuiteConfiguration.empty,
-              <String, Object?>{},
-            )
-            .then<void>((_) {}, onError: (Object error) => firstError = error);
+        loadSuite(
+          harness.webPlatform,
+          'first_test.dart',
+        ).then<void>((_) {}, onError: (Object error) => firstError = error);
         time.flushMicrotasks();
 
         Object? queuedError;
-        harness.webPlatform
-            .load(
-              tempDir.childDirectory('test').childFile('queued_test.dart').path,
-              SuitePlatform(Runtime.chrome),
-              SuiteConfiguration.empty,
-              <String, Object?>{},
-            )
-            .then<void>((_) {}, onError: (Object error) => queuedError = error);
+        loadSuite(
+          harness.webPlatform,
+          'queued_test.dart',
+        ).then<void>((_) {}, onError: (Object error) => queuedError = error);
         time.flushMicrotasks();
 
         final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
@@ -1154,34 +1111,16 @@ void main() {
     'FlutterWebPlatform.load does not launch browser for queued load after close',
     () async {
       final launchGate = Completer<void>();
-      final launcher = _ThrowingChromiumLauncher(
-        fileSystem: fileSystem,
-        platform: platform,
-        processManager: processManager,
-        operatingSystemUtils: operatingSystemUtils,
-        browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
-        logger: logger,
-        onLaunch: (_) async {
-          await launchGate.future;
-          throw const _TestBrowserLaunchException();
-        },
-      );
+      final _ThrowingChromiumLauncher launcher = createThrowingLauncher(() async {
+        await launchGate.future;
+        throw const _TestBrowserLaunchException();
+      });
       final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
 
-      final Future<RunnerSuite> firstLoad = webPlatform.load(
-        tempDir.childDirectory('test').childFile('first_test.dart').path,
-        SuitePlatform(Runtime.chrome),
-        SuiteConfiguration.empty,
-        <String, Object?>{},
-      );
-      final Future<RunnerSuite> queuedLoad = webPlatform.load(
-        tempDir.childDirectory('test').childFile('queued_test.dart').path,
-        SuitePlatform(Runtime.chrome),
-        SuiteConfiguration.empty,
-        <String, Object?>{},
-      );
+      final Future<RunnerSuite> firstLoad = loadSuite(webPlatform, 'first_test.dart');
+      final Future<RunnerSuite> queuedLoad = loadSuite(webPlatform, 'queued_test.dart');
       // Let firstLoad reach _launchBrowser and queuedLoad wait on _suiteLock.
-      await Future<void>.delayed(Duration.zero);
+      await Future<void>.value();
       await webPlatform.close();
 
       launchGate.complete();
@@ -1220,23 +1159,15 @@ void main() {
       time.flushMicrotasks();
 
       Object? firstError;
-      webPlatform
-          .load(
-            tempDir.childDirectory('test').childFile('first_test.dart').path,
-            SuitePlatform(Runtime.chrome),
-            SuiteConfiguration.empty,
-            <String, Object?>{},
-          )
-          .then<void>((_) {}, onError: (Object error) => firstError = error);
+      loadSuite(
+        webPlatform,
+        'first_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
       Object? queuedError;
-      webPlatform
-          .load(
-            tempDir.childDirectory('test').childFile('queued_test.dart').path,
-            SuitePlatform(Runtime.chrome),
-            SuiteConfiguration.empty,
-            <String, Object?>{},
-          )
-          .then<void>((_) {}, onError: (Object error) => queuedError = error);
+      loadSuite(
+        webPlatform,
+        'queued_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => queuedError = error);
       time.flushMicrotasks();
 
       // Close the platform while _browserManager is still null, so _closeMemo
