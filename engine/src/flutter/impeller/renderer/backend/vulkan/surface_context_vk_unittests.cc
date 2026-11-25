@@ -15,6 +15,7 @@
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/fml/time/time_delta.h"
 #include "gtest/gtest.h"
+#include "impeller/base/validation.h"
 #include "impeller/renderer/backend/vulkan/pipeline_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/pipeline_library_vk.h"
 #include "impeller/renderer/backend/vulkan/surface_context_vk.h"
@@ -53,6 +54,32 @@ TEST(SurfaceContextVK, TearsDownSwapchain) {
   surface_context.TeardownSwapchain();
 
   EXPECT_EQ(surface_context.AcquireNextSurface(), nullptr);
+}
+
+TEST(SurfaceContextVK, UpdateSurfaceSizeWithoutSwapchainIsNoOp) {
+  SetSwapchainImageSize({100, 100});
+  std::shared_ptr<ContextVK> context = MockVulkanContextBuilder().Build();
+  SurfaceContextVK surface_context(context);
+
+  // No swapchain has been set yet.
+  surface_context.UpdateSurfaceSize({200, 200});
+  EXPECT_EQ(surface_context.AcquireNextSurface(), nullptr);
+
+  // The swapchain was torn down and re-creating it failed.
+  EXPECT_TRUE(
+      surface_context.SetWindowSurface(CreateSurface(*context), {100, 100}));
+  surface_context.TeardownSwapchain();
+  {
+    ScopedValidationDisable disable_validation;
+    EXPECT_FALSE(surface_context.SetSwapchain(nullptr));
+  }
+  surface_context.UpdateSurfaceSize({200, 200});
+  EXPECT_EQ(surface_context.AcquireNextSurface(), nullptr);
+
+  // A later successful re-creation still produces surfaces.
+  EXPECT_TRUE(
+      surface_context.SetWindowSurface(CreateSurface(*context), {100, 100}));
+  EXPECT_NE(surface_context.AcquireNextSurface(), nullptr);
 }
 
 TEST(SurfaceContextVK, ForwardsSubmissionTracker) {
