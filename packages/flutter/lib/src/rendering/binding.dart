@@ -601,7 +601,14 @@ mixin RendererBinding
   // Whether the hit-test region pass can run on the current platform. Regions
   // are only ever computed (and therefore only ever need clearing) when this is
   // true.
-  bool get _hitTestRegionsSupportedOnPlatform => kIsWeb || debugEnableHitTestRegionsOnAllPlatforms;
+  bool get _hitTestRegionsSupportedOnPlatform {
+    bool supported = kIsWeb;
+    assert(() {
+      supported = supported || debugEnableHitTestRegionsOnAllPlatforms;
+      return true;
+    }());
+    return supported;
+  }
 
   /// Whether [RenderView.compositeFrame] should call
   /// [PipelineOwner.flushViewHitTestRegions] after building the scene.

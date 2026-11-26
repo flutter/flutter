@@ -165,7 +165,8 @@ void main() {
   });
 
   /// Runs a full binding frame, which runs the hit-test region pass during
-  /// drawFrame, and returns the payload computed for the root view.
+  /// [RenderView.compositeFrame], and returns the payload computed for the root
+  /// view.
   Float64List? regionsAfterFrame() {
     binding.pumpCompleteFrame();
     return binding.rootPipelineOwner.debugLastHitTestRegions;
@@ -174,6 +175,40 @@ void main() {
   Float64List? regionsFor(RenderBox root) {
     layout(root, phase: EnginePhase.composite);
     return binding.rootPipelineOwner.debugLastHitTestRegions;
+  }
+
+  void enableTimelineCollection() {
+    FlutterTimeline.debugCollectionEnabled = true;
+    addTearDown(() {
+      FlutterTimeline.debugReset();
+      FlutterTimeline.debugCollectionEnabled = false;
+    });
+  }
+
+  int hitTestRegionTimelineCount() =>
+      FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count;
+
+  void flushOwner(PipelineOwner owner) {
+    owner.flushLayout();
+    owner.flushHitTestRegions();
+  }
+
+  ({RenderStack root, RenderBox leader}) followerOverPlatformView({
+    required Offset leaderOffset,
+    required Offset followerOffset,
+    required Size size,
+  }) {
+    final link = LayerLink();
+    final RenderBox leader = _at(leaderOffset & size, RenderLeaderLayer(link: link));
+    final RenderStack root = _stack(<RenderBox>[
+      _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
+      leader,
+      _at(
+        Offset.zero & size,
+        RenderFollowerLayer(link: link, offset: followerOffset, child: _hitTarget()),
+      ),
+    ]);
+    return (root: root, leader: leader);
   }
 
   var nextFakeViewId = 100;
@@ -223,11 +258,7 @@ void main() {
 
   group('gating and delivery', () {
     test('the pass does not run while the flag is off, nor off the web without the debug flag', () {
-      FlutterTimeline.debugCollectionEnabled = true;
-      addTearDown(() {
-        FlutterTimeline.debugReset();
-        FlutterTimeline.debugCollectionEnabled = false;
-      });
+      enableTimelineCollection();
       const claim = Rect.fromLTWH(10, 20, 100, 50);
       binding.automaticPointerInterceptorsEnabled = false;
       expect(binding.shouldFlushHitTestRegions, isFalse);
@@ -236,14 +267,14 @@ void main() {
         _at(claim, _hitTarget()),
       ]);
       expect(regionsFor(root), isNull);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+      expect(hitTestRegionTimelineCount(), 0);
 
       if (!kIsWeb) {
         debugEnableHitTestRegionsOnAllPlatforms = false;
         binding.automaticPointerInterceptorsEnabled = true;
         expect(binding.shouldFlushHitTestRegions, isFalse);
         expect(regionsAfterFrame(), isNull);
-        expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+        expect(hitTestRegionTimelineCount(), 0);
       }
 
       debugEnableHitTestRegionsOnAllPlatforms = true;
@@ -255,66 +286,59 @@ void main() {
           (1, <Rect>[claim]),
         ]),
       );
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 1);
+      expect(hitTestRegionTimelineCount(), 1);
     });
 
-    test(
-      'runs in the composite phase of drawFrame, after compositing, and not in the paint phase',
-      () {
-        final link = LayerLink();
-        const followerOffset = Offset(10, 15);
-        const size = Size(80, 40);
-        final RenderBox leader = _at(const Offset(40, 50) & size, RenderLeaderLayer(link: link));
-        final RenderStack root = _stack(<RenderBox>[
-          _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
-          leader,
-          _at(
-            Offset.zero & size,
-            RenderFollowerLayer(link: link, offset: followerOffset, child: _hitTarget()),
-          ),
-        ]);
+    test('runs during compositeFrame, after building the scene, and not in the paint phase', () {
+      const followerOffset = Offset(10, 15);
+      const size = Size(80, 40);
+      final (:RenderStack root, :RenderBox leader) = followerOverPlatformView(
+        leaderOffset: const Offset(40, 50),
+        followerOffset: followerOffset,
+        size: size,
+      );
 
-        // Stopping at paint computes no regions, even across a full frame
-        // lifecycle.
-        layout(root, phase: EnginePhase.paint);
-        expect(binding.rootPipelineOwner.debugLastHitTestRegions, isNull);
-        binding.pumpCompleteFrame();
-        expect(binding.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      // Stopping at paint computes no regions, even across a full frame
+      // lifecycle.
+      layout(root, phase: EnginePhase.paint);
+      expect(binding.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      binding.pumpCompleteFrame();
+      expect(binding.rootPipelineOwner.debugLastHitTestRegions, isNull);
 
-        // Pumping through composite in drawFrame composites the follower layer
-        // first and then computes regions using that frame's leader position.
-        pumpFrame(phase: EnginePhase.composite);
-        expect(
-          binding.rootPipelineOwner.debugLastHitTestRegions,
-          _payload(<(int, List<Rect>)>[
-            (1, <Rect>[(const Offset(40, 50) + followerOffset) & size]),
-          ]),
-        );
+      // Pumping through composite builds the scene first inside
+      // RenderView.compositeFrame (updating the follower layer) and then
+      // flushes hit-test regions using that frame's leader position.
+      pumpFrame(phase: EnginePhase.composite);
+      expect(
+        binding.rootPipelineOwner.debugLastHitTestRegions,
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[(const Offset(40, 50) + followerOffset) & size]),
+        ]),
+      );
 
-        // Moving the leader and stopping at paint leaves the previous composite
-        // payload untouched until composite runs again.
-        (leader.parentData! as StackParentData)
-          ..left = 120
-          ..top = 140;
-        root.markNeedsLayout();
-        pumpFrame(phase: EnginePhase.paint);
-        binding.pumpCompleteFrame();
-        expect(
-          binding.rootPipelineOwner.debugLastHitTestRegions,
-          _payload(<(int, List<Rect>)>[
-            (1, <Rect>[(const Offset(40, 50) + followerOffset) & size]),
-          ]),
-        );
+      // Moving the leader and stopping at paint leaves the previous composite
+      // payload untouched until composite runs again.
+      (leader.parentData! as StackParentData)
+        ..left = 120
+        ..top = 140;
+      root.markNeedsLayout();
+      pumpFrame(phase: EnginePhase.paint);
+      binding.pumpCompleteFrame();
+      expect(
+        binding.rootPipelineOwner.debugLastHitTestRegions,
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[(const Offset(40, 50) + followerOffset) & size]),
+        ]),
+      );
 
-        pumpFrame(phase: EnginePhase.composite);
-        expect(
-          binding.rootPipelineOwner.debugLastHitTestRegions,
-          _payload(<(int, List<Rect>)>[
-            (1, <Rect>[(const Offset(120, 140) + followerOffset) & size]),
-          ]),
-        );
-      },
-    );
+      pumpFrame(phase: EnginePhase.composite);
+      expect(
+        binding.rootPipelineOwner.debugLastHitTestRegions,
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[(const Offset(120, 140) + followerOffset) & size]),
+        ]),
+      );
+    });
 
     test('a RendererBinding subclass whose drawFrame skips super.drawFrame still computes regions during compositeFrame', () {
       binding.skipSuperDrawFrame = true;
@@ -342,18 +366,13 @@ void main() {
     test('RenderView.compositeFrame flushes hit-test regions after building the scene and before FlutterView.render', () {
       final events = <String>[];
       final updates = <Float64List>[];
-      final link = LayerLink();
       const followerOffset = Offset(10, 15);
       const size = Size(80, 40);
-      final RenderBox leader = _at(const Offset(40, 50) & size, RenderLeaderLayer(link: link));
-      final RenderStack root = _stack(<RenderBox>[
-        _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
-        leader,
-        _at(
-          Offset.zero & size,
-          RenderFollowerLayer(link: link, offset: followerOffset, child: _hitTarget()),
-        ),
-      ]);
+      final (:RenderStack root, :RenderBox leader) = followerOverPlatformView(
+        leaderOffset: const Offset(40, 50),
+        followerOffset: followerOffset,
+        size: size,
+      );
       final PipelineOwner owner = createViewOwner(
         root,
         updates,
@@ -404,11 +423,7 @@ void main() {
     });
 
     test('flushViewHitTestRegions flushes only the given view and sends one empty payload after detach', () {
-      FlutterTimeline.debugCollectionEnabled = true;
-      addTearDown(() {
-        FlutterTimeline.debugReset();
-        FlutterTimeline.debugCollectionEnabled = false;
-      });
+      enableTimelineCollection();
 
       final updates = <Float64List>[];
       final childUpdates = <Float64List>[];
@@ -450,7 +465,7 @@ void main() {
       expect(updates, <Float64List>[expected]);
       expect(childUpdates, isEmpty);
       expect(childOwner.debugLastHitTestRegions, isNull);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 1);
+      expect(hitTestRegionTimelineCount(), 1);
 
       root.remove(platformView);
       FlutterTimeline.debugReset();
@@ -459,7 +474,7 @@ void main() {
       expect(owner.debugLastHitTestRegions, isNull);
       expect(updates, <Float64List>[expected, Float64List(0)]);
       expect(childUpdates, isEmpty);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+      expect(hitTestRegionTimelineCount(), 0);
     });
 
     test(
@@ -470,19 +485,15 @@ void main() {
           _at(const Rect.fromLTWH(10, 20, 100, 50), _hitTarget()),
         ]);
         final PipelineOwner owner = createViewOwner(root, updates);
-        void flush() {
-          owner.flushLayout();
-          owner.flushHitTestRegions();
-        }
 
-        flush();
+        flushOwner(owner);
         expect(owner.debugLastHitTestRegions, isNull);
         expect(updates, isEmpty);
 
         // Insert a platform view below the hit target.
         final PlatformViewRenderBox platformView = _platformView(7);
         root.insert(_at(const Rect.fromLTWH(0, 0, 300, 300), platformView));
-        flush();
+        flushOwner(owner);
         // [viewId, rectCount, left, top, right, bottom]
         final expected = Float64List.fromList(<double>[7, 1, 10, 20, 110, 70]);
         expect(owner.debugLastHitTestRegions, expected);
@@ -491,8 +502,8 @@ void main() {
         // The empty payload tells the engine to drop its regions, but is only
         // sent once.
         root.remove(platformView);
-        flush();
-        flush();
+        flushOwner(owner);
+        flushOwner(owner);
         expect(owner.debugLastHitTestRegions, isNull);
         expect(updates, <Float64List>[expected, Float64List(0)]);
       },
@@ -592,12 +603,8 @@ void main() {
 
     test('skips layout and compositingBits phases, and flushes during composite before semantics in later phases', () {
       final SemanticsHandle semantics = binding.ensureSemantics();
-      FlutterTimeline.debugCollectionEnabled = true;
-      addTearDown(() {
-        semantics.dispose();
-        FlutterTimeline.debugReset();
-        FlutterTimeline.debugCollectionEnabled = false;
-      });
+      addTearDown(semantics.dispose);
+      enableTimelineCollection();
 
       const firstClaim = Rect.fromLTWH(10, 20, 100, 50);
       const secondClaim = Rect.fromLTWH(40, 60, 100, 50);
@@ -672,11 +679,7 @@ void main() {
 
     test('transparent platform views are excluded from attachedPlatformViews and skip the pass; '
         'translucent views are included', () {
-      FlutterTimeline.debugCollectionEnabled = true;
-      addTearDown(() {
-        FlutterTimeline.debugReset();
-        FlutterTimeline.debugCollectionEnabled = false;
-      });
+      enableTimelineCollection();
 
       const claim = Rect.fromLTWH(10, 20, 100, 50);
       final PlatformViewRenderBox transparentPv = _platformView(
@@ -692,7 +695,7 @@ void main() {
       FlutterTimeline.debugReset();
       expect(regionsFor(root), isNull);
       expect(binding.rootPipelineOwner.attachedPlatformViews, isEmpty);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+      expect(hitTestRegionTimelineCount(), 0);
 
       final PlatformViewRenderBox translucentPv = _platformView(
         2,
@@ -710,7 +713,7 @@ void main() {
           (2, <Rect>[claim]),
         ]),
       );
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 1);
+      expect(hitTestRegionTimelineCount(), 1);
 
       // Detaching a transparent view leaves the translucent view registered.
       root.remove(transparentPv);
@@ -723,11 +726,7 @@ void main() {
     });
 
     test('toggling PlatformViewRenderBox.hitTestBehavior dynamically updates attachedPlatformViews and regions', () {
-      FlutterTimeline.debugCollectionEnabled = true;
-      addTearDown(() {
-        FlutterTimeline.debugReset();
-        FlutterTimeline.debugCollectionEnabled = false;
-      });
+      enableTimelineCollection();
 
       final updates = <Float64List>[];
       const claim = Rect.fromLTWH(10, 20, 100, 50);
@@ -738,21 +737,16 @@ void main() {
       ]);
       final PipelineOwner owner = createViewOwner(root, updates);
 
-      void flush() {
-        owner.flushLayout();
-        owner.flushHitTestRegions();
-      }
-
       final Float64List expected1 = _payload(<(int, List<Rect>)>[
         (1, <Rect>[claim]),
       ]);
       expect(pv1.platformViewHitTestBehavior, PlatformViewHitTestBehavior.opaque);
       expect(owner.attachedPlatformViews, <PlatformViewRenderBox>[pv1]);
       FlutterTimeline.debugReset();
-      flush();
+      flushOwner(owner);
       expect(owner.debugLastHitTestRegions, expected1);
       expect(updates, <Float64List>[expected1]);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 1);
+      expect(hitTestRegionTimelineCount(), 1);
 
       // Switching to transparent unregisters the view, sends one empty
       // payload, and skips the walk on this and subsequent flushes.
@@ -760,21 +754,21 @@ void main() {
       expect(pv1.platformViewHitTestBehavior, PlatformViewHitTestBehavior.transparent);
       expect(owner.attachedPlatformViews, isEmpty);
       FlutterTimeline.debugReset();
-      flush();
-      flush();
+      flushOwner(owner);
+      flushOwner(owner);
       expect(owner.debugLastHitTestRegions, isNull);
       expect(updates, <Float64List>[expected1, Float64List(0)]);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+      expect(hitTestRegionTimelineCount(), 0);
 
       // Switching back to opaque re-registers the view and resumes the walk.
       pv1.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
       expect(pv1.platformViewHitTestBehavior, PlatformViewHitTestBehavior.opaque);
       expect(owner.attachedPlatformViews, <PlatformViewRenderBox>[pv1]);
       FlutterTimeline.debugReset();
-      flush();
+      flushOwner(owner);
       expect(owner.debugLastHitTestRegions, expected1);
       expect(updates, <Float64List>[expected1, Float64List(0), expected1]);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 1);
+      expect(hitTestRegionTimelineCount(), 1);
 
       // Switching between opaque and translucent (and setting the same value)
       // keeps the view registered once.
@@ -806,11 +800,7 @@ void main() {
     });
 
     test('detaching, mutating hitTestBehavior, and reattaching across pipeline owners keeps attachedPlatformViews accurate', () {
-      FlutterTimeline.debugCollectionEnabled = true;
-      addTearDown(() {
-        FlutterTimeline.debugReset();
-        FlutterTimeline.debugCollectionEnabled = false;
-      });
+      enableTimelineCollection();
 
       final updates1 = <Float64List>[];
       final updates2 = <Float64List>[];
@@ -824,17 +814,12 @@ void main() {
       final PipelineOwner owner1 = createViewOwner(root1, updates1);
       final PipelineOwner owner2 = createViewOwner(root2, updates2);
 
-      void flush(PipelineOwner owner) {
-        owner.flushLayout();
-        owner.flushHitTestRegions();
-      }
-
       final Float64List expected = _payload(<(int, List<Rect>)>[
         (5, <Rect>[claim]),
       ]);
       expect(owner1.attachedPlatformViews, <PlatformViewRenderBox>[pv]);
       expect(owner2.attachedPlatformViews, isEmpty);
-      flush(owner1);
+      flushOwner(owner1);
       expect(updates1, <Float64List>[expected]);
 
       // Opaque -> detach -> mutate to transparent while detached -> attach to owner2.
@@ -846,12 +831,12 @@ void main() {
       expect(owner2.attachedPlatformViews, isEmpty);
 
       FlutterTimeline.debugReset();
-      flush(owner1);
-      flush(owner2);
+      flushOwner(owner1);
+      flushOwner(owner2);
       expect(updates1, <Float64List>[expected, Float64List(0)]);
       expect(updates2, isEmpty);
       expect(owner2.debugLastHitTestRegions, isNull);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+      expect(hitTestRegionTimelineCount(), 0);
 
       // Transparent -> detach -> mutate to opaque while detached -> reattach to owner1.
       root2.remove(pv);
@@ -861,8 +846,8 @@ void main() {
       expect(owner1.attachedPlatformViews, <PlatformViewRenderBox>[pv]);
       expect(owner2.attachedPlatformViews, isEmpty);
 
-      flush(owner1);
-      flush(owner2);
+      flushOwner(owner1);
+      flushOwner(owner2);
       expect(updates1, <Float64List>[expected, Float64List(0), expected]);
       expect(updates2, isEmpty);
 
@@ -872,18 +857,14 @@ void main() {
       expect(owner1.attachedPlatformViews, isEmpty);
       expect(owner2.attachedPlatformViews, <PlatformViewRenderBox>[pv]);
 
-      flush(owner1);
-      flush(owner2);
+      flushOwner(owner1);
+      flushOwner(owner2);
       expect(updates1, <Float64List>[expected, Float64List(0), expected, Float64List(0)]);
       expect(updates2, <Float64List>[expected]);
     });
 
     test('RenderAndroidView tracks attachedPlatformViews and hit-test regions across construction and behavior toggles', () {
-      FlutterTimeline.debugCollectionEnabled = true;
-      addTearDown(() {
-        FlutterTimeline.debugReset();
-        FlutterTimeline.debugCollectionEnabled = false;
-      });
+      enableTimelineCollection();
 
       final updates = <Float64List>[];
       const claim = Rect.fromLTWH(10, 20, 100, 50);
@@ -911,19 +892,14 @@ void main() {
       ]);
       final PipelineOwner owner = createViewOwner(root, updates);
 
-      void flush() {
-        owner.flushLayout();
-        owner.flushHitTestRegions();
-      }
-
       // Constructed transparent (despite RenderAndroidView setting
       // hitTestBehavior twice before attach): excluded on attach and skips walk.
       expect(owner.attachedPlatformViews, isEmpty);
       FlutterTimeline.debugReset();
-      flush();
+      flushOwner(owner);
       expect(owner.debugLastHitTestRegions, isNull);
       expect(updates, isEmpty);
-      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+      expect(hitTestRegionTimelineCount(), 0);
 
       // Toggle transparent -> opaque -> translucent -> transparent while attached.
       transparentView.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
@@ -931,18 +907,18 @@ void main() {
       final Float64List expected11 = _payload(<(int, List<Rect>)>[
         (11, <Rect>[claim]),
       ]);
-      flush();
+      flushOwner(owner);
       expect(owner.debugLastHitTestRegions, expected11);
       expect(updates, <Float64List>[expected11]);
 
       transparentView.hitTestBehavior = PlatformViewHitTestBehavior.translucent;
       expect(owner.attachedPlatformViews, <PlatformViewRenderBox>[transparentView]);
-      flush();
+      flushOwner(owner);
       expect(owner.debugLastHitTestRegions, expected11);
 
       transparentView.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
       expect(owner.attachedPlatformViews, isEmpty);
-      flush();
+      flushOwner(owner);
       expect(owner.debugLastHitTestRegions, isNull);
       expect(updates.last, isEmpty);
 
@@ -954,7 +930,7 @@ void main() {
       final Float64List expected12 = _payload(<(int, List<Rect>)>[
         (12, <Rect>[claim]),
       ]);
-      flush();
+      flushOwner(owner);
       expect(owner.debugLastHitTestRegions, expected12);
 
       root.remove(opaqueView);
@@ -1001,11 +977,11 @@ void main() {
       // Standalone owner: verify detached RenderView assertions, compositeFrame
       // with null owner, and PipelineOwner.dispose() state cleanup.
       final standaloneUpdates = <Float64List>[];
-      var detachedRenders = 0;
+      var standaloneRenders = 0;
       final standaloneOwner = PipelineOwner(onHitTestRegionsUpdate: standaloneUpdates.add);
       final standaloneView = RenderView(
         configuration: _viewConfiguration(),
-        view: _FakeFlutterView(viewId: nextFakeViewId++, onRender: (_) => detachedRenders += 1),
+        view: _FakeFlutterView(viewId: nextFakeViewId++, onRender: (_) => standaloneRenders += 1),
       );
       var standaloneDisposed = false;
       addTearDown(() {
@@ -1029,7 +1005,7 @@ void main() {
       standaloneView.compositeFrame();
       expect(standaloneOwner.debugLastHitTestRegions, isNotNull);
       expect(standaloneUpdates, hasLength(1));
-      expect(detachedRenders, 1);
+      expect(standaloneRenders, 1);
 
       // Detach the RenderView from standaloneOwner.
       standaloneView.child = null;
@@ -1050,7 +1026,7 @@ void main() {
 
       // compositeFrame on a detached RenderView skips flushing cleanly via owner?.
       standaloneView.compositeFrame();
-      expect(detachedRenders, 2);
+      expect(standaloneRenders, 2);
       expect(standaloneUpdates, hasLength(1));
 
       // dispose() clears attachedPlatformViews and cached regions without

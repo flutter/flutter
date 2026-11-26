@@ -1032,7 +1032,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
     this.onSemanticsOwnerCreated,
     this.onSemanticsUpdate,
     this.onSemanticsOwnerDisposed,
-    this.onHitTestRegionsUpdate,
+    @internal this.onHitTestRegionsUpdate,
   }) {
     assert(debugMaybeDispatchCreated('rendering', 'PipelineOwner', this));
   }
@@ -1074,10 +1074,10 @@ base class PipelineOwner with DiagnosticableTreeMixin {
   /// While a non-transparent platform view with a non-empty size is attached,
   /// this is called on every flush with the latest payload (even if it is
   /// unchanged). The payload is a flat list of groups, one per platform view in
-  /// paint order, each encoded as the platform view ID, the number of
-  /// rectangles `n`, and then `n` rectangles as left, top, right, bottom values
-  /// in the root render object's coordinate space (physical pixels for a
-  /// [RenderView]).
+  /// child order (approximating paint order), each encoded as the platform view
+  /// ID, the number of rectangles `n`, and then `n` rectangles as left, top,
+  /// right, bottom values in the root render object's coordinate space
+  /// (physical pixels for a [RenderView]).
   ///
   /// An empty list means that any previously reported regions should be
   /// discarded. It is sent once when the last non-transparent platform view

@@ -359,15 +359,20 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
       assert(layer != null, 'call prepareInitialFrame before calling compositeFrame');
       final ui.SceneBuilder builder = RendererBinding.instance.createSceneBuilder();
       final ui.Scene scene = layer!.buildScene(builder);
-      if (RendererBinding.instance.shouldFlushHitTestRegions) {
-        owner?.flushViewHitTestRegions(this, scene);
+      try {
+        // Flush hit-test regions after buildScene (so follower layers have
+        // resolved their current-frame transforms) and before _view.render.
+        if (RendererBinding.instance.shouldFlushHitTestRegions) {
+          owner?.flushViewHitTestRegions(this, scene);
+        }
+        if (automaticSystemUiAdjustment) {
+          _updateSystemChrome();
+        }
+        assert(configuration.logicalConstraints.isSatisfiedBy(size));
+        _view.render(scene, size: configuration.toPhysicalSize(size));
+      } finally {
+        scene.dispose();
       }
-      if (automaticSystemUiAdjustment) {
-        _updateSystemChrome();
-      }
-      assert(configuration.logicalConstraints.isSatisfiedBy(size));
-      _view.render(scene, size: configuration.toPhysicalSize(size));
-      scene.dispose();
       assert(() {
         if (debugRepaintRainbowEnabled || debugRepaintTextRainbowEnabled) {
           debugCurrentRepaintColor = debugCurrentRepaintColor.withHue(

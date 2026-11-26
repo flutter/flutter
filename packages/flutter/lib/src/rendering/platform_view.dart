@@ -796,31 +796,38 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
   @internal
   PlatformViewHitTestBehavior? get platformViewHitTestBehavior => _hitTestBehavior;
 
+  bool get _tracksHitTestRegions => _hitTestBehavior != PlatformViewHitTestBehavior.transparent;
+
   @override
   set hitTestBehavior(PlatformViewHitTestBehavior value) {
-    final wasRegistered = _hitTestBehavior != PlatformViewHitTestBehavior.transparent;
-    final shouldRegister = value != PlatformViewHitTestBehavior.transparent;
-    super.hitTestBehavior = value;
-    if (attached && wasRegistered != shouldRegister) {
-      if (shouldRegister) {
+    final bool wasTracked = _tracksHitTestRegions;
+    final shouldTrack = value != PlatformViewHitTestBehavior.transparent;
+    // Constructors and detached callers may assign hitTestBehavior before
+    // attach(), when owner is null and _hitTestBehavior may still be null.
+    // Update owner registration before super.hitTestBehavior triggers
+    // markNeedsPaint() / requestVisualUpdate().
+    if (attached && wasTracked != shouldTrack) {
+      if (shouldTrack) {
         owner!.didAttachPlatformView(this);
       } else {
         owner!.didDetachPlatformView(this);
       }
     }
+    super.hitTestBehavior = value;
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    if (_hitTestBehavior != PlatformViewHitTestBehavior.transparent) {
+    if (_tracksHitTestRegions) {
       owner.didAttachPlatformView(this);
     }
   }
 
   @override
   void detach() {
-    if (_hitTestBehavior != PlatformViewHitTestBehavior.transparent) {
+    // Unregister before super.detach() clears owner.
+    if (_tracksHitTestRegions) {
       owner!.didDetachPlatformView(this);
     }
     super.detach();
