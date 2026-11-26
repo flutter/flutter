@@ -170,16 +170,14 @@ std::unique_ptr<SurfaceFrame> GPUSurfaceVulkanImpeller::AcquireFrame(
       return nullptr;
     }
 
-    impeller::ISize frame_size{size.width, size.height};
-    if (transients_ == nullptr || transients_size_ != frame_size) {
-      transients_ = std::make_shared<impeller::SwapchainTransientsVK>(
-          impeller_context_, desc,
-          /*enable_msaa=*/true);
-      transients_size_ = frame_size;
-    }
+    auto transients = impeller::ContextVK::Cast(*impeller_context_)
+                          .GetSwapchainTransients(desc, /*enable_msaa=*/true);
 
     auto surface = impeller::SurfaceVK::WrapSwapchainImage(
-        transients_, wrapped_onscreen, [&]() -> bool { return true; });
+        transients, wrapped_onscreen, [&]() -> bool { return true; });
+    if (!surface) {
+      return nullptr;
+    }
     impeller::RenderTarget render_target = surface->GetRenderTarget();
     auto cull_rect =
         impeller::Rect::MakeSize(render_target.GetRenderTargetSize());

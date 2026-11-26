@@ -41,6 +41,7 @@
 #include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
 #include "impeller/renderer/backend/vulkan/resource_manager_vk.h"
 #include "impeller/renderer/backend/vulkan/surface_context_vk.h"
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/yuv_conversion_library_vk.h"
 #include "impeller/renderer/capabilities.h"
 
@@ -521,6 +522,7 @@ void ContextVK::Setup(DeviceSelection selection) {
   command_pool_recycler_ = std::move(command_pool_recycler);
   descriptor_pool_recycler_ = std::move(descriptor_pool_recycler);
   command_queue_vk_ = std::make_shared<CommandQueueVK>(weak_from_this());
+  transients_cache_ = std::make_unique<TransientsCacheVK>(weak_from_this());
   should_enable_surface_control_ = settings.enable_surface_control;
   should_batch_cmd_buffers_ = !workarounds_.batch_submit_command_buffer_timeout;
   is_valid_ = true;
@@ -644,10 +646,29 @@ void ContextVK::Shutdown() {
   // pointers ensures that cleanup happens in a correct order.
   //
   // tl;dr: Without it, we get thread::join failures on shutdown.
+  //
+  // The cached transients go first so their textures are released through
+  // the resource manager like any other.
+  ClearCachedTransients();
   fence_waiter_->Terminate();
   resource_manager_.reset();
 
   raster_message_loop_->Terminate();
+}
+
+std::shared_ptr<SwapchainTransientsVK> ContextVK::GetSwapchainTransients(
+    const TextureDescriptor& desc,
+    bool enable_msaa) const {
+  if (!transients_cache_) {
+    return nullptr;
+  }
+  return transients_cache_->GetTransients(desc, enable_msaa);
+}
+
+void ContextVK::ClearCachedTransients() {
+  if (transients_cache_) {
+    transients_cache_->Clear();
+  }
 }
 
 std::shared_ptr<SurfaceContextVK> ContextVK::CreateSurfaceContext() {

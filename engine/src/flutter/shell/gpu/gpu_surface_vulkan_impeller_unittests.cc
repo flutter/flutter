@@ -147,31 +147,38 @@ TEST(GPUSurfaceVulkanImpeller, PresentsWhenRenderingToSurface) {
   EXPECT_GT(delegate.acquire_count(), 0);
 }
 
-TEST(GPUSurfaceVulkanImpeller, RecreatesTransientsWhenFrameSizeChanges) {
+TEST(GPUSurfaceVulkanImpeller, TakesTransientsFromTheContext) {
   impeller::ContextVK::Settings context_settings;
   context_settings.proc_address_callback = vkGetInstanceProcAddr;
   context_settings.shader_libraries_data = ShaderLibraryMappings();
   auto context = impeller::ContextVK::Create(std::move(context_settings));
+  ASSERT_TRUE(context && context->IsValid());
 
   TestGPUSurfaceVulkanDelegate delegate;
+  std::unique_ptr<Surface> surface =
+      std::make_unique<GPUSurfaceVulkanImpeller>(&delegate, context);
 
-  auto surface = std::make_unique<GPUSurfaceVulkanImpeller>(&delegate, context);
+  auto TransientsFor = [&context](impeller::ISize size) {
+    impeller::TextureDescriptor desc;
+    desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+    desc.size = size;
+    return context->GetSwapchainTransients(desc, /*enable_msaa=*/true);
+  };
 
   auto frame = surface->AcquireFrame(DlISize(100, 100));
   ASSERT_NE(frame, nullptr);
-  auto transients = surface->transients_;
+  auto transients = TransientsFor(impeller::ISize(100, 100));
   ASSERT_NE(transients, nullptr);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(100, 100));
 
+  // A second frame of the same size reuses that set.
   frame = surface->AcquireFrame(DlISize(100, 100));
   ASSERT_NE(frame, nullptr);
-  EXPECT_EQ(surface->transients_, transients);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(100, 100));
+  EXPECT_EQ(TransientsFor(impeller::ISize(100, 100)), transients);
 
+  // A frame of another size gets its own.
   frame = surface->AcquireFrame(DlISize(200, 100));
   ASSERT_NE(frame, nullptr);
-  EXPECT_NE(surface->transients_, transients);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(200, 100));
+  EXPECT_NE(TransientsFor(impeller::ISize(200, 100)), transients);
 }
 
 class MockSwapchainVK : public impeller::SwapchainVK {

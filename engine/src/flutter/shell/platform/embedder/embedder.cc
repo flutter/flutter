@@ -1312,10 +1312,16 @@ MakeRenderTargetFromBackingStoreImpeller(
     return nullptr;
   }
 
-  // TODO(https://github.com/flutter/flutter/issues/194239): Cache swapchain
-  // transients in ContextVK instead of allocating per backing store.
-  auto transients = std::make_shared<impeller::SwapchainTransientsVK>(
-      aiks_context->GetContext(), desc, /*enable_msaa=*/true);
+  // Shared with every other render target of this size and format: an
+  // embedder that hands out a new backing store each frame would otherwise
+  // allocate a full set of MSAA and depth-stencil attachments every frame.
+  auto transients =
+      vk_context.GetSwapchainTransients(desc, /*enable_msaa=*/true);
+  if (!transients) {
+    FML_LOG(ERROR) << "Could not get transient attachments for the embedder "
+                      "supplied Vulkan image.";
+    return nullptr;
+  }
 
   // TODO(https://github.com/flutter/flutter/issues/194238): Extract an
   // offscreen render-target helper with configurable presentation layouts.
