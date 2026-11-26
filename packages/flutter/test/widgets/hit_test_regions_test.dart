@@ -11,6 +11,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -39,10 +40,14 @@ Map<int, Set<Rect>> _lastRegions() {
   return regions;
 }
 
-Widget _platformView(int viewId) {
+Widget _platformView(
+  int viewId, {
+  PlatformViewHitTestBehavior hitTestBehavior = PlatformViewHitTestBehavior.opaque,
+  PlatformViewController? controller,
+}) {
   return PlatformViewSurface(
-    controller: FakePlatformViewController(viewId),
-    hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+    controller: controller ?? FakePlatformViewController(viewId),
+    hitTestBehavior: hitTestBehavior,
     gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
   );
 }
@@ -382,7 +387,7 @@ void main() {
   );
 
   testWidgets(
-    'flushes hit-test regions after compositing and before semantics and post-frame callbacks',
+    'flushes hit-test regions during compositing and before semantics and post-frame callbacks',
     (WidgetTester tester) async {
       enablePass(tester);
       final SemanticsHandle semantics = tester.ensureSemantics();
@@ -434,11 +439,20 @@ void main() {
         await tester.pump();
 
         const tracked = <String>{'COMPOSITING', 'HIT TEST REGIONS', 'SEMANTICS'};
-        final timelineOrder = <String>[
+        final trackedBlocks = <TimedBlock>[
           for (final TimedBlock block in FlutterTimeline.debugCollect().timedBlocks)
-            if (tracked.contains(block.name)) block.name,
+            if (tracked.contains(block.name)) block,
         ];
-        expect(timelineOrder, <String>['COMPOSITING', 'HIT TEST REGIONS', 'SEMANTICS']);
+        // FlutterTimeline records blocks in finishSync() order, so a block
+        // nested inside COMPOSITING finishes before COMPOSITING does.
+        expect(trackedBlocks.map((TimedBlock block) => block.name).toList(), <String>[
+          'HIT TEST REGIONS',
+          'COMPOSITING',
+          'SEMANTICS',
+        ]);
+        expect(trackedBlocks[0].start, greaterThanOrEqualTo(trackedBlocks[1].start));
+        expect(trackedBlocks[0].end, lessThanOrEqualTo(trackedBlocks[1].end));
+        expect(trackedBlocks[2].start, greaterThanOrEqualTo(trackedBlocks[1].end));
         expect(events, <String>['semantics', 'postFrame']);
 
         final expected = <int, Set<Rect>>{
@@ -450,6 +464,75 @@ void main() {
         semanticsOwner.removeListener(onSemantics);
         semantics.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'transparent PlatformViewSurface skips the pass and toggling hitTestBehavior updates regions',
+    (WidgetTester tester) async {
+      enablePass(tester);
+      FlutterTimeline.debugCollectionEnabled = true;
+      addTearDown(() {
+        FlutterTimeline.debugReset();
+        FlutterTimeline.debugCollectionEnabled = false;
+      });
+
+      const button = Rect.fromLTWH(20, 30, 80, 40);
+      final controller = FakePlatformViewController(1);
+      final behavior = ValueNotifier<PlatformViewHitTestBehavior>(
+        PlatformViewHitTestBehavior.transparent,
+      );
+      addTearDown(behavior.dispose);
+
+      FlutterTimeline.debugReset();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            children: <Widget>[
+              Positioned.fromRect(
+                rect: const Rect.fromLTWH(0, 0, 500, 500),
+                child: ValueListenableBuilder<PlatformViewHitTestBehavior>(
+                  valueListenable: behavior,
+                  builder: (_, PlatformViewHitTestBehavior value, _) =>
+                      _platformView(1, hitTestBehavior: value, controller: controller),
+                ),
+              ),
+              Positioned.fromRect(
+                rect: button,
+                child: const Listener(behavior: HitTestBehavior.opaque),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final PipelineOwner viewOwner = RendererBinding.instance.renderViews.single.owner!;
+      expect(viewOwner.attachedPlatformViews, isEmpty);
+      expect(RendererBinding.instance.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS').count, 0);
+
+      behavior.value = PlatformViewHitTestBehavior.opaque;
+      await tester.pump();
+      expect(viewOwner.attachedPlatformViews, hasLength(1));
+      expect(_lastRegions(), <int, Set<Rect>>{
+        1: <Rect>{button},
+      });
+      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS').count, 1);
+
+      behavior.value = PlatformViewHitTestBehavior.translucent;
+      await tester.pump();
+      expect(viewOwner.attachedPlatformViews, hasLength(1));
+      expect(_lastRegions(), <int, Set<Rect>>{
+        1: <Rect>{button},
+      });
+      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS').count, 1);
+
+      behavior.value = PlatformViewHitTestBehavior.transparent;
+      await tester.pump();
+      expect(viewOwner.attachedPlatformViews, isEmpty);
+      expect(RendererBinding.instance.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS').count, 0);
     },
   );
 }
