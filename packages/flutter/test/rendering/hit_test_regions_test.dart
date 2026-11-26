@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/src/rendering/hit_test_regions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../services/fake_platform_views.dart';
@@ -804,6 +805,325 @@ void main() {
       expect(owner.attachedPlatformViews, isEmpty);
     });
 
+    test('detaching, mutating hitTestBehavior, and reattaching across pipeline owners keeps attachedPlatformViews accurate', () {
+      FlutterTimeline.debugCollectionEnabled = true;
+      addTearDown(() {
+        FlutterTimeline.debugReset();
+        FlutterTimeline.debugCollectionEnabled = false;
+      });
+
+      final updates1 = <Float64List>[];
+      final updates2 = <Float64List>[];
+      const claim = Rect.fromLTWH(10, 20, 80, 40);
+      final PlatformViewRenderBox pv = _platformView(5);
+      final RenderStack root1 = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 300, 300), pv),
+        _at(claim, _hitTarget()),
+      ]);
+      final RenderStack root2 = _stack(<RenderBox>[_at(claim, _hitTarget())]);
+      final PipelineOwner owner1 = createViewOwner(root1, updates1);
+      final PipelineOwner owner2 = createViewOwner(root2, updates2);
+
+      void flush(PipelineOwner owner) {
+        owner.flushLayout();
+        owner.flushHitTestRegions();
+      }
+
+      final Float64List expected = _payload(<(int, List<Rect>)>[
+        (5, <Rect>[claim]),
+      ]);
+      expect(owner1.attachedPlatformViews, <PlatformViewRenderBox>[pv]);
+      expect(owner2.attachedPlatformViews, isEmpty);
+      flush(owner1);
+      expect(updates1, <Float64List>[expected]);
+
+      // Opaque -> detach -> mutate to transparent while detached -> attach to owner2.
+      root1.remove(pv);
+      expect(owner1.attachedPlatformViews, isEmpty);
+      pv.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
+      root2.insert(_at(const Rect.fromLTWH(0, 0, 300, 300), pv));
+      expect(owner1.attachedPlatformViews, isEmpty);
+      expect(owner2.attachedPlatformViews, isEmpty);
+
+      FlutterTimeline.debugReset();
+      flush(owner1);
+      flush(owner2);
+      expect(updates1, <Float64List>[expected, Float64List(0)]);
+      expect(updates2, isEmpty);
+      expect(owner2.debugLastHitTestRegions, isNull);
+      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+
+      // Transparent -> detach -> mutate to opaque while detached -> reattach to owner1.
+      root2.remove(pv);
+      expect(owner2.attachedPlatformViews, isEmpty);
+      pv.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
+      root1.insert(_at(const Rect.fromLTWH(0, 0, 300, 300), pv));
+      expect(owner1.attachedPlatformViews, <PlatformViewRenderBox>[pv]);
+      expect(owner2.attachedPlatformViews, isEmpty);
+
+      flush(owner1);
+      flush(owner2);
+      expect(updates1, <Float64List>[expected, Float64List(0), expected]);
+      expect(updates2, isEmpty);
+
+      // Direct reparenting while opaque transfers tracking from owner1 to owner2.
+      root1.remove(pv);
+      root2.insert(_at(const Rect.fromLTWH(0, 0, 300, 300), pv));
+      expect(owner1.attachedPlatformViews, isEmpty);
+      expect(owner2.attachedPlatformViews, <PlatformViewRenderBox>[pv]);
+
+      flush(owner1);
+      flush(owner2);
+      expect(updates1, <Float64List>[expected, Float64List(0), expected, Float64List(0)]);
+      expect(updates2, <Float64List>[expected]);
+    });
+
+    test('RenderAndroidView tracks attachedPlatformViews and hit-test regions across construction and behavior toggles', () {
+      FlutterTimeline.debugCollectionEnabled = true;
+      addTearDown(() {
+        FlutterTimeline.debugReset();
+        FlutterTimeline.debugCollectionEnabled = false;
+      });
+
+      final updates = <Float64List>[];
+      const claim = Rect.fromLTWH(10, 20, 100, 50);
+      final transparentView = RenderAndroidView(
+        viewController: FakeAndroidViewController(11),
+        hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+        gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+      );
+      final opaqueView = RenderAndroidView(
+        viewController: FakeAndroidViewController(12),
+        hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+        gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+      );
+      addTearDown(() {
+        transparentView.dispose();
+        opaqueView.dispose();
+      });
+
+      expect(transparentView.platformViewHitTestBehavior, PlatformViewHitTestBehavior.transparent);
+      expect(opaqueView.platformViewHitTestBehavior, PlatformViewHitTestBehavior.opaque);
+
+      final RenderStack root = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 300, 300), transparentView),
+        _at(claim, _hitTarget()),
+      ]);
+      final PipelineOwner owner = createViewOwner(root, updates);
+
+      void flush() {
+        owner.flushLayout();
+        owner.flushHitTestRegions();
+      }
+
+      // Constructed transparent (despite RenderAndroidView setting
+      // hitTestBehavior twice before attach): excluded on attach and skips walk.
+      expect(owner.attachedPlatformViews, isEmpty);
+      FlutterTimeline.debugReset();
+      flush();
+      expect(owner.debugLastHitTestRegions, isNull);
+      expect(updates, isEmpty);
+      expect(FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS (root)').count, 0);
+
+      // Toggle transparent -> opaque -> translucent -> transparent while attached.
+      transparentView.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
+      expect(owner.attachedPlatformViews, <PlatformViewRenderBox>[transparentView]);
+      final Float64List expected11 = _payload(<(int, List<Rect>)>[
+        (11, <Rect>[claim]),
+      ]);
+      flush();
+      expect(owner.debugLastHitTestRegions, expected11);
+      expect(updates, <Float64List>[expected11]);
+
+      transparentView.hitTestBehavior = PlatformViewHitTestBehavior.translucent;
+      expect(owner.attachedPlatformViews, <PlatformViewRenderBox>[transparentView]);
+      flush();
+      expect(owner.debugLastHitTestRegions, expected11);
+
+      transparentView.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
+      expect(owner.attachedPlatformViews, isEmpty);
+      flush();
+      expect(owner.debugLastHitTestRegions, isNull);
+      expect(updates.last, isEmpty);
+
+      // Detaching while transparent does not assert; attaching an opaque
+      // RenderAndroidView registers it once and computes its regions.
+      root.remove(transparentView);
+      root.insert(_at(const Rect.fromLTWH(0, 0, 300, 300), opaqueView));
+      expect(owner.attachedPlatformViews, <PlatformViewRenderBox>[opaqueView]);
+      final Float64List expected12 = _payload(<(int, List<Rect>)>[
+        (12, <Rect>[claim]),
+      ]);
+      flush();
+      expect(owner.debugLastHitTestRegions, expected12);
+
+      root.remove(opaqueView);
+      expect(owner.attachedPlatformViews, isEmpty);
+    });
+
+    test('PipelineOwner enforces view ownership and platform view registration invariants and clears hit-test state on dispose', () {
+      final updates1 = <Float64List>[];
+      final updates2 = <Float64List>[];
+      const claim = Rect.fromLTWH(10, 20, 80, 40);
+      final PlatformViewRenderBox pv1 = _platformView(1);
+      final PlatformViewRenderBox pv2 = _platformView(2);
+      final PipelineOwner owner1 = createViewOwner(
+        _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 300, 300), pv1),
+          _at(claim, _hitTarget()),
+        ]),
+        updates1,
+      );
+      final PipelineOwner owner2 = createViewOwner(
+        _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 300, 300), pv2),
+          _at(claim, _hitTarget()),
+        ]),
+        updates2,
+      );
+      final view2 = owner2.rootNode! as RenderView;
+      owner2.flushLayout();
+      owner2.flushCompositingBits();
+      owner2.flushPaint();
+
+      // flushViewHitTestRegions rejects a RenderView owned by a different owner.
+      final ui.Scene scene2 = view2.debugLayer!.buildScene(binding.createSceneBuilder());
+      try {
+        expect(() => owner1.flushViewHitTestRegions(view2, scene2), throwsAssertionError);
+      } finally {
+        scene2.dispose();
+      }
+
+      // Duplicate attach and unmatched detach fail assertions.
+      expect(() => owner1.didAttachPlatformView(pv1), throwsAssertionError);
+      expect(() => owner1.didDetachPlatformView(pv2), throwsAssertionError);
+
+      // Standalone owner: verify detached RenderView assertions, compositeFrame
+      // with null owner, and PipelineOwner.dispose() state cleanup.
+      final standaloneUpdates = <Float64List>[];
+      var detachedRenders = 0;
+      final standaloneOwner = PipelineOwner(onHitTestRegionsUpdate: standaloneUpdates.add);
+      final standaloneView = RenderView(
+        configuration: _viewConfiguration(),
+        view: _FakeFlutterView(viewId: nextFakeViewId++, onRender: (_) => detachedRenders += 1),
+      );
+      var standaloneDisposed = false;
+      addTearDown(() {
+        if (!standaloneDisposed) {
+          standaloneView.child = null;
+          standaloneOwner.rootNode = null;
+          standaloneView.dispose();
+          standaloneOwner.dispose();
+        }
+      });
+      final PlatformViewRenderBox standalonePv = _platformView(9);
+      standaloneOwner.rootNode = standaloneView;
+      standaloneView.prepareInitialFrame();
+      standaloneView.child = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 300, 300), standalonePv),
+        _at(claim, _hitTarget()),
+      ]);
+      standaloneOwner.flushLayout();
+      standaloneOwner.flushCompositingBits();
+      standaloneOwner.flushPaint();
+      standaloneView.compositeFrame();
+      expect(standaloneOwner.debugLastHitTestRegions, isNotNull);
+      expect(standaloneUpdates, hasLength(1));
+      expect(detachedRenders, 1);
+
+      // Detach the RenderView from standaloneOwner.
+      standaloneView.child = null;
+      standaloneOwner.rootNode = null;
+
+      // flushViewHitTestRegions rejects a detached RenderView (owner == null).
+      final ui.Scene detachedScene = standaloneView.debugLayer!.buildScene(
+        binding.createSceneBuilder(),
+      );
+      try {
+        expect(
+          () => standaloneOwner.flushViewHitTestRegions(standaloneView, detachedScene),
+          throwsAssertionError,
+        );
+      } finally {
+        detachedScene.dispose();
+      }
+
+      // compositeFrame on a detached RenderView skips flushing cleanly via owner?.
+      standaloneView.compositeFrame();
+      expect(detachedRenders, 2);
+      expect(standaloneUpdates, hasLength(1));
+
+      // dispose() clears attachedPlatformViews and cached regions without
+      // emitting another onHitTestRegionsUpdate callback.
+      standaloneOwner.didAttachPlatformView(standalonePv);
+      expect(standaloneOwner.attachedPlatformViews, <PlatformViewRenderBox>[standalonePv]);
+      expect(standaloneOwner.debugLastHitTestRegions, isNotNull);
+
+      standaloneOwner.dispose();
+      standaloneView.dispose();
+      standaloneDisposed = true;
+      expect(standaloneOwner.attachedPlatformViews, isEmpty);
+      expect(standaloneOwner.debugLastHitTestRegions, isNull);
+      expect(standaloneUpdates, hasLength(1));
+    });
+
+    test('multi-view compositeFrame flushes each view independently when platform views toggle between transparent and opaque', () {
+      final updates1 = <Float64List>[];
+      final updates2 = <Float64List>[];
+      const claim1 = Rect.fromLTWH(10, 20, 60, 40);
+      const claim2 = Rect.fromLTWH(30, 50, 70, 50);
+      final PlatformViewRenderBox pv1 = _platformView(
+        1,
+        hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+      );
+      final PlatformViewRenderBox pv2 = _platformView(2);
+      final PipelineOwner owner1 = createViewOwner(
+        _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 300, 300), pv1),
+          _at(claim1, _hitTarget()),
+        ]),
+        updates1,
+        parent: binding.rootPipelineOwner,
+      );
+      final PipelineOwner owner2 = createViewOwner(
+        _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 300, 300), pv2),
+          _at(claim2, _hitTarget()),
+        ]),
+        updates2,
+        parent: binding.rootPipelineOwner,
+      );
+
+      final Float64List expected1 = _payload(<(int, List<Rect>)>[
+        (1, <Rect>[claim1]),
+      ]);
+      final Float64List expected2 = _payload(<(int, List<Rect>)>[
+        (2, <Rect>[claim2]),
+      ]);
+
+      // Frame 1: view1 is transparent (skipped), view2 is opaque (flushed).
+      binding.pumpCompleteFrame();
+      expect(updates1, isEmpty);
+      expect(owner1.debugLastHitTestRegions, isNull);
+      expect(updates2, <Float64List>[expected2]);
+      expect(owner2.debugLastHitTestRegions, expected2);
+
+      // Swap behaviors between the two views in the same frame: view1 starts
+      // reporting while view2 sends exactly one empty payload.
+      pv1.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
+      pv2.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
+      binding.pumpCompleteFrame();
+      expect(updates1, <Float64List>[expected1]);
+      expect(owner1.debugLastHitTestRegions, expected1);
+      expect(updates2, <Float64List>[expected2, Float64List(0)]);
+      expect(owner2.debugLastHitTestRegions, isNull);
+
+      // Next frame: view1 continues reporting; view2 sends no second empty payload.
+      binding.pumpCompleteFrame();
+      expect(updates1, <Float64List>[expected1, expected1]);
+      expect(updates2, <Float64List>[expected2, Float64List(0)]);
+    });
+
     test('rapidly toggling the flag schedules frames only on changes and avoids duplicate empty payloads', () {
       final updates1 = <Float64List>[];
       final updates2 = <Float64List>[];
@@ -1374,6 +1694,86 @@ void main() {
         _payload(<(int, List<Rect>)>[
           (1, <Rect>[claimOverPv1AndPv2]),
           (3, <Rect>[claimOverPv3]),
+        ]),
+      );
+    });
+
+    test('computeHitTestRegions skips transparent platform views as root and inside IgnorePointer or AbsorbPointer', () {
+      // Direct call on a transparent platform view root returns null, while an
+      // opaque root starts an empty group.
+      final PlatformViewRenderBox transparentRoot = _platformView(
+        1,
+        hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+      );
+      layout(transparentRoot);
+      expect(computeHitTestRegions(transparentRoot), isNull);
+
+      final PlatformViewRenderBox opaqueRoot = _platformView(2);
+      layout(opaqueRoot);
+      expect(computeHitTestRegions(opaqueRoot), _payload(<(int, List<Rect>)>[(2, <Rect>[])]));
+
+      // Transparent platform view alone inside IgnorePointer returns null even
+      // when computeHitTestRegions is called directly (bypassing PipelineOwner).
+      final RenderStack onlyTransparent = _stack(<RenderBox>[
+        _at(
+          const Rect.fromLTWH(0, 0, 300, 300),
+          RenderIgnorePointer(
+            child: _stack(<RenderBox>[
+              _at(
+                const Rect.fromLTWH(0, 0, 300, 300),
+                _platformView(3, hitTestBehavior: PlatformViewHitTestBehavior.transparent),
+              ),
+            ]),
+          ),
+        ),
+        _at(const Rect.fromLTWH(20, 20, 80, 40), _hitTarget()),
+      ]);
+      layout(onlyTransparent);
+      expect(computeHitTestRegions(onlyTransparent), isNull);
+
+      // Transparent platform views inside an absorbing AbsorbPointer or
+      // ignoring IgnorePointer after PV1 do not start a group or claim on PV1,
+      // so later content remains attributed to PV1.
+      const absorberRect = Rect.fromLTWH(100, 100, 200, 200);
+      const barrier = Rect.fromLTWH(0, 0, 800, 600);
+      final RenderStack mixed = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
+        _at(
+          absorberRect,
+          RenderAbsorbPointer(
+            child: _stack(<RenderBox>[
+              _at(
+                const Rect.fromLTWH(0, 0, 200, 200),
+                _platformView(4, hitTestBehavior: PlatformViewHitTestBehavior.transparent),
+              ),
+              _at(const Rect.fromLTWH(10, 10, 40, 40), _hitTarget()),
+            ]),
+          ),
+        ),
+        _at(
+          const Rect.fromLTWH(0, 0, 200, 200),
+          RenderIgnorePointer(
+            child: _stack(<RenderBox>[
+              _at(
+                const Rect.fromLTWH(0, 0, 200, 200),
+                _platformView(5, hitTestBehavior: PlatformViewHitTestBehavior.transparent),
+              ),
+            ]),
+          ),
+        ),
+        // Direct transparent platform view over PV1 neither starts a group nor
+        // claims a rect on PV1.
+        _at(
+          const Rect.fromLTWH(10, 10, 50, 50),
+          _platformView(6, hitTestBehavior: PlatformViewHitTestBehavior.transparent),
+        ),
+        _at(barrier, _hitTarget()),
+      ]);
+      layout(mixed);
+      expect(
+        computeHitTestRegions(mixed),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[absorberRect, barrier]),
         ]),
       );
     });
