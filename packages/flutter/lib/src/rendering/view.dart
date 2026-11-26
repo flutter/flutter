@@ -359,6 +359,9 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
       assert(layer != null, 'call prepareInitialFrame before calling compositeFrame');
       final ui.SceneBuilder builder = RendererBinding.instance.createSceneBuilder();
       final ui.Scene scene = layer!.buildScene(builder);
+      if (RendererBinding.instance.shouldFlushHitTestRegions) {
+        owner?.flushViewHitTestRegions(this, scene);
+      }
       if (automaticSystemUiAdjustment) {
         _updateSystemChrome();
       }

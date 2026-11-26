@@ -789,15 +789,40 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
     context.addLayer(PlatformViewLayer(rect: offset & size, viewId: _controller.viewId));
   }
 
+  /// The current hit test behavior of this platform view.
+  ///
+  /// Used by the hit-test region pass to skip
+  /// [PlatformViewHitTestBehavior.transparent] platform views.
+  @internal
+  PlatformViewHitTestBehavior? get platformViewHitTestBehavior => _hitTestBehavior;
+
+  @override
+  set hitTestBehavior(PlatformViewHitTestBehavior value) {
+    final wasRegistered = _hitTestBehavior != PlatformViewHitTestBehavior.transparent;
+    final shouldRegister = value != PlatformViewHitTestBehavior.transparent;
+    super.hitTestBehavior = value;
+    if (attached && wasRegistered != shouldRegister) {
+      if (shouldRegister) {
+        owner!.didAttachPlatformView(this);
+      } else {
+        owner!.didDetachPlatformView(this);
+      }
+    }
+  }
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    owner.didAttachPlatformView();
+    if (_hitTestBehavior != PlatformViewHitTestBehavior.transparent) {
+      owner.didAttachPlatformView(this);
+    }
   }
 
   @override
   void detach() {
-    owner!.didDetachPlatformView();
+    if (_hitTestBehavior != PlatformViewHitTestBehavior.transparent) {
+      owner!.didDetachPlatformView(this);
+    }
     super.detach();
   }
 

@@ -2,6 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+// This file reads protected RenderObject/RenderBox hit-testing hooks
+// (hitTestsChildren and hitTestSelf) to compute hit-test regions without
+// running a full hit test.
+// ignore_for_file: invalid_use_of_protected_member
+
 /// @docImport 'package:flutter/services.dart';
 ///
 /// @docImport 'stack.dart';
@@ -18,8 +23,8 @@ import 'proxy_box.dart';
 
 /// The hit-test regions collected for a single [PlatformViewRenderBox].
 ///
-/// One group is created for every non-empty platform view encountered during
-/// the child-order walk in [computeHitTestRegions].
+/// One group is created for every non-empty, non-transparent platform view
+/// encountered during the child-order walk in [computeHitTestRegions].
 ///
 /// * `viewId` is the [PlatformViewController.viewId] of the platform view, so
 ///   the engine can tell which platform view the regions sit on top of.
@@ -87,6 +92,9 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 ///   to the most recently painted platform view (even if it only overlaps an
 ///   earlier one), because that is the platform view directly beneath it in
 ///   paint order.
+/// * Platform views whose [PlatformViewRenderBox.platformViewHitTestBehavior]
+///   is [PlatformViewHitTestBehavior.transparent] do not receive pointer
+///   events, so they are skipped and do not start a group.
 /// * Platform views themselves are leaves of the walk; their children (if any)
 ///   are not visited.
 ///
@@ -106,8 +114,8 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 /// A group with `rectCount == 0` means the platform view is present but no
 /// Flutter content claims pointer events on top of it.
 ///
-/// Returns `null` if no [PlatformViewRenderBox] with a non-empty size is
-/// encountered during the walk.
+/// Returns `null` if no non-transparent [PlatformViewRenderBox] with a
+/// non-empty size is encountered during the walk.
 Float64List? computeHitTestRegions(RenderObject root) {
   final groups = <_PlatformViewHitTestGroup>[];
 
@@ -176,15 +184,15 @@ Float64List? computeHitTestRegions(RenderObject root) {
     // children (for example, an ignoring IgnorePointer or an absorbing
     // AbsorbPointer) may still claim its own bounds, but nothing in its
     // subtree does.
-    //
-    // hitTestsChildren is protected, but whether pointer events can reach a
-    // render object's children is exactly what this pass needs to know.
-    // ignore: invalid_use_of_protected_member
     final bool childrenCanClaim = canClaim && node.hitTestsChildren;
 
-    // A platform view starts a new group. Everything visited after this point
-    // paints on top of it.
+    // A non-transparent platform view starts a new group. Everything visited
+    // after this point paints on top of it. Transparent platform views do not
+    // receive pointer events and are skipped.
     if (node is PlatformViewRenderBox) {
+      if (node.platformViewHitTestBehavior == PlatformViewHitTestBehavior.transparent) {
+        return;
+      }
       if (!node.size.isEmpty) {
         Rect platformViewRect = MatrixUtils.transformRect(transform, Offset.zero & node.size);
         if (!platformViewRect.isFinite || platformViewRect.isEmpty) {
@@ -214,10 +222,8 @@ Float64List? computeHitTestRegions(RenderObject root) {
           addClaimedRect(node, transform, clip);
         }
       } else {
-        // hitTestSelf is protected, but asking whether a box would accept a
-        // pointer event at its center is exactly the question this pass needs
-        // answered, without running a full hit test.
-        // ignore: invalid_use_of_protected_member
+        // Ask whether the box would accept a pointer event at its center
+        // without running a full hit test.
         final bool hitsSelf = node.hitTestSelf(node.size.center(Offset.zero));
         if (hitsSelf) {
           // The box itself accepts pointer events (for example, it paints an
