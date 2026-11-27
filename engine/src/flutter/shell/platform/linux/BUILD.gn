@@ -304,6 +304,8 @@ source_set("flutter_linux_sources_gtk4") {
     "fl_display_monitor_gtk4.cc",
     "fl_egl_image.cc",
     "fl_engine.cc",
+    "fl_engine_vulkan.cc",
+    "fl_engine_vulkan.h",
     "fl_event_channel.cc",
     "fl_framebuffer.cc",
     "fl_gl_fence.cc",

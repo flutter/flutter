@@ -24,10 +24,8 @@
 #include "flutter/shell/platform/linux/fl_opengl_manager.h"
 #include "flutter/shell/platform/linux/fl_pixel_buffer_texture_private.h"
 #if FLUTTER_LINUX_GTK4
-#include <gdk/wayland/gdkwayland.h>
-
+#include "flutter/shell/platform/linux/fl_engine_vulkan.h"      // nogncheck
 #include "flutter/shell/platform/linux/fl_gl_texture_vulkan.h"  // nogncheck
-#include "flutter/shell/platform/linux/fl_gtk4_runtime_api.h"   // nogncheck
 #include "flutter/shell/platform/linux/fl_pixel_buffer_texture_vulkan.h"  // nogncheck
 #endif
 #include "flutter/shell/platform/linux/fl_gtk_frame_pacer.h"
@@ -870,46 +868,6 @@ static std::optional<bool> get_impeller_override(
   return result;
 }
 
-#if FLUTTER_LINUX_GTK4
-static gboolean initialize_vulkan_renderer(FlVulkanManager* manager,
-                                           FlutterVulkanRendererConfig* config,
-                                           GError** error) {
-#ifdef SHELL_ENABLE_VULKAN
-  return fl_vulkan_manager_initialize(manager, config, error);
-#else
-  g_set_error_literal(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
-                      "Embedder built without Vulkan rendering");
-  return FALSE;
-#endif
-}
-
-static gboolean probe_vulkan_renderer(FlVulkanManager* manager,
-                                      FlOpenGLManager* opengl_manager,
-                                      GError** error) {
-#ifdef SHELL_ENABLE_VULKAN
-  GdkDisplay* display = gdk_display_get_default();
-  if (!GDK_IS_WAYLAND_DISPLAY(display) ||
-      g_strcmp0(g_getenv("FLUTTER_GTK4_ENABLE_DMABUF"), "0") == 0 ||
-      !fl_gtk_runtime_supports_dmabuf_textures()) {
-    g_set_error_literal(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
-                        "Wayland DMA-BUF presentation unavailable");
-    return FALSE;
-  }
-  const gchar* context_error = fl_gl_texture_check_context(opengl_manager);
-  if (context_error != nullptr) {
-    g_set_error_literal(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
-                        context_error);
-    return FALSE;
-  }
-  return fl_vulkan_manager_initialize_auto(manager, display, error);
-#else
-  g_set_error_literal(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
-                      "Embedder built without Vulkan rendering");
-  return FALSE;
-#endif
-}
-#endif
-
 static FlEngine* fl_engine_new_full(FlDartProject* project,
                                     FlBinaryMessenger* binary_messenger) {
   g_return_val_if_fail(FL_IS_DART_PROJECT(project), nullptr);
@@ -946,7 +904,7 @@ static FlEngine* fl_engine_new_full(FlDartProject* project,
           "reason=Impeller explicitly disabled");
     } else {
       g_autoptr(FlVulkanManager) manager = fl_vulkan_manager_new();
-      if (probe_vulkan_renderer(manager, self->opengl_manager, &error)) {
+      if (fl_engine_vulkan_probe(manager, self->opengl_manager, &error)) {
         self->vulkan_manager = FL_VULKAN_MANAGER(g_steal_pointer(&manager));
         self->renderer_type = kVulkan;
         self->gl_texture_bridge_error = nullptr;
@@ -1136,8 +1094,8 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
     }
     enable_impeller = TRUE;
 #if FLUTTER_LINUX_GTK4
-    if (!initialize_vulkan_renderer(self->vulkan_manager, &config.vulkan,
-                                    error)) {
+    if (!fl_engine_vulkan_initialize(self->vulkan_manager, &config.vulkan,
+                                     error)) {
       return FALSE;
     }
     if (fl_engine_get_gl_texture_bridge_error(self) != nullptr) {
