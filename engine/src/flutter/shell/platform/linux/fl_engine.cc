@@ -1153,12 +1153,20 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
       g_ptr_array_new_with_free_func(g_free);
   g_ptr_array_insert(command_line_args, 0, g_strdup("flutter"));
   for (const auto& env_switch : env_switches) {
+    if (self->renderer_type == kSoftware &&
+        (env_switch == "--enable-impeller" ||
+         env_switch.starts_with("--enable-impeller="))) {
+      continue;
+    }
     g_ptr_array_add(command_line_args, g_strdup(env_switch.c_str()));
   }
   // Linux (and other desktop platforms) always uses SDFs.
   g_ptr_array_add(command_line_args, g_strdup("--impeller-use-sdfs"));
 
-  if (enable_impeller && !has_enable_impeller) {
+  if (self->renderer_type == kSoftware) {
+    // The software surface draws with Skia, including text display items.
+    g_ptr_array_add(command_line_args, g_strdup("--enable-impeller=false"));
+  } else if (enable_impeller && !has_enable_impeller) {
     g_ptr_array_add(command_line_args, g_strdup("--enable-impeller"));
   }
 

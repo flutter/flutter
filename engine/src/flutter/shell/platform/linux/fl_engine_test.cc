@@ -1731,6 +1731,53 @@ TEST_F(FlEngineTest, EnableImpellerDefault) {
   EXPECT_TRUE(called);
 }
 
+TEST_F(FlEngineTest, SoftwareRendererDisablesImpeller) {
+  g_autofree gchar* renderer = g_strdup(g_getenv("FLUTTER_LINUX_RENDERER"));
+  g_autofree gchar* count = g_strdup(g_getenv("FLUTTER_ENGINE_SWITCHES"));
+  g_autofree gchar* first = g_strdup(g_getenv("FLUTTER_ENGINE_SWITCH_1"));
+  g_setenv("FLUTTER_LINUX_RENDERER", "software", TRUE);
+  g_setenv("FLUTTER_ENGINE_SWITCHES", "1", TRUE);
+  g_setenv("FLUTTER_ENGINE_SWITCH_1", "enable-impeller=true", TRUE);
+  g_autoptr(FlEngine) software_engine = fl_engine_new(project);
+
+  bool called = false;
+  fl_engine_get_embedder_api(software_engine)->Initialize = MOCK_ENGINE_PROC(
+      Initialize, ([&called](size_t, const FlutterRendererConfig* config,
+                             const FlutterProjectArgs* args, void*,
+                             FLUTTER_API_SYMBOL(FlutterEngine)*) {
+        called = true;
+        EXPECT_EQ(config->type, kSoftware);
+        std::vector<std::string> impeller_switches;
+        for (int i = 0; i < args->command_line_argc; i++) {
+          std::string_view arg(args->command_line_argv[i]);
+          if (arg == "--enable-impeller" ||
+              arg.starts_with("--enable-impeller=")) {
+            impeller_switches.emplace_back(arg);
+          }
+        }
+        EXPECT_EQ(impeller_switches,
+                  std::vector<std::string>{"--enable-impeller=false"});
+        return kSuccess;
+      }));
+  fl_engine_get_embedder_api(software_engine)->RunInitialized =
+      MOCK_ENGINE_PROC(RunInitialized, ([](auto engine) { return kSuccess; }));
+  g_autoptr(GError) error = nullptr;
+  const gboolean started = fl_engine_start(software_engine, &error);
+  auto restore = [](const char* key, const char* previous) {
+    if (previous) {
+      g_setenv(key, previous, TRUE);
+    } else {
+      g_unsetenv(key);
+    }
+  };
+  restore("FLUTTER_LINUX_RENDERER", renderer);
+  restore("FLUTTER_ENGINE_SWITCHES", count);
+  restore("FLUTTER_ENGINE_SWITCH_1", first);
+  EXPECT_TRUE(started);
+  EXPECT_EQ(error, nullptr);
+  EXPECT_TRUE(called);
+}
+
 TEST_F(FlEngineTest, DisableImpeller) {
   fl_dart_project_set_enable_impeller(project, FALSE);
 
