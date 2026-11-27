@@ -10,6 +10,7 @@
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_renderable.h"
 #include "flutter/shell/platform/linux/fl_text_input_handler.h"
+#include "flutter/shell/platform/linux/fl_view_private.h"
 #include "flutter/shell/platform/linux/testing/fl_test_gtk_logs.h"
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
@@ -75,16 +76,28 @@ TEST_F(FlViewLifecycleTest, DisposePreservesOtherTextInputWidget) {
   fl_text_input_handler_set_widget(handler, nullptr);
 }
 
-TEST_F(FlViewLifecycleTest, PresentLayersAfterDestroy) {
-  // Create a view and destroy it.
-  FlView* view = fl_view_new(project);
+TEST_F(FlViewLifecycleTest, PresentBeforeRealizeDoesNotWarn) {
+  g_autoptr(FlView) view = fl_view_new(project);
+  g_object_ref_sink(view);
+
+  flutter::testing::fl_reset_received_gtk_log_levels();
+  fl_renderable_present_layers(FL_RENDERABLE(view), nullptr, 0);
+
+  EXPECT_FALSE(flutter::testing::fl_has_received_gtk_log_level(
+      static_cast<GLogLevelFlags>(G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL)));
+}
+
+TEST_F(FlViewLifecycleTest, PresentLayersAfterDisposeDoesNotRequestFrame) {
+  g_autoptr(FlView) view = fl_view_new(project);
   g_object_ref_sink(view);
   g_object_run_dispose(G_OBJECT(view));
 
-  // Present a frame on a destroyed widget.
+  flutter::testing::fl_reset_received_gtk_log_levels();
   fl_renderable_present_layers(FL_RENDERABLE(view), nullptr, 0);
 
-  g_object_unref(view);
+  EXPECT_FALSE(view->needs_frame_after_realize);
+  EXPECT_FALSE(flutter::testing::fl_has_received_gtk_log_level(
+      static_cast<GLogLevelFlags>(G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL)));
 }
 
 // Check secondary view is registered with engine.

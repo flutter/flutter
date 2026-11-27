@@ -663,6 +663,9 @@ executable("flutter_linux_gtk4_unittests") {
     # fl_touch_manager_test.cc is GTK3-only (uses GdkEventTouch, gdkwayland)
     "fl_value_test.cc",
     "fl_view_gtk4_accessibility_test.cc",
+    "fl_view_gtk4_accessibility_test.h",
+    "fl_view_gtk4_accessible_text_test.cc",
+    "fl_view_gtk4_atspi_test.cc",
     "fl_view_lifecycle_test.cc",
 
     # fl_window_state_monitor_test.cc is GTK3-only (uses mock_gtk.h)
