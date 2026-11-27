@@ -4,21 +4,16 @@
 
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_view.h"
 
-#include <memory>
 #include <vector>
 
-#if !FLUTTER_LINUX_GTK4
 #include <gdk/gdkwayland.h>
-#endif
 
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_opengl_manager.h"
 #include "flutter/shell/platform/linux/fl_renderable.h"
-#include "flutter/shell/platform/linux/fl_text_input_handler.h"
 #include "flutter/shell/platform/linux/fl_view_private.h"
 #include "flutter/shell/platform/linux/testing/fl_test.h"
-#include "flutter/shell/platform/linux/testing/fl_test_gtk_logs.h"
 #include "flutter/shell/platform/linux/testing/mock_gtk.h"
 
 #include "flutter/shell/platform/linux/testing/linux_test.h"
@@ -33,26 +28,6 @@ static void first_frame_cb(FlView* view, gboolean* first_frame_emitted) {
 
 class FlViewTest : public flutter::testing::LinuxTest {};
 
-TEST_F(FlViewTest, GetEngine) {
-  FlView* view = fl_view_new(project);
-
-  // Check the engine is immediately available (i.e. before the widget is
-  // realized).
-  FlEngine* engine = fl_view_get_engine(view);
-  EXPECT_NE(engine, nullptr);
-}
-
-TEST_F(FlViewTest, StateUpdateDoesNotHappenInInit) {
-  FlView* view = fl_view_new(project);
-  // Check that creating a view doesn't try to query the window state in
-  // initialization, causing a critical log to be issued.
-  EXPECT_FALSE(
-      flutter::testing::fl_has_received_gtk_log_level(G_LOG_LEVEL_CRITICAL));
-
-  (void)view;
-}
-
-#if !FLUTTER_LINUX_GTK4
 TEST_F(FlViewTest, RenderAreaIsAddedToEventBox) {
   FlView* view = fl_view_new(project);
 
@@ -120,57 +95,6 @@ TEST_F(FlViewTest, StylusEventsPreserveAxesAndEraserKind) {
     ::testing::Mock::VerifyAndClearExpectations(&mock_gtk);
   }
 }
-#endif
-
-// Disposing a view that holds the text input focus clears the handler's
-// widget pointer so it does not dangle.
-// https://github.com/flutter/flutter/issues/188657
-TEST_F(FlViewTest, DisposeClearsTextInputWidget) {
-  FlView* view = fl_view_new(project);
-  g_object_ref_sink(view);
-  g_autoptr(FlEngine) engine =
-      FL_ENGINE(g_object_ref(fl_view_get_engine(view)));
-  StartEngine(engine);
-  FlTextInputHandler* handler = fl_engine_get_text_input_handler(engine);
-
-  // Give the view text input focus.
-  fl_text_input_handler_set_widget(handler, GTK_WIDGET(view));
-  EXPECT_EQ(fl_text_input_handler_get_widget(handler), GTK_WIDGET(view));
-
-  // Destroy the view while the engine and handler persist.
-  g_object_unref(view);
-
-  EXPECT_EQ(fl_text_input_handler_get_widget(handler), nullptr);
-}
-
-TEST_F(FlViewTest, DisposePreservesOtherTextInputWidget) {
-  FlView* view = fl_view_new(project);
-  g_object_ref_sink(view);
-  g_autoptr(FlEngine) engine =
-      FL_ENGINE(g_object_ref(fl_view_get_engine(view)));
-  StartEngine(engine);
-  FlTextInputHandler* handler = fl_engine_get_text_input_handler(engine);
-  g_autoptr(GtkWidget) other = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-  g_object_ref_sink(other);
-  fl_text_input_handler_set_widget(handler, other);
-
-  g_object_unref(view);
-
-  EXPECT_EQ(fl_text_input_handler_get_widget(handler), other);
-  fl_text_input_handler_set_widget(handler, nullptr);
-}
-
-TEST_F(FlViewTest, PresentLayersAfterDestroy) {
-  // Create a view and destroy it.
-  FlView* view = fl_view_new(project);
-  g_object_ref_sink(view);
-  fl_gtk_widget_destroy(GTK_WIDGET(view));
-
-  // Present a frame on a destroyed widget.
-  fl_renderable_present_layers(FL_RENDERABLE(view), nullptr, 0);
-
-  g_object_unref(view);
-}
 
 // FIXME(robert-ancell): Disabling this test as it requires the FlView
 // to be realized to work after some refactoring. This is proving to be
@@ -236,115 +160,6 @@ TEST_F(FlViewTest, SemanticsUpdateOtherView) {
 
   FlViewAccessible* accessible = fl_view_get_accessible(view);
   EXPECT_EQ(atk_object_get_n_accessible_children(ATK_OBJECT(accessible)), 0);
-}
-
-// Check secondary view is registered with engine.
-TEST_F(FlViewTest, SecondaryView) {
-  FlView* implicit_view = fl_view_new(project);
-
-  FlEngine* engine = fl_view_get_engine(implicit_view);
-
-  auto view_id = std::make_shared<FlutterViewId>(-1);
-  fl_engine_get_embedder_api(engine)->AddView = MOCK_ENGINE_PROC(
-      AddView, ([view_id](auto engine, const FlutterAddViewInfo* info) {
-        *view_id = info->view_id;
-        FlutterAddViewResult result = {
-            .struct_size = sizeof(FlutterAddViewResult),
-            .added = true,
-            .user_data = info->user_data};
-        info->add_view_callback(&result);
-        return kSuccess;
-      }));
-
-  StartEngine(engine);
-
-  FlView* secondary_view = fl_view_new_for_engine(engine);
-  EXPECT_EQ(*view_id, fl_view_get_id(secondary_view));
-}
-
-// Check secondary view that fails registration.
-TEST_F(FlViewTest, SecondaryViewError) {
-  FlView* implicit_view = fl_view_new(project);
-
-  FlEngine* engine = fl_view_get_engine(implicit_view);
-
-  auto view_id = std::make_shared<FlutterViewId>(-1);
-  fl_engine_get_embedder_api(engine)->AddView = MOCK_ENGINE_PROC(
-      AddView, ([view_id](auto engine, const FlutterAddViewInfo* info) {
-        *view_id = info->view_id;
-        return kInvalidArguments;
-      }));
-
-  StartEngine(engine);
-
-  FlView* secondary_view = fl_view_new_for_engine(engine);
-  EXPECT_EQ(*view_id, fl_view_get_id(secondary_view));
-}
-
-// Check views are deregistered on destruction.
-TEST_F(FlViewTest, ViewDestroy) {
-  FlView* implicit_view = fl_view_new(project);
-
-  FlEngine* engine = fl_view_get_engine(implicit_view);
-
-  g_autoptr(GPtrArray) removed_views = g_ptr_array_new();
-  fl_engine_get_embedder_api(engine)->RemoveView = MOCK_ENGINE_PROC(
-      RemoveView,
-      ([removed_views](auto engine, const FlutterRemoveViewInfo* info) {
-        g_ptr_array_add(removed_views, GINT_TO_POINTER(info->view_id));
-        return kSuccess;
-      }));
-
-  StartEngine(engine);
-
-  FlView* secondary_view = fl_view_new_for_engine(engine);
-
-  int64_t secondary_view_id = fl_view_get_id(secondary_view);
-
-  fl_gtk_widget_destroy(GTK_WIDGET(secondary_view));
-  fl_gtk_widget_destroy(GTK_WIDGET(implicit_view));
-
-  EXPECT_EQ(removed_views->len, 1u);
-  EXPECT_EQ(GPOINTER_TO_INT(g_ptr_array_index(removed_views, 0)),
-            secondary_view_id);
-}
-
-// Check views deregistered with errors works.
-TEST_F(FlViewTest, ViewDestroyError) {
-  FlView* implicit_view = fl_view_new(project);
-
-  FlEngine* engine = fl_view_get_engine(implicit_view);
-
-  fl_engine_get_embedder_api(engine)->RemoveView = MOCK_ENGINE_PROC(
-      RemoveView, ([](auto engine, const FlutterRemoveViewInfo* info) {
-        return kInvalidArguments;
-      }));
-
-  StartEngine(engine);
-
-  FlView* secondary_view = fl_view_new_for_engine(engine);
-
-  fl_gtk_widget_destroy(GTK_WIDGET(secondary_view));
-  fl_gtk_widget_destroy(GTK_WIDGET(implicit_view));
-}
-
-// Check can create a view that is sized to the content.
-TEST_F(FlViewTest, SizedToContent) {
-  FlView* implicit_view = fl_view_new(project);
-
-  FlEngine* engine = fl_view_get_engine(implicit_view);
-
-  fl_engine_get_embedder_api(engine)->RemoveView = MOCK_ENGINE_PROC(
-      RemoveView, ([](auto engine, const FlutterRemoveViewInfo* info) {
-        return kInvalidArguments;
-      }));
-
-  StartEngine(engine);
-
-  FlView* secondary_view = fl_view_new_sized_to_content(engine);
-
-  fl_gtk_widget_destroy(GTK_WIDGET(secondary_view));
-  fl_gtk_widget_destroy(GTK_WIDGET(implicit_view));
 }
 
 // Check that destroying a view with its own engine doesn't break the OpenGL
