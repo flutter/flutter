@@ -193,51 +193,17 @@ static void cleanup_shader(FlCompositorOpenGL* self) {
   }
 }
 
-static void blit_layer(const FlutterLayer* layer, GLint height) {
-  // Flutter layer offsets have the origin at the top-left, OpenGL has
-  // the origin at the bottom-left.
-  GLint x0 = layer->offset.x;
-  GLint y0 = height - (layer->offset.y + layer->size.height);
-  GLint layer_width = layer->size.width;
-  GLint layer_height = layer->size.height;
-  glBlitFramebuffer(0, 0, layer_width, layer_height, x0, y0, x0 + layer_width,
-                    y0 + layer_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-}
-
-static void composite_layer(FlCompositorOpenGL* self,
-                            FlFramebuffer* framebuffer,
-                            double x,
-                            double y,
-                            int width,
-                            int height) {
-  double scale_x =
-      static_cast<double>(fl_framebuffer_get_width(framebuffer)) / width;
-  double scale_y =
-      static_cast<double>(fl_framebuffer_get_height(framebuffer)) / height;
-  glUniform2f(self->offset_location, (2 * x / width) + scale_x - 1.0,
-              1.0 - (2 * y / height) - scale_y);
-  glUniform2f(self->scale_location, scale_x, scale_y);
-
-  GLuint texture_id = fl_framebuffer_get_texture_id(framebuffer);
-  glBindTexture(GL_TEXTURE_2D, texture_id);
-
-  glDrawArrays(GL_TRIANGLES, 0, 6);
-}
-
 static void draw_texture_to_cairo(cairo_t* cr,
                                   FlGdkSurface* surface,
                                   GLuint texture_id,
                                   gint scale_factor,
                                   size_t width,
                                   size_t height) {
-#if FLUTTER_LINUX_GTK4
+  // This Cairo path still uses the legacy GTK GL upload API.
   G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-#endif
   gdk_cairo_draw_from_gl(cr, surface, texture_id, GL_TEXTURE, scale_factor, 0,
                          0, width, height);
-#if FLUTTER_LINUX_GTK4
   G_GNUC_END_IGNORE_DEPRECATIONS
-#endif
 }
 
 #if FLUTTER_LINUX_GTK4
@@ -282,7 +248,7 @@ static void blit_backing_store(const FlutterLayer* layer, GLint height) {
   auto* framebuffer =
       FL_FRAMEBUFFER(layer->backing_store->open_gl.framebuffer.user_data);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, fl_framebuffer_get_id(framebuffer));
-  blit_layer(layer, height);
+  fl_compositor_opengl_blit_layer(layer, height);
 }
 
 static void draw_layers_with_shader(FlCompositorOpenGL* self,
@@ -340,8 +306,9 @@ static void draw_layers_with_shader(FlCompositorOpenGL* self,
         } else {
           auto* framebuffer = FL_FRAMEBUFFER(
               layer->backing_store->open_gl.framebuffer.user_data);
-          composite_layer(self, framebuffer, layer->offset.x, layer->offset.y,
-                          width, height);
+          fl_compositor_opengl_composite_layer(self, framebuffer,
+                                               layer->offset.x, layer->offset.y,
+                                               width, height);
         }
       } break;
       case kFlutterLayerContentTypePlatformView: {
@@ -410,8 +377,6 @@ static gboolean composite_frame(FlCompositorOpenGL* self,
 #if FLUTTER_LINUX_GTK4
     self->framebuffer_published = FALSE;
     fl_compositor_opengl_gtk4_reset_frame_failure(self);
-#endif
-#if FLUTTER_LINUX_GTK4
     self->framebuffer =
         self->shareable
             ? fl_framebuffer_new_shareable(general_format, width, height)
@@ -501,120 +466,6 @@ static gboolean fl_compositor_opengl_present_layers(FlCompositor* compositor,
 #endif
                          });
 }
-
-#if !FLUTTER_LINUX_GTK4
-
-// GTK3 renderers own the destination frame. The compositor only draws into
-// the framebuffer bound by the caller and does not retain a frame for later
-// presentation.
-static gboolean fl_compositor_opengl_present_layers_gtk3(
-    FlCompositor* compositor,
-    const FlutterLayer** layers,
-    size_t layers_count) {
-  FlCompositorOpenGL* self = FL_COMPOSITOR_OPENGL(compositor);
-
-  const size_t width = layers_count > 0 ? layers[0]->size.width : 0;
-  const size_t height = layers_count > 0 ? layers[0]->size.height : 0;
-
-  GLint saved_texture_binding;
-  glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_texture_binding);
-  GLint saved_vao_binding;
-  glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &saved_vao_binding);
-  GLint saved_array_buffer_binding;
-  glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &saved_array_buffer_binding);
-  GLint saved_read_framebuffer_binding;
-  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved_read_framebuffer_binding);
-  GLint saved_current_program;
-  glGetIntegerv(GL_CURRENT_PROGRAM, &saved_current_program);
-  GLboolean saved_scissor_test = glIsEnabled(GL_SCISSOR_TEST);
-  GLboolean saved_blend = glIsEnabled(GL_BLEND);
-  GLint saved_src_rgb;
-  glGetIntegerv(GL_BLEND_SRC_RGB, &saved_src_rgb);
-  GLint saved_src_alpha;
-  glGetIntegerv(GL_BLEND_SRC_ALPHA, &saved_src_alpha);
-  GLint saved_dst_rgb;
-  glGetIntegerv(GL_BLEND_DST_RGB, &saved_dst_rgb);
-  GLint saved_dst_alpha;
-  glGetIntegerv(GL_BLEND_DST_ALPHA, &saved_dst_alpha);
-  GLfloat saved_clear_color[4] = {0.0, 0.0, 0.0, 0.0};
-  glGetFloatv(GL_COLOR_CLEAR_VALUE, saved_clear_color);
-
-  GLuint vao;
-  glGenVertexArrays(1, &vao);
-  glBindVertexArray(vao);
-  glBindBuffer(GL_ARRAY_BUFFER, self->vertex_buffer);
-  GLint position_location = glGetAttribLocation(self->program, "position");
-  glEnableVertexAttribArray(position_location);
-  glVertexAttribPointer(position_location, 2, GL_FLOAT, GL_FALSE,
-                        sizeof(GLfloat) * 4, 0);
-  GLint texcoord_location = glGetAttribLocation(self->program, "in_texcoord");
-  glEnableVertexAttribArray(texcoord_location);
-  glVertexAttribPointer(texcoord_location, 2, GL_FLOAT, GL_FALSE,
-                        sizeof(GLfloat) * 4,
-                        reinterpret_cast<void*>(sizeof(GLfloat) * 2));
-
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glUseProgram(self->program);
-  glDisable(GL_SCISSOR_TEST);
-
-  glClearColor(0.0, 0.0, 0.0, 0.0);
-  glClear(GL_COLOR_BUFFER_BIT);
-
-  gboolean first_layer = TRUE;
-  for (size_t i = 0; i < layers_count; ++i) {
-    const FlutterLayer* layer = layers[i];
-    switch (layer->type) {
-      case kFlutterLayerContentTypeBackingStore: {
-        const FlutterBackingStore* backing_store = layer->backing_store;
-        FlFramebuffer* layer_framebuffer =
-            FL_FRAMEBUFFER(backing_store->open_gl.framebuffer.user_data);
-        // The first layer can be blitted, and following layers composited with
-        // this. If glBlitFramebuffer is unavailable, composite the first layer
-        // with the shader instead.
-        if (first_layer && self->can_blit) {
-          glBindFramebuffer(GL_READ_FRAMEBUFFER,
-                            fl_framebuffer_get_id(layer_framebuffer));
-          blit_layer(layer, height);
-        } else {
-          composite_layer(self, layer_framebuffer, layer->offset.x,
-                          layer->offset.y, width, height);
-        }
-        first_layer = FALSE;
-      } break;
-      case kFlutterLayerContentTypePlatformView: {
-        // TODO(robert-ancell) Not implemented -
-        // https://github.com/flutter/flutter/issues/41724
-      } break;
-    }
-  }
-  glFlush();
-  glDeleteVertexArrays(1, &vao);
-
-  if (saved_blend) {
-    glEnable(GL_BLEND);
-  } else {
-    glDisable(GL_BLEND);
-  }
-  if (saved_scissor_test) {
-    glEnable(GL_SCISSOR_TEST);
-  } else {
-    glDisable(GL_SCISSOR_TEST);
-  }
-
-  glClearColor(saved_clear_color[0], saved_clear_color[1], saved_clear_color[2],
-               saved_clear_color[3]);
-  glBindTexture(GL_TEXTURE_2D, saved_texture_binding);
-  glBindVertexArray(saved_vao_binding);
-  glBindBuffer(GL_ARRAY_BUFFER, saved_array_buffer_binding);
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, saved_read_framebuffer_binding);
-  glUseProgram(saved_current_program);
-  glBlendFuncSeparate(saved_src_rgb, saved_dst_rgb, saved_src_alpha,
-                      saved_dst_alpha);
-  return TRUE;
-}
-
-#endif
 
 static void fl_compositor_opengl_get_frame_size_impl(FlCompositor* compositor,
                                                      size_t* width,
@@ -784,77 +635,5 @@ gboolean fl_compositor_opengl_present_to_subsurface(
   }
   return composite_frame(self, layers, layers_count,
                          [&](GLint, size_t, size_t) { submit(); });
-}
-#endif
-
-#if !FLUTTER_LINUX_GTK4
-FlCompositorOpenGL* fl_compositor_opengl_new(FlOpenGLManager* opengl_manager,
-                                             gboolean shareable) {
-  g_autoptr(FlTaskRunner) task_runner = fl_task_runner_new(nullptr);
-  return fl_compositor_opengl_new(task_runner, opengl_manager, shareable);
-}
-
-gboolean fl_compositor_opengl_composite_layers(FlCompositorOpenGL* compositor,
-                                               const FlutterLayer** layers,
-                                               size_t layers_count) {
-#if !FLUTTER_LINUX_GTK4
-  // The GTK3 frame object binds its destination framebuffer before calling
-  // this wrapper. Keep the normal FlView path on the compositor-owned frame.
-  return fl_compositor_opengl_present_layers_gtk3(FL_COMPOSITOR(compositor),
-                                                  layers, layers_count);
-#else
-  return fl_compositor_present_layers(FL_COMPOSITOR(compositor), layers,
-                                      layers_count);
-#endif
-}
-
-void fl_compositor_opengl_get_frame_size(FlCompositorOpenGL* compositor,
-                                         size_t* width,
-                                         size_t* height) {
-  fl_compositor_get_frame_size(FL_COMPOSITOR(compositor), width, height);
-}
-
-gboolean fl_compositor_opengl_render(FlCompositorOpenGL* compositor,
-                                     cairo_t* cr,
-                                     GdkWindow* window) {
-  return fl_compositor_opengl_render_impl(FL_COMPOSITOR(compositor), cr, window,
-                                          FALSE);
-}
-
-FlOpenGLManager* fl_compositor_opengl_get_opengl_manager(
-    FlCompositorOpenGL* self) {
-  g_return_val_if_fail(FL_IS_COMPOSITOR_OPENGL(self), nullptr);
-  return self->opengl_manager;
-}
-
-gboolean fl_compositor_opengl_can_fence(FlCompositorOpenGL* self) {
-  g_return_val_if_fail(FL_IS_COMPOSITOR_OPENGL(self), FALSE);
-  return self->can_fence;
-}
-
-GLint fl_compositor_opengl_get_frame_format(const FlutterLayer** layers,
-                                            size_t layers_count) {
-  // Every backing store in a frame is created by the same engine code from
-  // context-wide capabilities, so they all share a format and the first one
-  // describes the frame. Layers that aren't OpenGL framebuffer backing stores,
-  // e.g. platform views, don't have a format to match; fl_engine.cc only
-  // creates framebuffers, so there is nothing else to read a format from.
-  for (size_t i = 0; i < layers_count; i++) {
-    const FlutterLayer* layer = layers[i];
-    if (layer == nullptr ||
-        layer->type != kFlutterLayerContentTypeBackingStore ||
-        layer->backing_store == nullptr ||
-        layer->backing_store->type != kFlutterBackingStoreTypeOpenGL ||
-        layer->backing_store->open_gl.type !=
-            kFlutterOpenGLTargetTypeFramebuffer) {
-      continue;
-    }
-
-    return layer->backing_store->open_gl.framebuffer.target == GL_BGRA8_EXT
-               ? GL_BGRA_EXT
-               : GL_RGBA;
-  }
-
-  return GL_RGBA;
 }
 #endif
