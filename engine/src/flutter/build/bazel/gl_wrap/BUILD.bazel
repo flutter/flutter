@@ -32,6 +32,7 @@
 # copy in its own package carried as `data`.
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//build_defs/cc:complete_static_library.bzl", "complete_static_library")
 load("//build_defs/gn:build_directory.bzl", "build_root_binary")
 
 package(default_visibility = ["//visibility:public"])
@@ -108,6 +109,20 @@ cc_library(
 # Mac the library's WSI brings Cocoa and QuartzCore (its Metal surface) and
 # -weak_framework Metal (its public config) -- which is where GN's
 # flutter_tester gets QuartzCore for its own Metal context.
+#
+# GN's target is a complete static library: one archive of the driver's
+# whole closure, from which the link of flutter_tester takes what it names.
+# The converted target is a cc_library of that closure, whose source_sets
+# are alwayslink, so linked as it is every object would be in the binary
+# (and was: on arm64 two objects of LLVM that nothing names, with their
+# static initializers, which GN's flutter_tester does not have).
+# complete_static_library makes the closure's objects one archive again.
+complete_static_library(
+    name = "swiftshader_libvulkan_static",
+    visibility = ["//visibility:private"],
+    deps = ["@swiftshader//src/Vulkan:swiftshader_libvulkan_static"],
+)
+
 cc_library(
     name = "swiftshader_static",
     linkopts = [
@@ -115,7 +130,7 @@ cc_library(
         "-lpthread",
     ],
     deps = [
-        "@swiftshader//src/Vulkan:swiftshader_libvulkan_static",
+        ":swiftshader_libvulkan_static",
         "@vulkan-headers//:vulkan_headers",
     ],
 )
