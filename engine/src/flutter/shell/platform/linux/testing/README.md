@@ -45,7 +45,7 @@ done
 
 ## GTK conditional-compilation audit
 
-Inventory GTK4 switches and GTK version checks per C/C++/Objective-C source file:
+Inventory GTK3 versus GTK4 switches per C/C++/Objective-C source file:
 
 ```sh
 python3 engine/src/flutter/shell/platform/linux/testing/audit_gtk4_ifdefs.py
@@ -55,8 +55,10 @@ python3 engine/src/flutter/shell/platform/linux/testing/audit_gtk4_ifdefs.py \
   --json > /tmp/gtk4-ifdefs.json
 ```
 
-The default scan covers the Linux embedder, sorted by block count. Pass files or
-directories to change the scope; overlapping paths are deduplicated. `--sort path`
+The default scan covers the Linux embedder, sorted by block count. It counts
+the exact `FLUTTER_LINUX_GTK4` macro and GTK major-version tests. Use `--all-gtk`
+to include optional GTK features and minor-version guards.
+Pass files or directories to change which files are scanned; overlapping paths are deduplicated. `--sort path`
 orders the report by filename. Detailed and JSON output include branch line
 ranges, `#else` alternatives, and enclosing conditions. Comments, string literals,
 and header guards are excluded; continued directives retain physical line numbers.
@@ -70,7 +72,7 @@ of a GTK-related conditional is reported. Files without matches are omitted.
 Presence tests of `FLUTTER_LINUX_GTK4` are annotated because they also match a
 macro defined as `0`; this is informational, since the current GN targets define
 the macro for GTK4 and leave it undefined for GTK3. Malformed conditionals or
-unreadable files cause a nonzero exit and are included in JSON's `errors` array.
+unreadable files cause a nonzero exit and are included in JSON's `errors` array. JSON also reports the selected `scope`.
 
 Run the audit utility's tests with:
 

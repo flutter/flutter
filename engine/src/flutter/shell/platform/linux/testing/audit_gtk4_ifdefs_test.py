@@ -18,7 +18,8 @@ class AuditGtk4IfdefsTest(unittest.TestCase):
   def test_nested_blocks_and_else_ranges_do_not_double_count_lines(self):
     report = audit.audit_source(
         '#if OTHER\n#if FLUTTER_LINUX_GTK4\na();\n#if GTK_CHECK_VERSION(4, 14, 0)\n'
-        'b();\n#endif\n#else\nc();\n#endif\n#endif\n'
+        'b();\n#endif\n#else\nc();\n#endif\n#endif\n',
+        all_gtk=True,
     )
     self.assertEqual(report['block_count'], 2)
     self.assertEqual(report['branch_count'], 3)
@@ -71,10 +72,23 @@ class AuditGtk4IfdefsTest(unittest.TestCase):
         '#ifdef FLUTTER_LINUX_GTK4\n#endif\n'
         '#if !defined FLUTTER_LINUX_GTK4\n#endif\n'
         '#if FLUTTER_LINUX_GTK4\n#endif\n'
-        '#if defined(FLUTTER_LINUX_GTK4_RUNTIME_API_COMPAT)\n#endif\n'
+        '#if defined(FLUTTER_LINUX_GTK4_RUNTIME_API_COMPAT)\n#endif\n',
+        all_gtk=True,
     )
     self.assertEqual(report['block_count'], 4)
     self.assertEqual([item['line'] for item in report['presence_checks']], [1, 3])
+
+  def test_major_scope_excludes_feature_and_minor_version_blocks(self):
+    report = audit.audit_source(
+        '#if FLUTTER_LINUX_GTK4 && OTHER\n'
+        '#if GTK_CHECK_VERSION(4, 14, 0)\n#endif\n'
+        '#if defined(FLUTTER_LINUX_GTK4_RUNTIME_API_COMPAT)\n#endif\n'
+        '#endif\n'
+        '#if defined(FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE)\n#endif\n'
+        '#if GTK_MINOR_VERSION >= 14\n#endif\n'
+        '#if GTK_CHECK_VERSION( 4 , 0 , 0 )\n#endif\n'
+    )
+    self.assertEqual([block['line'] for block in report['blocks']], [1, 11])
 
   def test_malformed_conditionals_are_reported(self):
     for source in ('#endif\n', '#if FLUTTER_LINUX_GTK4\n', '#if X\n#else\n#elif Y\n'):

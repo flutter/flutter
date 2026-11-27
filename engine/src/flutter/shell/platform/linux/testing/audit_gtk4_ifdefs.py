@@ -5,7 +5,8 @@
 
 """Inventory GTK conditional compilation per file without evaluating macros.
 
-By default scan the Linux embedder. Explicit paths may be files or directories.
+By default scan the Linux embedder for GTK3 versus GTK4 switches. Use --all-gtk
+to include GTK feature and minor-version guards. Paths may be files or directories.
 Use --details for branch ranges and enclosing conditions, or --json for tooling.
 """
 
@@ -20,6 +21,9 @@ import sys
 SOURCE_SUFFIXES = {'.c', '.cc', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.m', '.mm'}
 GTK_CONDITION = re.compile(
     r'\b(?:FLUTTER_LINUX_GTK4\w*|GTK_CHECK_VERSION|GTK_MAJOR_VERSION|GTK_MINOR_VERSION|GTK_MICRO_VERSION)\b'
+)
+GTK_MAJOR_CONDITION = re.compile(
+    r'\b(?:FLUTTER_LINUX_GTK4|GTK_MAJOR_VERSION)\b|\bGTK_CHECK_VERSION\s*\(\s*4\s*,\s*0\s*,\s*0\s*\)'
 )
 PRESENCE_CHECK = re.compile(r'\bdefined\s*(?:\(\s*FLUTTER_LINUX_GTK4\s*\)|FLUTTER_LINUX_GTK4\b)')
 DIRECTIVE = re.compile(r'^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)$')
@@ -45,7 +49,8 @@ def directives(source: str):
     line = end + 1
 
 
-def audit_source(source: str) -> dict:
+def audit_source(source: str, *, all_gtk: bool = False) -> dict:
+  matcher = GTK_CONDITION if all_gtk else GTK_MAJOR_CONDITION
   stack = []
   groups = []
   directive_lines = set()
@@ -53,7 +58,7 @@ def audit_source(source: str) -> dict:
   for line, end, kind, expression in directives(source):
     directive_lines.update(range(line, end + 1))
     condition = f'#{kind}' + (f' {expression}' if expression else '')
-    relevant = bool(GTK_CONDITION.search(expression))
+    relevant = bool(matcher.search(expression))
     if ((kind in ('ifdef', 'ifndef') and expression == 'FLUTTER_LINUX_GTK4') or
         (kind in ('if', 'elif') and PRESENCE_CHECK.search(expression))):
       presence_checks.append({'line': line, 'condition': condition})
@@ -128,9 +133,13 @@ def main(argv=None) -> int:
   parser.add_argument(
       '--details', action='store_true', help='Show all branches and enclosing conditions'
   )
+  parser.add_argument(
+      '--all-gtk', action='store_true', help='Include GTK feature and minor-version guards'
+  )
   parser.add_argument('--json', action='store_true', help='Print the full inventory as JSON')
   parser.add_argument('--sort', choices=('count', 'path'), default='count')
   args = parser.parse_args(argv)
+  scope = 'all-gtk' if args.all_gtk else 'gtk3-vs-gtk4'
   root = Path(__file__).resolve().parent.parent
   reports = []
   errors = []
@@ -141,7 +150,7 @@ def main(argv=None) -> int:
   for path in files:
     name = str(path.relative_to(Path.cwd())) if path.is_relative_to(Path.cwd()) else str(path)
     try:
-      report = audit_source(path.read_text(encoding='utf-8'))
+      report = audit_source(path.read_text(encoding='utf-8'), all_gtk=args.all_gtk)
       if report['block_count']:
         reports.append({'path': name, **report})
     except (OSError, ValueError) as error:
@@ -158,7 +167,7 @@ def main(argv=None) -> int:
       'presence_checks': sum(len(report['presence_checks']) for report in reports),
   }
   if args.json:
-    print(json.dumps({'totals': totals, 'files': reports, 'errors': errors}, indent=2))
+    print(json.dumps({'scope': scope, 'totals': totals, 'files': reports, 'errors': errors}, indent=2))
   else:
     print('BLOCKS BRANCHES BODY_LINES FILE')
     for report in reports:
@@ -179,8 +188,9 @@ def main(argv=None) -> int:
                   f'({body})')
         for check in report['presence_checks']:
           print(f'  NOTE {check["line"]}: presence test: {check["condition"]}')
+    label = 'GTK' if args.all_gtk else 'GTK3 vs GTK4'
     print(
-        f'\n{totals["blocks"]} GTK blocks in {totals["matched_files"]}/{len(files)} files; '
+        f'\n{totals["blocks"]} {label} blocks in {totals["matched_files"]}/{len(files)} files; '
         f'{totals["presence_checks"]} presence tests (also match a macro defined as 0).'
     )
     for error in errors:
