@@ -521,6 +521,16 @@ dart_package_tests(
         "test/commands.shard/permeable/widget_preview/widget_preview_test.dart": "enormous",
     },
     tests = glob(["test/commands.shard/permeable/**/*_test.dart"]),
+    # On a Mac icon_tree_shaker_test's build copies FlutterMacOS.framework
+    # out of the facsimile (rsync, which copies a link as a link) and thins
+    # the copy's binary in place with lipo. In a sandbox the facsimile's
+    # files are links into the build's output. With Xcode 27.2 on the bots
+    # that lipo failed (open() failed, errno=17, File exists; the shard at
+    # d791784fcb9), where it passed with the Xcode before it and passes in
+    # the integration shards, which take the engine's directories as real
+    # files (_APPLE_WRITABLE). The release directory as real files here
+    # too: clones on APFS.
+    writable = ["bin/cache/artifacts/engine/darwin-x64-release"] if HOST_OS == "mac" else [],
 )
 
 # The test files of the three shards the durations file covers, by name,
