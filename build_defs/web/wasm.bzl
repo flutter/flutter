@@ -18,7 +18,9 @@ itself is the rule's own action over the toolchain's command line; see the
 implementation.)
 
 The module is the whole of the C++ it needs: `srcs` compiled here, `deps`
-linked in (cc_library targets, themselves built under the transition).
+linked in (cc_library targets, themselves built under the transition): an
+`alwayslink` library -- a GN source_set -- by its objects, which GN's link
+lists with the module's own, any other by its archive.
 
 Which wasm platform: GN builds a wasm_lib in the toolchain a dependent names
 on the edge (`"//flutter/skwasm(:skwasm)"`, the web SDK's copies in
@@ -223,14 +225,32 @@ def _wasm_module_impl(ctx):
         ],
     )
     link_action = ACTION_NAMES.cpp_link_executable
-    objects = compilation_outputs.objects
+
+    # What GN's link reads: the module's own objects with every object of
+    # the source_sets its dependencies reach (a component is one in this
+    # build: all of Skia), and the archives of the static_libraries, which
+    # the linker picks from. The converter marks a source_set `alwayslink`,
+    # so such a library's objects join the module's own here and only the
+    # others are archives. Picked from its archive, a source_set's object
+    # that nothing names would be left out, and its static initializers
+    # with it.
+    objects = list(compilation_outputs.objects)
     archives = []
+    seen = {}
     for dep in ctx.attr.deps:
         for linker_input in dep[CcInfo].linking_context.linker_inputs.to_list():
             for library in linker_input.libraries:
                 archive = library.static_library or library.pic_static_library
-                if archive:
+                if not archive or archive in seen:
+                    continue
+                seen[archive] = True
+                if not library.alwayslink:
                     archives.append(archive)
+                    continue
+                whole = library.objects or library.pic_objects
+                if not whole:
+                    fail("%s: %s is alwayslink and lists no objects for the link to take" % (ctx.label, archive.short_path))
+                objects.extend(whole)
     arguments = ctx.actions.args()
     arguments.add_all(cc_common.get_memory_inefficient_command_line(
         feature_configuration = feature_configuration,

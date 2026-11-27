@@ -93,7 +93,10 @@ used. The embedding's sources jar holds the generated `BuildConfig.java` at
 its Bazel output path, where GN's holds it at its own. And a kernel compiled
 from an entry-point file names the file `org-dartlang-root:///...`, where
 GN's names the checkout's absolute path: the VM service's snapshot in the
-Android profile jars (`libvmservice_snapshot.so`) carries the name.
+Android profile jars (`libvmservice_snapshot.so`) carries the name. The web
+SDK's wasm modules hold their functions and their data in the order of
+Bazel's link line, as a binary lists its libraries: the same functions at
+other indices and addresses, a few of them inlined or merged otherwise.
 
 The GTK bundle places every header the copy `publish_headers_linux` lays
 into `flutter_linux/` at its build-directory path -- GN's `foreach` over
