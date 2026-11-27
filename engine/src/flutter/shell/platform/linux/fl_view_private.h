@@ -74,6 +74,22 @@ struct _FlView {
 };
 
 void fl_view_update_geometry(FlView* view);
+void fl_view_update_geometry_with_size(FlView* view,
+                                       int width,
+                                       int height,
+                                       bool update_content_scale = false);
+void fl_view_render_area_realized(FlView* view);
+void fl_view_emit_first_frame(FlView* view);
+
+// Toolkit-specific lifecycle hooks are supplied by the selected source set.
+void fl_view_platform_class_init(GtkWidgetClass* widget_class);
+void fl_view_platform_init(FlView* view);
+void fl_view_platform_setup(FlView* view);
+void fl_view_platform_dispose_gestures(FlView* view);
+void fl_view_platform_dispose(FlView* view);
+void fl_view_platform_update_semantics(FlView* view,
+                                       const FlutterSemanticsUpdate2* update);
+void fl_view_platform_set_background_color(FlView* view, const GdkRGBA* color);
 
 #if !FLUTTER_LINUX_GTK4
 /**
@@ -85,19 +101,19 @@ void fl_view_update_geometry(FlView* view);
  * Returns: an #FlViewAccessible.
  */
 FlViewAccessible* fl_view_get_accessible(FlView* view);
+void fl_view_gtk3_setup_renderer(FlView* view);
 void fl_view_input_gtk3_class_init(GtkWidgetClass* widget_class);
 void fl_view_input_gtk3_setup(FlView* view);
 #else
+void fl_view_render_area_unrealized(FlView* view);
 GtkWidget* fl_view_gtk4_get_toplevel_window(FlView* view);
 void fl_view_gtk4_set_cursor(FlView* view, const gchar* cursor_name);
 gboolean fl_view_gtk4_legacy_event_cb(FlView* view, GdkEvent* event);
-void fl_view_gtk4_setup(FlView* view);
 void fl_view_gtk4_update_accessible_name(FlView* view);
 void fl_view_gtk4_update_accessible_tree(FlView* view);
 void fl_view_gtk4_clear_subsurface(FlView* view);
 void fl_view_gtk4_resize_subsurface(FlView* view, int width, int height);
 void fl_view_gtk4_setup_rendering(FlView* view);
-void fl_view_notify_first_frame(FlView* view);
 void fl_view_gtk4_cancel_native_texture_retry(FlView* view);
 void fl_view_gtk4_present_layers(FlView* view,
                                  const FlutterLayer** layers,

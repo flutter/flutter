@@ -19,21 +19,6 @@
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_engine.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_plugin_registry.h"
 
-#if FLUTTER_LINUX_GTK4
-#include "flutter/shell/platform/linux/fl_render_texture_gtk4.h"
-#include "flutter/shell/platform/linux/fl_view_gtk4_accessibility.h"
-#else
-#include <atk/atk.h>
-#include <gdk/gdkwayland.h>
-
-#include "flutter/shell/platform/linux/fl_socket_accessible.h"
-#include "flutter/shell/platform/linux/fl_view_accessible.h"
-#include "flutter/shell/platform/linux/fl_view_renderer.h"
-#include "flutter/shell/platform/linux/fl_view_renderer_opengl.h"
-#include "flutter/shell/platform/linux/fl_view_renderer_software.h"
-#include "flutter/shell/platform/linux/fl_view_renderer_subsurface.h"
-#endif
-
 enum { SIGNAL_FIRST_FRAME, LAST_SIGNAL };
 
 static guint fl_view_signals[LAST_SIGNAL];
@@ -42,24 +27,9 @@ static void fl_renderable_iface_init(FlRenderableInterface* iface);
 
 static void fl_view_plugin_registry_iface_init(
     FlPluginRegistryInterface* iface);
-static void handle_geometry_changed_with_size(
-    FlView* self,
-    int width,
-    int height,
-    bool update_content_scale = false);
-
-#if FLUTTER_LINUX_GTK4
-void fl_view_notify_first_frame(FlView* self) {
-  if (!self->have_first_frame) {
-    self->have_first_frame = TRUE;
-    g_signal_emit(self, fl_view_signals[SIGNAL_FIRST_FRAME], 0);
-  }
-}
-#else
-static void first_frame_cb(FlView* self) {
+void fl_view_emit_first_frame(FlView* self) {
   g_signal_emit(self, fl_view_signals[SIGNAL_FIRST_FRAME], 0);
 }
-#endif
 
 G_DEFINE_TYPE_WITH_CODE(
     FlView,
@@ -114,10 +84,10 @@ static void setup_cursor(FlView* self) {
 }
 
 // Updates the engine with the current window metrics.
-static void handle_geometry_changed_with_size(FlView* self,
-                                              int width,
-                                              int height,
-                                              bool update_content_scale) {
+void fl_view_update_geometry_with_size(FlView* self,
+                                       int width,
+                                       int height,
+                                       bool update_content_scale) {
   // Flutter controls content-sized dimensions; only realization and surface
   // scale changes update their unbounded metrics.
   if (self->sized_to_content && !update_content_scale) {
@@ -190,11 +160,11 @@ void fl_view_update_geometry(FlView* self) {
 #if FLUTTER_LINUX_GTK4
   int width = gtk_widget_get_width(GTK_WIDGET(self->render_area));
   int height = gtk_widget_get_height(GTK_WIDGET(self->render_area));
-  handle_geometry_changed_with_size(self, width, height);
+  fl_view_update_geometry_with_size(self, width, height);
 #else
   GtkAllocation allocation;
   gtk_widget_get_allocation(GTK_WIDGET(self), &allocation);
-  handle_geometry_changed_with_size(self, allocation.width, allocation.height);
+  fl_view_update_geometry_with_size(self, allocation.width, allocation.height);
 #endif
 }
 
@@ -221,14 +191,7 @@ static void update_semantics_cb(FlView* self,
     return;
   }
 
-#if !FLUTTER_LINUX_GTK4
-  fl_view_accessible_handle_update_semantics(self->view_accessible, update);
-#else
-  if (self->accessibility_backend != nullptr) {
-    fl_view_gtk4_accessibility_handle_update(self->accessibility_backend,
-                                             update);
-  }
-#endif
+  fl_view_platform_update_semantics(self, update);
 }
 
 // Invoked by the engine right before the engine is restarted.
@@ -280,7 +243,7 @@ static void fl_view_plugin_registry_iface_init(
 static void surface_scale_changed_cb(FlView* self) {
   fl_view_gtk4_resize_subsurface(self, gtk_widget_get_width(self->render_area),
                                  gtk_widget_get_height(self->render_area));
-  handle_geometry_changed_with_size(
+  fl_view_update_geometry_with_size(
       self, gtk_widget_get_width(self->render_area),
       gtk_widget_get_height(self->render_area), true);
   gtk_widget_queue_resize(self->render_area);
@@ -290,7 +253,7 @@ static void surface_scale_changed_cb(FlView* self) {
 static void surface_monitor_changed_cb(FlView* self,
                                        GdkMonitor* monitor,
                                        GdkSurface* surface) {
-  handle_geometry_changed_with_size(
+  fl_view_update_geometry_with_size(
       self, gtk_widget_get_width(self->render_area),
       gtk_widget_get_height(self->render_area), true);
 }
@@ -311,12 +274,12 @@ static void disconnect_scale_surface(FlView* self) {
   g_clear_object(&self->scale_surface);
 }
 
-static void unrealize_cb(FlView* self) {
+void fl_view_render_area_unrealized(FlView* self) {
   disconnect_scale_surface(self);
 }
 #endif
 
-static void realize_cb(FlView* self) {
+void fl_view_render_area_realized(FlView* self) {
 #if FLUTTER_LINUX_GTK4
   disconnect_scale_surface(self);
   self->scale_surface = fl_gtk_widget_get_surface(self->render_area);
@@ -343,7 +306,7 @@ static void realize_cb(FlView* self) {
     setup_cursor(self);
     // GTK4 does not emit a resize before a secondary window is mapped, so send
     // its allocated metrics here rather than waiting for a frame at 1x1.
-    handle_geometry_changed_with_size(
+    fl_view_update_geometry_with_size(
         self, gtk_widget_get_width(self->render_area),
         gtk_widget_get_height(self->render_area), true);
     // A secondary view has no implicit window frame to drive its first
@@ -396,19 +359,6 @@ static void realize_cb(FlView* self) {
   fl_view_update_geometry(self);
 }
 
-#if !FLUTTER_LINUX_GTK4
-static void size_allocate_cb(FlView* self) {
-  fl_view_update_geometry(self);
-}
-#endif
-
-#if FLUTTER_LINUX_GTK4
-static void resize_cb(FlView* self, int width, int height) {
-  fl_view_gtk4_resize_subsurface(self, width, height);
-  handle_geometry_changed_with_size(self, width, height);
-}
-#endif
-
 static void fl_view_notify(GObject* object, GParamSpec* pspec) {
   FlView* self = FL_VIEW(object);
 
@@ -426,23 +376,7 @@ static void fl_view_dispose(GObject* object) {
 
   g_cancellable_cancel(self->cancellable);
 
-#if FLUTTER_LINUX_GTK4
-  if (self->render_area != nullptr) {
-    if (self->zoom_gesture != nullptr) {
-      gtk_widget_remove_controller(GTK_WIDGET(self->render_area),
-                                   GTK_EVENT_CONTROLLER(self->zoom_gesture));
-      self->zoom_gesture = nullptr;
-    }
-    if (self->rotate_gesture != nullptr) {
-      gtk_widget_remove_controller(GTK_WIDGET(self->render_area),
-                                   GTK_EVENT_CONTROLLER(self->rotate_gesture));
-      self->rotate_gesture = nullptr;
-    }
-  }
-#else
-  g_clear_object(&self->zoom_gesture);
-  g_clear_object(&self->rotate_gesture);
-#endif
+  fl_view_platform_dispose_gestures(self);
   if (self->engine != nullptr) {
     // The engine may outlive the view that currently owns text input focus.
     FlTextInputHandler* handler =
@@ -494,14 +428,7 @@ static void fl_view_dispose(GObject* object) {
   g_clear_object(&self->scrolling_manager);
   g_clear_object(&self->pointer_manager);
   g_clear_object(&self->touch_manager);
-#if !FLUTTER_LINUX_GTK4
-  g_clear_object(&self->view_accessible);
-#else
-  fl_view_gtk4_clear_subsurface(self);
-  fl_view_gtk4_accessibility_dispose(self->accessibility_backend);
-  self->accessibility_backend = nullptr;
-  fl_view_gtk4_cancel_native_texture_retry(self);
-#endif
+  fl_view_platform_dispose(self);
   g_clear_object(&self->cancellable);
 
   G_OBJECT_CLASS(fl_view_parent_class)->dispose(object);
@@ -532,37 +459,16 @@ static void fl_view_class_init(FlViewClass* klass) {
 
   GtkWidgetClass* widget_class = GTK_WIDGET_CLASS(klass);
   widget_class->realize = fl_view_realize;
-#if !FLUTTER_LINUX_GTK4
-  fl_view_input_gtk3_class_init(widget_class);
-#else
-#if GTK_CHECK_VERSION(4, 0, 0)
-  gtk_widget_class_set_accessible_role(widget_class, GTK_ACCESSIBLE_ROLE_GROUP);
-#endif
-#endif
+  fl_view_platform_class_init(widget_class);
 
   fl_view_signals[SIGNAL_FIRST_FRAME] =
       g_signal_new("first-frame", fl_view_get_type(), G_SIGNAL_RUN_LAST, 0,
                    NULL, NULL, NULL, G_TYPE_NONE, 0);
-
-#if !FLUTTER_LINUX_GTK4
-  gtk_widget_class_set_accessible_type(GTK_WIDGET_CLASS(klass),
-                                       fl_socket_accessible_get_type());
-#endif
 }
 
 // Engine related construction.
 static void setup_engine(FlView* self) {
-#if !FLUTTER_LINUX_GTK4
-  self->view_accessible = fl_view_accessible_new(self->engine, self->view_id);
-  fl_socket_accessible_embed(
-      FL_SOCKET_ACCESSIBLE(gtk_widget_get_accessible(GTK_WIDGET(self))),
-      ATK_PLUG(self->view_accessible));
-#else
-  fl_view_gtk4_setup(self);
-  fl_view_gtk4_update_accessible_tree(self);
-  self->accessibility_backend =
-      fl_view_gtk4_accessibility_new(self, self->view_id);
-#endif
+  fl_view_platform_setup(self);
 
   self->pointer_manager = fl_pointer_manager_new(self->view_id, self->engine);
 
@@ -576,35 +482,7 @@ static void setup_engine(FlView* self) {
       self->engine, "update-semantics", G_CALLBACK(update_semantics_cb), self);
 
 #if !FLUTTER_LINUX_GTK4
-  switch (fl_engine_get_renderer_type(self->engine)) {
-    case kSoftware:
-      self->renderer = FL_VIEW_RENDERER(
-          fl_view_renderer_software_new(self->engine, self->sized_to_content));
-      break;
-    case kOpenGL:
-    default:
-      if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(self)))) {
-        self->renderer = FL_VIEW_RENDERER(fl_view_renderer_subsurface_new(
-            self->engine, self->sized_to_content));
-      } else {
-        self->renderer = FL_VIEW_RENDERER(
-            fl_view_renderer_opengl_new(self->engine, self->sized_to_content));
-      }
-      break;
-  }
-  g_object_ref_sink(self->renderer);
-  self->render_area = GTK_WIDGET(self->renderer);
-  gtk_widget_set_hexpand(self->render_area, TRUE);
-  gtk_widget_set_vexpand(self->render_area, TRUE);
-  fl_view_renderer_set_background_color(self->renderer, self->background_color);
-  gtk_container_add(GTK_CONTAINER(self->event_box), self->render_area);
-  gtk_widget_show(self->render_area);
-  g_signal_connect_swapped(self->renderer, "realize", G_CALLBACK(realize_cb),
-                           self);
-  g_signal_connect_swapped(self->renderer, "size-allocate",
-                           G_CALLBACK(size_allocate_cb), self);
-  g_signal_connect_swapped(self->renderer, "first-frame",
-                           G_CALLBACK(first_frame_cb), self);
+  fl_view_gtk3_setup_renderer(self);
 #endif
 }
 
@@ -619,24 +497,7 @@ static void fl_view_init(FlView* self) {
       .red = 0.0, .green = 0.0, .blue = 0.0, .alpha = 1.0};
   self->background_color = gdk_rgba_copy(&default_background);
 
-#if FLUTTER_LINUX_GTK4
-  self->subsurface_requested =
-      g_strcmp0(g_getenv("FLUTTER_GTK4_ENABLE_SUBSURFACE"), "1") == 0;
-  g_mutex_init(&self->subsurface_mutex);
-  self->render_area = fl_render_texture_gtk4_new();
-  fl_view_gtk4_update_accessible_name(self);
-  gtk_widget_set_hexpand(GTK_WIDGET(self->render_area), TRUE);
-  gtk_widget_set_vexpand(GTK_WIDGET(self->render_area), TRUE);
-  gtk_widget_set_visible(GTK_WIDGET(self->render_area), TRUE);
-  g_signal_connect_swapped(self->render_area, "realize", G_CALLBACK(realize_cb),
-                           self);
-  g_signal_connect_swapped(self->render_area, "unrealize",
-                           G_CALLBACK(unrealize_cb), self);
-  g_signal_connect_swapped(self->render_area, "resize", G_CALLBACK(resize_cb),
-                           self);
-#else
-  fl_view_input_gtk3_setup(self);
-#endif
+  fl_view_platform_init(self);
 }
 
 G_MODULE_EXPORT FlView* fl_view_new(FlDartProject* project) {
@@ -701,17 +562,5 @@ int64_t fl_view_get_id(FlView* self) {
 G_MODULE_EXPORT void fl_view_set_background_color(FlView* self,
                                                   const GdkRGBA* color) {
   g_return_if_fail(FL_IS_VIEW(self));
-#if FLUTTER_LINUX_GTK4
-  gdk_rgba_free(self->background_color);
-  self->background_color = gdk_rgba_copy(color);
-#else
-  fl_view_renderer_set_background_color(self->renderer, color);
-#endif
+  fl_view_platform_set_background_color(self, color);
 }
-
-#if !FLUTTER_LINUX_GTK4
-FlViewAccessible* fl_view_get_accessible(FlView* self) {
-  g_return_val_if_fail(FL_IS_VIEW(self), nullptr);
-  return self->view_accessible;
-}
-#endif

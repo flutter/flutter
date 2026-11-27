@@ -14,6 +14,7 @@
 #include "flutter/shell/platform/linux/fl_key_event.h"
 #include "flutter/shell/platform/linux/fl_keyboard_manager.h"
 #include "flutter/shell/platform/linux/fl_pointer_manager.h"
+#include "flutter/shell/platform/linux/fl_render_texture_gtk4.h"
 #include "flutter/shell/platform/linux/fl_scrolling_manager.h"
 #include "flutter/shell/platform/linux/fl_text_input_handler.h"
 #include "flutter/shell/platform/linux/fl_touch_manager.h"
@@ -319,7 +320,7 @@ static void key_released_cb(GtkEventControllerKey* controller,
                                            GTK_EVENT_CONTROLLER(controller)));
 }
 
-void fl_view_gtk4_setup(FlView* view) {
+static void setup_render_area(FlView* view) {
   const auto renderer = fl_engine_get_renderer_type(view->engine);
   const gboolean is_wayland =
       GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(view)));
@@ -380,4 +381,72 @@ void fl_view_gtk4_setup(FlView* view) {
                            G_CALLBACK(gesture_rotation_end_cb), view);
   gtk_widget_add_controller(GTK_WIDGET(view->render_area),
                             GTK_EVENT_CONTROLLER(view->rotate_gesture));
+}
+
+static void resize_cb(FlView* self, int width, int height) {
+  fl_view_gtk4_resize_subsurface(self, width, height);
+  fl_view_update_geometry_with_size(self, width, height);
+}
+
+void fl_view_platform_dispose_gestures(FlView* self) {
+  if (self->render_area != nullptr) {
+    if (self->zoom_gesture != nullptr) {
+      gtk_widget_remove_controller(GTK_WIDGET(self->render_area),
+                                   GTK_EVENT_CONTROLLER(self->zoom_gesture));
+      self->zoom_gesture = nullptr;
+    }
+    if (self->rotate_gesture != nullptr) {
+      gtk_widget_remove_controller(GTK_WIDGET(self->render_area),
+                                   GTK_EVENT_CONTROLLER(self->rotate_gesture));
+      self->rotate_gesture = nullptr;
+    }
+  }
+}
+
+void fl_view_platform_dispose(FlView* self) {
+  fl_view_gtk4_clear_subsurface(self);
+  fl_view_gtk4_accessibility_dispose(self->accessibility_backend);
+  self->accessibility_backend = nullptr;
+  fl_view_gtk4_cancel_native_texture_retry(self);
+}
+
+void fl_view_platform_class_init(GtkWidgetClass* widget_class) {
+  gtk_widget_class_set_accessible_role(widget_class, GTK_ACCESSIBLE_ROLE_GROUP);
+}
+
+void fl_view_platform_setup(FlView* self) {
+  setup_render_area(self);
+  fl_view_gtk4_update_accessible_tree(self);
+  self->accessibility_backend =
+      fl_view_gtk4_accessibility_new(self, self->view_id);
+}
+
+void fl_view_platform_init(FlView* self) {
+  self->subsurface_requested =
+      g_strcmp0(g_getenv("FLUTTER_GTK4_ENABLE_SUBSURFACE"), "1") == 0;
+  g_mutex_init(&self->subsurface_mutex);
+  self->render_area = fl_render_texture_gtk4_new();
+  fl_view_gtk4_update_accessible_name(self);
+  gtk_widget_set_hexpand(GTK_WIDGET(self->render_area), TRUE);
+  gtk_widget_set_vexpand(GTK_WIDGET(self->render_area), TRUE);
+  gtk_widget_set_visible(GTK_WIDGET(self->render_area), TRUE);
+  g_signal_connect_swapped(self->render_area, "realize",
+                           G_CALLBACK(fl_view_render_area_realized), self);
+  g_signal_connect_swapped(self->render_area, "unrealize",
+                           G_CALLBACK(fl_view_render_area_unrealized), self);
+  g_signal_connect_swapped(self->render_area, "resize", G_CALLBACK(resize_cb),
+                           self);
+}
+
+void fl_view_platform_update_semantics(FlView* self,
+                                       const FlutterSemanticsUpdate2* update) {
+  if (self->accessibility_backend != nullptr) {
+    fl_view_gtk4_accessibility_handle_update(self->accessibility_backend,
+                                             update);
+  }
+}
+
+void fl_view_platform_set_background_color(FlView* self, const GdkRGBA* color) {
+  gdk_rgba_free(self->background_color);
+  self->background_color = gdk_rgba_copy(color);
 }

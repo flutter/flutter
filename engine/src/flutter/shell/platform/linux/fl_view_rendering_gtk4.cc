@@ -18,6 +18,13 @@
 #include "flutter/shell/platform/linux/fl_subsurface.h"
 #include "flutter/shell/platform/linux/fl_wayland_display.h"
 
+static void notify_first_frame(FlView* view) {
+  if (!view->have_first_frame) {
+    view->have_first_frame = TRUE;
+    fl_view_emit_first_frame(view);
+  }
+}
+
 static void parent_after_paint_cb(GdkFrameClock* clock, FlSubsurface* child) {
   g_signal_handlers_disconnect_by_func(
       clock, reinterpret_cast<gpointer>(parent_after_paint_cb), child);
@@ -245,7 +252,7 @@ static void publish_gtk_texture(FlView* self, size_t width, size_t height) {
       fl_render_texture_gtk4_set_texture(
           FL_RENDER_TEXTURE_GTK4(self->render_area), texture);
       self->native_texture_ready = TRUE;
-      fl_view_notify_first_frame(self);
+      notify_first_frame(self);
       fl_view_gtk4_cancel_native_texture_retry(self);
     } else if (!self->native_texture_ready) {
       schedule_native_texture_retry(self);
@@ -259,7 +266,7 @@ static gboolean redraw_cb(gpointer user_data) {
   g_autoptr(FlView) self = FL_VIEW(user_data);
 
   if (!self->sized_to_content) {
-    fl_view_notify_first_frame(self);
+    notify_first_frame(self);
   }
 
   // If Flutter is controlling the window size, then resize the view if
