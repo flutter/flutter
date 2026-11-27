@@ -695,7 +695,12 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    produced under the new name. A `static_library` with `complete_static_lib` -- an
    archive of every object in its closure, the Impeller SDK's
    `libimpeller.a` -- becomes `cc_static_library`, named after its
-   `output_name` with an alias under the GN name. A known template's
+   `output_name` with an alias under the GN name; one that other targets
+   link (the manifest's `linkedStaticLibraries`) becomes a `cc_library` of
+   its dependencies, and where a binary that ships links it
+   (`flutter_tester`, SwiftShader's driver) a `complete_static_library`
+   over that (`build_defs/cc`) makes the closure's objects one archive
+   again, as GN's link has them. A known template's
    invocation becomes the macro call its
    `TemplateMapping` describes, argument by argument: files of the package,
    labels, configs (which become the labels of their config libraries), a
