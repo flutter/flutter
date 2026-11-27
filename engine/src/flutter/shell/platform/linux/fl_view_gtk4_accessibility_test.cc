@@ -18,6 +18,52 @@
 
 namespace {
 
+TEST_F(FlViewGtk4AccessibilityTest, ConfiguredTreeMatchesRuntime) {
+#if defined(FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE)
+  constexpr bool build_has_native_tree = true;
+#else
+  constexpr bool build_has_native_tree = false;
+#endif
+  const char* requested = g_getenv("FLUTTER_TEST_GTK4_NATIVE_TREE");
+  if (requested != nullptr) {
+    EXPECT_EQ(build_has_native_tree, g_strcmp0(requested, "1") == 0);
+  }
+
+  // GTK 4.10 is the first runtime that can export the native hierarchy.
+  // Check its version independently of the capabilities under test.
+  const bool expose_native_tree =
+      build_has_native_tree && gtk_check_version(4, 10, 0) == nullptr;
+  EXPECT_EQ(fl_view_gtk4_accessibility_native_tree_is_enabled_for_testing(),
+            expose_native_tree);
+
+  g_autoptr(FlView) view = fl_view_new(project);
+  g_object_ref_sink(view);
+  FlutterSemanticsFlags flags = {};
+  FlutterSemanticsNode2 root = {};
+  root.flags2 = &flags;
+  root.label = "Application content";
+  FlutterSemanticsNode2* nodes[] = {&root};
+  const FlutterSemanticsUpdate2 update = {
+      .node_count = G_N_ELEMENTS(nodes),
+      .nodes = nodes,
+      .view_id = fl_view_get_id(view),
+  };
+  fl_view_gtk4_accessibility_handle_update(view->accessibility_backend,
+                                           &update);
+
+  g_autoptr(GtkAccessible) native_root =
+      fl_view_gtk4_accessibility_ref_native_root_for_testing(
+          view->accessibility_backend);
+  EXPECT_EQ(native_root != nullptr, expose_native_tree);
+  EXPECT_EQ(
+      gtk_accessible_get_accessible_role(GTK_ACCESSIBLE(view->render_area)),
+      expose_native_tree ? GTK_ACCESSIBLE_ROLE_GENERIC
+                         : GTK_ACCESSIBLE_ROLE_IMG);
+  gtk_test_accessible_assert_property(GTK_ACCESSIBLE(view),
+                                      GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                      "Application content");
+}
+
 TEST_F(FlViewGtk4AccessibilityTest, CheckAndPressStatesFollowControlRole) {
   if (!fl_view_gtk4_accessibility_native_tree_is_enabled_for_testing()) {
     GTEST_SKIP() << "Native GtkAccessible traversal requires GTK 4.10+";

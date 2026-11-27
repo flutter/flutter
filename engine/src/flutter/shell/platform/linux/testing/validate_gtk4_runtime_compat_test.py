@@ -98,9 +98,15 @@ class RuntimeCompatibilityTest(unittest.TestCase):
     self.assertIn('FlViewGtk4AccessibilityTest.*', command[-1])
     self.assertIn('FlAccessibilitySemanticsStoreTest.*', command[-1])
     self.assertIn('GTK_A11Y=test', command[-1])
+    self.assertIn('FLUTTER_TEST_GTK4_NATIVE_TREE=1', command[-1])
     mount = command[command.index('-v') + 1]
     self.assertNotIn(output_dir, mount)
     self.assertTrue(mount.endswith(':ro,Z'))
+
+  def test_fallback_configuration_checks_view_accessibility(self):
+    test_filter = validator.runtime_test_filter(False)
+    self.assertIn('FlViewGtk4AccessibilityTest.ConfiguredTreeMatchesRuntime', test_filter)
+    self.assertNotIn('FlViewGtk4AccessibilityTest.*', test_filter)
 
   def test_missing_container_image_fails_before_build(self):
     with mock.patch('sys.argv', ['validator']):

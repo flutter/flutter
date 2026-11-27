@@ -193,6 +193,7 @@ def run_container_test(
       "chmod +x /tmp/flutter_linux_gtk4_unittests; "
       "G_DEBUG=fatal-criticals GDK_DISABLE=gl,vulkan GSK_RENDERER=cairo "
       "GTK_A11Y=test "
+      f"FLUTTER_TEST_GTK4_NATIVE_TREE={int(validate_native_tree)} "
       "xvfb-run -a /tmp/flutter_linux_gtk4_unittests "
       f"--gtest_filter='{test_filter}' --gtest_fail_if_no_test_selected"
   )
@@ -221,6 +222,8 @@ def runtime_test_filter(native_tree: bool) -> str:
   test_filter = "FlGtk4RuntimeApiTest.*:FlGraphicsOffloadGtk4Test.*"
   if native_tree:
     test_filter += ":FlViewGtk4AccessibilityTest.*:FlAccessibilitySemanticsStoreTest.*"
+  else:
+    test_filter += ":FlViewGtk4AccessibilityTest.ConfiguredTreeMatchesRuntime"
   return test_filter
 
 
@@ -355,6 +358,7 @@ def main() -> int:
   )
   environment["FLUTTER_LINUX_GTK_DEBUG"] = "1"
   environment["G_DEBUG"] = "fatal-criticals"
+  environment["FLUTTER_TEST_GTK4_NATIVE_TREE"] = str(int(args.native_tree_compat))
   if args.runtime_loader == "container":
     image = args.container_image
     run_container_test(
