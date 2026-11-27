@@ -38,6 +38,14 @@ directories go to swiftc.py as `-I` (which it hands to both Swift and its
 clang importer). Their defines do not: GN's tool has `{{include_dirs}}`
 in its command and no `{{defines}}`, so a Swift compile, and the clang
 importer reading its bridging header, see none of the build's defines.
+Three arguments are this rule's own, so that an object is the same
+wherever its compile runs and does not name the sandbox (GN's objects
+record the checkout's path, and a temporary directory's that is another
+one in every compile): `--relative-paths`, an option of swiftc.py that
+only this rule passes (paths are recorded as given, the working directory
+as `.`), `-no-clang-module-breadcrumbs` and `-disable-bridging-pch`, which
+keep what the compiler caches, under names that differ from one compile to
+the next, out of the debug information.
 The Swift compiler is Xcode's, through /usr/bin/swiftc and xcode-select or
 DEVELOPER_DIR (--action_env), as `metal` is for the shaders; the SDK is
 named by its path (@macos_sdk's, the same Xcode the toolchain's sysroot
@@ -305,6 +313,32 @@ def _flutter_swift_library_impl(ctx):
         args.add("-O")
     args.add("-g")
 
+    # What an object records of where it was compiled. Under Bazel that is
+    # a sandbox, another one in every build, and an object must not differ
+    # for it.
+    # - GN's tool hands swiftc -working-directory <the build directory, in
+    #   full>, which makes every path the compiler records absolute: the
+    #   `#file` strings in the code, the file names of the debug
+    #   information. --relative-paths (an option of swiftc.py that only
+    #   this rule passes) leaves it out, so that those are the paths as
+    #   given, relative to the execution root, and maps the working
+    #   directory, which the debug information still names in places, to
+    #   `.`, as -ffile-compilation-dir=. does for a C compile on a Mac
+    #   (toolchains/cc_toolchain_config.bzl).
+    # - That map's value is the sandbox's directory, and the compiler
+    #   hashes its options into the names of what it caches: the module
+    #   cache's directory, the precompiled bridging header. So the debug
+    #   information must not name those. -no-clang-module-breadcrumbs
+    #   leaves out its references to the cached modules, which are for a
+    #   debugger to find the files again, in a temporary directory that is
+    #   gone when the compile has ended (in GN's build too).
+    #   -disable-bridging-pch has the bridging header read as it is; the
+    #   debug information names a precompiled one, and a whole-module
+    #   compile, with its one frontend job, has little use for it.
+    args.add("--relative-paths")
+    args.add("-Xfrontend")
+    args.add("-no-clang-module-breadcrumbs")
+    args.add("-disable-bridging-pch")
     ctx.actions.run(
         executable = ctx.executable._python,
         arguments = [args],
