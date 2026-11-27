@@ -313,11 +313,9 @@ source_set("flutter_linux_sources_gtk4") {
     "fl_gnome_settings.cc",
     "fl_graphics_offload_gtk4.cc",
     "fl_graphics_offload_gtk4.h",
-    "fl_gtk4_accessible_node.cc",
     "fl_gtk4_accessible_node.h",
     "fl_gtk4_accessible_node_private.h",
     "fl_gtk4_runtime_api.cc",
-    "fl_gtk4_text_accessible_node.cc",
     "fl_gtk4_text_accessible_node.h",
     "fl_gtk_frame_pacer.cc",
     "fl_json_message_codec.cc",
@@ -373,6 +371,7 @@ source_set("flutter_linux_sources_gtk4") {
     "fl_view.cc",
     "fl_view_gtk4.cc",
     "fl_view_gtk4_accessibility.cc",
+    "fl_view_gtk4_accessibility_private.h",
     "fl_view_monitor.cc",
     "fl_view_rendering_gtk4.cc",
     "fl_vsync_timing.cc",
@@ -406,6 +405,13 @@ source_set("flutter_linux_sources_gtk4") {
 
   if (gtk4_native_accessibility_tree) {
     defines += [ "FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE" ]
+    sources += [
+      "fl_gtk4_accessible_node.cc",
+      "fl_gtk4_text_accessible_node.cc",
+      "fl_view_gtk4_accessibility_native.cc",
+    ]
+  } else {
+    sources += [ "fl_view_gtk4_accessibility_fallback.cc" ]
   }
 
   deps = [

@@ -4,8 +4,6 @@
 
 #include "flutter/shell/platform/linux/fl_gtk4_text_accessible_node.h"
 
-#if FLUTTER_LINUX_GTK4 && defined(FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE)
-
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_gtk4_accessible_node_private.h"
 #include "flutter/shell/platform/linux/fl_gtk4_runtime_api.h"
@@ -674,5 +672,3 @@ static void fl_gtk4_editable_accessible_node_iface_init(
   iface->get_selection_bounds = fl_gtk4_editable_accessible_node_get_selection;
   iface->set_selection_bounds = fl_gtk4_editable_accessible_node_select;
 }
-
-#endif  // FLUTTER_LINUX_GTK4 && FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE

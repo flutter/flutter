@@ -4,8 +4,6 @@
 
 #include "flutter/shell/platform/linux/fl_gtk4_accessible_node_private.h"
 
-#if FLUTTER_LINUX_GTK4 && defined(FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE)
-
 #include <cmath>
 #include <cstddef>
 
@@ -836,5 +834,3 @@ void fl_gtk4_accessible_node_attach_children(FlGtk4AccessibleNode* parent,
     }
   }
 }
-
-#endif  // FLUTTER_LINUX_GTK4 && FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE
