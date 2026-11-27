@@ -10,8 +10,6 @@
 #include <cstddef>
 #include <type_traits>
 
-#if FLUTTER_LINUX_GTK4
-
 #if GTK_CHECK_VERSION(4, 14, 0)
 using FlGdkDmabufFormats = GdkDmabufFormats;
 using FlGdkDmabufTextureBuilder = GdkDmabufTextureBuilder;
@@ -310,7 +308,5 @@ GtkAccessible* fl_gtk_runtime_accessible_get_first_accessible_child(
 void fl_gtk_runtime_accessible_announce(GtkAccessible* self,
                                         const char* message,
                                         gint priority);
-
-#endif  // FLUTTER_LINUX_GTK4
 
 #endif  // FLUTTER_SHELL_PLATFORM_LINUX_FL_GTK4_RUNTIME_API_H_

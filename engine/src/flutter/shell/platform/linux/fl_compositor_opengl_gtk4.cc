@@ -18,7 +18,6 @@
 #include <gdk/gdkgltexturebuilder.h>
 #endif
 
-#if FLUTTER_LINUX_GTK4
 static gboolean gtk4_readback_disabled() {
   return g_strcmp0(g_getenv("FLUTTER_GTK4_DISABLE_READBACK"), "1") == 0;
 }
@@ -192,10 +191,8 @@ static void swizzle_rgba_to_bgra(uint8_t* pixels, size_t width, size_t height) {
     pixels[offset + 2] = red;
   }
 }
-#endif
 
 // Returns the log for the given OpenGL shader. Must be freed by the caller.
-#if FLUTTER_LINUX_GTK4
 struct Gtk4NativeTextureData {
   GLuint texture;
   FlEGLImage* image;
@@ -689,4 +686,3 @@ void fl_compositor_opengl_gtk4_dispose(FlCompositorOpenGL* self) {
     self->dmabuf_sync_fd = -1;
   }
 }
-#endif

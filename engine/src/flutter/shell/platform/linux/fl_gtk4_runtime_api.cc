@@ -4,8 +4,6 @@
 
 #include "flutter/shell/platform/linux/fl_gtk4_runtime_api.h"
 
-#if FLUTTER_LINUX_GTK4
-
 #include <dlfcn.h>
 #if defined(FLUTTER_LINUX_GTK4_RUNTIME_API_COMPAT)
 #include <mutex>
@@ -482,5 +480,3 @@ void fl_gtk_runtime_accessible_announce(GtkAccessible* self,
 #endif
 #endif
 }
-
-#endif  // FLUTTER_LINUX_GTK4

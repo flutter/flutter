@@ -8,7 +8,7 @@
 #include <cstddef>
 
 // Each source set owns only the implementation for its GTK version.
-#if defined(FLUTTER_LINUX_GTK4)
+#if FLUTTER_LINUX_GTK4
 #include "flutter/shell/platform/linux/fl_gtk_gtk4.h"  // nogncheck
 #else
 #include "flutter/shell/platform/linux/fl_gtk_gtk3.h"  // nogncheck
