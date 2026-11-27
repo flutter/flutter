@@ -336,11 +336,18 @@ build; `--force_pic` is turned off there), a compile through
 toolchain's command line -- `cc_common.link` declares one output per
 link and the three a module has (`.js`, `.wasm`, `.js.symbols`: GN's
 `link_outputs`) are Bazel's private API -- with GN's `-Wl,--start-group
-@objects -Wl,--end-group` around the objects. In the unoptimized modes the
-module has a fourth output, `<name>.wasm.map`, which emcc writes beside the
-`.wasm` under the toolchain's `source_map` feature (`-gsource-map`) and
-GN's web SDK copies under `is_debug` without declaring (ninja finds it on
-disk). `wasm_objects` is the
+@objects -Wl,--end-group` around the module's own objects, every object
+of the `alwayslink` libraries it reaches (the source_sets the converter
+writes; all of Skia is one, a `component`) and the archives of the other
+libraries, which the linker picks from. GN's response file lists the
+same, except that ICU's common library and its data, zlib and Abseil are
+source_sets there and libraries without `alwayslink` here, in this link
+as in every other of the build (their BUILD files are written by hand or
+are upstream's): their objects reach a module through their archives. In
+the unoptimized modes the module has a fourth output, `<name>.wasm.map`,
+which emcc writes beside the `.wasm` under the toolchain's `source_map`
+feature (`-gsource-map`) and GN's web SDK copies under `is_debug` without
+declaring (ninja finds it on disk). `wasm_objects` is the
 compile alone. The converter gives these rules the compiler options a
 cc rule gets besides the invocation's `cflags`: the copts constant
 (`FLUTTER_COPTS` for skwasm, which lists `//flutter:config`;
