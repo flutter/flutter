@@ -11,9 +11,10 @@
 # (use_arm_neon_optimizations: the NEON source sets and the ARMv8 CRC32, the
 # 64-bit chunk reads on arm64 alone) and wasm32 (neither optimization: the
 # portable zlib -- CPU_NO_SIMD, the plain inflate.c, no SIMD source sets --
-# as the web build has it). The select()s have no default, so a build for
-# another CPU fails at analysis rather than silently producing a zlib
-# without its SIMD paths.
+# as the web build has it). x86-64 on iOS, the simulator's slice, is the
+# portable zlib too: BUILD.gn turns use_x86_x64_optimizations off there.
+# The select()s have no default, so a build for another CPU fails at
+# analysis rather than silently producing a zlib without its SIMD paths.
 
 # This file is loaded as the root of @zlib, so the main module is named.
 load("@bazel_skylib//lib:selects.bzl", "selects")
@@ -25,7 +26,17 @@ package(default_visibility = ["//visibility:public"])
 # The CPUs the engine builds zlib for: GN's use_x86_x64_optimizations (x64),
 # use_arm_neon_optimizations (arm64: the Linux cross build and Android;
 # arm: Android) and neither (wasm32: CPU_NO_SIMD, the plain inflate.c).
-_X86_64 = "@platforms//cpu:x86_64"
+_X86_64_CPU = "@platforms//cpu:x86_64"
+
+# use_x86_x64_optimizations: x86-64 on every OS but iOS ("we also should
+# disable optimizations for iOS@x86 (a.k.a. simulator)", BUILD.gn). A
+# config_setting has no "not", so the OSes the engine builds an optimized
+# x86-64 zlib for are listed; x86-64 on any other matches no branch of the
+# select()s below and fails the analysis.
+_X86_64 = ":x86_64_simd"
+
+# x86-64 on iOS: neither optimization, like wasm32.
+_X86_64_IOS = ":x86_64_ios"
 
 _AARCH64 = "@platforms//cpu:aarch64"
 
@@ -65,6 +76,31 @@ selects.config_setting_group(
     ],
 )
 
+[
+    selects.config_setting_group(
+        name = "x86_64_" + os,
+        match_all = [
+            "@platforms//os:" + os,
+            _X86_64_CPU,
+        ],
+    )
+    for os in [
+        "android",
+        "ios",
+        "linux",
+        "macos",
+    ]
+]
+
+selects.config_setting_group(
+    name = "x86_64_simd",
+    match_any = [
+        ":x86_64_android",
+        ":x86_64_linux",
+        ":x86_64_macos",
+    ],
+)
+
 # config("zlib_internal_config"): ZLIB_DEBUG in unoptimized builds.
 _INTERNAL_DEFINES = ["ZLIB_IMPLEMENTATION"] + select({
     "@flutter//engine/src/flutter/build/bazel:optimized": [],
@@ -88,6 +124,7 @@ _ADLER32_SIMD_DEFINES = select({
     _ARMV7: ["ADLER32_SIMD_NEON"],
     _WASM32: [],
     _RISCV64: [],
+    _X86_64_IOS: [],
 })
 
 _CRC32_SIMD_DEFINES = select({
@@ -96,6 +133,7 @@ _CRC32_SIMD_DEFINES = select({
     _ARMV7: [],
     _WASM32: [],
     _RISCV64: [],
+    _X86_64_IOS: [],
 })
 
 # config("zlib_arm_crc32_config"): the ARMv8 CRC32 instructions, and the OS
@@ -126,6 +164,7 @@ _DATA_CHUNK_SIMD_DEFINES = select({
     _ARMV7: ["INFLATE_CHUNK_SIMD_NEON"],
     _WASM32: [],
     _RISCV64: [],
+    _X86_64_IOS: [],
 })
 
 _SLIDE_HASH_SIMD_DEFINES = select({
@@ -134,6 +173,7 @@ _SLIDE_HASH_SIMD_DEFINES = select({
     _ARMV7: ["DEFLATE_SLIDE_HASH_NEON"],
     _WASM32: [],
     _RISCV64: [],
+    _X86_64_IOS: [],
 })
 
 # source_set("zlib_common_headers")
@@ -182,7 +222,7 @@ cc_library(
     ],
     linkstatic = True,
     local_defines = FLUTTER_LOCAL_DEFINES + _INTERNAL_DEFINES + _CRC32_SIMD_DEFINES,
-    target_compatible_with = [_X86_64],
+    target_compatible_with = [_X86_64_CPU],
     visibility = ["//visibility:private"],
     deps = [":zlib_common_headers"],
 )
@@ -272,6 +312,7 @@ cc_library(
         # Without the chunk-copying inflate of zlib_data_chunk_simd.
         _WASM32: ["inflate.c"],
         _RISCV64: ["inflate.c"],
+        _X86_64_IOS: ["inflate.c"],
     }),
     hdrs = [
         "chromeconf.h",
@@ -290,6 +331,7 @@ cc_library(
                         _ARMV7: [],
                         _WASM32: ["CPU_NO_SIMD"],
                         _RISCV64: ["CPU_NO_SIMD"],
+                        _X86_64_IOS: ["CPU_NO_SIMD"],
                     }),
     deps = [":zlib_common_headers"] + select({
         _X86_64: [
@@ -312,6 +354,7 @@ cc_library(
         ],
         _WASM32: [],
         _RISCV64: [],
+        _X86_64_IOS: [],
     }) + select({
         # BUILD.gn: an Android build's CPU detection goes through the
         # NDK-compatible cpu-features (//third_party/cpu_features:ndk_compat).
