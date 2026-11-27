@@ -28,6 +28,21 @@ Graphics offload policy and the optional presentation wrapper live in
 [graphics offload validation](GRAPHICS_OFFLOAD.md) for flags, fallback behavior
 and how to distinguish a request from an accepted handoff.
 
+## First-frame integration test
+
+Build `flutter_linux_gtk3_view_integration_tests` and
+`flutter_linux_gtk4_view_integration_tests` with Ninja. Run each binary in
+a private X11 session so it can realize a GTK window and submit two software
+frames through the view. The test checks that neither an early frame nor the
+second realized frame emits a duplicate `first-frame` signal.
+
+```sh
+for toolkit in gtk3 gtk4; do
+  GDK_DISABLE=gl,vulkan GSK_RENDERER=cairo GTK_A11Y=test xvfb-run -a \
+    "engine/src/out/host_debug_unopt/flutter_linux_${toolkit}_view_integration_tests"
+done
+```
+
 ## GTK conditional-compilation audit
 
 Inventory GTK4 switches and GTK version checks per C/C++/Objective-C source file:

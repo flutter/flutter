@@ -811,13 +811,50 @@ zip_bundle("flutter_gtk") {
   files = tmp_files
 }
 
-# Exercise real GTK clock lifecycle without the GTK replacements in the engine
-# unit tests. These targets do not construct an engine or renderer.
+# Exercise real GTK widgets and frame clocks without GTK replacements.
 foreach(variant,
         [
           "gtk3",
           "gtk4",
         ]) {
+  executable("flutter_linux_${variant}_view_integration_tests") {
+    testonly = true
+    sources = [
+      "fl_view_integration_test.cc",
+      "testing/fl_test_gtk_logs.cc",
+      "testing/fl_test_gtk_logs.h",
+      "testing/linux_test.cc",
+      "testing/linux_test.h",
+      "testing/mock_engine.cc",
+    ]
+    public_configs = [ "//flutter:config" ]
+    configs += [
+      "//flutter/shell/platform/linux/config:epoxy",
+      "//flutter/shell/platform/linux/config:wayland_client",
+      "//flutter/shell/platform/linux/config:wayland_egl",
+    ]
+    defines = [
+      "FLUTTER_ENGINE_NO_PROTOTYPES",
+      "FLUTTER_LINUX_COMPILATION",
+    ]
+    deps = [
+      ":flutter_linux_fixtures",
+      ":flutter_linux_gschemas",
+      ":flutter_linux_sources_${variant}",
+      "//flutter/fml",
+      "//flutter/runtime:libdart",
+      "//flutter/shell/platform/embedder:embedder_headers",
+    ]
+    if (variant == "gtk4") {
+      defines += [ "FLUTTER_LINUX_GTK4" ]
+      configs += [ "//flutter/shell/platform/linux/config:gtk4" ]
+      deps += [ "//flutter/testing:testing_gtk4" ]
+    } else {
+      configs += [ "//flutter/shell/platform/linux/config:gtk" ]
+      deps += [ "//flutter/testing" ]
+    }
+  }
+
   executable("flutter_linux_${variant}_frame_pacer_tests") {
     testonly = true
     sources = [

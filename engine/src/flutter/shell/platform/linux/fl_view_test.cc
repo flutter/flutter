@@ -19,13 +19,6 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
-// FIXME(robert-ancell): Disabled, see below.
-#if 0
-static void first_frame_cb(FlView* view, gboolean* first_frame_emitted) {
-  *first_frame_emitted = TRUE;
-}
-#endif
-
 class FlViewTest : public flutter::testing::LinuxTest {};
 
 TEST_F(FlViewTest, RenderAreaIsAddedToEventBox) {
@@ -95,31 +88,6 @@ TEST_F(FlViewTest, StylusEventsPreserveAxesAndEraserKind) {
     ::testing::Mock::VerifyAndClearExpectations(&mock_gtk);
   }
 }
-
-// FIXME(robert-ancell): Disabling this test as it requires the FlView
-// to be realized to work after some refactoring. This is proving to be
-// very difficult to mock. Following PRs will change this code so enable the
-// test again after that.
-#if 0
-TEST_F(FlViewTest, FirstFrameSignal) {
-  FlView* view = fl_view_new(project);
-  gboolean first_frame_emitted = FALSE;
-  g_signal_connect(view, "first-frame", G_CALLBACK(first_frame_cb),
-                   &first_frame_emitted);
-
-  EXPECT_FALSE(first_frame_emitted);
-
-  fl_renderable_present_layers(FL_RENDERABLE(view), nullptr, 0);
-
-  // Signal is emitted in idle, clear the main loop.
-  while (g_main_context_iteration(g_main_context_default(), FALSE)) {
-    // Repeat until nothing to iterate on.
-  }
-
-  // Check view has detected frame.
-  EXPECT_TRUE(first_frame_emitted);
-}
-#endif
 
 // Check semantics update applied
 TEST_F(FlViewTest, SemanticsUpdate) {
