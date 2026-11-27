@@ -215,27 +215,38 @@ def _aot_snapshot_impl(ctx):
     # of //flutter/runtime write the same file in turn); here it is an output,
     # so that the sandbox keeps it, named after its ELF so that they do not
     # collide. Nothing reads it: it lists the ELF's loading units by path.
+    #
+    # GN's flutter_snapshot (build/dart/internal/flutter_snapshot.gni: the
+    # VM service isolate's snapshot in the Android profile jars) runs the
+    # same command without the manifest, and the flag is not idle: with it
+    # gen_snapshot writes the ELF through its entry point for several
+    # loading units, which names the DWARF compilation unit after the root
+    # library; without it the unit is named after the file, as in GN's
+    # (`loading_unit_manifest = False`).
     elf = ctx.outputs.elf
-    manifest = ctx.actions.declare_file(elf.basename.removesuffix(".so") + ".loading_unit_manifest.json", sibling = elf)
+    outputs = [elf]
     args = ctx.actions.args()
     args.add("--deterministic")
     args.add("--snapshot_kind=app-aot-elf")
-    args.add(manifest, format = "--loading_unit_manifest=%s")
-    args.add(ctx.outputs.elf, format = "--elf=%s")
+    if ctx.attr.loading_unit_manifest:
+        manifest = ctx.actions.declare_file(elf.basename.removesuffix(".so") + ".loading_unit_manifest.json", sibling = elf)
+        outputs.append(manifest)
+        args.add(manifest, format = "--loading_unit_manifest=%s")
+    args.add(elf, format = "--elf=%s")
     args.add(ctx.file.kernel)
     ctx.actions.run(
         executable = ctx.executable._gen_snapshot,
         arguments = [args],
         inputs = [ctx.file.kernel],
-        outputs = [ctx.outputs.elf, manifest],
+        outputs = outputs,
         mnemonic = "GenAotSnapshot",
         progress_message = "Generating the AOT snapshot %{label}",
     )
-    return [DefaultInfo(files = depset([ctx.outputs.elf]))]
+    return [DefaultInfo(files = depset([elf]))]
 
 aot_snapshot = rule(
     implementation = _aot_snapshot_impl,
-    doc = "GN's dart_snapshot_aot (testing.gni): a kernel file to an AOT ELF snapshot.",
+    doc = "GN's dart_snapshot_aot (testing.gni), and the Android half of its flutter_snapshot: a kernel file to an AOT ELF snapshot.",
     attrs = {
         "kernel": attr.label(
             allow_single_file = True,
@@ -245,6 +256,10 @@ aot_snapshot = rule(
         "elf": attr.output(
             mandatory = True,
             doc = "The ELF snapshot (GN's assets/<dart_elf_filename>).",
+        ),
+        "loading_unit_manifest": attr.bool(
+            default = True,
+            doc = "Whether gen_snapshot gets --loading_unit_manifest: dart_snapshot_aot passes it, flutter_snapshot does not.",
         ),
         "_gen_snapshot": _dart_tool("gen_snapshot_host"),
     },
