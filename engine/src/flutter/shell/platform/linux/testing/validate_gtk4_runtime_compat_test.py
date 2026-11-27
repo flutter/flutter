@@ -21,7 +21,9 @@ class RuntimeCompatibilityTest(unittest.TestCase):
     self.assertIn(f'--target-sysroot={root}', command)
     self.assertNotIn('linux_x64_sysroot_variant', ' '.join(command))
     self.assertIn('--target-dir=host_debug_gtk4_test', command)
-    self.assertIn('gtk4_native_accessibility_tree_compat=true', command[-1])
+    self.assertIn('gtk4_native_accessibility_tree=true', command[-1])
+    disabled_command = validator.configure_command(root, 'host_debug_gtk4_test', False)
+    self.assertIn('gtk4_native_accessibility_tree=false', disabled_command[-1])
     self.assertIn('gtk4_runtime_api_compat=true', command[-1])
 
   def test_reads_multiarch_gtk_version(self):

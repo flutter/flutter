@@ -237,8 +237,7 @@ def configure_command(sysroot: Path, output_name: str, native_tree: bool) -> lis
       f"--target-dir={output_name}",
       f"--target-sysroot={sysroot.resolve()}",
       "--gn-args=angle_use_wayland=false gtk4_runtime_api_compat=true "
-      "gtk4_native_accessibility_tree=false "
-      f"gtk4_native_accessibility_tree_compat={'true' if native_tree else 'false'}",
+      f"gtk4_native_accessibility_tree={'true' if native_tree else 'false'}",
   ]
 
 

@@ -157,14 +157,15 @@ The default compatibility configuration is:
 
 ```gn
 gtk4_runtime_api_compat = true
-gtk4_native_accessibility_tree = false
-gtk4_native_accessibility_tree_compat = true
+gtk4_native_accessibility_tree = true
 ```
 
-Either native-tree argument includes the native backend. The compatibility
-tree argument requires runtime API compatibility. Consequently,
-`gtk4_native_accessibility_tree=false` alone does not disable native export.
-To omit it, set both native-tree arguments to false.
+Set `gtk4_native_accessibility_tree=false` to omit the native backend.
+`gtk4_runtime_api_compat` controls how the backend resolves GTK APIs.
+For existing output directories, remove `gtk4_native_accessibility_tree_compat` and set
+`gtk4_native_accessibility_tree=true` if either old argument was enabled, or
+`false` if both were disabled. The old compatibility tree argument defaulted
+to true.
 
 For a direct-call reference build, use suitable newer headers and libraries
 (GTK 4.14 or newer for text and DMA-BUF paths, GTK 4.18 for platform-state
@@ -173,7 +174,6 @@ notifications):
 ```gn
 gtk4_runtime_api_compat = false
 gtk4_native_accessibility_tree = true
-gtk4_native_accessibility_tree_compat = false
 ```
 
 Keep reference builds in a separate engine output directory. Direct-call

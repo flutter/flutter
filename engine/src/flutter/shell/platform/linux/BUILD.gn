@@ -11,13 +11,8 @@ import("//flutter/testing/testing.gni")
 
 declare_args() {
   gtk4_runtime_api_compat = true
-  gtk4_native_accessibility_tree = false
-  gtk4_native_accessibility_tree_compat = true
+  gtk4_native_accessibility_tree = true
 }
-
-assert(
-    !gtk4_native_accessibility_tree_compat || gtk4_runtime_api_compat,
-    "The GTK4 native accessibility compatibility tree requires runtime API compatibility")
 
 group("linux") {
   deps = [
@@ -411,10 +406,6 @@ source_set("flutter_linux_sources_gtk4") {
     defines += [ "FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE" ]
   }
 
-  if (gtk4_native_accessibility_tree_compat) {
-    defines += [ "FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE" ]
-  }
-
   deps = [
     "$dart_src/runtime:dart_api",
     "//flutter/fml",
@@ -702,7 +693,7 @@ executable("flutter_linux_gtk4_unittests") {
     "IMPELLER_UNITTEST_SUITE=1",
   ]
 
-  if (gtk4_native_accessibility_tree || gtk4_native_accessibility_tree_compat) {
+  if (gtk4_native_accessibility_tree) {
     defines += [ "FLUTTER_LINUX_GTK4_NATIVE_ACCESSIBILITY_TREE" ]
   }
 
