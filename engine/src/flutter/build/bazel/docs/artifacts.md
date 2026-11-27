@@ -83,6 +83,18 @@ install ends with the same pass over what it laid (`modes.py <directory>`),
 because the recipe's generators zip the Apple frameworks from the installed
 directory, with the modes they find there.
 
+Some things in what the builders upload are known to differ from GN's and
+are left as they are (the headers and the symbols of every binary of one
+upload were read against GN's). A binary lists the libraries it needs in
+the order of Bazel's link line, which is not GN's. `libimpeller`,
+`libpath_ops` and `libtessellator` lack libc++'s setup of the standard
+streams, which GN links into every library and Bazel only where a stream is
+used. The embedding's sources jar holds the generated `BuildConfig.java` at
+its Bazel output path, where GN's holds it at its own. And a kernel compiled
+from an entry-point file names the file `org-dartlang-root:///...`, where
+GN's names the checkout's absolute path: the VM service's snapshot in the
+Android profile jars (`libvmservice_snapshot.so`) carries the name.
+
 The GTK bundle places every header the copy `publish_headers_linux` lays
 into `flutter_linux/` at its build-directory path -- GN's `foreach` over
 `get_target_outputs(":publish_headers_linux")` with `destination =
