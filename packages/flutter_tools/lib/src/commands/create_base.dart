@@ -45,6 +45,11 @@ const _kDefaultPlatformArgumentHelp =
     'Platform folders (e.g. android/) will be generated in the target project. '
     'Adding desktop platforms requires the corresponding desktop config setting to be enabled.';
 
+// Strip the `-<commits>` count suffix from untagged pre-release versions (e.g.
+// `3.28.0-1.0.pre-42` -> `3.28.0-1.0.pre`) because `pub_semver` compares
+// alphanumeric pre-release identifiers lexicographically (`pre-100` < `pre-42`).
+final _kPreReleaseCommitSuffix = RegExp(r'\.pre-\d+$');
+
 /// Common behavior for `flutter create` and `flutter widget-preview start` commands.
 mixin CreateBase on FlutterCommand {
   @protected
@@ -385,6 +390,11 @@ mixin CreateBase on FlutterCommand {
     // https://developer.gnome.org/gio/stable/GApplication.html#g-application-id-is-valid
     final linuxIdentifier = androidIdentifier;
 
+    final String frameworkVersion = flutterVersion.frameworkVersion;
+    final String? flutterSdkVersionBounds = frameworkVersion == kUnknownFrameworkVersion
+        ? null
+        : '>=${frameworkVersion.replaceFirst(_kPreReleaseCommitSuffix, '.pre')}';
+
     return <String, Object?>{
       'organization': organization,
       'projectName': projectName,
@@ -433,7 +443,7 @@ mixin CreateBase on FlutterCommand {
       'windows': windows,
       'year': DateTime.now().year,
       'dartSdkVersionBounds': dartSdkVersionBounds,
-      'flutterSdkVersionBounds': '>=${flutterVersion.frameworkVersion}',
+      'flutterSdkVersionBounds': flutterSdkVersionBounds,
       'implementationTests': implementationTests,
       'agpVersion': agpVersion,
       'agpVersionForModule': gradle.templateAndroidGradlePluginVersionForModule,

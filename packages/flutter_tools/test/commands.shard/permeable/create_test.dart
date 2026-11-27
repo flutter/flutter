@@ -532,36 +532,52 @@ void main() {
     return _runFlutterTest(projectDir);
   });
 
-  test('package project sets dynamic flutter SDK version bounds in pubspec.yaml', () async {
-    const expectedFlutterVersion = '3.13.0';
+  Future<Map<String, VersionConstraint?>> createAndReadFlutterBounds(
+    String frameworkVersion,
+  ) async {
     final CreateCommand command = createCreateCommand(
       toolContext: _createToolContext(
-        flutterVersion: FakeFlutterVersion(frameworkVersion: expectedFlutterVersion),
+        flutterVersion: FakeFlutterVersion(frameworkVersion: frameworkVersion),
       ),
     );
     final CommandRunner<void> runner = _createCommandRunner(command);
+    final boundsByTemplate = <String, VersionConstraint?>{};
+    for (final template in const <String>['package', 'plugin']) {
+      final Directory targetDir = projectDir.childDirectory(template);
+      await runner.run(<String>['create', '--template=$template', '--no-pub', targetDir.path]);
+      final String rawPubspec = await targetDir.childFile('pubspec.yaml').readAsString();
+      boundsByTemplate[template] = Pubspec.parse(rawPubspec).environment['flutter'];
+    }
+    return boundsByTemplate;
+  }
 
-    await runner.run(<String>['create', '--template=package', '--no-pub', projectDir.path]);
-
-    final String rawPubspec = await projectDir.childFile('pubspec.yaml').readAsString();
-    final pubspec = Pubspec.parse(rawPubspec);
-    expect(pubspec.environment['flutter'], VersionConstraint.parse('>=$expectedFlutterVersion'));
+  test('package and plugin projects set dynamic flutter SDK version bounds', () async {
+    const expectedFlutterVersion = '3.13.0';
+    final Map<String, VersionConstraint?> bounds = await createAndReadFlutterBounds(
+      expectedFlutterVersion,
+    );
+    for (final VersionConstraint? constraint in bounds.values) {
+      expect(constraint, VersionConstraint.parse('>=$expectedFlutterVersion'));
+    }
   });
 
-  test('plugin project sets dynamic flutter SDK version bounds in pubspec.yaml', () async {
-    const expectedFlutterVersion = '3.13.0';
-    final CreateCommand command = createCreateCommand(
-      toolContext: _createToolContext(
-        flutterVersion: FakeFlutterVersion(frameworkVersion: expectedFlutterVersion),
-      ),
+  test('strips pre-release commit count suffix from dynamic flutter SDK version bounds', () async {
+    final Map<String, VersionConstraint?> bounds = await createAndReadFlutterBounds(
+      '3.28.0-1.0.pre-42',
     );
-    final CommandRunner<void> runner = _createCommandRunner(command);
+    for (final VersionConstraint? constraint in bounds.values) {
+      expect(constraint, VersionConstraint.parse('>=3.28.0-1.0.pre'));
+      expect(constraint!.allows(Version.parse('3.28.0-1.0.pre-100')), isTrue);
+    }
+  });
 
-    await runner.run(<String>['create', '--template=plugin', '--no-pub', projectDir.path]);
-
-    final String rawPubspec = await projectDir.childFile('pubspec.yaml').readAsString();
-    final pubspec = Pubspec.parse(rawPubspec);
-    expect(pubspec.environment['flutter'], VersionConstraint.parse('>=$expectedFlutterVersion'));
+  test('omits flutter SDK version bounds when framework version is unknown', () async {
+    final Map<String, VersionConstraint?> bounds = await createAndReadFlutterBounds(
+      kUnknownFrameworkVersion,
+    );
+    for (final VersionConstraint? constraint in bounds.values) {
+      expect(constraint, isNull);
+    }
   });
 
   test('can create a plugin project', () async {

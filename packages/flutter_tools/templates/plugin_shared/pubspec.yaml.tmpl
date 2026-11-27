@@ -5,7 +5,9 @@ homepage:
 
 environment:
   sdk: {{dartSdkVersionBounds}}
+{{#flutterSdkVersionBounds}}
   flutter: '{{flutterSdkVersionBounds}}'
+{{/flutterSdkVersionBounds}}
 
 dependencies:
   flutter:
