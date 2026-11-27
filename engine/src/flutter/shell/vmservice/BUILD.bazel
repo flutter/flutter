@@ -49,13 +49,16 @@ dart_kernel(
 # compiled_action(snapshot_target) under is_android: gen_snapshot
 # --deterministic --snapshot_kind=app-aot-elf
 # --elf=$target_gen_dir/android/libs/$android_app_abi/libvmservice_snapshot.so,
-# the ABI being config.gni's name for the CPU. One target per ABI, since
-# the output's path cannot be selected on; the alias picks the CPU's.
+# the ABI being config.gni's name for the CPU -- and no loading-unit
+# manifest, which the rule passes for testing.gni's dart_snapshot_aot and
+# this template does not (snapshot.bzl). One target per ABI, since the
+# output's path cannot be selected on; the alias picks the CPU's.
 [
     aot_snapshot(
         name = "vmservice_snapshot_" + abi,
         elf = "android/libs/" + abi + "/libvmservice_snapshot.so",
         kernel = ":vmservice_kernel",
+        loading_unit_manifest = False,
         target_compatible_with = select({
             "@platforms//os:android": [],
             "//conditions:default": ["@platforms//:incompatible"],
