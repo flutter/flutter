@@ -16,7 +16,8 @@ their names that run the build's own:
 - `ninja`, `pkg-config`: Debian's, from the runtime sysroot (@sysroot_linux_x64_runtime),
   on the sysroot's libraries; `pkg-config` answers for the build sysroot's
   packages (PKG_CONFIG_LIBDIR under it, PKG_CONFIG_SYSROOT_DIR), so that
-  `gtk+-3.0`'s flags name the build sysroot's headers and libraries.
+  `gtk+-3.0`'s flags name the build sysroot's headers and libraries. A
+  caller that sets PKG_CONFIG_LIBDIR itself gets that directory instead.
 - `clang`, `clang++`: the engine's own (@clang_linux_x64), with `--sysroot`
   at the engine's build sysroot (@sysroot_linux_x64: bullseye's headers and
   link-time libraries, the ones the GTK embedder itself is built against).
@@ -107,8 +108,16 @@ fi
         script(
             "pkg-config",
             library_exports +
-            "export PKG_CONFIG_LIBDIR=\"$root/{s}/usr/lib/pkgconfig:$root/{s}/usr/lib/x86_64-linux-gnu/pkgconfig:$root/{s}/usr/share/pkgconfig\"\n".format(s = sysroot) +
-            "export PKG_CONFIG_SYSROOT_DIR=\"$root/%s\"\n" % sysroot +
+            # The build sysroot's packages are where this pkg-config looks
+            # by default, as a system's own directories are where a
+            # system's looks: a caller's PKG_CONFIG_LIBDIR takes their
+            # place here as it does there. build_linux_config_only_test
+            # makes a configure fail that way, with a directory that does
+            # not exist.
+            "if [ -z \"${PKG_CONFIG_LIBDIR+set}\" ]; then\n" +
+            "  export PKG_CONFIG_LIBDIR=\"$root/{s}/usr/lib/pkgconfig:$root/{s}/usr/lib/x86_64-linux-gnu/pkgconfig:$root/{s}/usr/share/pkgconfig\"\n".format(s = sysroot) +
+            "  export PKG_CONFIG_SYSROOT_DIR=\"$root/%s\"\n" % sysroot +
+            "fi\n" +
             "exec \"$root/%s\" \"$@\"\n" % ctx.file.pkg_config.short_path,
             "pkg-config, Debian's, answering for the build sysroot's packages",
         ),
