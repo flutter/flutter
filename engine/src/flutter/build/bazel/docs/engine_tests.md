@@ -87,7 +87,13 @@ variants each: Skia's software renderer, Impeller on Vulkan (SwiftShader,
 linked statically) and Impeller on OpenGL ES (`flutter_tester_opengles`,
 ANGLE over SwiftShader, which carries the GPU test backends as its
 runfiles), the first two also with `--force-multithreading`; `gpu_test` once
-more per Impeller backend without Flutter GPU. `testing/testing.bzl`
+more per Impeller backend without Flutter GPU. With the service on the
+tester gets `--vm-service-port=0` (any free port), and the engine loads the
+service isolate from `vmservice_snapshot.dill` next to the executable, where
+GN's build directory has it: both testers carry a copy in their package as
+runfiles (`flutter_vm_service_files`), and so does `runtime_unittests`, whose
+`DartIsolateTest` starts a service isolate -- in profile the copy is the AOT
+library the precompiled VM opens instead. `testing/testing.bzl`
 reproduces this:
 
 1. `flutter_dart_tests` compiles each test to kernel with `dart_kernel`

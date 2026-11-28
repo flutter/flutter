@@ -432,6 +432,30 @@ const Set<String> gpuBackendTests = <String>{
 /// in a package with suites of [gpuBackendTests].
 const String gpuBackendsTargetName = 'gpu_test_backends';
 
+/// The executables that start the Dart VM's service isolate, by GN label:
+/// the one suite with a test of it (runtime_unittests,
+/// DartIsolateTest.CanCreateServiceIsolate) and flutter_tester, which serves
+/// the VM service unless told not to (the Dart tests of
+/// testing/dart/vm_service; `flutter test` and `flutter run -d
+/// flutter-tester`). The engine looks for the isolate's kernel
+/// (vmservice_snapshot.dill, in the JIT modes) and its AOT snapshot
+/// (libvmservice_snapshot.so or .dylib, in profile) next to the running
+/// executable (runtime/dart_isolate.cc, runtime/dart_snapshot.cc), where
+/// GN's root group and //flutter:unittests lay them -- the build directory,
+/// next to every executable. As with [gpuBackendTests], the converter sees
+/// one file at a time and no GN target says which executables read them, so
+/// the list is kept here: each of these gets a copy in its own package
+/// (flutter_vm_service_files in testing.bzl) as `data`.
+const Set<String> vmServiceBinaries = <String>{
+  '//flutter/runtime:runtime_unittests',
+  '//flutter/shell/testing:flutter_tester',
+  '//flutter/shell/testing:flutter_tester_opengles',
+};
+
+/// The name of the flutter_vm_service_files target the converter declares
+/// in a package with executables of [vmServiceBinaries].
+const String vmServiceFilesTargetName = 'vm_service_files';
+
 /// Attributes the generated macro calls get besides what the GN invocation
 /// says, by GN label (`//dir:name`) and attribute, as Starlark text: what
 /// GN discovers after the fact and Bazel must declare. The one case so far
@@ -2158,6 +2182,16 @@ const Map<String, String> buildOutputLabels = <String, String>{
       '//engine/src/flutter/lib/snapshot:flutter_patched_sdk/platform_strong.dill',
   '//@out/flutter_patched_sdk/vm_outline_strong.dill':
       '//engine/src/flutter/lib/snapshot:flutter_patched_sdk/vm_outline_strong.dill',
+  // //flutter/shell/vmservice (hand-written): the VM service isolate's
+  // kernel, which a debug build lays at the build root, and its AOT
+  // snapshot, a profile build's -- an ELF on Linux, a dylib on macOS and iOS
+  // (artifacts.zip's and the GTK archive's entries; the binary the Apple
+  // shells copy into VMService.framework).
+  '//@out/vmservice_snapshot.dill': '//engine/src/flutter/shell/vmservice:vmservice_snapshot.dill',
+  '//@out/libvmservice_snapshot.so':
+      '//engine/src/flutter/shell/vmservice:libvmservice_snapshot.so',
+  '//@out/libvmservice_snapshot.dylib':
+      '//engine/src/flutter/shell/vmservice:libvmservice_snapshot.dylib',
 };
 
 /// What the compile of a generated source of [buildOutputLabels] reads
@@ -2558,6 +2592,26 @@ const Map<String, TemplateMapping> templateMappings = <String, TemplateMapping>{
       'dart_kernel': TemplateArgument('dart_kernel', TemplateArgumentKind.file),
       'dart_elf_filename': TemplateArgument('dart_elf_filename', TemplateArgumentKind.scalar),
       'deps': TemplateArgument('deps', TemplateArgumentKind.labels),
+    },
+    files: true,
+  ),
+  // build/dart/internal/flutter_frontend_server.gni's flutter_frontend_server
+  // invoked directly: a Dart entry point to kernel, which is dart_kernel
+  // (build_defs/dart/kernel.bzl; the other templates' macros reach it). The
+  // one direct invocation is shell/vmservice's (the VM service isolate's
+  // kernel in the AOT modes), a hand-written package whose BUILD.gn the
+  // converter evaluates for the labels other files name and does not emit.
+  // `kernel_output`, a path under the build directory where dart_kernel's
+  // `out` is the package's own file, has no counterpart: an invocation in a
+  // converted file stops on it.
+  'flutter_frontend_server': TemplateMapping(
+    '//build_defs/dart:kernel.bzl',
+    'dart_kernel',
+    <String, TemplateArgument>{
+      'main_dart': TemplateArgument('main', TemplateArgumentKind.file),
+      'package_config': TemplateArgument('package_config', TemplateArgumentKind.file),
+      'extra_args': TemplateArgument('args', TemplateArgumentKind.strings),
+      'testonly': TemplateArgument('testonly', TemplateArgumentKind.scalar),
     },
     files: true,
   ),

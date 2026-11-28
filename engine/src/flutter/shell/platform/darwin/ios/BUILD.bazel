@@ -1205,6 +1205,68 @@ framework_module_check(
     ],
 )
 
+gn_copy(
+    name = "copy_vmservice_dylib",
+    srcs = ["//engine/src/flutter/shell/vmservice:libvmservice_snapshot.dylib"],
+    outs = ["VMService.framework/VMService"],
+    outputs = ["$root_out_dir/VMService.framework/VMService"],
+    target_compatible_with = select({
+        ":when_is_ios_and_flutter_runtime_mode_profile": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["//engine/src/flutter/shell/vmservice:vmservice_snapshot"],
+)
+
+# `is_ios && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_is_ios_and_flutter_runtime_mode_profile",
+    match_all = [
+        "@platforms//os:ios",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+gn_action(
+    name = "copy_vmservice_framework_info_plist",
+    srcs = ["framework/VMServiceInfo.plist"],
+    args = [
+        "--source",
+        "$(execpath :framework/VMServiceInfo.plist)",
+        "--destination",
+        "$(built VMService.framework/Info.plist)",
+        "--minversion",
+        "15.0",
+        "--buildmode",
+        "profile",
+    ],
+    build_outputs = ["VMService.framework/Info.plist"],
+    env = {
+        "FLUTTER_CLANG": "$(execpath " + HOST_CLANG + "//:bin/clang++)",
+        "FLUTTER_ENGINE_VERSION": ENGINE_VERSION,
+    },
+    script = "//engine/src/flutter/build:copy_info_plist.py",
+    target_compatible_with = select({
+        ":when_is_ios_and_flutter_runtime_mode_profile": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    tools = [
+        HOST_CLANG + "//:bin/clang++",
+        HOST_CLANG + "//:bin/llvm",
+    ],
+)
+
+filegroup(
+    name = "vmservice_framework",
+    srcs = [
+        ":copy_vmservice_dylib",
+        ":copy_vmservice_framework_info_plist",
+    ],
+    target_compatible_with = select({
+        ":when_is_ios_and_flutter_runtime_mode_profile": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
 filegroup(
     name = "universal_flutter_framework",
     srcs = [
@@ -1216,7 +1278,12 @@ filegroup(
         ":copy_framework_module_map",
         ":copy_framework_privacy_manifest",
         ":copy_license",
-    ],
+    ] + select({
+        "//engine/src/flutter/common:runtime_mode_profile": [
+            ":vmservice_framework",  # flutter_runtime_mode == "profile"
+        ],
+        "//conditions:default": [],
+    }),
     target_compatible_with = select({
         "@platforms//os:ios": [],
         "//conditions:default": ["@platforms//:incompatible"],
