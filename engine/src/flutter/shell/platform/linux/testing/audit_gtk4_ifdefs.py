@@ -167,7 +167,9 @@ def main(argv=None) -> int:
       'presence_checks': sum(len(report['presence_checks']) for report in reports),
   }
   if args.json:
-    print(json.dumps({'scope': scope, 'totals': totals, 'files': reports, 'errors': errors}, indent=2))
+    print(
+        json.dumps({'scope': scope, 'totals': totals, 'files': reports, 'errors': errors}, indent=2)
+    )
   else:
     print('BLOCKS BRANCHES BODY_LINES FILE')
     for report in reports:
