@@ -63,7 +63,7 @@ abstract interface class CreateCommandContext
 class CreateCommand extends FlutterCommand<CreateCommandContext>
     with CreateBase<CreateCommandContext>, ExtensionArgParserMixin<CreateCommandContext> {
   CreateCommand({
-    required CreateCommandContext super.context,
+    required super.context,
     this.extensionTemplateManager,
     this.net,
     super.verboseHelp = false,

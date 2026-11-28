@@ -20,7 +20,7 @@ abstract interface class BuildAarCommandContext
     implements AndroidBuilderProvider, AndroidSdkProvider, FlutterCommandContext {}
 
 class BuildAarCommand extends BuildSubCommand<BuildAarCommandContext> {
-  BuildAarCommand({required BuildAarCommandContext super.context, super.verboseHelp = false}) {
+  BuildAarCommand({required super.context, super.verboseHelp = false}) {
     registerOptionBundles(const <OptionBundle>[
       DartCompileOptionsBundle(),
       AndroidGradleOptionsBundle(),

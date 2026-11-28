@@ -36,13 +36,12 @@ export 'package:test/test.dart' hide isInstanceOf, test;
 CommandRunner<void> createTestCommandRunner([
   FlutterCommand? command,
   Analytics? analytics,
-  ToolContext? toolContext,
+  FlutterCommandContext? commandContext,
   FeatureFlags? featureFlags,
   Pub? pub,
   ApplicationPackageFactory? applicationPackageFactory,
-  FlutterCommandContext? commandContext,
 ]) {
-  final FlutterCommandContext? resolvedContext = commandContext ?? toolContext ?? command?.context;
+  final FlutterCommandContext? resolvedContext = commandContext ?? command?.context;
   final runner = TestFlutterCommandRunner(
     analytics: analytics,
     applicationPackageFactory: applicationPackageFactory,
@@ -97,11 +96,9 @@ Future<String> createProject(
   final CommandRunner<void> runner = createTestCommandRunner(
     command,
     null,
-    null,
+    createContext,
     resolvedFeatureFlags,
     resolvedPub,
-    null,
-    createContext,
   );
   await runner.run(<String>['create', ...arguments, projectPath]);
   return projectPath;

@@ -19,10 +19,7 @@ abstract interface class BuildWindowsCommandContext
 
 /// A command to build a windows desktop target through a build shell script.
 class BuildWindowsCommand extends BuildSubCommand<BuildWindowsCommandContext> {
-  BuildWindowsCommand({
-    required BuildWindowsCommandContext super.context,
-    required super.verboseHelp,
-  }) {
+  BuildWindowsCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[DesktopBuildOptionsBundle()]);
   }
 

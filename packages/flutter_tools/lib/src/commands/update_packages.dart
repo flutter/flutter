@@ -38,7 +38,7 @@ abstract interface class UpdatePackagesCommandContext
 /// A command to update internal dependencies across Flutter packages.
 class UpdatePackagesCommand extends FlutterCommand<UpdatePackagesCommandContext> {
   UpdatePackagesCommand({
-    required UpdatePackagesCommandContext super.context,
+    required super.context,
     required super.verboseHelp,
     @visibleForTesting this._httpClientFactory,
     @visibleForTesting Pub? pub,

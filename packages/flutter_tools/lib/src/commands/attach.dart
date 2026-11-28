@@ -62,7 +62,7 @@ abstract interface class AttachCommandContext implements DaemonContext, FlutterC
 /// also be provided.
 class AttachCommand extends FlutterCommand<AttachCommandContext> {
   AttachCommand({
-    required AttachCommandContext super.context,
+    required super.context,
     HotRunnerFactory? hotRunnerFactory,
     super.verboseHelp = false,
   }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory(),

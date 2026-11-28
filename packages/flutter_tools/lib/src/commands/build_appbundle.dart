@@ -31,10 +31,7 @@ abstract interface class BuildAppBundleCommandContext
         TemplateRendererProvider {}
 
 class BuildAppBundleCommand extends BuildSubCommand<BuildAppBundleCommandContext> {
-  BuildAppBundleCommand({
-    required BuildAppBundleCommandContext super.context,
-    super.verboseHelp = false,
-  }) {
+  BuildAppBundleCommand({required super.context, super.verboseHelp = false}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

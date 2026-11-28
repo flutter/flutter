@@ -22,11 +22,7 @@ abstract interface class DoctorCommandContext
 /// The `flutter doctor` command, which displays diagnostic information about the
 /// installed developer environment and tooling.
 class DoctorCommand extends FlutterCommand<DoctorCommandContext> {
-  DoctorCommand({
-    required DoctorCommandContext super.context,
-    this.extensionManager,
-    this.verbose = false,
-  }) {
+  DoctorCommand({required super.context, this.extensionManager, this.verbose = false}) {
     argParser.addFlag(
       'android-licenses',
       negatable: false,

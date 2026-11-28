@@ -13,8 +13,7 @@ abstract class BuildSubCommand<C extends FlutterCommandContext> extends FlutterC
     Logger? logger,
     required super.verboseHelp,
     super.outputPreferences,
-    super.context,
-    super.toolContext,
+    required super.context,
   }) : _explicitLogger = logger {
     requiresPubspecYaml();
     CommonOptions.fatalWarnings.addTo(argParser, verboseHelp: verboseHelp);

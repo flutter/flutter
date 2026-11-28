@@ -30,7 +30,7 @@ class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext> {
   AnalyzeCommand({
     required this._allProjectValidators,
     required this._suppressAnalytics,
-    required AnalyzeCommandContext super.context,
+    required super.context,
     this._androidBuilder,
     super.verboseHelp,
     this.workingDirectory,

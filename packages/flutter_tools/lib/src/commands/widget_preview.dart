@@ -68,7 +68,7 @@ typedef ResidentRunnerFactory = ResidentRunner Function(
 
 class WidgetPreviewCommand extends FlutterCommand<WidgetPreviewCommandContext> {
   WidgetPreviewCommand({
-    required WidgetPreviewCommandContext super.context,
+    required super.context,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
     @visibleForTesting ResidentRunnerFactory? residentRunnerFactoryOverride,
@@ -102,7 +102,7 @@ class WidgetPreviewCommand extends FlutterCommand<WidgetPreviewCommandContext> {
 
 abstract base class WidgetPreviewSubCommandBase<C extends FlutterCommandContext>
     extends FlutterCommand<C> {
-  WidgetPreviewSubCommandBase({required C super.context, super.applicationPackages});
+  WidgetPreviewSubCommandBase({required super.context, super.applicationPackages});
 
   FlutterProject getRootProject() {
     final ArgResults results = argResults!;

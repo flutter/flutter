@@ -46,7 +46,7 @@ abstract class BuildFrameworkCommand<C extends BuildFrameworkCommandContext>
   BuildFrameworkCommand({
     required this._buildSystem,
     required this.codesign,
-    required C super.context,
+    required super.context,
     required this.templateRenderer,
     required super.verboseHelp,
   }) {

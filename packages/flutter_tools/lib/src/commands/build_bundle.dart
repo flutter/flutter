@@ -21,11 +21,7 @@ abstract interface class BuildBundleCommandContext
     implements AndroidSdkProvider, BundleBuilderContext, FlutterCommandContext {}
 
 class BuildBundleCommand extends BuildSubCommand<BuildBundleCommandContext> {
-  BuildBundleCommand({
-    required BuildBundleCommandContext super.context,
-    required super.verboseHelp,
-    this._bundleBuilder,
-  }) {
+  BuildBundleCommand({required super.context, required super.verboseHelp, this._bundleBuilder}) {
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),
       BuildModeOptionsBundle(defaultToRelease: false),

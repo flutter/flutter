@@ -78,11 +78,9 @@ void main() {
         final CommandRunner<void> runner = createTestCommandRunner(
           command,
           null,
-          null,
+          createContext,
           featureFlags,
           const ThrowingPub(),
-          null,
-          createContext,
         );
         await runner.run(<String>[
           'create',

@@ -19,7 +19,7 @@ abstract interface class BuildLinuxCommandContext
 
 /// A command to build a linux desktop target through a build shell script.
 class BuildLinuxCommand extends BuildSubCommand<BuildLinuxCommandContext> {
-  BuildLinuxCommand({required BuildLinuxCommandContext super.context, required super.verboseHelp}) {
+  BuildLinuxCommand({required super.context, required super.verboseHelp}) {
     final TargetPlatform defaultTargetPlatform = switch (os.hostPlatform) {
       HostPlatform.linux_arm64 => TargetPlatform.linux_arm64,
       HostPlatform.linux_riscv64 => TargetPlatform.linux_riscv64,

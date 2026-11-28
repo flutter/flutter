@@ -72,7 +72,7 @@ abstract interface class DaemonCommandContext implements DaemonContext, FlutterC
 /// It can be shutdown with a `daemon.shutdown` command (or by killing the
 /// process).
 class DaemonCommand extends FlutterCommand<DaemonCommandContext> {
-  DaemonCommand({required DaemonCommandContext super.context, this.hidden = false})
+  DaemonCommand({required super.context, this.hidden = false})
     : super(
         applicationPackages: context.applicationPackageFactory,
         deviceManager: context.deviceManager,

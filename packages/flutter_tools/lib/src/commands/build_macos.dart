@@ -22,7 +22,7 @@ abstract interface class BuildMacosCommandContext
 class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
   BuildMacosCommand({
     required this.buildSystem,
-    required BuildMacosCommandContext super.context,
+    required super.context,
     required this.templateRenderer,
     required super.verboseHelp,
   }) {

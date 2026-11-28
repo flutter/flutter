@@ -88,7 +88,7 @@ const _kIntegrationTestDirectory = 'integration_test';
 class TestCommand extends FlutterCommand<TestCommandContext>
     with DeviceBasedDevelopmentArtifacts<TestCommandContext> {
   TestCommand({
-    required TestCommandContext super.context,
+    required super.context,
     FlutterTestRunner? testRunner,
     this.testWrapper = const TestWrapper(),
     this.verbose = false,

@@ -24,11 +24,7 @@ abstract interface class CleanCommandContext
     implements FlutterCommandContext, XcodeProjectInterpreterProvider, XcodeProvider {}
 
 class CleanCommand extends FlutterCommand<CleanCommandContext> {
-  CleanCommand({
-    required CleanCommandContext super.context,
-    this._extensionCleanManager,
-    this._verbose = false,
-  }) {
+  CleanCommand({required super.context, this._extensionCleanManager, this._verbose = false}) {
     requiresPubspecYaml();
     argParser.addOption(
       'scheme',

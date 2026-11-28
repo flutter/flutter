@@ -893,7 +893,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand<BuildIOSCommandContext>
 abstract class _BuildIOSSubCommand<C extends BuildIOSCommandContext> extends BuildSubCommand<C> {
   _BuildIOSSubCommand({
     required this._buildSystem,
-    required C super.context,
+    required super.context,
     required this._templateRenderer,
     required super.verboseHelp,
   }) {

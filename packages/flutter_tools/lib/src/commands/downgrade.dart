@@ -44,7 +44,7 @@ String downgradePositionalArgumentErrorMessage(List<String> args) {
 /// Additionally, if they had switched channels to stable before trying to downgrade,
 /// the command would fail since there was no previously recorded stable version.
 class DowngradeCommand extends FlutterCommand<DowngradeCommandContext> {
-  DowngradeCommand({required DowngradeCommandContext super.context, super.verboseHelp = false}) {
+  DowngradeCommand({required super.context, super.verboseHelp = false}) {
     argParser.addOption(
       'working-directory',
       hide: !verboseHelp,

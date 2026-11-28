@@ -42,7 +42,7 @@ abstract interface class PackagesCommandContext
     implements BuildSystemProvider, PackagesPubCommandContext {}
 
 class PackagesCommand extends FlutterCommand<PackagesCommandContext> {
-  PackagesCommand({required PackagesCommandContext super.context, super.verboseHelp}) {
+  PackagesCommand({required super.context, super.verboseHelp}) {
     addSubcommand(
       PackagesGetCommand(
         'get',
@@ -154,7 +154,7 @@ class PackagesCommand extends FlutterCommand<PackagesCommandContext> {
 }
 
 class PackagesTestCommand extends FlutterCommand<PackagesPubCommandContext> {
-  PackagesTestCommand({required PackagesPubCommandContext super.context}) {
+  PackagesTestCommand({required super.context}) {
     requiresPubspecYaml();
   }
 
@@ -189,7 +189,7 @@ class PackagesForwardCommand extends FlutterCommand<PackagesPubCommandContext> {
   PackagesForwardCommand(
     this._commandName,
     this._description, {
-    required PackagesPubCommandContext super.context,
+    required super.context,
     bool requiresPubspec = false,
   }) {
     if (requiresPubspec) {
@@ -235,7 +235,7 @@ class PackagesForwardCommand extends FlutterCommand<PackagesPubCommandContext> {
 }
 
 class PackagesPassthroughCommand extends FlutterCommand<PackagesPubCommandContext> {
-  PackagesPassthroughCommand({required PackagesPubCommandContext super.context});
+  PackagesPassthroughCommand({required super.context});
 
   @override
   ArgParser argParser = ArgParser.allowAnything();
@@ -266,12 +266,7 @@ class PackagesPassthroughCommand extends FlutterCommand<PackagesPubCommandContex
 
 /// Represents the pub sub-commands that makes package-resolutions.
 class PackagesGetCommand extends FlutterCommand<PackagesCommandContext> {
-  PackagesGetCommand(
-    this._commandName,
-    this._description,
-    this._context, {
-    required PackagesCommandContext super.context,
-  });
+  PackagesGetCommand(this._commandName, this._description, this._context, {required super.context});
 
   @override
   ArgParser argParser = ArgParser.allowAnything();

@@ -30,7 +30,7 @@ abstract interface class CustomDevicesCommandContext
     implements CustomDeviceContext, CustomDevicesConfigProvider, FlutterCommandContext {}
 
 class CustomDevicesCommand extends FlutterCommand<CustomDevicesCommandContext> {
-  CustomDevicesCommand({required CustomDevicesCommandContext super.context}) {
+  CustomDevicesCommand({required super.context}) {
     addSubcommand(CustomDevicesListCommand(context: context));
     addSubcommand(CustomDevicesResetCommand(context: context));
     addSubcommand(CustomDevicesAddCommand(context: context));
@@ -76,7 +76,7 @@ Requires the custom devices feature to be enabled. You can enable it using "flut
 /// feature is enabled.
 abstract class CustomDevicesCommandBase<C extends CustomDevicesCommandContext>
     extends FlutterCommand<C> {
-  CustomDevicesCommandBase({required C super.context});
+  CustomDevicesCommandBase({required super.context});
 
   @protected
   FileSystem get fileSystem => fs;

@@ -20,7 +20,7 @@ abstract interface class BuildApkCommandContext
     implements AndroidBuilderProvider, AndroidSdkProvider, FlutterCommandContext {}
 
 class BuildApkCommand extends BuildSubCommand<BuildApkCommandContext> {
-  BuildApkCommand({required BuildApkCommandContext super.context, super.verboseHelp = false}) {
+  BuildApkCommand({required super.context, super.verboseHelp = false}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

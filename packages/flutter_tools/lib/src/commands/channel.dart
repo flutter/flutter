@@ -18,7 +18,7 @@ abstract interface class ChannelCommandContext
     implements FlutterCommandContext, GitProvider, PrecacheArtifactsContext {}
 
 class ChannelCommand extends FlutterCommand<ChannelCommandContext> {
-  ChannelCommand({required ChannelCommandContext super.context, super.verboseHelp = false}) {
+  ChannelCommand({required super.context, super.verboseHelp = false}) {
     argParser.addFlag(
       'all',
       abbr: 'a',

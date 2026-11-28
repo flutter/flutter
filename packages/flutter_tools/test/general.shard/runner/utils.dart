@@ -4,7 +4,6 @@
 
 import 'dart:async';
 
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 
@@ -23,13 +22,9 @@ class DummyFlutterCommand extends FlutterCommand<FlutterCommandContext> {
     this.fileSystemScheme,
     this.fileSystemRoots = const <String>[],
     FlutterCommandContext? context,
-    ToolContext? toolContext,
     super.deviceManager,
     super.doctor,
-  }) : super(
-         context: context ?? (toolContext == null ? TestFlutterCommandContext() : null),
-         toolContext: context == null ? toolContext : null,
-       );
+  }) : super(context: context ?? TestFlutterCommandContext());
 
   @override
   FlutterCommandRunner? get runner => super.runner ?? _fallbackRunner;

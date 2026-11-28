@@ -19,7 +19,7 @@ abstract interface class EmulatorsCommandContext
 
 /// The `flutter emulators` command, which lists, launches, and creates emulators.
 class EmulatorsCommand extends FlutterCommand<EmulatorsCommandContext> {
-  EmulatorsCommand({required EmulatorsCommandContext super.context, super.verboseHelp}) {
+  EmulatorsCommand({required super.context, super.verboseHelp}) {
     argParser.addOption('launch', help: 'The full or partial ID of the emulator to launch.');
     argParser.addFlag(
       'cold',

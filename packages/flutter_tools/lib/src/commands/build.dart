@@ -44,7 +44,7 @@ abstract interface class BuildCommandContext
         FlutterCommandContext {}
 
 class BuildCommand extends FlutterCommand<BuildCommandContext> {
-  BuildCommand({required BuildCommandContext super.context, super.verboseHelp = false}) {
+  BuildCommand({required super.context, super.verboseHelp = false}) {
     final codesign = DarwinAddToAppCodesigning.fromContext(context: context);
     _addSubcommand(BuildAarCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(BuildApkCommand(context: context, verboseHelp: verboseHelp));
@@ -156,7 +156,7 @@ class BuildCommand extends FlutterCommand<BuildCommandContext> {
 class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
   ExtensionBuildSubCommand({
     required this._buildManager,
-    required FlutterCommandContext super.context,
+    required super.context,
     required this.target,
     required super.verboseHelp,
   }) : super(logger: context.logger) {

@@ -26,7 +26,7 @@ abstract interface class BuildWebCommandContext
         WebCompileContext {}
 
 class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
-  BuildWebCommand({required BuildWebCommandContext super.context, required super.verboseHelp}) {
+  BuildWebCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

@@ -1171,7 +1171,7 @@ class TestWebBuildCommand extends FlutterCommand<BuildWebCommandContext> {
          verboseHelp: verboseHelp,
        );
 
-  TestWebBuildCommand._({required BuildWebCommandContext super.context, required bool verboseHelp})
+  TestWebBuildCommand._({required super.context, required bool verboseHelp})
     : webCommand = BuildWebCommand(context: context, verboseHelp: verboseHelp) {
     addSubcommand(webCommand);
   }

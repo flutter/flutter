@@ -79,7 +79,7 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
     required this._buildSystem,
     required this._cocoaPods,
     required this._codesign,
-    required BuildSwiftPackageContext super.context,
+    required super.context,
     required this._featureFlags,
     required this._templatePathProvider,
     required this._templateRenderer,

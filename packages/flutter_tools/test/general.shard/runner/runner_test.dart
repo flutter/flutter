@@ -21,7 +21,6 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -176,9 +175,7 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                () => <FlutterCommand>[
-                  CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                ],
+                () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
@@ -232,9 +229,7 @@ void main() {
                   '--local-engine-src-path=./engine/src',
                   'crash',
                 ],
-                () => <FlutterCommand>[
-                  CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                ],
+                () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
@@ -293,9 +288,7 @@ void main() {
                   'record',
                 ],
                 () {
-                  final command = ArtifactsRecordingFlutterCommand(
-                    toolContext: toolDependencies.toolContext,
-                  );
+                  final command = ArtifactsRecordingFlutterCommand(context: toolDependencies);
                   ranCommands.add(command);
                   return <FlutterCommand>[command];
                 },
@@ -338,9 +331,7 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                () => <FlutterCommand>[
-                  CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                ],
+                () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 context: toolDependencies,
@@ -399,7 +390,7 @@ void main() {
                   CrashingFlutterCommand(
                     asyncCrash: true,
                     completer: commandCompleter,
-                    toolContext: toolDependencies.toolContext,
+                    context: toolDependencies,
                   ),
                 ],
                 // This flutterVersion disables crash reporting.
@@ -438,9 +429,7 @@ void main() {
           environment: <String, String>{'FLUTTER_ANALYTICS_LOG_FILE': 'test', 'FLUTTER_ROOT': '/'},
         ),
       );
-      final command = MultipleExceptionCrashingFlutterCommand(
-        toolContext: toolDependencies.toolContext,
-      );
+      final command = MultipleExceptionCrashingFlutterCommand(context: toolDependencies);
       unawaited(
         runZonedGuarded<Future<void>?>(
           () {
@@ -527,9 +516,7 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                () => <FlutterCommand>[
-                  CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                ],
+                () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
@@ -644,9 +631,7 @@ void main() {
               unawaited(
                 runner.run(
                   <String>['crash'],
-                  () => <FlutterCommand>[
-                    CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                  ],
+                  () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                   // This flutterVersion disables crash reporting.
                   flutterVersion: '[user-branch]/',
                   reportCrashes: true,
@@ -716,9 +701,7 @@ void main() {
       );
       await runner.run(
         <String>[_GitNotFoundFlutterCommand.commandName],
-        () => <FlutterCommand>[
-          _GitNotFoundFlutterCommand(toolContext: toolDependencies.toolContext),
-        ],
+        () => <FlutterCommand>[_GitNotFoundFlutterCommand(context: toolDependencies)],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         reportCrashes: false,
@@ -745,9 +728,7 @@ void main() {
       );
       await runner.run(
         <String>[_GitNotFoundFlutterCommand.commandName],
-        () => <FlutterCommand>[
-          _GitNotFoundFlutterCommand(toolContext: toolDependencies.toolContext),
-        ],
+        () => <FlutterCommand>[_GitNotFoundFlutterCommand(context: toolDependencies)],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         reportCrashes: false,
@@ -889,9 +870,7 @@ void main() {
       await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
         () {
-          command = _DeviceManagerRecordingFlutterCommand(
-            toolContext: toolDependencies.toolContext,
-          );
+          command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
           return <FlutterCommand>[command];
         },
         // This flutterVersion disables crash reporting.
@@ -918,12 +897,10 @@ void main() {
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
         () {
-          command = _DeviceManagerRecordingFlutterCommand(
-            toolContext: toolDependencies.toolContext,
-          );
+          command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
           return <FlutterCommand>[
             ...generateCommands(
-              toolDependencies: toolDependencies,
+              context: ExecutableToolDependencies(toolDependencies),
               verbose: false,
               verboseHelp: false,
             ),
@@ -949,9 +926,9 @@ void main() {
         ),
       );
 
-      expect(toolDependencies.androidContext.androidSdk, isNotNull);
-      expect(toolDependencies.androidContext.java?.javaHome, '/opt/android-studio/jbr');
-      expect(toolDependencies.androidContext.androidStudio?.directory, '/opt/android-studio');
+      expect(toolDependencies.androidSdk, isNotNull);
+      expect(toolDependencies.java?.javaHome, '/opt/android-studio/jbr');
+      expect(toolDependencies.androidStudio?.directory, '/opt/android-studio');
       expect(strictProcessManager, hasNoRemainingExpectations);
     });
 
@@ -966,12 +943,10 @@ void main() {
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
         () {
-          command = _DeviceManagerRecordingFlutterCommand(
-            toolContext: toolDependencies.toolContext,
-          );
+          command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
           return <FlutterCommand>[
             ...generateCommands(
-              toolDependencies: toolDependencies,
+              context: ExecutableToolDependencies(toolDependencies),
               verbose: false,
               verboseHelp: false,
             ),
@@ -986,9 +961,9 @@ void main() {
       expect(exitCode, 0);
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap));
 
-      final XCDevice xcdevice = toolDependencies.appleContext.xcdevice;
+      final XCDevice xcdevice = toolDependencies.xcdevice;
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
-      expect(toolDependencies.appleContext.xcdevice, same(xcdevice));
+      expect(toolDependencies.xcdevice, same(xcdevice));
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
     });
 
@@ -1001,14 +976,12 @@ void main() {
       );
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        () => <FlutterCommand>[
-          _DeviceManagerRecordingFlutterCommand(toolContext: toolDependencies.toolContext),
-        ],
+        () => <FlutterCommand>[_DeviceManagerRecordingFlutterCommand(context: toolDependencies)],
         flutterVersion: '[user-branch]/',
         context: toolDependencies,
       );
 
-      final ToolContext(:Logger logger, :AnsiTerminal terminal) = toolDependencies.toolContext;
+      final ToolDependencies(:Logger logger, :AnsiTerminal terminal) = toolDependencies;
       expect(terminal.isCliAnimationEnabled, isTrue);
       expect(exitCode, 1);
       expect(
@@ -1224,7 +1197,7 @@ void main() {
 }
 
 class ArtifactsRecordingFlutterCommand extends FlutterCommand {
-  ArtifactsRecordingFlutterCommand({required super.toolContext});
+  ArtifactsRecordingFlutterCommand({required super.context});
 
   Artifacts? artifacts;
   bool ran = false;
@@ -1238,13 +1211,13 @@ class ArtifactsRecordingFlutterCommand extends FlutterCommand {
   @override
   Future<FlutterCommandResult> runCommand() async {
     ran = true;
-    artifacts = toolContext.artifacts;
+    artifacts = context.artifacts;
     return FlutterCommandResult.success();
   }
 }
 
 class _DeviceManagerRecordingFlutterCommand extends FlutterCommand {
-  _DeviceManagerRecordingFlutterCommand({required super.toolContext});
+  _DeviceManagerRecordingFlutterCommand({required super.context});
 
   static const commandName = 'record-device-manager';
 
@@ -1264,7 +1237,7 @@ class _DeviceManagerRecordingFlutterCommand extends FlutterCommand {
 }
 
 class CrashingFlutterCommand extends FlutterCommand {
-  CrashingFlutterCommand({required super.toolContext, this._asyncCrash = false, this._completer});
+  CrashingFlutterCommand({required super.context, this._asyncCrash = false, this._completer});
 
   final bool _asyncCrash;
   final Completer<void>? _completer;
@@ -1296,7 +1269,7 @@ class CrashingFlutterCommand extends FlutterCommand {
 }
 
 class MultipleExceptionCrashingFlutterCommand extends FlutterCommand {
-  MultipleExceptionCrashingFlutterCommand({required super.toolContext});
+  MultipleExceptionCrashingFlutterCommand({required super.context});
 
   static const _targetExceptionCount = 5;
 
@@ -1330,7 +1303,7 @@ class MultipleExceptionCrashingFlutterCommand extends FlutterCommand {
 }
 
 class _GitNotFoundFlutterCommand extends FlutterCommand {
-  _GitNotFoundFlutterCommand({required super.toolContext});
+  _GitNotFoundFlutterCommand({required super.context});
 
   static const commandName = 'git-not-found';
 

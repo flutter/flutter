@@ -42,7 +42,7 @@ abstract interface class UpgradeCommandContext
 
 class UpgradeCommand extends FlutterCommand<UpgradeCommandContext> {
   UpgradeCommand({
-    required UpgradeCommandContext super.context,
+    required super.context,
     required super.verboseHelp,
     @visibleForTesting UpgradeCommandRunner? commandRunner,
   }) : _commandRunner = commandRunner ?? UpgradeCommandRunner(context: context) {

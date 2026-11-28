@@ -39,11 +39,7 @@ abstract interface class ConfigCommandContext
 
 class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     with ExtensionArgParserMixin<ConfigCommandContext> {
-  ConfigCommand({
-    required ConfigCommandContext super.context,
-    this._verboseHelp = false,
-    this._extensionManager,
-  });
+  ConfigCommand({required super.context, this._verboseHelp = false, this._extensionManager});
 
   final ExtensionManager? _extensionManager;
   final bool _verboseHelp;

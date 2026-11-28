@@ -26,7 +26,6 @@ import '../build_info.dart';
 import '../bundle.dart' as bundle;
 import '../cache.dart';
 import '../context/context_core.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/package_map.dart';
 import '../dart/pub.dart';
@@ -195,20 +194,13 @@ abstract final class FlutterCommandCategory {
 abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<void>
     with HasContext<C> {
   FlutterCommand({
-    C? context,
-    ToolContext? toolContext,
+    required this.context,
     this._applicationPackages,
     this.verboseHelp = false,
     this._outputPreferences,
     DeviceManager? deviceManager,
     Doctor? doctor,
-  }) : assert(
-         context != null || toolContext != null,
-         'Either context or toolContext must be provided.',
-       ),
-       context = context ?? (toolContext! as C),
-       _legacyToolContext = toolContext,
-       _explicitDeviceManager = deviceManager,
+  }) : _explicitDeviceManager = deviceManager,
        _explicitDoctor = doctor;
 
   /// Whether this command was invoked with verbose help enabled.
@@ -216,12 +208,6 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
 
   @override
   final C context;
-
-  final ToolContext? _legacyToolContext;
-
-  /// Legacy [ToolContext] accessor kept temporarily while Wave 5 commands
-  /// migrate to [context].
-  ToolContext get toolContext => _legacyToolContext ?? (context as ToolContext);
 
   final OutputPreferences? _outputPreferences;
   final DeviceManager? _explicitDeviceManager;

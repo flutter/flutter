@@ -48,7 +48,7 @@ abstract interface class RunCommandContext implements DaemonContext, RunCommandB
 abstract class RunCommandBase<C extends RunCommandBaseContext> extends FlutterCommand<C>
     with DeviceBasedDevelopmentArtifacts<C> {
   RunCommandBase({
-    required C super.context,
+    required super.context,
     required super.verboseHelp,
     super.applicationPackages,
     super.outputPreferences,

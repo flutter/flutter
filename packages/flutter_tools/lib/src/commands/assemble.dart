@@ -117,7 +117,7 @@ abstract interface class AssembleCommandContext
 /// system.
 class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
   AssembleCommand({
-    required AssembleCommandContext super.context,
+    required super.context,
     this._extensionBuildManager,
     super.verboseHelp = false,
   }) {

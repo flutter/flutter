@@ -5,7 +5,6 @@
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 
 import 'runner.dart' as runner;
-import 'src/base/file_system.dart';
 import 'src/base/io.dart';
 import 'src/base/logger.dart';
 import 'src/base/platform.dart';
@@ -14,7 +13,6 @@ import 'src/base/signals.dart';
 import 'src/base/terminal.dart';
 import 'src/base/time.dart';
 import 'src/build_system/targets/hook_runner_native.dart' show FlutterHookRunnerNative;
-import 'src/cache.dart';
 import 'src/commands/analyze.dart';
 import 'src/commands/assemble.dart';
 import 'src/commands/attach.dart';
@@ -46,12 +44,11 @@ import 'src/commands/test.dart';
 import 'src/commands/update_packages.dart';
 import 'src/commands/upgrade.dart';
 import 'src/commands/widget_preview.dart';
-import 'src/context/tool_context.dart';
 import 'src/context/tool_dependencies.dart';
+import 'src/experimental/extension_clean_manager.dart';
 import 'src/experimental/extension_discovery.dart';
 import 'src/experimental/extension_manager.dart';
 import 'src/experimental/templates.dart';
-import 'src/features.dart';
 // Files in `isolated` are intentionally excluded from google3 tooling.
 import 'src/isolated/build_targets.dart';
 import 'src/isolated/mustache_template.dart';
@@ -60,6 +57,40 @@ import 'src/isolated/resident_web_runner.dart';
 import 'src/project_validator.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
+
+/// Dependencies required by [generateCommands] to construct all CLI commands.
+abstract interface class GenerateCommandsContext
+    implements
+        AnalyzeCommandContext,
+        AssembleCommandContext,
+        AttachCommandContext,
+        BuildCommandContext,
+        ChannelCommandContext,
+        CleanCommandContext,
+        ConfigCommandContext,
+        CreateCommandContext,
+        CustomDevicesCommandContext,
+        DaemonCommandContext,
+        DoctorCommandContext,
+        DowngradeCommandContext,
+        DriveCommandContext,
+        EmulatorsCommandContext,
+        ExtensionCleanManagerProvider,
+        ExtensionManagerProvider,
+        PackagesCommandContext,
+        ProjectValidatorContext,
+        RunCommandContext,
+        TestCommandContext,
+        UpdatePackagesCommandContext,
+        UpgradeCommandContext,
+        WidgetPreviewCommandContext {}
+
+/// Composition-root dependencies for the `flutter` CLI, exposing
+/// [ToolDependencies] as a [GenerateCommandsContext] without importing
+/// `commands/` into `lib/src/context/tool_dependencies.dart`.
+class ExecutableToolDependencies extends ToolDependencies implements GenerateCommandsContext {
+  ExecutableToolDependencies(super.other) : super.from();
+}
 
 /// Main entry point for commands.
 ///
@@ -121,7 +152,7 @@ Future<void> main(List<String> args) async {
         widgetPreviews: widgetPreviews,
       );
 
-  final toolDependencies = ExecutableToolDependencies(
+  final executableDependencies = ExecutableToolDependencies(
     await ToolDependencies.bootstrap(
       buildTargets: const BuildTargetsImpl(),
       enablePreRunValidator: true,
@@ -143,147 +174,100 @@ Future<void> main(List<String> args) async {
   await runner.run(
     args,
     () {
-      final ToolDependencies(
-        :ExtensionManager extensionManager,
-        :FeatureFlags featureFlags,
-        toolContext: ToolContext(:Cache cache, :FileSystem fs, :Logger logger),
-      ) = toolDependencies;
       final templateManager = ExtensionTemplateManager(
-        extensionManager: extensionManager,
-        featureFlags: featureFlags,
-        fileSystem: fs,
-        flutterRoot: cache.flutterRoot,
-        logger: logger,
+        extensionManager: executableDependencies.extensionManager,
+        featureFlags: executableDependencies.featureFlags,
+        fileSystem: executableDependencies.fs,
+        flutterRoot: executableDependencies.cache.flutterRoot,
+        logger: executableDependencies.logger,
       );
       return generateCommands(
-        toolDependencies: toolDependencies,
+        context: executableDependencies,
         verboseHelp: verboseHelp,
         verbose: verbose,
         extensionTemplateManager: templateManager,
       );
     },
-    context: toolDependencies,
+    context: executableDependencies,
     muteCommandLogging: muteCommandLogging,
     verbose: verbose,
     verboseHelp: verboseHelp,
   );
 }
 
-/// The composition-root dependency graph augmented with command contexts.
-class ExecutableToolDependencies extends ToolDependencies
-    implements
-        AnalyzeCommandContext,
-        AssembleCommandContext,
-        AttachCommandContext,
-        BuildCommandContext,
-        ChannelCommandContext,
-        CleanCommandContext,
-        ConfigCommandContext,
-        CreateCommandContext,
-        CustomDevicesCommandContext,
-        DaemonCommandContext,
-        DoctorCommandContext,
-        DowngradeCommandContext,
-        DriveCommandContext,
-        EmulatorsCommandContext,
-        PackagesCommandContext,
-        RunCommandContext,
-        TestCommandContext,
-        UpdatePackagesCommandContext,
-        UpgradeCommandContext,
-        WidgetPreviewCommandContext {
-  ExecutableToolDependencies(super.other) : super.from();
-}
-
 List<FlutterCommand> generateCommands({
-  required ToolDependencies toolDependencies,
+  required GenerateCommandsContext context,
   required bool verbose,
   required bool verboseHelp,
   ExtensionTemplateManager? extensionTemplateManager,
 }) {
-  final ExecutableToolDependencies executableDependencies =
-      toolDependencies is ExecutableToolDependencies
-      ? toolDependencies
-      : ExecutableToolDependencies(toolDependencies);
-  final ToolDependencies(:FeatureFlags featureFlags) = executableDependencies;
   return <FlutterCommand>[
     AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[
-        GeneralInfoProjectValidator(context: executableDependencies),
-        VariableDumpMachineProjectValidator(context: executableDependencies),
+        GeneralInfoProjectValidator(context: context),
+        VariableDumpMachineProjectValidator(context: context),
       ],
-      androidBuilder: executableDependencies.androidBuilder,
-      context: executableDependencies,
-      suppressAnalytics: !executableDependencies.analytics.okToSend,
+      androidBuilder: context.androidBuilder,
+      context: context,
+      suppressAnalytics: !context.analytics.okToSend,
       verboseHelp: verboseHelp,
     ),
     AssembleCommand(
-      context: executableDependencies,
-      extensionBuildManager: executableDependencies.extensionBuildManager,
+      context: context,
+      extensionBuildManager: context.extensionBuildManager,
       verboseHelp: verboseHelp,
     ),
-    AttachCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    BuildCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    ChannelCommand(context: executableDependencies, verboseHelp: verboseHelp),
+    AttachCommand(context: context, verboseHelp: verboseHelp),
+    BuildCommand(context: context, verboseHelp: verboseHelp),
+    ChannelCommand(context: context, verboseHelp: verboseHelp),
     CleanCommand(
-      context: executableDependencies,
-      extensionCleanManager: executableDependencies.extensionCleanManager,
+      context: context,
+      extensionCleanManager: context.extensionCleanManager,
       verbose: verbose,
     ),
     ConfigCommand(
-      context: executableDependencies,
-      extensionManager: executableDependencies.extensionManager,
+      context: context,
+      extensionManager: context.extensionManager,
       verboseHelp: verboseHelp,
     ),
-    CustomDevicesCommand(context: executableDependencies),
+    CustomDevicesCommand(context: context),
     CreateCommand(
-      context: executableDependencies,
+      context: context,
       extensionTemplateManager: extensionTemplateManager,
       verboseHelp: verboseHelp,
     ),
-    DaemonCommand(context: executableDependencies, hidden: !verboseHelp),
-    DebugAdapterCommand(context: toolDependencies, verboseHelp: verboseHelp),
+    DaemonCommand(context: context, hidden: !verboseHelp),
+    DebugAdapterCommand(context: context, verboseHelp: verboseHelp),
     DevicesCommand(
-      deviceManager: toolDependencies.deviceManager,
-      doctor: toolDependencies.doctor,
-      context: toolDependencies,
+      deviceManager: context.deviceManager,
+      doctor: context.doctor,
+      context: context,
       verboseHelp: verboseHelp,
     ),
-    DoctorCommand(
-      context: executableDependencies,
-      extensionManager: executableDependencies.extensionManager,
-      verbose: verbose,
-    ),
-    DowngradeCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    DriveCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    EmulatorsCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    GenerateCommand(context: toolDependencies),
-    GenerateLocalizationsCommand(context: executableDependencies),
+    DoctorCommand(context: context, extensionManager: context.extensionManager, verbose: verbose),
+    DowngradeCommand(context: context, verboseHelp: verboseHelp),
+    DriveCommand(context: context, verboseHelp: verboseHelp),
+    EmulatorsCommand(context: context, verboseHelp: verboseHelp),
+    GenerateCommand(context: context),
+    GenerateLocalizationsCommand(context: context),
     InstallCommand(
-      applicationPackages: toolDependencies.applicationPackageFactory,
-      context: toolDependencies,
+      applicationPackages: context.applicationPackageFactory,
+      context: context,
       verboseHelp: verboseHelp,
     ),
-    LogsCommand(
-      applicationPackageFactory: toolDependencies.applicationPackageFactory,
-      context: toolDependencies,
-    ),
-    PackagesCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    PrecacheCommand(
-      verboseHelp: verboseHelp,
-      featureFlags: featureFlags,
-      context: toolDependencies,
-    ),
-    RunCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    ScreenshotCommand(context: toolDependencies),
-    ShellCompletionCommand(context: toolDependencies),
-    TestCommand(context: executableDependencies, verboseHelp: verboseHelp, verbose: verbose),
-    WidgetPreviewCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    UpgradeCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    SymbolizeCommand(context: toolDependencies),
+    LogsCommand(applicationPackageFactory: context.applicationPackageFactory, context: context),
+    PackagesCommand(context: context, verboseHelp: verboseHelp),
+    PrecacheCommand(verboseHelp: verboseHelp, featureFlags: context.featureFlags, context: context),
+    RunCommand(context: context, verboseHelp: verboseHelp),
+    ScreenshotCommand(context: context),
+    ShellCompletionCommand(context: context),
+    TestCommand(context: context, verboseHelp: verboseHelp, verbose: verbose),
+    WidgetPreviewCommand(context: context, verboseHelp: verboseHelp),
+    UpgradeCommand(context: context, verboseHelp: verboseHelp),
+    SymbolizeCommand(context: context),
     // Development-only commands. These are always hidden,
-    IdeConfigCommand(context: toolDependencies),
-    UpdatePackagesCommand(context: executableDependencies, verboseHelp: verboseHelp),
+    IdeConfigCommand(context: context),
+    UpdatePackagesCommand(context: context, verboseHelp: verboseHelp),
   ];
 }
 
