@@ -96,7 +96,7 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
         return WebApplicationPackage(currentProject);
       case .linux:
         return applicationBinary == null
-            ? LinuxApp.fromLinuxProject(_currentProject().linux, toolContext: _toolContext)
+            ? LinuxApp.fromLinuxProject(_currentProject().linux, context: _toolContext)
             : LinuxApp.fromPrebuiltApp(applicationBinary);
       case .windows:
         return applicationBinary == null

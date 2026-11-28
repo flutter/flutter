@@ -41,6 +41,7 @@ import '../base/user_messages.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
+import '../bundle_builder.dart';
 import '../cache.dart';
 import '../commands/analyze_base.dart';
 import '../commands/validate_project.dart';
@@ -78,6 +79,7 @@ import '../ios/plist_parser.dart';
 import '../ios/simulators.dart';
 import '../ios/xcode_build_settings.dart';
 import '../ios/xcodeproj.dart';
+import '../linux/build_linux.dart';
 import '../macos/application_package.dart';
 import '../macos/cocoapods.dart';
 import '../macos/cocoapods_validator.dart';
@@ -112,6 +114,7 @@ import '../version.dart';
 import '../web/compile.dart';
 import '../web/web_runner.dart';
 import '../windows/application_package.dart';
+import '../windows/build_windows.dart';
 import '../windows/visual_studio.dart';
 import '../windows/windows_workflow.dart';
 import 'android_context.dart';
@@ -144,7 +147,13 @@ class ToolDependencies
         AndroidStudioContext,
         ArtifactsProvider,
         BotDetectorProvider,
+        BuildAssetsContext,
         BuildDirectoryContext,
+        BuildLinuxContext,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        BuildWindowsContext,
+        BundleBuilderContext,
         CacheProvider,
         CocoaPodsContext,
         CodeSigningContext,
@@ -193,11 +202,13 @@ class ToolDependencies
         UserMessagesProvider,
         ValidateProjectContext,
         VisualStudioContext,
+        VisualStudioProvider,
         WebAssetServerContext,
         WebCompileContext,
         WebTestCompilerContext,
         WindowsAppContext,
         WindowsBuildDirectoryContext,
+        WriteBundleContext,
         XcodeBuildSettingsContext,
         XcodeContext,
         XcodeProjectInterpreterContext,
@@ -229,6 +240,7 @@ class ToolDependencies
     required this.toolContext,
     required this.windowsWorkflow,
     this.flutterHookRunner,
+    this._visualStudioBuilder,
     this.webRunnerFactory,
   });
 
@@ -255,9 +267,11 @@ class ToolDependencies
   final AssetBundleFactory assetBundleFactory;
 
   /// High-performance compilation and build pipeline orchestrator.
+  @override
   final BuildSystem buildSystem;
 
   /// Factory interface for constructing compile and bundle build targets.
+  @override
   final BuildTargets buildTargets;
 
   /// Captures and submits unhandled tool crash reports and stack traces.
@@ -310,6 +324,13 @@ class ToolDependencies
 
   /// Core container holding host environment and SDK configuration dependencies.
   final ToolContext toolContext;
+
+  final VisualStudio Function()? _visualStudioBuilder;
+
+  /// Discovers and inspects local Visual Studio installations on Windows.
+  @override
+  late final VisualStudio visualStudio =
+      _visualStudioBuilder?.call() ?? VisualStudio(context: this);
 
   /// Factory for creating web resident runners when supported by the embedder.
   final WebRunnerFactory? webRunnerFactory;
@@ -448,6 +469,7 @@ class ToolDependencies
     TemplatePathProvider? templatePathProvider,
     AnsiTerminal? terminal,
     UserMessages? userMessages,
+    VisualStudio? visualStudio,
     WebRunnerFactory? webRunnerFactory,
     XCDevice? xcdevice,
     Xcode? xcode,
@@ -1005,6 +1027,7 @@ class ToolDependencies
       templatePathProvider: finalTemplatePathProvider,
       templateRenderer: templateRenderer,
       toolContext: finalToolContext,
+      visualStudioBuilder: visualStudio != null ? () => visualStudio : null,
       webRunnerFactory: webRunnerFactory,
       windowsWorkflow: finalWindowsWorkflow,
     );

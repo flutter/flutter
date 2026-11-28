@@ -3,15 +3,20 @@
 // found in the LICENSE file.
 
 import 'package:meta/meta.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
+import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
+import '../cache.dart';
 import '../context/tool_context.dart';
 import '../features.dart';
 import '../runner/flutter_command.dart';
@@ -83,11 +88,13 @@ class BuildWindowsCommand extends BuildSubCommand {
       project.windows,
       buildInfo,
       targetPlatform,
-      analytics: analytics,
-      featureFlags: _featureFlags,
+      context: _LegacyBuildWindowsContext(
+        analytics: analytics,
+        featureFlags: _featureFlags,
+        toolContext: toolContext,
+        visualStudio: _visualStudio,
+      ),
       target: targetFile,
-      toolContext: toolContext,
-      visualStudioOverride: _visualStudio,
       sizeAnalyzer: SizeAnalyzer(
         fileSystem: fs,
         logger: logger,
@@ -98,4 +105,41 @@ class BuildWindowsCommand extends BuildSubCommand {
     );
     return FlutterCommandResult.success();
   }
+}
+
+/// Transitional bridge adapting [ToolContext] to [BuildWindowsContext].
+class _LegacyBuildWindowsContext implements BuildWindowsContext {
+  _LegacyBuildWindowsContext({
+    required this.analytics,
+    required this.featureFlags,
+    required this._toolContext,
+    required this.visualStudio,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext _toolContext;
+  @override
+  final VisualStudio visualStudio;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+  @override
+  Cache get cache => _toolContext.cache;
+  @override
+  Config get config => _toolContext.config;
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+  @override
+  FileSystem get fs => _toolContext.fs;
+  @override
+  Logger get logger => _toolContext.logger;
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+  @override
+  Platform get platform => _toolContext.platform;
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
 }

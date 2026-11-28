@@ -9,6 +9,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -18,6 +19,7 @@ import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../bundle.dart';
 import '../bundle_builder.dart';
+import '../cache.dart';
 import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../devfs.dart';
@@ -27,6 +29,8 @@ import '../features.dart' show FeatureFlags;
 import '../native_assets.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
+import '../version.dart';
+import '../windows/visual_studio.dart';
 
 class FlutterTesterApp extends ApplicationPackage {
   factory FlutterTesterApp.fromCurrentDirectory(FileSystem fileSystem) {
@@ -148,11 +152,14 @@ class FlutterTesterDevice extends Device {
     // Build assets and perform initial compilation.
     final FlutterProject project = projectFactory.fromDirectory(fs.currentDirectory);
     await BundleBuilder(
-      analytics: _analytics,
-      buildSystem: _buildSystem,
-      buildTargets: _buildTargets,
-      featureFlags: _featureFlags,
-      toolContext: toolContext,
+      context: _LegacyBundleBuilderContext(
+        analytics: _analytics,
+        buildSystem: _buildSystem,
+        buildTargets: _buildTargets,
+        featureFlags: _featureFlags,
+        toolContext: toolContext,
+        visualStudio: VisualStudio(context: toolContext),
+      ),
     ).build(
       project: project,
       buildInfo: buildInfo,
@@ -280,4 +287,47 @@ class FlutterTesterDevices extends PollingDeviceDiscovery {
 
   @override
   List<String> get wellKnownIds => const <String>[kTesterDeviceId];
+}
+
+/// Transitional bridge adapting [ToolContext] to [BundleBuilderContext].
+class _LegacyBundleBuilderContext implements BundleBuilderContext {
+  _LegacyBundleBuilderContext({
+    required this.analytics,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.featureFlags,
+    required this._toolContext,
+    required this.visualStudio,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final BuildSystem buildSystem;
+  @override
+  final BuildTargets buildTargets;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext _toolContext;
+  @override
+  final VisualStudio visualStudio;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+  @override
+  Cache get cache => _toolContext.cache;
+  @override
+  Config get config => _toolContext.config;
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+  @override
+  FileSystem get fs => _toolContext.fs;
+  @override
+  Logger get logger => _toolContext.logger;
+  @override
+  Platform get platform => _toolContext.platform;
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
+  @override
+  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
 }

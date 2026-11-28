@@ -30,6 +30,7 @@ import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
 import '../build_info.dart';
+import '../bundle_builder.dart';
 import '../cache.dart';
 import '../commands/analyze_base.dart';
 import '../commands/validate_project.dart';
@@ -93,6 +94,7 @@ class ToolContext
         AndroidStudioContext,
         ArtifactsProvider,
         BotDetectorProvider,
+        BuildAssetsContext,
         BuildDirectoryContext,
         CacheProvider,
         CodeSigningContext,
@@ -142,6 +144,7 @@ class ToolContext
         WebTestCompilerContext,
         WindowsAppContext,
         WindowsBuildDirectoryContext,
+        WriteBundleContext,
         XcodeBuildSettingsContext {
   ToolContext({
     required this.artifacts,

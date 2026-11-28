@@ -13,18 +13,24 @@ import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/bundle.dart' hide defaultManifestPath;
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -34,35 +40,82 @@ import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 import '../src/test_build_system.dart';
 
+/// Concrete test implementation of [BundleBuilderContext].
+class _TestBundleBuilderContext({
+  @override required final Analytics analytics,
+  @override required final Artifacts artifacts,
+  @override required final BuildSystem buildSystem,
+  @override required final BuildTargets buildTargets,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FeatureFlags featureFlags,
+  @override required final FileSystem fs,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final FlutterVersion flutterVersion,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final VisualStudio visualStudio,
+}) implements BundleBuilderContext;
+
+/// Concrete test implementation of [WriteBundleContext].
+class _TestWriteBundleContext({
+  @override required final Artifacts artifacts,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+}) implements WriteBundleContext;
+
+/// Concrete test implementation of [VisualStudioContext].
+class _TestVisualStudioContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements VisualStudioContext;
+
 BundleBuilder createBundleBuilder({
   required BuildSystem buildSystem,
   required FileSystem fileSystem,
   AndroidSdk? Function()? androidSdkBuilder,
   Artifacts? artifacts,
 }) {
+  final config = Config.test();
   final processManager = FakeProcessManager.any();
   final logger = BufferLogger.test();
   final platform = FakePlatform();
   return BundleBuilder(
-    analytics: const NoOpAnalytics(),
     androidSdkBuilder: androidSdkBuilder,
-    buildSystem: buildSystem,
-    buildTargets: const BuildTargetsImpl(),
-    featureFlags: TestFeatureFlags(),
-    toolContext: FakeToolContext(
+    context: _TestBundleBuilderContext(
+      analytics: const NoOpAnalytics(),
       artifacts: artifacts ?? Artifacts.test(fileSystem: fileSystem),
+      buildSystem: buildSystem,
+      buildTargets: const BuildTargetsImpl(),
       cache: Cache.test(
         fileSystem: fileSystem,
         logger: logger,
         platform: platform,
         processManager: processManager,
       ),
-      config: Config.test(),
-      flutterVersion: FakeFlutterVersion(),
+      config: config,
+      featureFlags: TestFeatureFlags(),
       fs: fileSystem,
+      projectFactory: FlutterProjectFactory(config: config, fileSystem: fileSystem, logger: logger),
+      flutterVersion: FakeFlutterVersion(),
       logger: logger,
       platform: platform,
       processManager: processManager,
+      visualStudio: VisualStudio(
+        context: _TestVisualStudioContext(
+          fs: fileSystem,
+          logger: logger,
+          os: FakeOperatingSystemUtils(),
+          platform: platform,
+          processUtils: ProcessUtils(processManager: processManager, logger: logger),
+        ),
+      ),
     ),
   );
 }
@@ -194,7 +247,7 @@ void main() {
       impellerStatus: ImpellerStatus.platformDefault,
       projectDir: fileSystem.currentDirectory,
       targetPlatform: TargetPlatform.tester,
-      toolContext: FakeToolContext(
+      context: _TestWriteBundleContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: BufferLogger.test(),

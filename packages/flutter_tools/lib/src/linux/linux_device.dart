@@ -2,11 +2,20 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../artifacts.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
+import '../base/logger.dart';
 import '../base/os.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
+import '../base/user_messages.dart';
 import '../build_info.dart';
+import '../cache.dart';
 import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../device.dart';
@@ -62,11 +71,13 @@ class LinuxDevice extends DesktopDevice {
     await buildLinux(
       projectFactory.fromDirectory(fs.currentDirectory).linux,
       buildInfo,
-      analytics: _analytics,
-      featureFlags: _featureFlags,
+      context: _LegacyBuildLinuxContext(
+        analytics: _analytics,
+        featureFlags: _featureFlags,
+        toolContext: toolContext,
+      ),
       target: mainPath,
       targetPlatform: await targetPlatform,
-      toolContext: toolContext,
     );
   }
 
@@ -112,4 +123,44 @@ class LinuxDevices extends PollingDeviceDiscovery {
 
   @override
   List<String> get wellKnownIds => const <String>['linux'];
+}
+
+/// Transitional bridge adapting [ToolContext] to [BuildLinuxContext].
+class _LegacyBuildLinuxContext implements BuildLinuxContext {
+  _LegacyBuildLinuxContext({
+    required this.analytics,
+    required this.featureFlags,
+    required this._toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext _toolContext;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+  @override
+  Cache get cache => _toolContext.cache;
+  @override
+  Config get config => _toolContext.config;
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+  @override
+  FileSystem get fs => _toolContext.fs;
+  @override
+  Logger get logger => _toolContext.logger;
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+  @override
+  Platform get platform => _toolContext.platform;
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+  @override
+  AnsiTerminal get terminal => _toolContext.terminal;
+  @override
+  UserMessages get userMessages => _toolContext.userMessages;
 }

@@ -3,15 +3,23 @@
 // found in the LICENSE file.
 
 import 'package:meta/meta.dart';
+import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
+import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
+import '../base/user_messages.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
+import '../cache.dart';
 import '../context/tool_context.dart';
 import '../features.dart';
 import '../linux/build_linux.dart';
@@ -126,16 +134,58 @@ class BuildLinuxCommand extends BuildSubCommand {
     await buildLinux(
       project.linux,
       buildInfo,
-      analytics: analytics,
-      featureFlags: _featureFlags,
+      context: _LegacyBuildLinuxContext(
+        analytics: analytics,
+        featureFlags: _featureFlags,
+        toolContext: toolContext,
+      ),
       target: targetFile,
       sizeAnalyzer: SizeAnalyzer(fileSystem: fs, logger: logger, analytics: analytics),
       needCrossBuild: needCrossBuild,
       targetPlatform: targetPlatform,
       targetSysroot: getValue(_targetSysroot),
-      toolContext: toolContext,
       configOnly: configOnly,
     );
     return FlutterCommandResult.success();
   }
+}
+
+/// Transitional bridge adapting [ToolContext] to [BuildLinuxContext].
+class _LegacyBuildLinuxContext implements BuildLinuxContext {
+  _LegacyBuildLinuxContext({
+    required this.analytics,
+    required this.featureFlags,
+    required this._toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext _toolContext;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+  @override
+  Cache get cache => _toolContext.cache;
+  @override
+  Config get config => _toolContext.config;
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+  @override
+  FileSystem get fs => _toolContext.fs;
+  @override
+  Logger get logger => _toolContext.logger;
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+  @override
+  Platform get platform => _toolContext.platform;
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+  @override
+  AnsiTerminal get terminal => _toolContext.terminal;
+  @override
+  UserMessages get userMessages => _toolContext.userMessages;
 }

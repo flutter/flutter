@@ -66,7 +66,7 @@ Future<void> run(List<String> args, {required ToolContext toolContext}) async {
         argResults[_kOptionPackages] as String? ??
         findPackageConfigFileOrDefault(fs.currentDirectory).path,
     targetPlatform: TargetPlatform.fuchsia_arm64, // This is not arch specific.
-    toolContext: toolContext,
+    context: toolContext,
   );
 
   if (assets == null) {

@@ -6,6 +6,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
 import '../base/file_system.dart';
+import '../context/context_core.dart';
 import '../web/compiler_config.dart';
 import 'build_system.dart';
 
@@ -72,4 +73,14 @@ class _NoOpTarget extends Target {
 
   @override
   Future<void> build(Environment environment) async {}
+}
+
+/// Provides access to [BuildTargets].
+abstract interface class BuildTargetsProvider {
+  BuildTargets get buildTargets;
+}
+
+/// Convenience getter for [BuildTargets] on [HasContext] classes.
+extension BuildTargetsContextGetter on HasContext<BuildTargetsProvider> {
+  BuildTargets get buildTargets => context.buildTargets;
 }

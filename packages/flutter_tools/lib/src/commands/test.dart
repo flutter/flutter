@@ -864,7 +864,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
         impellerStatus: impellerStatus,
         projectDir: fs.currentDirectory,
         targetPlatform: TargetPlatform.tester,
-        toolContext: toolContext,
+        context: toolContext,
       );
 
       final File cachedFlavorFile = fs.file(
