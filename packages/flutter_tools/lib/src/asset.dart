@@ -15,6 +15,7 @@ import 'base/logger.dart';
 import 'base/platform.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
+import 'context/context_core.dart';
 import 'convert.dart';
 import 'dart/package_map.dart';
 import 'devfs.dart';
@@ -1704,4 +1705,14 @@ class _AssetDirectoryCache {
           .map((File file) => file.path),
     ];
   }
+}
+
+/// Provides access to [AssetBundleFactory].
+abstract interface class AssetBundleFactoryProvider {
+  AssetBundleFactory get assetBundleFactory;
+}
+
+/// Convenience getter for [AssetBundleFactory] on [HasContext] classes.
+extension AssetBundleFactoryContextGetter on HasContext<AssetBundleFactoryProvider> {
+  AssetBundleFactory get assetBundleFactory => context.assetBundleFactory;
 }

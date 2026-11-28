@@ -6,29 +6,116 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
+import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_device.dart';
+import '../application_package.dart';
+import '../artifacts.dart';
+import '../asset.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/signals.dart';
+import '../base/terminal.dart';
+import '../base/time.dart';
 import '../build_info.dart';
+import '../build_system/build_system.dart';
+import '../build_system/build_targets.dart';
+import '../cache.dart';
 import '../context/tool_context.dart';
 import '../dart/package_map.dart';
 import '../device.dart';
 import '../drive/drive_service.dart';
 import '../drive/import_validator.dart';
 import '../drive/web_driver_service.dart' show Browser;
+import '../features.dart';
 import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
+import '../project.dart';
 import '../resident_runner.dart';
 import '../runner/flutter_command.dart';
+import '../version.dart';
 import '../web/devfs_config.dart';
 import '../web/web_device.dart';
 import '../web/web_options.dart';
 import '../web/web_runner.dart';
+import '../windows/visual_studio.dart';
 import 'run.dart';
+
+/// Transitional bridge adapting [ToolContext] to [DriverServiceContext].
+class _DriveServiceContext implements DriverServiceContext {
+  _DriveServiceContext({
+    required this.analytics,
+    required this.applicationPackageFactory,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.devtoolsLauncher,
+    required this.featureFlags,
+    required this.flutterHookRunner,
+    required this.toolContext,
+    required this.webRunnerFactory,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+  @override
+  final AssetBundleFactory assetBundleFactory;
+  @override
+  final BuildSystem buildSystem;
+  @override
+  final BuildTargets buildTargets;
+  @override
+  final DevtoolsLauncher devtoolsLauncher;
+  @override
+  final FeatureFlags featureFlags;
+  @override
+  final FlutterHookRunner? flutterHookRunner;
+  final ToolContext toolContext;
+  @override
+  final WebRunnerFactory? webRunnerFactory;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+  @override
+  Cache get cache => toolContext.cache;
+  @override
+  Config get config => toolContext.config;
+  @override
+  FileSystem get fs => toolContext.fs;
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  @override
+  Logger get logger => toolContext.logger;
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+  @override
+  Platform get platform => toolContext.platform;
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+  @override
+  VisualStudio get visualStudio => VisualStudio(context: toolContext);
+}
 
 /// Runs integration (a.k.a. end-to-end) tests.
 ///
@@ -368,17 +455,19 @@ class DriveCommand extends RunCommandBase {
     final web = webDevServerConfig != null;
 
     _flutterDriverFactory ??= FlutterDriverFactory(
-      analytics: analytics,
-      applicationPackageFactory: applicationPackages,
-      assetBundleFactory: assetBundleFactory,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
+      context: _DriveServiceContext(
+        analytics: analytics,
+        applicationPackageFactory: applicationPackages,
+        assetBundleFactory: assetBundleFactory,
+        buildSystem: buildSystem,
+        buildTargets: buildTargets,
+        devtoolsLauncher: _devtoolsLauncher,
+        featureFlags: runner!.featureFlags,
+        flutterHookRunner: _flutterHookRunner,
+        toolContext: toolContext,
+        webRunnerFactory: _webRunnerFactory,
+      ),
       dartSdkPath: toolContext.artifacts.getArtifactPath(.engineDartBinary),
-      devtoolsLauncher: _devtoolsLauncher,
-      featureFlags: runner!.featureFlags,
-      flutterHookRunner: _flutterHookRunner,
-      toolContext: toolContext,
-      webRunnerFactory: _webRunnerFactory,
     );
     final File packageConfigFile = findPackageConfigFileOrDefault(fs.currentDirectory);
 

@@ -57,6 +57,8 @@ import '../devfs.dart';
 import '../device.dart';
 import '../devtools_launcher.dart';
 import '../doctor.dart';
+import '../drive/drive_service.dart';
+import '../drive/web_driver_service.dart';
 import '../emulator.dart';
 import '../experimental/extension_build_manager.dart';
 import '../experimental/extension_clean_manager.dart';
@@ -171,6 +173,7 @@ class ToolDependencies
         AndroidWorkflowProvider,
         ApplicationPackageFactoryProvider,
         ArtifactsProvider,
+        AssetBundleFactoryProvider,
         BotDetectorProvider,
         BuildAssetsContext,
         BuildDirectoryContext,
@@ -200,6 +203,7 @@ class ToolDependencies
         DevtoolsLauncherProvider,
         DoctorProvider,
         DoctorValidatorsContext,
+        DriverServiceContext,
         EmulatorManagerContext,
         EmulatorManagerProvider,
         ExtensionBuildManagerProvider,
@@ -212,6 +216,8 @@ class ToolDependencies
         FlutterCommandRunnerContext,
         FlutterDeviceContext,
         FlutterDeviceManagerContext,
+        FlutterDriverServiceContext,
+        FlutterHookRunnerProvider,
         FlutterPlatformContext,
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,
@@ -266,6 +272,7 @@ class ToolDependencies
         PubProvider,
         PubServiceContext,
         RemoveExtendedAttributesContext,
+        ResidentRunnerContext,
         RunToolContext,
         ShutdownHooksProvider,
         SignalsProvider,
@@ -285,6 +292,10 @@ class ToolDependencies
         VisualStudioProvider,
         WebAssetServerContext,
         WebCompileContext,
+        WebDevFSContext,
+        WebDriverServiceContext,
+        WebRunnerContext,
+        WebRunnerFactoryProvider,
         WebTestCompilerContext,
         WindowsAppContext,
         WindowsBuildDirectoryContext,
@@ -390,6 +401,7 @@ class ToolDependencies
       _applicationPackageFactoryBuilder();
 
   /// Factory for creating [AssetBundle] instances.
+  @override
   final AssetBundleFactory assetBundleFactory;
 
   /// High-performance compilation and build pipeline orchestrator.
@@ -440,6 +452,7 @@ class ToolDependencies
   final FeatureFlags featureFlags;
 
   /// Runner for Dart build and link hooks when supported by the embedder.
+  @override
   final FlutterHookRunner? flutterHookRunner;
 
   /// Evaluates host readiness and toolchain requirements for macOS workflows.
@@ -475,6 +488,7 @@ class ToolDependencies
       _visualStudioBuilder?.call() ?? VisualStudio(context: this);
 
   /// Factory for creating web resident runners when supported by the embedder.
+  @override
   final WebRunnerFactory? webRunnerFactory;
 
   /// Evaluates host readiness and toolchain requirements for Windows workflows.

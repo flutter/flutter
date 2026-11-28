@@ -5,21 +5,27 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
+import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../android/android_device.dart';
 import '../application_package.dart';
+import '../artifacts.dart';
 import '../asset.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
 import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
+import '../cache.dart';
 import '../compile.dart';
 import '../context/tool_context.dart';
 import '../daemon.dart';
@@ -32,11 +38,14 @@ import '../ios/simulators.dart';
 import '../macos/macos_ipad_device.dart';
 import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
+import '../project.dart';
 import '../resident_runner.dart';
 import '../run_cold.dart';
 import '../run_hot.dart';
 import '../runner/flutter_command.dart';
+import '../version.dart';
 import '../vmservice.dart';
+import '../windows/visual_studio.dart';
 import 'daemon.dart';
 
 /// A Flutter-command that attaches to applications that have been launched
@@ -415,16 +424,18 @@ known, it can be explicitly provided to attach via the command-line, e.g.
           )
         : ColdRunner(
             flutterDevices,
+            context: _AttachResidentRunnerContext(
+              analytics: analytics,
+              applicationPackageFactory: applicationPackages,
+              assetBundleFactory: _assetBundleFactory,
+              buildSystem: _buildSystem,
+              buildTargets: _buildTargets,
+              featureFlags: runner!.featureFlags,
+              toolContext: toolContext,
+            ),
             target: targetFile,
             debuggingOptions: debuggingOptions,
             dartBuilder: _flutterHookRunner,
-            analytics: analytics,
-            applicationPackageFactory: applicationPackages,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            featureFlags: runner!.featureFlags,
-            toolContext: toolContext,
             xcode: _xcode,
           );
   }
@@ -523,15 +534,17 @@ class HotRunnerFactory {
     bool stayResident = true,
   }) => HotRunner(
     devices,
-    analytics: analytics,
-    applicationPackageFactory: applicationPackageFactory,
-    assetBundleFactory: assetBundleFactory,
-    buildSystem: buildSystem,
-    buildTargets: buildTargets,
+    context: _AttachResidentRunnerContext(
+      analytics: analytics,
+      applicationPackageFactory: applicationPackageFactory,
+      assetBundleFactory: assetBundleFactory,
+      buildSystem: buildSystem,
+      buildTargets: buildTargets,
+      featureFlags: featureFlags,
+      toolContext: toolContext,
+    ),
     debuggingOptions: debuggingOptions,
-    featureFlags: featureFlags,
     target: target,
-    toolContext: toolContext,
     xcode: xcode,
     benchmarkMode: benchmarkMode,
     applicationBinary: applicationBinary,
@@ -542,6 +555,60 @@ class HotRunnerFactory {
     nativeAssetsYamlFile: nativeAssetsYamlFile,
     dartBuilder: dartBuilder,
   );
+}
+
+/// Transitional bridge adapting [ToolContext] to [ResidentRunnerContext].
+class _AttachResidentRunnerContext implements ResidentRunnerContext {
+  _AttachResidentRunnerContext({
+    required this.analytics,
+    required this.applicationPackageFactory,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.featureFlags,
+    required this.toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+  @override
+  final AssetBundleFactory assetBundleFactory;
+  @override
+  final BuildSystem buildSystem;
+  @override
+  final BuildTargets buildTargets;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext toolContext;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+  @override
+  Cache get cache => toolContext.cache;
+  @override
+  Config get config => toolContext.config;
+  @override
+  FileSystem get fs => toolContext.fs;
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  @override
+  Logger get logger => toolContext.logger;
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+  @override
+  Platform get platform => toolContext.platform;
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+  @override
+  VisualStudio get visualStudio => VisualStudio(context: toolContext);
 }
 
 @visibleForTesting

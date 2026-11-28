@@ -9,21 +9,26 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
 import '../asset.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
+import '../base/time.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../cache.dart';
+import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/analysis.dart';
 import '../dart/pub.dart';
@@ -36,8 +41,10 @@ import '../project.dart';
 import '../resident_runner.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
+import '../version.dart';
 import '../web/web_debug_config.dart';
 import '../web/web_device.dart';
+import '../web/web_runner.dart';
 import '../widget_preview/analytics.dart';
 import '../widget_preview/dependency_graph.dart';
 import '../widget_preview/dtd_services.dart';
@@ -48,6 +55,7 @@ import '../widget_preview/preview_detector.dart';
 import '../widget_preview/preview_manifest.dart';
 import '../widget_preview/preview_pubspec_builder.dart';
 import '../widget_preview/utils.dart';
+import '../windows/visual_studio.dart';
 import 'create_base.dart';
 
 typedef ResidentRunnerFactory = ResidentRunner Function(
@@ -704,16 +712,18 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
                 )
               : ResidentWebRunner(
                   flutterDevice,
-                  applicationPackageFactory: applicationPackages,
-                  assetBundleFactory: _assetBundleFactory,
-                  buildSystem: _buildSystem,
-                  buildTargets: _buildTargets,
+                  context: _WidgetPreviewWebRunnerContext(
+                    analytics: analytics,
+                    applicationPackageFactory: applicationPackages,
+                    assetBundleFactory: _assetBundleFactory,
+                    buildSystem: _buildSystem,
+                    buildTargets: _buildTargets,
+                    featureFlags: featureFlags,
+                    toolContext: toolContext,
+                  ),
                   dartBuilder: _flutterHookRunner,
-                  featureFlags: featureFlags,
-                  toolContext: toolContext,
                   target: target,
                   debuggingOptions: debuggingOptions,
-                  analytics: analytics,
                   flutterProject: widgetPreviewScaffoldProject,
                   // Explicitly provide the project root path rather than relying on the current directory
                   // as the current directory exists within $TMP. At least on MacOS, when setting the
@@ -967,4 +977,60 @@ final class WidgetPreviewMachineAwareLogger extends DelegatingLogger {
       warningColor: warningColor,
     );
   }
+}
+
+/// Transitional bridge adapting [ToolContext] to [WebRunnerContext].
+class _WidgetPreviewWebRunnerContext implements WebRunnerContext {
+  _WidgetPreviewWebRunnerContext({
+    required this.analytics,
+    required this.applicationPackageFactory,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.featureFlags,
+    required this.toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+  @override
+  final AssetBundleFactory assetBundleFactory;
+  @override
+  final BuildSystem buildSystem;
+  @override
+  final BuildTargets buildTargets;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext toolContext;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+  @override
+  Cache get cache => toolContext.cache;
+  @override
+  Config get config => toolContext.config;
+  @override
+  FileSystem get fs => toolContext.fs;
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  @override
+  Logger get logger => toolContext.logger;
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+  @override
+  Platform get platform => toolContext.platform;
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+  @override
+  VisualStudio get visualStudio => VisualStudio(context: toolContext);
 }

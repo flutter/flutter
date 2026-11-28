@@ -6,6 +6,7 @@ import 'asset.dart' show FlutterHookResult;
 import 'base/logger.dart' show Logger;
 import 'build_info.dart' show TargetPlatform;
 import 'build_system/build_system.dart' show Environment;
+import 'context/context_core.dart';
 
 /// Interface for running build and link hooks during a Flutter build/run/test
 /// without requiring `isolated/` imports.
@@ -15,4 +16,14 @@ abstract interface class FlutterHookRunner {
     required Environment environment,
     Logger? logger,
   });
+}
+
+/// Provides access to [FlutterHookRunner].
+abstract interface class FlutterHookRunnerProvider {
+  FlutterHookRunner? get flutterHookRunner;
+}
+
+/// Convenience getter for [FlutterHookRunner] on [HasContext] classes.
+extension FlutterHookRunnerContextGetter on HasContext<FlutterHookRunnerProvider> {
+  FlutterHookRunner? get flutterHookRunner => context.flutterHookRunner;
 }

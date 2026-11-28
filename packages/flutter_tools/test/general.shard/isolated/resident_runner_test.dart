@@ -49,23 +49,30 @@ void main() {
 
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[listViews, listViews]);
     fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
-    final residentRunner = HotRunner(
+    final HotRunner residentRunner = HotRunner(
       <FlutterDevice>[flutterDevice],
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        context: toolContext,
+      context: createWebRunnerContext(
+        analytics: getInitializedFakeAnalyticsInstance(
+          fs: MemoryFileSystem.test(),
+          fakeFlutterVersion: FakeFlutterVersion(),
+        ),
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          context: toolContext,
+        ),
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fileSystem,
+          flutterRoot: getFlutterRoot(),
+          logger: logger,
+          platform: FakePlatform(),
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true, isMacOSEnabled: true),
+        toolContext: toolContext,
       ),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: getFlutterRoot(),
-        logger: logger,
-        platform: FakePlatform(),
-      ),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true, isMacOSEnabled: true),
       stayResident: false,
       debuggingOptions: DebuggingOptions.enabled(
         const BuildInfo(
@@ -77,12 +84,7 @@ void main() {
         ),
       ),
       target: 'main.dart',
-      toolContext: toolContext,
       xcode: null,
-      analytics: getInitializedFakeAnalyticsInstance(
-        fs: MemoryFileSystem.test(),
-        fakeFlutterVersion: FakeFlutterVersion(),
-      ),
       nativeAssetsYamlFile: 'foo.yaml',
     );
 

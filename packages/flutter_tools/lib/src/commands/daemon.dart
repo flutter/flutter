@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:async/async.dart';
 import 'package:meta/meta.dart';
+import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:uuid/uuid.dart';
 
@@ -16,15 +17,19 @@ import '../application_package.dart';
 import '../artifacts.dart';
 import '../asset.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/terminal.dart';
+import '../base/time.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
+import '../cache.dart';
 import '../context/android_context.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
@@ -44,11 +49,69 @@ import '../resident_runner.dart';
 import '../run_cold.dart';
 import '../run_hot.dart';
 import '../runner/flutter_command.dart';
+import '../version.dart';
 import '../vmservice.dart';
 import '../web/web_debug_config.dart';
 import '../web/web_runner.dart';
+import '../windows/visual_studio.dart';
 
 const protocolVersion = '0.6.1';
+
+/// Transitional bridge adapting [ToolContext] to [WebRunnerContext].
+class _DaemonWebRunnerContext implements WebRunnerContext {
+  _DaemonWebRunnerContext({
+    required this.analytics,
+    required this.applicationPackageFactory,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.featureFlags,
+    required this.toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+  @override
+  final AssetBundleFactory assetBundleFactory;
+  @override
+  final BuildSystem buildSystem;
+  @override
+  final BuildTargets buildTargets;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext toolContext;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+  @override
+  Cache get cache => toolContext.cache;
+  @override
+  Config get config => toolContext.config;
+  @override
+  FileSystem get fs => toolContext.fs;
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  @override
+  Logger get logger => toolContext.logger;
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+  @override
+  Platform get platform => toolContext.platform;
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+  @override
+  VisualStudio get visualStudio => VisualStudio(context: toolContext);
+}
 
 /// A server process command. This command will start up a long-lived server.
 /// It reads JSON-RPC based commands from stdin, executes them, and returns
@@ -937,60 +1000,51 @@ class AppDomain extends Domain {
     );
 
     ResidentRunner runner;
+    final runnerContext = _DaemonWebRunnerContext(
+      analytics: _analytics,
+      applicationPackageFactory: _applicationPackageFactory,
+      assetBundleFactory: _assetBundleFactory,
+      buildSystem: _buildSystem,
+      buildTargets: _buildTargets,
+      featureFlags: _featureFlags,
+      toolContext: toolContext,
+    );
 
     if (await device.targetPlatform == TargetPlatform.web_javascript) {
       runner = _webRunnerFactory!.createWebRunner(
         flutterDevice,
-        analytics: _analytics,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
+        context: runnerContext,
         debuggingOptions: options,
-        featureFlags: _featureFlags,
         flutterHookRunner: _flutterHookRunner,
         flutterProject: flutterProject,
         machine: machine,
         stayResident: true,
         target: target,
-        toolContext: toolContext,
         urlTunneller: options.webConfig.enableExposeUrl ? daemon.daemonDomain.exposeUrl : null,
       );
     } else if (enableHotReload) {
       runner = HotRunner(
         <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
+        context: runnerContext,
         applicationBinary: applicationBinary,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
         dartBuilder: _flutterHookRunner,
         debuggingOptions: options,
         dillOutputPath: dillOutputPath,
-        featureFlags: _featureFlags,
         hostIsIde: true,
         machine: machine,
         projectRootPath: projectRootPath,
         target: target,
-        toolContext: toolContext,
         xcode: _xcode,
       );
     } else {
       runner = ColdRunner(
         <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
+        context: runnerContext,
         applicationBinary: applicationBinary,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
         dartBuilder: _flutterHookRunner,
         debuggingOptions: options,
-        featureFlags: _featureFlags,
         machine: machine,
         target: target,
-        toolContext: toolContext,
         xcode: _xcode,
       );
     }

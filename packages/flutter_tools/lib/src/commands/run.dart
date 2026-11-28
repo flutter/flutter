@@ -5,23 +5,30 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart' as analytics;
+import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart' as unified_analytics;
 import 'package:vm_service/vm_service.dart';
 
 import '../android/android_device.dart';
 import '../android/android_engine_cli_flags.dart';
 import '../android/android_workflow.dart';
+import '../application_package.dart';
+import '../artifacts.dart';
 import '../asset.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
 import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
+import '../cache.dart';
 import '../compile.dart' show ResidentCompilerFactory;
 import '../context/android_context.dart';
 import '../context/apple_context.dart';
@@ -36,12 +43,70 @@ import '../run_cold.dart';
 import '../run_hot.dart';
 import '../runner/flutter_command.dart';
 import '../tracing.dart';
+import '../version.dart';
 import '../web/compile.dart';
 import '../web/devfs_config.dart';
 import '../web/web_debug_config.dart';
 import '../web/web_options.dart';
 import '../web/web_runner.dart';
+import '../windows/visual_studio.dart';
 import 'daemon.dart';
+
+/// Transitional bridge adapting [ToolContext] to [WebRunnerContext].
+class _RunWebRunnerContext implements WebRunnerContext {
+  _RunWebRunnerContext({
+    required this.analytics,
+    required this.applicationPackageFactory,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.featureFlags,
+    required this.toolContext,
+  });
+
+  @override
+  final unified_analytics.Analytics analytics;
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+  @override
+  final AssetBundleFactory assetBundleFactory;
+  @override
+  final BuildSystem buildSystem;
+  @override
+  final BuildTargets buildTargets;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext toolContext;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+  @override
+  Cache get cache => toolContext.cache;
+  @override
+  Config get config => toolContext.config;
+  @override
+  FileSystem get fs => toolContext.fs;
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  @override
+  Logger get logger => toolContext.logger;
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+  @override
+  Platform get platform => toolContext.platform;
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+  @override
+  VisualStudio get visualStudio => VisualStudio(context: toolContext);
+}
 
 /// Shared logic between `flutter run` and `flutter drive` commands.
 abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
@@ -472,10 +537,10 @@ class RunCommand extends RunCommandBase {
   }
 
   @override
-  Future<analytics.Event> unifiedAnalyticsUsageValues(String commandPath) async {
+  Future<unified_analytics.Event> unifiedAnalyticsUsageValues(String commandPath) async {
     final AnalyticsUsageValuesRecord record = await _sharedAnalyticsUsageValues;
 
-    return analytics.Event.commandUsageValues(
+    return unified_analytics.Event.commandUsageValues(
       workflow: commandPath,
       commandHasTerminal: hasTerminal,
       runIsEmulator: record.runIsEmulator,
@@ -685,9 +750,20 @@ class RunCommand extends RunCommandBase {
       webDevServerConfig: webDevServerConfig,
     );
 
+    final runnerContext = _RunWebRunnerContext(
+      analytics: analytics,
+      applicationPackageFactory: applicationPackages,
+      assetBundleFactory: assetBundleFactory,
+      buildSystem: buildSystem,
+      buildTargets: buildTargets,
+      featureFlags: _featureFlags,
+      toolContext: toolContext,
+    );
+
     if (hotMode && !webMode) {
       return HotRunner(
         flutterDevices,
+        context: runnerContext,
         target: targetFile,
         debuggingOptions: debuggingOptions,
         benchmarkMode: getValue(_benchmark),
@@ -695,36 +771,24 @@ class RunCommand extends RunCommandBase {
         projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
         dillOutputPath: getValue(BuildInfoOptions.outputDill),
         stayResident: stayResident,
-        analytics: this.analytics,
-        applicationPackageFactory: applicationPackages,
-        assetBundleFactory: assetBundleFactory,
         nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
         dartBuilder: _flutterHookRunner,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        featureFlags: _featureFlags,
-        toolContext: toolContext,
         xcode: appleContext.xcode,
       );
     } else if (webMode) {
       return _webRunnerFactory!.createWebRunner(
         flutterDevices.single,
+        context: runnerContext,
         target: targetFile,
         flutterProject: flutterProject,
         debuggingOptions: debuggingOptions,
         stayResident: stayResident,
-        analytics: this.analytics,
-        applicationPackageFactory: applicationPackages,
-        assetBundleFactory: assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        featureFlags: _featureFlags,
         flutterHookRunner: _flutterHookRunner,
-        toolContext: toolContext,
       );
     }
     return ColdRunner(
       flutterDevices,
+      context: runnerContext,
       target: targetFile,
       debuggingOptions: debuggingOptions,
       traceStartup: traceStartup,
@@ -732,13 +796,6 @@ class RunCommand extends RunCommandBase {
       applicationBinary: applicationBinaryPath == null ? null : fs.file(applicationBinaryPath),
       stayResident: stayResident,
       dartBuilder: _flutterHookRunner,
-      analytics: this.analytics,
-      applicationPackageFactory: applicationPackages,
-      assetBundleFactory: assetBundleFactory,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      featureFlags: _featureFlags,
-      toolContext: toolContext,
       xcode: appleContext.xcode,
     );
   }
@@ -746,7 +803,7 @@ class RunCommand extends RunCommandBase {
   @visibleForTesting
   Daemon createMachineDaemon() {
     return Daemon.createMachineDaemon(
-      analytics: this.analytics,
+      analytics: analytics,
       applicationPackageFactory: applicationPackages,
       assetBundleFactory: assetBundleFactory,
       buildSystem: buildSystem,

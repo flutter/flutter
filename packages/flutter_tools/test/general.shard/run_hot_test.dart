@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -11,11 +12,9 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -25,6 +24,7 @@ import '../src/common.dart';
 import '../src/fakes.dart';
 import '../src/test_build_system.dart';
 import 'hot_shared.dart';
+import 'resident_runner_helpers.dart' show createWebRunnerContext;
 
 void main() {
   test('defaultReloadSourcesHelper() handles empty DeviceReloadReports)', () {
@@ -51,28 +51,12 @@ void main() {
     });
 
     test('kills the test device', () async {
-      final runner = HotRunner(
+      final HotRunner runner = HotRunner(
         <FlutterDevice>[flutterDevice],
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          context: FakeToolContext(fs: fileSystem),
-        ),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: getFlutterRoot(),
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-        ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: TestFeatureFlags(),
+        context: _createHotRunnerContext(fileSystem),
         target: 'main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-        toolContext: FakeToolContext(fs: fileSystem),
         xcode: null,
-        analytics: _FakeAnalytics(),
       );
 
       await runner.run();
@@ -82,28 +66,12 @@ void main() {
     });
 
     test('kill with a detach keeps the test device running', () async {
-      final runner = HotRunner(
+      final HotRunner runner = HotRunner(
         <FlutterDevice>[flutterDevice],
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          context: FakeToolContext(fs: fileSystem),
-        ),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: getFlutterRoot(),
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-        ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: TestFeatureFlags(),
+        context: _createHotRunnerContext(fileSystem),
         target: 'main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-        toolContext: FakeToolContext(fs: fileSystem),
         xcode: null,
-        analytics: _FakeAnalytics(),
       );
 
       await runner.run();
@@ -113,28 +81,12 @@ void main() {
     });
 
     test('kill on an attached device keeps the test device running', () async {
-      final runner = HotRunner(
+      final HotRunner runner = HotRunner(
         <FlutterDevice>[flutterDevice],
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          context: FakeToolContext(fs: fileSystem),
-        ),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: getFlutterRoot(),
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-        ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: TestFeatureFlags(),
+        context: _createHotRunnerContext(fileSystem),
         target: 'main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-        toolContext: FakeToolContext(fs: fileSystem),
         xcode: null,
-        analytics: _FakeAnalytics(),
       );
 
       await runner.attach();
@@ -156,28 +108,12 @@ void main() {
     });
 
     test('regression test for https://github.com/flutter/flutter/issues/179857', () async {
-      final runner = HotRunner(
+      final HotRunner runner = HotRunner(
         flutterDevices,
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          context: FakeToolContext(fs: fileSystem),
-        ),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: getFlutterRoot(),
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-        ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: TestFeatureFlags(),
+        context: _createHotRunnerContext(fileSystem),
         target: 'main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-        toolContext: FakeToolContext(fs: fileSystem),
         xcode: null,
-        analytics: _FakeAnalytics(),
       );
 
       await runner.run();
@@ -193,6 +129,25 @@ void main() {
     });
   });
 }
+
+ResidentRunnerContext _createHotRunnerContext(MemoryFileSystem fileSystem) {
+  return createWebRunnerContext(
+    analytics: _FakeAnalytics(),
+    applicationPackageFactory: _FakeApplicationPackageFactory(),
+    assetBundleFactory: AssetBundleFactory.defaultInstance(
+      fileSystem: fileSystem,
+      flutterRoot: getFlutterRoot(),
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    ),
+    buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+    buildTargets: const BuildTargetsImpl(),
+    featureFlags: TestFeatureFlags(),
+    fs: fileSystem,
+  );
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
 
 class _FakeAnalytics extends Fake implements Analytics {
   @override

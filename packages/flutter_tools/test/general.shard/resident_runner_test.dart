@@ -23,7 +23,6 @@ import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -2110,26 +2109,29 @@ flutter:
         ..fakeDevFS = devFS;
       residentRunner = TestHotRunner(
         <FlutterDevice>[flutterDevice],
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          context: FakeToolContext(config: localConfig, fs: localFs),
+        context: createWebRunnerContext(
+          analytics: localAnalytics,
+          applicationPackageFactory: FlutterApplicationPackageFactory(
+            androidSdkBuilder: () => null,
+            plistParserBuilder: FakePlistParser.new,
+            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            context: FakeToolContext(config: localConfig, fs: localFs),
+          ),
+          assetBundleFactory: AssetBundleFactory.defaultInstance(
+            fileSystem: localFs,
+            flutterRoot: getFlutterRoot(),
+            logger: BufferLogger.test(),
+            platform: FakePlatform(),
+          ),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          config: localConfig,
+          fs: localFs,
         ),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: localFs,
-          flutterRoot: getFlutterRoot(),
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-        ),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
         stayResident: false,
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(config: localConfig, fs: localFs),
         xcode: null,
-        analytics: localAnalytics,
       );
       // Write the source dill file
       localFs.file(residentRunner.dillOutputPath)
@@ -2289,21 +2291,15 @@ class _FakeResidentCompilerFactory implements ResidentCompilerFactory {
   }
 }
 
-class TestHotRunner extends HotRunner {
+class TestHotRunner extends HotRunner<ResidentRunnerContext> {
   TestHotRunner(
     super.flutterDevices, {
-    required super.analytics,
-    required super.applicationPackageFactory,
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
+    required super.context,
     required super.debuggingOptions,
     required super.stayResident,
     required super.target,
-    required super.toolContext,
     required super.xcode,
-    FeatureFlags? featureFlags,
-  }) : super(featureFlags: featureFlags ?? TestFeatureFlags());
+  });
 
   void testCacheInitialDillCompilation() {
     cacheInitialDillCompilation();

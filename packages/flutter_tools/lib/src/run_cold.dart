@@ -4,8 +4,10 @@
 
 import 'dart:async';
 
+import 'base/config.dart';
 import 'base/dds.dart';
 import 'base/file_system.dart';
+import 'base/platform.dart';
 import 'build_info.dart';
 import 'resident_runner.dart';
 import 'tracing.dart';
@@ -13,18 +15,12 @@ import 'vmservice.dart';
 
 const kFlutterTestOutputsDirEnvName = 'FLUTTER_TEST_OUTPUTS_DIR';
 
-class ColdRunner extends ResidentRunner {
+class ColdRunner<C extends ResidentRunnerContext> extends ResidentRunner<C> {
   ColdRunner(
     super.flutterDevices, {
-    required super.analytics,
-    required super.applicationPackageFactory,
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
+    required super.context,
     required super.debuggingOptions,
-    required super.featureFlags,
     required super.target,
-    required super.toolContext,
     required super.xcode,
     this.applicationBinary,
     this.awaitFirstFrameWhenTracing = true,

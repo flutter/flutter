@@ -85,7 +85,7 @@ void main() {
   late FileSystem fs;
   late FlutterVersion flutterVersion;
   late Platform platform;
-  late FakeToolContext toolContext;
+  late WebDevFSContext webDevFSContext;
 
   setUpAll(() async {
     packages = PackageConfig(<Package>[
@@ -136,14 +136,16 @@ void main() {
             platform: platform,
             operatingSystemUtils: os,
           );
-      toolContext = FakeToolContext(
+      webDevFSContext = TestWebDevFSContext(
         artifacts: artifacts,
         cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        os: os,
         platform: platform,
+        processManager: FakeProcessManager.any(),
       );
       webAssetServer = WebAssetServer(
         httpServer,
@@ -177,7 +179,7 @@ void main() {
 
   runInTestbed('WebDevFS.assetPathsToEvict is mutable and can be cleared/modified', () {
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       entrypoint: Uri.parse('org-dartlang-app:///main.dart'),
     );
 
@@ -950,7 +952,7 @@ void main() {
       ..output = const CompilerOutput('a', 0, <Uri>[]);
 
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1038,7 +1040,7 @@ void main() {
       final residentCompiler = FakeResidentCompiler()
         ..output = const CompilerOutput('a', 0, <Uri>[]);
 
-      final WebDevFS webDevFS = createWebDevFS(toolContext: toolContext);
+      final WebDevFS webDevFS = createWebDevFS(context: webDevFSContext);
 
       webDevFS.ddcModuleLoaderJS.createSync(recursive: true);
       webDevFS.flutterJs.createSync(recursive: true);
@@ -1121,7 +1123,7 @@ void main() {
       final residentCompiler = FakeResidentCompiler()
         ..output = const CompilerOutput('a', 0, <Uri>[]);
 
-      final WebDevFS webDevFS = createWebDevFS(toolContext: toolContext);
+      final WebDevFS webDevFS = createWebDevFS(context: webDevFSContext);
 
       webDevFS.ddcModuleLoaderJS.createSync(recursive: true);
       webDevFS.flutterJs.createSync(recursive: true);
@@ -1204,7 +1206,7 @@ void main() {
       final residentCompiler = FakeResidentCompiler()
         ..output = const CompilerOutput('a', 0, <Uri>[]);
 
-      final WebDevFS webDevFS = createWebDevFS(toolContext: toolContext);
+      final WebDevFS webDevFS = createWebDevFS(context: webDevFSContext);
       webDevFS.ddcModuleLoaderJS.createSync(recursive: true);
       webDevFS.flutterJs.createSync(recursive: true);
       webDevFS.stackTraceMapper.createSync(recursive: true);
@@ -1279,7 +1281,7 @@ void main() {
       final residentCompiler = FakeResidentCompiler()
         ..output = const CompilerOutput('a', 0, <Uri>[]);
 
-      final WebDevFS webDevFS = createWebDevFS(toolContext: toolContext);
+      final WebDevFS webDevFS = createWebDevFS(context: webDevFSContext);
 
       webDevFS.ddcModuleLoaderJS.createSync(recursive: true);
       webDevFS.flutterJs.createSync(recursive: true);
@@ -1366,7 +1368,7 @@ void main() {
       ..output = const CompilerOutput('a', 0, <Uri>[]);
 
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1456,7 +1458,7 @@ void main() {
       outputFile.parent.childFile('a.map').writeAsStringSync('{}');
       outputFile.parent.childFile('a.metadata').writeAsStringSync('{}');
       final WebDevFS webDevFS = createWebDevFS(
-        toolContext: toolContext,
+        context: webDevFSContext,
         useSseForDebugProxy: true,
         useSseForDebugBackend: true,
         useSseForInjectedClient: true,
@@ -1513,7 +1515,7 @@ void main() {
     outputFile.parent.childFile('a.map').writeAsStringSync('{}');
 
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1535,7 +1537,7 @@ void main() {
     outputFile.parent.childFile('a.map').writeAsStringSync('{}');
 
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1557,7 +1559,7 @@ void main() {
     outputFile.parent.childFile('a.json').writeAsStringSync('{}');
     outputFile.parent.childFile('a.map').writeAsStringSync('{}');
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1595,7 +1597,7 @@ void main() {
       https: HttpsConfig(certPath: dummyCertPath, certKeyPath: dummyCertKeyPath),
     );
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1943,7 +1945,7 @@ void main() {
     outputFile.parent.childFile('a.map').writeAsStringSync('{}');
     outputFile.parent.childFile('a.metadata').writeAsStringSync('{}');
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -2197,7 +2199,7 @@ const config = {
         ..output = const CompilerOutput('a.lib.js', 0, <Uri>[]);
 
       final WebDevFS webDevFS = createWebDevFS(
-        toolContext: toolContext,
+        context: webDevFSContext,
         useSseForDebugProxy: true,
         useSseForDebugBackend: true,
         useSseForInjectedClient: true,

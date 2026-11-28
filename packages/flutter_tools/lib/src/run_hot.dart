@@ -10,6 +10,7 @@ import 'package:pool/pool.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
+import 'base/config.dart';
 import 'base/dds.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
@@ -20,6 +21,8 @@ import 'compile.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'project.dart';
+import 'reporting/analytics_provider.dart';
 import 'resident_runner.dart';
 import 'vmservice.dart';
 
@@ -63,18 +66,12 @@ class DeviceReloadReport {
   List<vm_service.ReloadReport> reports; // List has one report per Flutter view.
 }
 
-class HotRunner extends ResidentRunner {
+class HotRunner<C extends ResidentRunnerContext> extends ResidentRunner<C> {
   HotRunner(
     super.flutterDevices, {
-    required super.analytics,
-    required super.applicationPackageFactory,
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
+    required super.context,
     required super.debuggingOptions,
-    required super.featureFlags,
     required super.target,
-    required super.toolContext,
     required super.xcode,
     this.applicationBinary,
     this.benchmarkMode = false,
@@ -94,9 +91,9 @@ class HotRunner extends ResidentRunner {
        projectFileInvalidator =
            projectFileInvalidator ??
            ProjectFileInvalidator(
-             fileSystem: toolContext.fs,
-             platform: toolContext.platform,
-             logger: toolContext.logger,
+             fileSystem: context.fs,
+             platform: context.platform,
+             logger: context.logger,
            ),
        super(hotMode: true);
 
@@ -406,7 +403,7 @@ class HotRunner extends ResidentRunner {
                 // should only be displayed once.
                 suppressErrors: applicationBinary == null,
                 checkDartPluginRegistry: true,
-                dartPluginRegistrant: toolContext.projectFactory
+                dartPluginRegistrant: projectFactory
                     .fromDirectory(fileSystem.currentDirectory)
                     .dartPluginRegistrant,
                 outputPath: dillOutputPath,

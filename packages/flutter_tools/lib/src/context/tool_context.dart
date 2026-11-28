@@ -177,6 +177,7 @@ class ToolContext
         VisualStudioContext,
         WebAssetServerContext,
         WebCompileContext,
+        WebDevFSContext,
         WebTestCompilerContext,
         WindowsAppContext,
         WindowsBuildDirectoryContext,
