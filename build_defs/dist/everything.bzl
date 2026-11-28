@@ -37,7 +37,12 @@ the flutter tool reads of an iOS engine, with its host tools from the Mac's
 host build (--local-engine-host). A Mac's host build lays
 FlutterMacOS.framework and its xcframework at the build root besides
 (shell/platform/darwin/macos's `macos` group, what the root reaches
-through shell/platform:platform).
+through shell/platform:platform). Every build lays the VM service isolate's
+files besides (shell/vmservice, which the root group names by the runtime
+mode): its kernel, vmservice_snapshot.dill, in a debug build, where the
+flutter tool takes it from for an app's assets; its AOT snapshot in a
+profile build -- libvmservice_snapshot.so on Linux, the dylib on a Mac,
+whose VMService.framework the macos group lays, as the iOS shell's does.
 """
 
 _HOST_CONTENTS = [
@@ -70,6 +75,16 @@ _HOST_FILES = {
 # The Dart SDK's tree, at its paths.
 _HOST_TREES = ["//engine/src/flutter/build/archives:dart_sdk_archive_dart-sdk"]
 
+# The VM service isolate's files by the runtime mode, at the build root
+# (each target says where: BuildDirectoryInfo). The root group's own
+# dependencies, which an Android or iOS build's contents reach through it;
+# named here for the host builds, whose contents are listed.
+_VM_SERVICE_CONTENTS = select({
+    "//engine/src/flutter/common:runtime_mode_debug": ["//engine/src/flutter/shell/vmservice:vmservice_snapshot_dill"],
+    "//engine/src/flutter/common:runtime_mode_profile": ["//engine/src/flutter/shell/vmservice:vmservice_snapshot"],
+    "//conditions:default": [],
+})
+
 def everything_contents():
     """The targets that place their own files (BuildDirectoryInfo), by platform."""
     return select({
@@ -79,7 +94,7 @@ def everything_contents():
             "//engine/src/flutter/shell/platform/darwin/macos:macos",
         ],
         "//conditions:default": _HOST_CONTENTS,
-    })
+    }) + _VM_SERVICE_CONTENTS
 
 def everything_files():
     """The files by the directory that holds them under the build root, by platform."""

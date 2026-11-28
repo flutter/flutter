@@ -261,6 +261,9 @@ final class DependencyResolver {
                 in (manifest?.targetConditions ?? const <String, String>{}).entries)
               entry.key: ConditionVariable(entry.value),
           },
+          // A hand-written package's file is read here for its targets'
+          // names and kinds alone.
+          unlikeDefinitions: handWrittenPackages.contains('engine/src/${directory.substring(2)}'),
         );
       } on GnError catch (e) {
         // A file of a tree the converter does not read (one importing a

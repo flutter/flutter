@@ -8,7 +8,7 @@ load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//build_defs/cc:copts.bzl", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES")
 load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
-load("//build_defs/testing:testing.bzl", "flutter_gpu_test_backends")
+load("//build_defs/testing:testing.bzl", "flutter_gpu_test_backends", "flutter_vm_service_files")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -60,6 +60,13 @@ cc_library(
     defines = [
         "SHELL_ENABLE_GL",  # invoker.enable_gl
     ],
+)
+
+# The VM service isolate's kernel (debug) or AOT snapshot (profile), next
+# to the executables below that start it (GN: the root group lays
+# //flutter/shell/vmservice's files in the build directory).
+flutter_vm_service_files(
+    name = "vm_service_files",
 )
 
 # `impeller_enable_metal || impeller_enable_opengles || impeller_enable_vulkan`, for the select()s of this file.
@@ -341,6 +348,7 @@ cc_binary(
         ],
         "//conditions:default": [],
     }),
+    data = [":vm_service_files"],
     local_defines = FLUTTER_LOCAL_DEFINES + select({
         "//engine/src/flutter/impeller/tools:metal": [
             "SHELL_ENABLE_SOFTWARE",  # invoker.enable_software
@@ -489,7 +497,10 @@ cc_binary(
         ],
         "//conditions:default": [],
     }),
-    data = [":gpu_test_backends"],
+    data = [
+        ":gpu_test_backends",
+        ":vm_service_files",
+    ],
     local_defines = FLUTTER_LOCAL_DEFINES + select({
         "//engine/src/flutter/impeller/tools:metal": [
             "SHELL_ENABLE_GL",  # invoker.enable_gl

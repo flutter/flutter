@@ -950,6 +950,10 @@ final class _Emitter {
   /// (once, for all of the file's suites in [gpuBackendTests]).
   bool _declaredGpuBackends = false;
 
+  /// Whether the file's flutter_vm_service_files target has been declared
+  /// (one per package, for its executables of [vmServiceBinaries]).
+  bool _declaredVmServiceFiles = false;
+
   /// Registers the `load("file", "symbol", ...)` lines at the top of
   /// [appendix] as the file's own and returns the appendix without them.
   String _takeLoads(String appendix) {
@@ -4028,6 +4032,23 @@ final class _Emitter {
       }
       rule.list('data').addUnique(Condition.always, const _Item(':$gpuBackendsTargetName'));
     }
+    // The VM service isolate's kernel and AOT snapshot next to the binary
+    // (vmServiceBinaries), where GN's root group lays them: one copy per
+    // package.
+    if (!library && !shared && vmServiceBinaries.contains('$gnPackage:${target.name}')) {
+      if (!_declaredVmServiceFiles) {
+        _declaredVmServiceFiles = true;
+        _use('//build_defs/testing:testing.bzl', 'flutter_vm_service_files');
+        rules.add(
+          _Rule('flutter_vm_service_files', vmServiceFilesTargetName, const <String>[
+            "# The VM service isolate's kernel (debug) or AOT snapshot (profile), next",
+            '# to the executables below that start it (GN: the root group lays',
+            "# //flutter/shell/vmservice's files in the build directory).",
+          ]),
+        );
+      }
+      rule.list('data').addUnique(Condition.always, const _Item(':$vmServiceFilesTargetName'));
+    }
     if (shared) {
       _sharedLibraryOutputs.add('lib${libraryStem(outputName ?? target.name)}.so');
     }
@@ -4134,11 +4155,18 @@ final class _Emitter {
         case 'output_extension' when shared:
           // The macro's linux_output_extension (above).
           break;
-        case 'data_deps' when shared:
-          // What the library opens by name at run time (ANGLE's libEGL
-          // opens libGLESv2, which GN places beside it in the build
-          // directory): the library's `data`, with it wherever its
-          // runfiles go.
+        case 'data_deps' when shared || !variable.forwarded:
+          // What the target reads at run time without linking it: a shared
+          // library opens another by name (ANGLE's libEGL opens libGLESv2,
+          // which GN places beside it in the build directory), a test
+          // library's users load a snapshot (//flutter/testing:fixture_test
+          // and the VM service's AOT snapshot in the profile mode). The
+          // rule's `data`, with it wherever its runfiles go; an executable
+          // that looks for the file next to itself has a copy there besides
+          // (vmServiceBinaries). What a template forwards to a target that
+          // is linked stays unread, with the template's other bookkeeping
+          // (below): ANGLE's templates hand every target of a sanitized
+          // build the symbolizer that way, a label with no Bazel home.
           _forEachItem(variable, into: rule.list('data'), (_Element e) {
             final String label = bazelLabel(
               _string(e),

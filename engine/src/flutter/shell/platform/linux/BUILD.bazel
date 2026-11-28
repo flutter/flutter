@@ -620,7 +620,13 @@ zip_bundle(
     files = {
         "libflutter_linux_gtk.so": ":flutter_linux_gtk",
         "gen_snapshot": "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot",
-    },
+    } | select({
+        "//engine/src/flutter/common:runtime_mode_profile": {"libvmservice_snapshot.so": "//engine/src/flutter/shell/vmservice:libvmservice_snapshot.so"},
+        "//conditions:default": {},
+    }) | select({
+        "//engine/src/flutter/common:runtime_mode_debug": {"vmservice_snapshot.dill": "//engine/src/flutter/shell/vmservice:vmservice_snapshot.dill"},
+        "//conditions:default": {},
+    }),
     output = select({
         ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_debug": "linux-arm64-debug/linux-arm64-flutter-gtk.zip",
         ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_profile": "linux-arm64-profile/linux-arm64-flutter-gtk.zip",
@@ -635,7 +641,13 @@ zip_bundle(
     sources = {
         "libflutter_linux_gtk.so": "libflutter_linux_gtk.so",
         "gen_snapshot": "gen_snapshot",
-    },
+    } | select({
+        "//engine/src/flutter/common:runtime_mode_profile": {"libvmservice_snapshot.so": "libvmservice_snapshot.so"},
+        "//conditions:default": {},
+    }) | select({
+        "//engine/src/flutter/common:runtime_mode_debug": {"vmservice_snapshot.dill": "vmservice_snapshot.dill"},
+        "//conditions:default": {},
+    }),
     target_compatible_with = select({
         "@platforms//os:linux": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -646,5 +658,15 @@ zip_bundle(
         ":flutter_linux_gtk",
         ":publish_headers_linux",
         "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot",
-    ],
+    ] + select({
+        "//engine/src/flutter/common:runtime_mode_profile": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot",  # flutter_runtime_mode == "profile"
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "//engine/src/flutter/common:runtime_mode_debug": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot_dill",  # !(flutter_runtime_mode == "profile") && flutter_runtime_mode == "debug" || (flutter_runtime_mode == "debug_unopt")
+        ],
+        "//conditions:default": [],
+    }),
 )

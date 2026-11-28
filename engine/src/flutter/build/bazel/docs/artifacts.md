@@ -32,7 +32,12 @@ it -- an executable by its `output_name` or name, a shared library by
 `embedder.h` into the build root, converts as a `gn_copy` whose file travels
 as it is) -- among the targets of the same file first, then of the files
 the bundle's `deps` name (evaluated on demand, `dependency_resolver.dart`),
-then `buildOutputLabels` for what the wrapped trees produce. The bundle's
+then `buildOutputLabels` for what the wrapped and the hand-written trees
+produce (the Dart wrap's `gen_snapshot`; `shell/vmservice`'s
+`vmservice_snapshot.dill`, the VM service isolate's kernel, which
+`artifacts.zip` and the GTK archive ship in debug, and
+`libvmservice_snapshot.so`, its AOT snapshot, the GTK archive's in profile).
+The bundle's
 helpers (`exe`, `prefix`, `zip_out_dir`) are told from its arguments by
 being read in their own block (`GnTarget.readVariables`). GN's
 `complete_static_lib` -- the Impeller SDK's `libimpeller.a`, every object of
@@ -92,8 +97,10 @@ streams, which GN links into every library and Bazel only where a stream is
 used. The embedding's sources jar holds the generated `BuildConfig.java` at
 its Bazel output path, where GN's holds it at its own. And a kernel compiled
 from an entry-point file names the file `org-dartlang-root:///...`, where
-GN's names the checkout's absolute path: the VM service's snapshot in the
-Android profile jars (`libvmservice_snapshot.so`) carries the name. The web
+GN's names the checkout's absolute path: the VM service's kernel
+(`vmservice_snapshot.dill`) and its AOT snapshots (`libvmservice_snapshot.so`
+in the Android profile jars and the Linux profile bundle,
+`VMService.framework`'s binary) carry the name. The web
 SDK's wasm modules hold their functions and their data in the order of
 Bazel's link line, as a binary lists its libraries: the same functions at
 other indices and addresses, a few of them inlined or merged otherwise.
@@ -126,7 +133,12 @@ builds' `Flutter.framework` -- the debug ones whatever the mode -- and makes
 extension-safe pair the same, with the device build's `gen_snapshot_arm64`.
 The recipe uploads them as `darwin-x64[-<mode>]/framework.zip` and
 `gen_snapshot.zip` and `ios[-<mode>]/artifacts.zip`, which `flutter precache
---macos|--ios` unpacks.
+--macos|--ios` unpacks. In profile each build also lays
+`VMService.framework` -- the VM service isolate's AOT snapshot as a dylib,
+with an `Info.plist`, which a profile app embeds -- and the scripts take it
+where they find it: the macOS one lipos the two builds' into one beside the
+xcframework, the iOS one copies the device build's, and both archives ship
+it; the targets below stage and keep it in that mode.
 
 Under Bazel each is one target (`build_defs/dist/universal.bzl`'s
 `apple_universal`, declared in `//engine/src/flutter/build/archives`): a
