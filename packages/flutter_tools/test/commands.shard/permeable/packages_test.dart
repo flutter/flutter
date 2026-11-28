@@ -20,7 +20,6 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -28,6 +27,8 @@ import 'package:yaml/yaml.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/project_command_contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -85,9 +86,8 @@ void main() {
       tryToDelete(tempDir);
     });
 
-    ToolContext createLocalToolContext() => FakeToolContext(
+    TestFlutterCommandContext createLocalCommandContext() => TestFlutterCommandContext(
       artifacts: localArtifacts,
-      botDetector: fakeBotDetector,
       cache: localCache,
       fs: localFs,
       logger: logger,
@@ -116,7 +116,7 @@ void main() {
         tempDir,
         name: name,
         arguments: arguments,
-        toolContext: createLocalToolContext(),
+        commandContext: createLocalCommandContext(),
       );
     }
 
@@ -139,24 +139,27 @@ void main() {
       List<String>? args,
       List<String>? globalArgs,
     }) async {
-      final ToolContext toolContext = createLocalToolContext();
-      final command = PackagesCommand(
+      final TestFlutterCommandContext baseContext = createLocalCommandContext();
+      final packagesContext = TestPackagesCommandContext(
+        base: baseContext,
+        botDetector: fakeBotDetector,
         buildSystem: FlutterBuildSystem(
           fileSystem: localFs,
           logger: logger,
           platform: localPlatform,
         ),
-        toolContext: toolContext,
+        featureFlags: TestFeatureFlags(),
       );
+      final command = PackagesCommand(context: packagesContext);
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,
+        commandContext: packagesContext,
         gradleUtils: GradleUtils(
           cache: localCache,
           logger: logger,
-          operatingSystemUtils: toolContext.os,
+          operatingSystemUtils: baseContext.os,
           platform: localPlatform,
         ),
-        toolContext: toolContext,
       )..addCommand(command);
       await runner.run(<String>[
         ...?globalArgs,
@@ -690,15 +693,15 @@ flutter:
         processManager: processManager,
       );
       return PackagesCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: FakeToolContext(
+        context: TestPackagesCommandContext(
+          base: TestFlutterCommandContext(cache: cache, stdio: stdio),
           botDetector: FakeBotDetector(isBot),
-          cache: cache,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(),
           fs: fs,
           logger: logger,
           platform: platform,
           processManager: processManager,
-          stdio: stdio,
         ),
       );
     }

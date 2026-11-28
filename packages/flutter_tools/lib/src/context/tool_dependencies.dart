@@ -253,6 +253,7 @@ class ToolDependencies
         OperatingSystemUtilsProvider,
         OutputPreferencesProvider,
         PackageConfigContext,
+        PersistentToolStateProvider,
         PlatformProvider,
         PlistParserProvider,
         PreRunValidatorProvider,
@@ -263,6 +264,7 @@ class ToolDependencies
         ProjectToolingContext,
         ProjectValidatorContext,
         PubProvider,
+        PubServiceContext,
         RemoveExtendedAttributesContext,
         RunToolContext,
         ShutdownHooksProvider,
@@ -546,6 +548,9 @@ class ToolDependencies
   OutputPreferences get outputPreferences => toolContext.outputPreferences;
 
   @override
+  PersistentToolState get persistentToolState => toolContext.persistentToolState;
+
+  @override
   Platform get platform => toolContext.platform;
 
   @override
@@ -815,7 +820,7 @@ class ToolDependencies
     );
 
     late final Artifacts finalArtifacts;
-    late final Pub finalPub;
+    late final Pub finalPub = pub ?? Pub(context: toolDependencies);
 
     final Cache finalCache =
         cache ??
@@ -990,8 +995,6 @@ class ToolDependencies
           analytics: finalAnalytics,
           platform: finalPlatform,
         );
-
-    finalPub = pub ?? Pub(featureFlags: finalFeatureFlags, toolContext: finalToolContext);
 
     // 11. AppleContext Dependencies
     late final CocoaPods finalCocoaPods = cocoaPods ?? CocoaPods(context: toolDependencies);

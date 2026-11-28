@@ -5,14 +5,15 @@
 import 'package:args/args.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionAssembleTarget;
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/android_sdk.dart';
 import '../artifacts.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/depfile.dart';
@@ -26,8 +27,6 @@ import '../build_system/targets/linux.dart';
 import '../build_system/targets/macos.dart';
 import '../build_system/targets/windows.dart';
 import '../cache.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
@@ -104,15 +103,21 @@ var _kDefaultTargets = <Target>[
   const ReleaseBundleWindowsAssets(TargetPlatform.windows_arm64),
 ];
 
+/// Dependencies required by [AssembleCommand].
+abstract interface class AssembleCommandContext
+    implements
+        AndroidSdkProvider,
+        BuildSystemProvider,
+        FeatureFlagsProvider,
+        FlutterCommandContext,
+        VisualStudioProvider,
+        XcodeProvider {}
+
 /// Assemble provides a low level API to interact with the flutter tool build
 /// system.
-class AssembleCommand extends FlutterCommand {
+class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
   AssembleCommand({
-    required this._androidContext,
-    required this._buildSystem,
-    required this._featureFlags,
-    required super.toolContext,
-    required this._xcode,
+    required AssembleCommandContext super.context,
     this._extensionBuildManager,
     super.verboseHelp = false,
   }) {
@@ -192,11 +197,7 @@ class AssembleCommand extends FlutterCommand {
     help: 'The maximum number of concurrent tasks the build system will run.',
   );
 
-  final AndroidContext _androidContext;
-  final BuildSystem _buildSystem;
   final ExtensionBuildManager? _extensionBuildManager;
-  final FeatureFlags _featureFlags;
-  final Xcode? _xcode;
 
   @override
   bool get hidden => !verboseHelp;
@@ -226,7 +227,7 @@ class AssembleCommand extends FlutterCommand {
     }
 
     final targetPlatform = TargetPlatform.fromName(platform);
-    final DevelopmentArtifact? artifact = artifactFromTargetPlatform(targetPlatform, _featureFlags);
+    final DevelopmentArtifact? artifact = artifactFromTargetPlatform(targetPlatform, featureFlags);
     if (artifact != null) {
       return <DevelopmentArtifact>{artifact};
     }
@@ -251,7 +252,7 @@ class AssembleCommand extends FlutterCommand {
           target.name,
         );
         if (targetMap.containsKey(target.name)) {
-          toolContext.logger.printWarning(
+          logger.printWarning(
             'Skipping custom assemble target "${target.name}" from extension "$extensionName" because a target with that name already exists.',
           );
           continue;
@@ -303,16 +304,6 @@ class AssembleCommand extends FlutterCommand {
 
   /// The environmental configuration for a build invocation.
   Environment _createEnvironment() {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :FileSystem fs,
-      :FlutterVersion flutterVersion,
-      :Logger logger,
-      :Platform platform,
-      :ProcessManager processManager,
-      :FlutterProjectFactory projectFactory,
-    ) = toolContext;
     final FlutterProject project = this.project;
     String? output = getValue(_output);
     if (output == null) {
@@ -349,12 +340,12 @@ class AssembleCommand extends FlutterCommand {
       logger: logger,
       processManager: processManager,
       analytics: analytics,
-      androidSdkBuilder: () => _androidContext.androidSdk,
-      featureFlags: _featureFlags,
+      androidSdkBuilder: () => androidSdk,
+      featureFlags: featureFlags,
       platform: platform,
       projectFactory: projectFactory,
-      visualStudio: VisualStudio(context: toolContext),
-      xcode: _xcode,
+      visualStudio: visualStudio,
+      xcode: xcode,
       engineVersion: artifacts.usesLocalArtifacts ? null : flutterVersion.engineRevision,
       generateDartPluginRegistry: true,
     );
@@ -399,7 +390,6 @@ class AssembleCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     final List<Target> targets = await createTargets();
     final nonDeferredTargets = <Target>[];
     final List<Target> deferredTargets = <AndroidAotDeferredComponentsBundle>[];
@@ -436,7 +426,7 @@ class AssembleCommand extends FlutterCommand {
     } else if (targets.isNotEmpty) {
       target = targets.single;
     }
-    final BuildResult result = await _buildSystem.build(
+    final BuildResult result = await buildSystem.build(
       target!,
       _environment,
       buildSystemConfig: BuildSystemConfig(

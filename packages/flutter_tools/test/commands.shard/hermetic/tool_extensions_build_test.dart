@@ -21,11 +21,15 @@ import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
+import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/project_command_contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -849,7 +853,7 @@ void main() {
       );
 
       Target? builtTarget;
-      final toolContext = FakeToolContext(
+      final baseContext = TestFlutterCommandContext(
         artifacts: Artifacts.test(fileSystem: fs),
         cache: Cache.test(processManager: FakeProcessManager.any()),
         fs: fs,
@@ -858,17 +862,20 @@ void main() {
       );
 
       final defaultCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          builtTarget = target;
-        }),
+        context: TestAssembleCommandContext(
+          androidSdk: null,
+          base: baseContext,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            builtTarget = target;
+          }),
+          featureFlags: featureFlags,
+          visualStudio: _FakeVisualStudio(),
+          xcode: FakeXcode(),
+        ),
         extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        xcode: null,
       );
       final CommandRunner<void> defaultRunner = createTestCommandRunner(defaultCommand);
       await defaultRunner.run(<String>[
@@ -885,17 +892,20 @@ void main() {
       expect(buildManager.cachedAssembleTargets, isEmpty);
 
       final customCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          builtTarget = target;
-        }),
+        context: TestAssembleCommandContext(
+          androidSdk: null,
+          base: baseContext,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            builtTarget = target;
+          }),
+          featureFlags: featureFlags,
+          visualStudio: _FakeVisualStudio(),
+          xcode: FakeXcode(),
+        ),
         extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        xcode: null,
       );
       final CommandRunner<void> customRunner = createTestCommandRunner(customCommand);
       await customRunner.run(<String>[
@@ -937,18 +947,21 @@ void main() {
         platform: FakePlatform(),
       );
       final command = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: buildSystem,
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
+        context: TestAssembleCommandContext(
+          androidSdk: null,
+          base: TestFlutterCommandContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+          ),
+          buildSystem: buildSystem,
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           processManager: FakeProcessManager.any(),
+          visualStudio: _FakeVisualStudio(),
+          xcode: FakeXcode(),
         ),
-        xcode: null,
+        extensionBuildManager: buildManager,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -1115,29 +1128,32 @@ void main() {
       expect(command.subcommands['bundle'], isA<BuildBundleCommand>());
 
       final assembleCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          target.dependencies;
-          if (target is CompositeTarget) {
-            final Target customTarget = target.dependencies.firstWhere(
-              (Target t) => t.name == 'custom-assemble-target',
-            );
-            expect(customTarget.depfiles, equals(<String>['custom_assemble.d']));
-          }
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
+        context: TestAssembleCommandContext(
+          androidSdk: null,
+          base: TestFlutterCommandContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+          ),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            target.dependencies;
+            if (target is CompositeTarget) {
+              final Target customTarget = target.dependencies.firstWhere(
+                (Target t) => t.name == 'custom-assemble-target',
+              );
+              expect(customTarget.depfiles, equals(<String>['custom_assemble.d']));
+            }
+          }),
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           processManager: FakeProcessManager.any(),
+          visualStudio: _FakeVisualStudio(),
+          xcode: FakeXcode(),
         ),
-        xcode: null,
+        extensionBuildManager: buildManager,
       );
       final CommandRunner<void> assembleRunner = createTestCommandRunner(
         assembleCommand,
@@ -1257,3 +1273,6 @@ void main() {
     });
   });
 }
+
+/// Fake [VisualStudio] for tests that do not exercise Visual Studio detection.
+class _FakeVisualStudio extends Fake implements VisualStudio {}

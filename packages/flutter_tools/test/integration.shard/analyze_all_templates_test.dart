@@ -14,6 +14,8 @@ import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/template.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart' show TestFlutterCommandContext;
+import '../src/contexts/project_command_contexts.dart';
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
 import '../src/throwing_pub.dart';
@@ -47,36 +49,40 @@ void main() {
           platform: platform,
           processManager: processManager,
         );
-        final toolContext = FakeToolContext(
-          cache: cache,
-          fs: fileSystem,
-          logger: logger,
-          os: OperatingSystemUtils(
-            fileSystem: fileSystem,
-            logger: logger,
-            platform: platform,
-            processManager: processManager,
-          ),
-          platform: platform,
-          processManager: processManager,
-        );
         final featureFlags = TestFeatureFlags(isNativeAssetsEnabled: true);
-        final String projectPath = fileSystem.path.join(tempDir.path, 'flutter_project');
-        final command = CreateCommand(
-          androidContext: FakeAndroidContext(),
-          appleContext: FakeAppleContext(),
+        final createContext = TestCreateCommandContext(
+          base: TestFlutterCommandContext(
+            cache: cache,
+            os: OperatingSystemUtils(
+              fileSystem: fileSystem,
+              logger: logger,
+              platform: platform,
+              processManager: processManager,
+            ),
+          ),
+          cocoaPods: FakeCocoaPods(),
           featureFlags: featureFlags,
+          fs: fileSystem,
+          gradleUtils: FakeGradleUtils(),
+          java: null,
+          logger: logger,
+          platform: platform,
+          plistParser: FakePlistParser(),
+          processManager: processManager,
           pub: const ThrowingPub(),
           templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
           templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: toolContext,
         );
+        final String projectPath = fileSystem.path.join(tempDir.path, 'flutter_project');
+        final command = CreateCommand(context: createContext);
         final CommandRunner<void> runner = createTestCommandRunner(
           command,
           null,
-          toolContext,
+          null,
           featureFlags,
           const ThrowingPub(),
+          null,
+          createContext,
         );
         await runner.run(<String>[
           'create',

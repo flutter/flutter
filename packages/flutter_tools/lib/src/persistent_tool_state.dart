@@ -8,6 +8,7 @@ import 'base/config.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/platform.dart';
+import 'context/context_core.dart';
 import 'version.dart';
 
 /// A class that represents global (non-project-specific) internal state that
@@ -99,4 +100,14 @@ class _DefaultPersistentToolState implements PersistentToolState {
   String? _versionKeyFor(Channel channel) {
     return _lastActiveVersionKeys[channel];
   }
+}
+
+/// Provides access to [PersistentToolState].
+abstract interface class PersistentToolStateProvider {
+  PersistentToolState get persistentToolState;
+}
+
+/// Convenience getter for [PersistentToolState] on [HasContext] classes.
+extension PersistentToolStateContextGetter on HasContext<PersistentToolStateProvider> {
+  PersistentToolState get persistentToolState => context.persistentToolState;
 }

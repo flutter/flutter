@@ -174,11 +174,18 @@ Future<void> main(List<String> args) async {
 class ExecutableToolDependencies extends ToolDependencies
     implements
         AnalyzeCommandContext,
+        AssembleCommandContext,
+        ChannelCommandContext,
         CleanCommandContext,
         ConfigCommandContext,
+        CreateCommandContext,
         CustomDevicesCommandContext,
         DoctorCommandContext,
-        EmulatorsCommandContext {
+        DowngradeCommandContext,
+        EmulatorsCommandContext,
+        PackagesCommandContext,
+        UpdatePackagesCommandContext,
+        UpgradeCommandContext {
   ExecutableToolDependencies(super.other) : super.from();
 }
 
@@ -207,13 +214,9 @@ List<FlutterCommand> generateCommands({
       verboseHelp: verboseHelp,
     ),
     AssembleCommand(
-      androidContext: toolDependencies.androidContext,
-      buildSystem: toolDependencies.buildSystem,
-      extensionBuildManager: toolDependencies.extensionBuildManager,
-      featureFlags: featureFlags,
-      toolContext: toolContext,
+      context: executableDependencies,
+      extensionBuildManager: executableDependencies.extensionBuildManager,
       verboseHelp: verboseHelp,
-      xcode: toolDependencies.appleContext.xcode,
     ),
     AttachCommand(
       applicationPackages: toolDependencies.applicationPackageFactory,
@@ -238,7 +241,7 @@ List<FlutterCommand> generateCommands({
       toolContext: toolContext,
       verboseHelp: verboseHelp,
     ),
-    ChannelCommand(verboseHelp: verboseHelp, toolContext: toolContext),
+    ChannelCommand(context: executableDependencies, verboseHelp: verboseHelp),
     CleanCommand(
       context: executableDependencies,
       extensionCleanManager: executableDependencies.extensionCleanManager,
@@ -251,13 +254,7 @@ List<FlutterCommand> generateCommands({
     ),
     CustomDevicesCommand(context: executableDependencies),
     CreateCommand(
-      androidContext: toolDependencies.androidContext,
-      appleContext: toolDependencies.appleContext,
-      featureFlags: featureFlags,
-      pub: toolDependencies.pub,
-      templatePathProvider: toolDependencies.templatePathProvider,
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: executableDependencies,
       extensionTemplateManager: extensionTemplateManager,
       verboseHelp: verboseHelp,
     ),
@@ -288,7 +285,7 @@ List<FlutterCommand> generateCommands({
       extensionManager: executableDependencies.extensionManager,
       verbose: verbose,
     ),
-    DowngradeCommand(toolContext: toolContext, verboseHelp: verboseHelp),
+    DowngradeCommand(context: executableDependencies, verboseHelp: verboseHelp),
     DriveCommand(
       applicationPackages: toolDependencies.applicationPackageFactory,
       assetBundleFactory: toolDependencies.assetBundleFactory,
@@ -312,11 +309,7 @@ List<FlutterCommand> generateCommands({
       applicationPackageFactory: toolDependencies.applicationPackageFactory,
       context: toolDependencies,
     ),
-    PackagesCommand(
-      buildSystem: toolDependencies.buildSystem,
-      toolContext: toolContext,
-      verboseHelp: verboseHelp,
-    ),
+    PackagesCommand(context: executableDependencies, verboseHelp: verboseHelp),
     PrecacheCommand(
       verboseHelp: verboseHelp,
       featureFlags: featureFlags,
@@ -360,11 +353,11 @@ List<FlutterCommand> generateCommands({
       toolContext: toolContext,
       verboseHelp: verboseHelp,
     ),
-    UpgradeCommand(featureFlags: featureFlags, toolContext: toolContext, verboseHelp: verboseHelp),
+    UpgradeCommand(context: executableDependencies, verboseHelp: verboseHelp),
     SymbolizeCommand(context: toolDependencies),
     // Development-only commands. These are always hidden,
     IdeConfigCommand(context: toolDependencies),
-    UpdatePackagesCommand(toolContext: toolContext, verboseHelp: verboseHelp),
+    UpdatePackagesCommand(context: executableDependencies, verboseHelp: verboseHelp),
   ];
 }
 

@@ -153,6 +153,7 @@ class ToolContext
         OperatingSystemUtilsProvider,
         OutputPreferencesProvider,
         PackageConfigContext,
+        PersistentToolStateProvider,
         PlatformProvider,
         PreRunValidatorProvider,
         ProcessInfoProvider,
@@ -263,6 +264,7 @@ class ToolContext
   final OutputPreferences outputPreferences;
 
   /// Global tool internal state that persists across tool invocations.
+  @override
   final PersistentToolState persistentToolState;
 
   /// Provides host operating system details and environment variables.

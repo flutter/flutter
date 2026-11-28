@@ -16,6 +16,8 @@ import 'package:pubspec_parse/pubspec_parse.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/project_command_contexts.dart';
 import '../../src/fake_http_client.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -229,7 +231,7 @@ void main() {
     late _FakePub pub;
     late FakeProcessManager processManager;
     late BufferLogger logger;
-    late FakeToolContext toolContext;
+    late TestUpdatePackagesCommandContext commandContext;
 
     setUpAll(() {
       Cache.disableLocking();
@@ -282,8 +284,12 @@ void main() {
         ..writeAsStringSync(kNonWorkspacePubspecYaml);
       pub = _FakePub(flutterTools: flutterTools);
       processManager = FakeProcessManager.empty();
-      toolContext = FakeToolContext(
-        cache: Cache.test(rootOverride: flutterSdk, processManager: processManager),
+      commandContext = TestUpdatePackagesCommandContext(
+        base: TestFlutterCommandContext(
+          cache: Cache.test(rootOverride: flutterSdk, processManager: processManager),
+        ),
+        botDetector: const FakeBotDetector(false),
+        featureFlags: TestFeatureFlags(),
         fs: fileSystem,
         logger: logger,
         processManager: processManager,
@@ -292,7 +298,7 @@ void main() {
 
     test('updates packages - only runs pub get', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: commandContext,
         httpClientFactory: FakeHttpClient.any,
         pub: pub,
         verboseHelp: false,
@@ -311,7 +317,7 @@ void main() {
 
     test('updates packages --offline passes offline flag to pub get', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: commandContext,
         httpClientFactory: FakeHttpClient.any,
         pub: pub,
         verboseHelp: false,
@@ -340,7 +346,7 @@ void main() {
       );
 
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: commandContext,
         httpClientFactory: FakeHttpClient.any,
         pub: pub,
         verboseHelp: false,
@@ -372,7 +378,7 @@ void main() {
 
     test('--cherry-pick-package', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: commandContext,
         httpClientFactory: FakeHttpClient.any,
         pub: pub,
         verboseHelp: false,
@@ -391,7 +397,7 @@ void main() {
 
     test('--cherry-pick-package with caret', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: commandContext,
         httpClientFactory: FakeHttpClient.any,
         pub: pub,
         verboseHelp: false,
@@ -410,7 +416,7 @@ void main() {
 
     test('--cherry-pick-package multiple', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: commandContext,
         httpClientFactory: FakeHttpClient.any,
         pub: pub,
         verboseHelp: false,
@@ -430,7 +436,7 @@ void main() {
 
     test('--force-upgrade', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: commandContext,
         httpClientFactory: FakeHttpClient.any,
         pub: pub,
         verboseHelp: false,
@@ -538,7 +544,7 @@ dependencies:
             .writeAsStringSync(flutterToolsWithWorkspacePubspecYaml);
 
         final command = UpdatePackagesCommand(
-          toolContext: toolContext,
+          context: commandContext,
           httpClientFactory: FakeHttpClient.any,
           pub: pub,
           verboseHelp: false,

@@ -18,6 +18,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/project_command_contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/package_config.dart';
@@ -56,25 +57,30 @@ void main() {
     String description,
     PubContext context,
   ) {
-    final toolContext = FakeToolContext(
-      fs: fileSystem,
-      logger: logger,
-      processManager: processManager,
-    );
     return PackagesGetCommand(
       commandName,
       description,
       context,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestPackagesCommandContext(
+        botDetector: const FakeBotDetector(false),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(),
+        fs: fileSystem,
+        logger: logger,
+        processManager: processManager,
+      ),
     );
   }
 
   test('pub shows help', () async {
-    final toolContext = FakeToolContext(fs: fileSystem, logger: logger);
     final command = PackagesCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestPackagesCommandContext(
+        botDetector: const FakeBotDetector(false),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(),
+        fs: fileSystem,
+        logger: logger,
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['pub']);
@@ -261,15 +267,16 @@ void main() {
   });
 
   test('packages forward command forwards command name and arguments to pub', () async {
-    final toolContext = FakeToolContext(
-      fs: fileSystem,
-      logger: logger,
-      processManager: processManager,
-    );
     fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
     final command = PackagesCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestPackagesCommandContext(
+        botDetector: const FakeBotDetector(false),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(),
+        fs: fileSystem,
+        logger: logger,
+        processManager: processManager,
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['pub', 'outdated', '--json']);

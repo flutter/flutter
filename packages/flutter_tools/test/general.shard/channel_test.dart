@@ -14,6 +14,8 @@ import 'package:flutter_tools/src/git.dart';
 import 'package:flutter_tools/src/version.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart' show TestFlutterCommandContext;
+import '../src/contexts/project_command_contexts.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
@@ -572,18 +574,20 @@ void main() {
       final fakePlatform = FakePlatform();
       final git = Git(currentPlatform: fakePlatform, runProcessWith: processUtils);
 
-      final toolContext = FakeToolContext(
+      final commandContext = TestChannelCommandContext(
+        base: TestFlutterCommandContext(
+          flutterVersion: FakeFlutterVersion(),
+          processUtils: processUtils,
+        ),
         fs: localFs,
+        git: git,
         logger: contextLogger,
         platform: fakePlatform,
         processManager: localFakeProcessManager,
-        processUtils: processUtils,
-        git: git,
-        flutterVersion: FakeFlutterVersion(),
       );
 
-      final command = ChannelCommand(toolContext: toolContext);
-      expect(command.toolContext, same(toolContext));
+      final command = ChannelCommand(context: commandContext);
+      expect(command.context, same(commandContext));
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
       await runner.run(<String>['channel']);
@@ -613,15 +617,17 @@ ChannelCommand createChannelCommand({
   final ProcessUtils resolvedProcessUtils =
       processUtils ?? ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger);
   return ChannelCommand(
-    toolContext: FakeToolContext(
+    context: TestChannelCommandContext(
+      base: TestFlutterCommandContext(
+        cache: Cache.test(fileSystem: resolvedFs, processManager: resolvedProcessManager),
+        flutterVersion: flutterVersion ?? FakeFlutterVersion(),
+        processUtils: resolvedProcessUtils,
+      ),
       fs: resolvedFs,
+      git: git ?? Git(currentPlatform: resolvedPlatform, runProcessWith: resolvedProcessUtils),
       logger: resolvedLogger,
       platform: resolvedPlatform,
       processManager: resolvedProcessManager,
-      processUtils: resolvedProcessUtils,
-      git: git ?? Git(currentPlatform: resolvedPlatform, runProcessWith: resolvedProcessUtils),
-      flutterVersion: flutterVersion ?? FakeFlutterVersion(),
-      cache: Cache.test(fileSystem: resolvedFs, processManager: resolvedProcessManager),
     ),
     verboseHelp: verboseHelp,
   );

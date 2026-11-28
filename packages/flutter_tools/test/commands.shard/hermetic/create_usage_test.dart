@@ -19,6 +19,8 @@ import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/project_command_contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -165,21 +167,25 @@ void main() {
 
     CreateCommand createCreateCommand({FeatureFlags? featureFlags, Pub? pub}) {
       return CreateCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        featureFlags: featureFlags ?? TestFeatureFlags(isNativeAssetsEnabled: true),
-        pub: pub ?? const ThrowingPub(),
-        templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: TestCreateCommandContext(
+          base: TestFlutterCommandContext(
+            cache: cache,
+            config: config,
+            flutterVersion: FakeFlutterVersion(),
+            projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: config),
+          ),
+          cocoaPods: FakeCocoaPods(),
+          featureFlags: featureFlags ?? TestFeatureFlags(isNativeAssetsEnabled: true),
           fs: fs,
+          gradleUtils: FakeGradleUtils(),
+          java: null,
           logger: logger,
           platform: platform,
+          plistParser: FakePlistParser(),
           processManager: processManager,
-          cache: cache,
-          config: config,
-          flutterVersion: FakeFlutterVersion(),
-          projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: config),
+          pub: pub ?? const ThrowingPub(),
+          templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
+          templateRenderer: const MustacheTemplateRenderer(),
         ),
       );
     }

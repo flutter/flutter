@@ -28,6 +28,7 @@ import 'package:flutter_tools/src/template.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import 'contexts.dart';
+import 'contexts/project_command_contexts.dart';
 import 'fakes.dart';
 
 export 'package:test/test.dart' hide isInstanceOf, test;
@@ -63,27 +64,44 @@ Future<String> createProject(
   String name = 'flutter_project',
   List<String>? arguments,
   ToolContext? toolContext,
+  FlutterCommandContext? commandContext,
 }) async {
   arguments ??= <String>['--no-pub'];
   final String projectPath = temp.fileSystem.path.join(temp.path, name);
-  final ToolContext resolvedToolContext = toolContext ?? FakeToolContext(fs: temp.fileSystem);
+  final FlutterCommandContext resolvedContext =
+      commandContext ?? toolContext ?? TestFlutterCommandContext(fs: temp.fileSystem);
   final FeatureFlags resolvedFeatureFlags = TestFeatureFlags();
-  final resolvedPub = Pub(featureFlags: resolvedFeatureFlags, toolContext: resolvedToolContext);
-  final command = CreateCommand(
-    androidContext: FakeAndroidContext(),
-    appleContext: FakeAppleContext(),
-    featureFlags: resolvedFeatureFlags,
-    pub: resolvedPub,
-    templatePathProvider: TemplatePathProvider(flutterRoot: resolvedToolContext.cache.flutterRoot),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: resolvedToolContext,
+  final resolvedPub = Pub(
+    context: TestPubServiceContext(
+      botDetector: toolContext?.botDetector ?? const FakeBotDetector(false),
+      cache: resolvedContext.cache,
+      featureFlags: resolvedFeatureFlags,
+      fs: resolvedContext.fs,
+      logger: resolvedContext.logger,
+      platform: resolvedContext.platform,
+      processManager: resolvedContext.processManager,
+    ),
   );
+  final createContext = TestCreateCommandContext(
+    base: resolvedContext,
+    cocoaPods: FakeCocoaPods(),
+    featureFlags: resolvedFeatureFlags,
+    gradleUtils: FakeGradleUtils(),
+    java: null,
+    plistParser: FakePlistParser(),
+    pub: resolvedPub,
+    templatePathProvider: TemplatePathProvider(flutterRoot: resolvedContext.cache.flutterRoot),
+    templateRenderer: const MustacheTemplateRenderer(),
+  );
+  final command = CreateCommand(context: createContext);
   final CommandRunner<void> runner = createTestCommandRunner(
     command,
     null,
-    resolvedToolContext,
+    null,
     resolvedFeatureFlags,
     resolvedPub,
+    null,
+    createContext,
   );
   await runner.run(<String>['create', ...arguments, projectPath]);
   return projectPath;

@@ -12,11 +12,14 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../git.dart';
 import '../persistent_tool_state.dart';
 import '../runner/flutter_command.dart';
 import '../version.dart';
+
+/// Dependencies required by [DowngradeCommand].
+abstract interface class DowngradeCommandContext
+    implements FlutterCommandContext, GitProvider, PersistentToolStateProvider {}
 
 @visibleForTesting
 String downgradePositionalArgumentErrorMessage(List<String> args) {
@@ -40,8 +43,8 @@ String downgradePositionalArgumentErrorMessage(List<String> args) {
 /// able to downgrade again, since the tool only records one prior version.
 /// Additionally, if they had switched channels to stable before trying to downgrade,
 /// the command would fail since there was no previously recorded stable version.
-class DowngradeCommand extends FlutterCommand {
-  DowngradeCommand({required super.toolContext, super.verboseHelp = false}) {
+class DowngradeCommand extends FlutterCommand<DowngradeCommandContext> {
+  DowngradeCommand({required DowngradeCommandContext super.context, super.verboseHelp = false}) {
     argParser.addOption(
       'working-directory',
       hide: !verboseHelp,
@@ -74,17 +77,7 @@ class DowngradeCommand extends FlutterCommand {
       throwToolExit(downgradePositionalArgumentErrorMessage(argResults!.rest), exitCode: 2);
     }
 
-    final ToolContext(
-      :Cache cache,
-      :FileSystem fs,
-      :Git git,
-      :Logger logger,
-      :PersistentToolState persistentToolState,
-      :Platform platform,
-      :Stdio stdio,
-      :Terminal terminal,
-    ) = toolContext;
-    FlutterVersion flutterVersion = toolContext.flutterVersion;
+    FlutterVersion flutterVersion = this.flutterVersion;
 
     // Commands do not necessarily have access to the correct zone injected
     // values when being created. Fields must be lazily instantiated in runCommand,
@@ -191,7 +184,6 @@ class DowngradeCommand extends FlutterCommand {
 
   // Formats an error message that lists the currently stored versions.
   Future<String> _createErrorMessage(String workingDirectory, Channel currentChannel) async {
-    final ToolContext(:Git git, :PersistentToolState persistentToolState) = toolContext;
     final buffer = StringBuffer();
     for (final Channel channel in Channel.values) {
       if (channel == currentChannel) {
