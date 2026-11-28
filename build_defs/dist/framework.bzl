@@ -31,6 +31,9 @@ writes the call from GN's action, which it knows by its script
 (scriptMappings); the copies that fill the bundle are the `deps`, whose
 places in the build directory (BuildDirectoryInfo) an archive's directory
 entry over the bundle gathers (zip_bundle.bzl) and an install lays out.
+The link action takes their files as inputs, though the script reads none:
+GN runs the action after them, and a build of the links alone -- of a group
+over them -- then leaves the bundle whole, not links to files nobody built.
 
 xcframework is GN's other framework action, sky/tools/create_xcframework.py
 (`xcrun xcodebuild -create-xcframework -framework <bundle> -output
@@ -118,7 +121,11 @@ def _framework_symlinks_impl(ctx):
         ctx,
         script = ctx.file.script,
         arguments = arguments,
-        inputs = [],
+        # The bundle's files, which the script does not read: GN runs its
+        # action after its deps, so the links never exist without what they
+        # point to. As inputs they are built whenever the links are -- by a
+        # build of this target alone, or of a group over it, too.
+        inputs = ctx.files.deps,
         outputs = links.values() + [stamp_file],
         mnemonic = "FrameworkSymlinks",
         progress_message = "Linking %s for %%{label}" % framework,
@@ -143,7 +150,7 @@ framework_symlinks = rule(
         "deps": attr.label_list(
             aspects = [build_directory_aspect],
             doc = "GN's deps: the copies and actions that put the bundle's files under Versions/<version>/, " +
-                  "whose places in the build directory travel with this target's.",
+                  "whose places in the build directory travel with this target's and whose files are built with the links.",
         ),
         "script": attr.label(
             default = "//engine/src/build:config/mac/package_framework.py",
