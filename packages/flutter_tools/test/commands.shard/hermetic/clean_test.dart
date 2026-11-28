@@ -29,6 +29,7 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_flutter_command_runner.dart';
+import '../../src/test_xcode.dart';
 
 void main() {
   group('clean command', () {
@@ -38,8 +39,8 @@ void main() {
     setUp(() {
       Cache.disableLocking();
       xcodeProjectInterpreter = FakeXcodeProjectInterpreter();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode = createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: xcodeProjectInterpreter,
       );
     });
@@ -775,9 +776,7 @@ CleanCommand createCleanCommand({
       stdio: FakeStdio(),
     ),
     verbose: verbose,
-    xcode:
-        xcode ??
-        Xcode.test(toolContext: FakeToolContext.macosHost(processManager: resolvedProcessManager)),
+    xcode: xcode ?? createTestXcode(processManager: resolvedProcessManager),
     xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
   );
 }

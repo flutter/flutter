@@ -30,6 +30,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
+import '../../src/test_xcode.dart';
 
 void main() {
   late BufferLogger logger;
@@ -53,11 +54,9 @@ void main() {
       });
 
       test('isInstalledAndMeetsVersionCheck is false when not macOS', () {
-        final xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(
-            platform: FakePlatform(operatingSystem: 'windows'),
-            processManager: fakeProcessManager,
-          ),
+        final Xcode xcode = createTestXcode(
+          platform: FakePlatform(operatingSystem: 'windows'),
+          processManager: fakeProcessManager,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
 
@@ -68,8 +67,8 @@ void main() {
         fakeProcessManager.addCommand(
           const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
         );
-        final xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        final Xcode xcode = createTestXcode(
+          processManager: fakeProcessManager,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
 
@@ -85,11 +84,9 @@ void main() {
             exitCode: 1,
           ),
         );
-        final xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(
-            logger: logger,
-            processManager: fakeProcessManager,
-          ),
+        final Xcode xcode = createTestXcode(
+          logger: logger,
+          processManager: fakeProcessManager,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
 
@@ -106,11 +103,9 @@ void main() {
             exception: ProcessException('xcrun', <String>['simctl']),
           ),
         );
-        final xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(
-            logger: logger,
-            processManager: fakeProcessManager,
-          ),
+        final Xcode xcode = createTestXcode(
+          logger: logger,
+          processManager: fakeProcessManager,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
 
@@ -128,8 +123,8 @@ void main() {
           );
           xcodeProjectInterpreter.isInstalled = true;
           xcodeProjectInterpreter.version = Version(15, 0, 0);
-          final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          final Xcode xcode = createTestXcode(
+            processManager: fakeProcessManager,
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
@@ -143,11 +138,9 @@ void main() {
           );
           xcodeProjectInterpreter.isInstalled = true;
           xcodeProjectInterpreter.version = Version(15, 0, 0);
-          final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(
-              logger: logger,
-              processManager: fakeProcessManager,
-            ),
+          final Xcode xcode = createTestXcode(
+            logger: logger,
+            processManager: fakeProcessManager,
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
@@ -167,11 +160,9 @@ void main() {
           );
           xcodeProjectInterpreter.isInstalled = true;
           xcodeProjectInterpreter.version = Version(15, 0, 0);
-          final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(
-              logger: logger,
-              processManager: fakeProcessManager,
-            ),
+          final Xcode xcode = createTestXcode(
+            logger: logger,
+            processManager: fakeProcessManager,
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
@@ -191,8 +182,8 @@ void main() {
         });
 
         test('parses correctly', () {
-          final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          final Xcode xcode = createTestXcode(
+            processManager: fakeProcessManager,
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
@@ -208,8 +199,8 @@ void main() {
         });
 
         test('throws error if not found', () {
-          final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+          final Xcode xcode = createTestXcode(
+            processManager: FakeProcessManager.any(),
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
@@ -217,8 +208,8 @@ void main() {
         });
 
         test('throws error with unexpected outcome', () {
-          final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          final Xcode xcode = createTestXcode(
+            processManager: fakeProcessManager,
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
@@ -244,12 +235,10 @@ void main() {
         });
 
         test('returns path when file is found', () {
-          final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(
-              flutterRoot: flutterRoot,
-              fs: fileSystem,
-              processManager: fakeProcessManager,
-            ),
+          final Xcode xcode = createTestXcode(
+            flutterRoot: flutterRoot,
+            fileSystem: fileSystem,
+            processManager: fakeProcessManager,
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
@@ -264,12 +253,10 @@ void main() {
         });
 
         test('throws error when not found', () {
-          final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(
-              flutterRoot: flutterRoot,
-              fs: fileSystem,
-              processManager: fakeProcessManager,
-            ),
+          final Xcode xcode = createTestXcode(
+            flutterRoot: flutterRoot,
+            fileSystem: fileSystem,
+            processManager: fakeProcessManager,
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
@@ -284,11 +271,9 @@ void main() {
         setUp(() {
           xcodeProjectInterpreter = FakeXcodeProjectInterpreter();
           logger = BufferLogger.test();
-          xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(
-              logger: logger,
-              processManager: fakeProcessManager,
-            ),
+          xcode = createTestXcode(
+            logger: logger,
+            processManager: fakeProcessManager,
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
         });
@@ -598,16 +583,14 @@ void main() {
 
           test('returns DeviceHub.app when it exists', () {
             final fileSystem = MemoryFileSystem.test();
-            final xcode = Xcode.test(
-              toolContext: FakeToolContext.macosHost(
-                fs: fileSystem,
-                processManager: FakeProcessManager.list(<FakeCommand>[
-                  const FakeCommand(
-                    command: <String>['/usr/bin/xcode-select', '--print-path'],
-                    stdout: xcodePath,
-                  ),
-                ]),
-              ),
+            final Xcode xcode = createTestXcode(
+              fileSystem: fileSystem,
+              processManager: FakeProcessManager.list(<FakeCommand>[
+                const FakeCommand(
+                  command: <String>['/usr/bin/xcode-select', '--print-path'],
+                  stdout: xcodePath,
+                ),
+              ]),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             fileSystem
@@ -618,16 +601,14 @@ void main() {
 
           test('falls back to Simulator.app when DeviceHub does not exist', () {
             final fileSystem = MemoryFileSystem.test();
-            final xcode = Xcode.test(
-              toolContext: FakeToolContext.macosHost(
-                fs: fileSystem,
-                processManager: FakeProcessManager.list(<FakeCommand>[
-                  const FakeCommand(
-                    command: <String>['/usr/bin/xcode-select', '--print-path'],
-                    stdout: xcodePath,
-                  ),
-                ]),
-              ),
+            final Xcode xcode = createTestXcode(
+              fileSystem: fileSystem,
+              processManager: FakeProcessManager.list(<FakeCommand>[
+                const FakeCommand(
+                  command: <String>['/usr/bin/xcode-select', '--print-path'],
+                  stdout: xcodePath,
+                ),
+              ]),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             fileSystem
@@ -637,32 +618,28 @@ void main() {
           });
 
           test('returns null when neither app directory exists', () {
-            final xcode = Xcode.test(
-              toolContext: FakeToolContext.macosHost(
-                fs: MemoryFileSystem.test(),
-                processManager: FakeProcessManager.list(<FakeCommand>[
-                  const FakeCommand(
-                    command: <String>['/usr/bin/xcode-select', '--print-path'],
-                    stdout: xcodePath,
-                  ),
-                ]),
-              ),
+            final Xcode xcode = createTestXcode(
+              fileSystem: MemoryFileSystem.test(),
+              processManager: FakeProcessManager.list(<FakeCommand>[
+                const FakeCommand(
+                  command: <String>['/usr/bin/xcode-select', '--print-path'],
+                  stdout: xcodePath,
+                ),
+              ]),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             expect(xcode.getSimulatorPath(), isNull);
           });
 
           test('returns null when xcode-select path is unavailable', () {
-            final xcode = Xcode.test(
-              toolContext: FakeToolContext.macosHost(
-                fs: MemoryFileSystem.test(),
-                processManager: FakeProcessManager.list(<FakeCommand>[
-                  const FakeCommand(
-                    command: <String>['/usr/bin/xcode-select', '--print-path'],
-                    exception: ProcessException('/usr/bin/xcode-select', <String>['--print-path']),
-                  ),
-                ]),
-              ),
+            final Xcode xcode = createTestXcode(
+              fileSystem: MemoryFileSystem.test(),
+              processManager: FakeProcessManager.list(<FakeCommand>[
+                const FakeCommand(
+                  command: <String>['/usr/bin/xcode-select', '--print-path'],
+                  exception: ProcessException('/usr/bin/xcode-select', <String>['--print-path']),
+                ),
+              ]),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             expect(xcode.getSimulatorPath(), isNull);
@@ -677,10 +654,10 @@ void main() {
       late MemoryFileSystem fileSystem;
 
       setUp(() {
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-          xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-            toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcode = createTestXcode(
+          processManager: FakeProcessManager.any(),
+          xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+            processManager: FakeProcessManager.any(),
             version: null, // Not installed.
           ),
         );
@@ -742,9 +719,7 @@ void main() {
           processManager: FakeProcessManager.any(),
           shutdownHooks: shutdownHooks,
         ),
-        xcode: Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-        ),
+        xcode: createTestXcode(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iproxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
         coreDeviceControl: FakeIOSCoreDeviceControl(),
@@ -783,9 +758,7 @@ void main() {
       late FakeIOSCoreDeviceControl coreDeviceControl;
 
       setUp(() {
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-        );
+        xcode = createTestXcode(processManager: FakeProcessManager.any());
         fileSystem = MemoryFileSystem.test();
         coreDeviceControl = FakeIOSCoreDeviceControl();
         fakeAnalytics = getInitializedFakeAnalyticsInstance(

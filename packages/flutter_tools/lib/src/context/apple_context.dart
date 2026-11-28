@@ -12,7 +12,7 @@ import '../macos/xcdevice.dart';
 import '../macos/xcode.dart';
 
 /// Holds Apple-specific dependencies.
-class AppleContext implements XcodeProjectInterpreterProvider {
+class AppleContext implements PlistParserProvider, XcodeProjectInterpreterProvider {
   AppleContext({
     required this._cocoaPodsBuilder,
     required this._cocoapodsValidatorBuilder,
@@ -37,6 +37,7 @@ class AppleContext implements XcodeProjectInterpreterProvider {
   late final IOSWorkflow iosWorkflow = _iosWorkflowBuilder();
 
   /// Parses Apple Property List (`.plist`) XML and binary format files.
+  @override
   late final PlistParser plistParser = _plistParserBuilder();
 
   /// Discovers and interacts with physical iOS devices attached to the host.

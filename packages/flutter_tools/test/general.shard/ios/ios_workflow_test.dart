@@ -5,20 +5,18 @@
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/ios/ios_workflow.dart';
-import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/test_xcode.dart';
 
 void main() {
   test('iOS workflow is disabled if feature is disabled', () {
     final iosWorkflow = IOSWorkflow(
       platform: FakePlatform(operatingSystem: 'macOS'),
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      ),
+      xcode: createTestXcode(processManager: FakeProcessManager.any()),
       featureFlags: TestFeatureFlags(isIOSEnabled: false),
     );
 
@@ -30,9 +28,7 @@ void main() {
   test('iOS workflow is disabled on Linux', () {
     final iosWorkflow = IOSWorkflow(
       platform: FakePlatform(),
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      ),
+      xcode: createTestXcode(processManager: FakeProcessManager.any()),
       featureFlags: TestFeatureFlags(),
     );
 
@@ -44,9 +40,7 @@ void main() {
   test('iOS workflow is disabled on windows', () {
     final iosWorkflow = IOSWorkflow(
       platform: FakePlatform(operatingSystem: 'windows'),
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      ),
+      xcode: createTestXcode(processManager: FakeProcessManager.any()),
       featureFlags: TestFeatureFlags(),
     );
 
@@ -64,10 +58,10 @@ void main() {
     ]);
     final iosWorkflow = IOSWorkflow(
       platform: FakePlatform(operatingSystem: 'macos'),
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: xcodeProcessManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: xcodeProcessManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+          processManager: FakeProcessManager.any(),
           version: null,
         ),
       ),
@@ -82,10 +76,10 @@ void main() {
   });
 
   test('iOS workflow can list devices even when Xcode version is too low', () {
-    final xcode = Xcode.test(
-      toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+    final Xcode xcode = createTestXcode(
+      processManager: FakeProcessManager.any(),
+      xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+        processManager: FakeProcessManager.any(),
         version: Version(1, 0, 0),
       ),
     );
@@ -105,10 +99,10 @@ void main() {
   });
 
   test('iOS workflow can launch devices when Xcode is set up', () {
-    final xcode = Xcode.test(
-      toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+    final Xcode xcode = createTestXcode(
+      processManager: FakeProcessManager.any(),
+      xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+        processManager: FakeProcessManager.any(),
         version: Version(1000, 0, 0),
       ),
     );

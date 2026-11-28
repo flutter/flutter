@@ -19,7 +19,6 @@ import 'package:flutter_tools/src/ios/code_signing.dart';
 import 'package:flutter_tools/src/ios/mac.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/ios/xcresult.dart';
-import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/platform_plugins.dart';
 import 'package:flutter_tools/src/plugins.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -30,6 +29,7 @@ import 'package:yaml/yaml.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/test_xcode.dart';
 
 void main() {
   late BufferLogger logger;
@@ -821,8 +821,8 @@ duplicate symbol '_$s29plugin_1_name23PluginNamePluginC9setDouble3key5valueySS_S
           project: project,
           device: fakeDevice,
           processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          xcode: Xcode.test(
-            toolContext: FakeToolContext(processManager: processManager),
+          xcode: createTestXcode(
+            processManager: processManager,
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(version: Version(26, 0, 0)),
           ),
         );

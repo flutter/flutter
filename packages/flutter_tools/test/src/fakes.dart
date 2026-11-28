@@ -1810,7 +1810,7 @@ class NoopIOSSimulatorUtils implements IOSSimulatorUtils {
   Future<List<IOSSimulatorRuntime>> getAvailableIOSRuntimes() async => <IOSSimulatorRuntime>[];
 }
 
-class FakeXcodeProjectInterpreter implements XcodeProjectInterpreter {
+class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterpreter {
   FakeXcodeProjectInterpreter({
     this._isInstalled = true,
     this._versionText = 'Xcode 15',

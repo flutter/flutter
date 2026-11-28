@@ -24,7 +24,6 @@ import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
-import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:meta/meta.dart';
@@ -35,6 +34,7 @@ import '../src/common.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 import '../src/package_config.dart';
+import '../src/test_xcode.dart';
 
 void main() {
   // TODO(zanderso): remove once FlutterProject is fully refactored.
@@ -936,8 +936,8 @@ dependencies {
       late ToolContext toolContext;
       setUp(() {
         fs = MemoryFileSystem.test();
-        xcodeProjectInterpreter = XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcodeProjectInterpreter = createTestXcodeProjectInterpreter(
+          processManager: FakeProcessManager.any(),
         );
         flutterProjectFactory = FlutterProjectFactory(
           config: FakeConfig(),
@@ -2439,9 +2439,7 @@ resolution: workspace
           featureFlagsBuilderCalls++;
           return TestFeatureFlags(isSwiftPackageManagerEnabled: true);
         },
-        xcode: Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-        ),
+        xcode: createTestXcode(processManager: FakeProcessManager.any()),
       );
       expect(featureFlagsBuilderCalls, 0);
 

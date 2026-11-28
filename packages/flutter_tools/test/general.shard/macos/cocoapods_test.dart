@@ -27,6 +27,7 @@ import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+import '../../src/test_xcode.dart';
 
 enum _StdioStream { stdout, stderr }
 
@@ -423,7 +424,7 @@ environement:
         featureFlags: TestFeatureFlags(),
         releaseMode: false,
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           config: Config.test(),
           fs: fileSystem,
           logger: logger,
@@ -1226,8 +1227,8 @@ end''');
               logger: logger,
               platform: FakePlatform(operatingSystem: 'macos'),
               processManager: fakeProcessManager,
-              xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-                toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+              xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+                processManager: fakeProcessManager,
               ),
             ),
           );
@@ -1285,8 +1286,8 @@ end''');
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
           processManager: fakeProcessManager,
-          xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+            processManager: fakeProcessManager,
           ),
         ),
       );
@@ -1492,8 +1493,8 @@ end''');
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
           processManager: fakeProcessManager,
-          xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+            processManager: fakeProcessManager,
           ),
         ),
       );

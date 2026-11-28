@@ -22,6 +22,7 @@ import '../context/apple_context.dart';
 import '../context/tool_context.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
+import '../ios/code_signing.dart';
 import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
@@ -56,9 +57,12 @@ class BuildCommand extends FlutterCommand {
        super(toolContext: toolContext, verboseHelp: verboseHelp) {
     final Xcode xcode = appleContext.xcode;
 
-    final codesign = DarwinAddToAppCodesigning.fromContexts(
-      appleContext: appleContext,
-      toolContext: toolContext,
+    final codesign = DarwinAddToAppCodesigning(
+      logger: toolContext.logger,
+      xcodeCodeSigningSettings: XcodeCodeSigningSettings(
+        context: toolContext,
+        plistParser: appleContext.plistParser,
+      ),
     );
     final AndroidBuilder resolvedAndroidBuilder =
         androidBuilder ??

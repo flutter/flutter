@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/utils.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
@@ -105,11 +104,13 @@ void main() {
     late BufferLogger logger;
     const TemplateRenderer templateRenderer = MustacheTemplateRenderer();
 
-    ToolContext createToolContext({FileSystem? fileSystem}) {
-      return FakeToolContext(
+    FlutterPluginsContext createPluginsContext({FileSystem? fileSystem}) {
+      final FileSystem resolvedFs = fileSystem ?? fs;
+      return _TestFlutterPluginsContext(
         config: config,
+        fileSystemUtils: FileSystemUtils(fileSystem: resolvedFs, platform: platform),
         flutterVersion: flutterVersion,
-        fs: fileSystem ?? fs,
+        fs: resolvedFs,
         logger: logger,
         os: os,
         platform: platform,
@@ -460,7 +461,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         expect(flutterProject.flutterPluginsDependenciesFile, isNot(exists));
@@ -473,7 +474,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         expect(flutterProject.flutterPluginsDependenciesFile, isNot(exists));
@@ -495,7 +496,7 @@ dependencies:
             flutterProject,
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
           );
 
           expect(flutterProject.flutterPluginsDependenciesFile, exists);
@@ -538,7 +539,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         expect(flutterProject.flutterPluginsDependenciesFile, exists);
@@ -584,7 +585,7 @@ dependencies:
             flutterProject,
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
           );
           expect(flutterProject.flutterPluginsDependenciesFile, isNot(exists));
 
@@ -594,7 +595,7 @@ dependencies:
             flutterProject,
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
             iosPlatform: true,
             macOSPlatform: true,
           );
@@ -607,7 +608,7 @@ dependencies:
             flutterProject,
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
             iosPlatform: true,
             macOSPlatform: true,
           );
@@ -624,7 +625,7 @@ dependencies:
             flutterProject,
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
             iosPlatform: true,
             macOSPlatform: true,
           );
@@ -644,7 +645,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
         );
@@ -669,7 +670,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
         );
@@ -695,7 +696,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
         );
@@ -711,7 +712,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
         );
@@ -749,7 +750,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         expect(flutterProject.flutterPluginsDependenciesFile, exists);
@@ -831,7 +832,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
         );
@@ -875,7 +876,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           forceCocoaPodsOnly: true,
         );
 
@@ -911,7 +912,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           forceSwiftPM: true,
         );
 
@@ -954,7 +955,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
         );
@@ -979,7 +980,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
         );
@@ -1000,7 +1001,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
         );
@@ -1011,7 +1012,7 @@ dependencies:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
         expect(iosProject.podManifestLock, exists);
         expect(macosProject.podManifestLock, exists);
@@ -1028,7 +1029,7 @@ dependencies:
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1062,7 +1063,7 @@ dependencies:
               androidPlatform: true,
               cocoaPods: cocoaPods,
               featureFlags: featureFlags,
-              toolContext: createToolContext(),
+              context: createPluginsContext(),
               releaseMode: false,
               templateRenderer: templateRenderer,
             );
@@ -1090,7 +1091,7 @@ dependencies:
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1120,7 +1121,7 @@ dependencies:
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1152,7 +1153,7 @@ dependencies:
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1182,7 +1183,7 @@ dependencies:
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1212,7 +1213,7 @@ dependencies:
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1239,7 +1240,7 @@ dependencies:
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1369,7 +1370,7 @@ flutter:
             androidPlatform: true,
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
             releaseMode: false,
             templateRenderer: templateRenderer,
           );
@@ -1405,7 +1406,7 @@ flutter:
             featureFlags: featureFlags,
             releaseMode: false,
             templateRenderer: templateRenderer,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
             iosPlatform: true,
           );
 
@@ -1425,7 +1426,7 @@ flutter:
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1441,7 +1442,7 @@ flutter:
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1472,7 +1473,7 @@ flutter:
             featureFlags: featureFlags,
             releaseMode: false,
             templateRenderer: templateRenderer,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
             macOSPlatform: true,
           );
 
@@ -1501,7 +1502,7 @@ flutter:
           featureFlags: featureFlags,
           releaseMode: false,
           templateRenderer: templateRenderer,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           macOSPlatform: true,
         );
 
@@ -1521,7 +1522,7 @@ flutter:
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1580,7 +1581,7 @@ dependencies:
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1652,7 +1653,7 @@ dependencies:
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1691,7 +1692,7 @@ flutter:
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
             linuxPlatform: true,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
             releaseMode: false,
             templateRenderer: templateRenderer,
           );
@@ -1717,7 +1718,7 @@ flutter:
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1755,7 +1756,7 @@ flutter:
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1793,7 +1794,7 @@ flutter:
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -1816,7 +1817,7 @@ flutter:
           analytics: analytics,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
           windowsPlatform: true,
@@ -1852,7 +1853,7 @@ flutter:
             analytics: analytics,
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
             releaseMode: false,
             templateRenderer: templateRenderer,
             windowsPlatform: true,
@@ -1880,7 +1881,7 @@ flutter:
           analytics: analytics,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
           windowsPlatform: true,
@@ -1918,7 +1919,7 @@ flutter:
           analytics: analytics,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
           windowsPlatform: true,
@@ -1947,7 +1948,7 @@ flutter:
           linuxPlatform: true,
           releaseMode: false,
           templateRenderer: templateRenderer,
-          toolContext: createToolContext(fileSystem: fsWindows),
+          context: createPluginsContext(fileSystem: fsWindows),
           windowsPlatform: true,
         );
 
@@ -1972,7 +1973,7 @@ flutter:
           macOSPlatform: true,
           releaseMode: false,
           templateRenderer: templateRenderer,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
         expect(dependencyManagement.setupPlatforms, <FlutterDarwinPlatform>[
           FlutterDarwinPlatform.ios,
@@ -1990,7 +1991,7 @@ flutter:
           featureFlags: featureFlags,
           releaseMode: false,
           templateRenderer: templateRenderer,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
         expect(dependencyManagement.setupPlatforms, <FlutterDarwinPlatform>[]);
       });
@@ -2009,7 +2010,7 @@ flutter:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         expect(linuxProject.pluginSymlinkDirectory.childLink('some_plugin'), exists);
@@ -2023,7 +2024,7 @@ flutter:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         expect(windowsProject.pluginSymlinkDirectory.childLink('some_plugin'), exists);
@@ -2074,7 +2075,7 @@ flutter:
             flutterProject,
             cocoaPods: cocoaPods,
             featureFlags: featureFlags,
-            toolContext: createToolContext(),
+            context: createPluginsContext(),
           );
 
           for (final file in dummyFiles) {
@@ -2116,7 +2117,7 @@ flutter:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         final links = <Link>[
@@ -2146,7 +2147,7 @@ flutter:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         final links = <Link>[
@@ -2178,7 +2179,7 @@ flutter:
           flutterProject,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
 
         final files = <File>[
@@ -2938,7 +2939,7 @@ iosPrefix: FLT
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -2953,7 +2954,7 @@ iosPrefix: FLT
           androidPlatform: true,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: true,
           templateRenderer: templateRenderer,
         );
@@ -2982,7 +2983,7 @@ iosPrefix: FLT
           featureFlags: featureFlags,
           releaseMode: false,
           templateRenderer: templateRenderer,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           iosPlatform: true,
         );
         final File generatedPluginRegistrantImpl =
@@ -3000,7 +3001,7 @@ iosPrefix: FLT
           iosPlatform: true,
           releaseMode: true,
           templateRenderer: templateRenderer,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
         expect(generatedPluginRegistrantImpl, exists);
         expect(generatedPluginRegistrantImpl.readAsStringSync(), contains(devDepImport));
@@ -3024,7 +3025,7 @@ iosPrefix: FLT
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
         );
@@ -3041,7 +3042,7 @@ iosPrefix: FLT
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
           linuxPlatform: true,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: true,
           templateRenderer: templateRenderer,
         );
@@ -3069,7 +3070,7 @@ iosPrefix: FLT
           featureFlags: featureFlags,
           releaseMode: false,
           templateRenderer: templateRenderer,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           macOSPlatform: true,
         );
         final File generatedPluginRegistrant = flutterProject.macos.managedDirectory.childFile(
@@ -3088,7 +3089,7 @@ iosPrefix: FLT
           macOSPlatform: true,
           releaseMode: true,
           templateRenderer: templateRenderer,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
         );
         expect(generatedPluginRegistrant, exists);
         expect(generatedPluginRegistrant.readAsStringSync(), contains(expectedDevDepRegistration));
@@ -3117,7 +3118,7 @@ iosPrefix: FLT
           analytics: analytics,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: false,
           templateRenderer: templateRenderer,
           windowsPlatform: true,
@@ -3136,7 +3137,7 @@ iosPrefix: FLT
           analytics: analytics,
           cocoaPods: cocoaPods,
           featureFlags: featureFlags,
-          toolContext: createToolContext(),
+          context: createPluginsContext(),
           releaseMode: true,
           templateRenderer: templateRenderer,
           windowsPlatform: true,
@@ -3927,3 +3928,16 @@ final class FakeCocoaPodsCapturesInvalidate extends Fake implements CocoaPods {
   @override
   Future<void> setupPodfile(XcodeBasedProject xcodeProject) async {}
 }
+
+/// Concrete test implementation of [FlutterPluginsContext].
+class _TestFlutterPluginsContext({
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+  @override required final SystemClock systemClock,
+}) implements FlutterPluginsContext;

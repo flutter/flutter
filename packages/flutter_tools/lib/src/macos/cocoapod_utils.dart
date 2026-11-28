@@ -45,7 +45,7 @@ Future<void> processPodsIfNeeded(
     project,
     cocoaPods: cocoaPods,
     featureFlags: featureFlags,
-    toolContext: toolContext,
+    context: toolContext,
     iosPlatform: project.ios.existsSync(),
     macOSPlatform: project.macos.existsSync(),
     forceCocoaPodsOnly: forceCocoaPodsOnly,

@@ -246,7 +246,7 @@ class IOSCoreDeviceLauncher {
         project: project.parent,
         buildInfo: debuggingOptions.buildInfo,
         configurationBuildDir: bundle.parent.absolute.path,
-        toolContext: _toolContext,
+        context: _toolContext,
       );
 
       debugProject = XcodeDebugProject(

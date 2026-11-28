@@ -17,7 +17,6 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/ios/xcode_build_settings.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/swift_package_manager.dart';
@@ -31,6 +30,7 @@ import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+import '../../src/test_xcode.dart';
 
 const xcodebuild = '/usr/bin/xcodebuild';
 
@@ -82,10 +82,15 @@ void main() {
   late FileSystem fileSystem;
   late BufferLogger logger;
 
-  ToolContext createToolContext({FileSystem? fs, Platform? targetPlatform}) {
+  XcodeProjectInterpreterContext createInterpreterContext({
+    FileSystem? fs,
+    Platform? targetPlatform,
+    Analytics? analytics,
+  }) {
     final FileSystem resolvedFs = fs ?? fileSystem;
     final Platform resolvedPlatform = targetPlatform ?? platform;
-    return FakeToolContext(
+    return TestXcodeProjectInterpreterContext(
+      analytics: analytics ?? const NoOpAnalytics(),
       config: Config.test(),
       fs: resolvedFs,
       logger: logger,
@@ -96,7 +101,6 @@ void main() {
         processManager: fakeProcessManager,
       ),
       platform: resolvedPlatform,
-      processManager: fakeProcessManager,
       processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
     );
   }
@@ -107,10 +111,7 @@ void main() {
     fileSystem = MemoryFileSystem.test();
     fileSystem.file(xcodebuild).createSync(recursive: true);
     logger = BufferLogger.test();
-    xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
   });
 
   test('xcodebuild versionText returns null when xcodebuild is not fully installed', () {
@@ -218,8 +219,7 @@ void main() {
   test('xcodebuild isInstalled is false when not on MacOS', () {
     final Platform platform = FakePlatform(operatingSystem: 'notMacOS');
     xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(targetPlatform: platform),
+      context: createInterpreterContext(targetPlatform: platform),
     );
     fileSystem.file(xcodebuild).deleteSync();
 
@@ -618,10 +618,7 @@ void main() {
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     expect(
       await xcodeProjectInterpreter.getInfo(
@@ -657,10 +654,7 @@ void main() {
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     await expectLater(
       () => xcodeProjectInterpreter.getInfo(
@@ -696,10 +690,7 @@ void main() {
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     await expectLater(
       () => xcodeProjectInterpreter.getInfo(
@@ -738,10 +729,7 @@ void main() {
         ),
       ]);
 
-      final xcodeProjectInterpreter = XcodeProjectInterpreter(
-        analytics: const NoOpAnalytics(),
-        toolContext: createToolContext(),
-      );
+      final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
       await expectLater(
         () => xcodeProjectInterpreter.getInfo(
@@ -782,10 +770,7 @@ void main() {
         ),
       ]);
 
-      final xcodeProjectInterpreter = XcodeProjectInterpreter(
-        analytics: const NoOpAnalytics(),
-        toolContext: createToolContext(),
-      );
+      final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
       await expectLater(
         () => xcodeProjectInterpreter.getInfo(
@@ -900,10 +885,7 @@ Information about project "Runner":
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     final XcodeProjectInfo? info = await xcodeProjectInterpreter.getInfo(
       FakeXcodeBasedProject(workingDirectory, fileSystem, <Plugin>[
@@ -978,10 +960,7 @@ Information about project "Runner":
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     final XcodeProjectInfo? info = await xcodeProjectInterpreter.getInfo(
       xcodeProject,
@@ -1479,12 +1458,12 @@ Information about project "Runner":
 
       setUp(() {
         fakeProcessManager = FakeProcessManager.empty();
-        xcodeProjectInterpreter = XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        xcodeProjectInterpreter = createTestXcodeProjectInterpreter(
+          processManager: fakeProcessManager,
           version: Version(26, 0, 0),
         );
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        xcode = createTestXcode(
+          processManager: fakeProcessManager,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
       });
@@ -1839,12 +1818,12 @@ Build settings for action build and target bad_plugin:
       });
 
       test('does not print warning on Xcode < 26', () async {
-        xcodeProjectInterpreter = XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        xcodeProjectInterpreter = createTestXcodeProjectInterpreter(
+          processManager: fakeProcessManager,
           version: Version(16, 0, 0),
         );
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        xcode = createTestXcode(
+          processManager: fakeProcessManager,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
         const BuildInfo buildInfo = BuildInfo.debug;
@@ -2523,8 +2502,7 @@ flutter:
     final fs = MemoryFileSystem.test();
     final Directory buildDirectory = fs.directory('/build/ios');
     final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(fs: fs),
+      context: createInterpreterContext(fs: fs),
     );
     expect(
       xcodeProjectInterpreter.swiftPackageCachePath(buildDirectory),

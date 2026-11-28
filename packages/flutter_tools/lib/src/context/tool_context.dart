@@ -37,6 +37,7 @@ import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
 import '../devfs.dart';
 import '../emulator.dart';
+import '../flutter_plugins.dart';
 import '../git.dart';
 import '../ios/application_package.dart';
 import '../ios/code_signing.dart';
@@ -89,6 +90,7 @@ class ToolContext
         EmulatorManagerContext,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterPluginsContext,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
         GitProvider,
@@ -106,6 +108,7 @@ class ToolContext
         ProcessUtilsProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
+        SystemClockProvider,
         TargetDevicesContext,
         TerminalProvider,
         UserMessagesProvider,
@@ -224,6 +227,7 @@ class ToolContext
   final Stdio stdio;
 
   /// Provides mockable system time interfaces for timed operations.
+  @override
   final SystemClock systemClock;
 
   /// Formats terminal text output, colorization, and ANSI terminal capabilities.

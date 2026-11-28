@@ -18,6 +18,7 @@ import 'package:test/fake.dart';
 import '../src/common.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
+import '../src/test_xcode.dart';
 
 const emulator1 = FakeEmulator('Nexus_5', 'Nexus 5', 'Google');
 const emulator2 = FakeEmulator('Nexus_5X_API_27_x86', 'Nexus 5X', 'Google');
@@ -79,9 +80,7 @@ void main() {
     fileSystem = MemoryFileSystem.test();
     fakeProcessManager = FakeProcessManager.empty();
     sdk = FakeAndroidSdk();
-    xcode = Xcode.test(
-      toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager, fs: fileSystem),
-    );
+    xcode = createTestXcode(processManager: fakeProcessManager, fileSystem: fileSystem);
 
     sdk
       ..avdManagerPath = 'avdmanager'

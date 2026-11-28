@@ -40,6 +40,7 @@ import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+import '../../src/test_xcode.dart';
 
 FakeCommand xattrCreatedByBuildSystemCommand(String outputDirPath) {
   return FakeCommand(
@@ -125,8 +126,8 @@ void main() {
         'Runner',
       ], logger);
       fakeXcodeProjectInterpreter = FakeXcodeProjectInterpreter(projectInfo: projectInfo);
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode = createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: fakeXcodeProjectInterpreter,
       );
       fakeAnalytics = getInitializedFakeAnalyticsInstance(
@@ -447,8 +448,8 @@ void main() {
           projectInfo: projectInfo,
           xcodeVersion: Version(26, 0, 0),
         );
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcode = createTestXcode(
+          processManager: FakeProcessManager.any(),
           xcodeProjectInterpreter: fakeXcodeProjectInterpreter,
         );
         fakeArtifacts = FakeArtifacts(
@@ -750,8 +751,8 @@ void main() {
         projectInfo: projectInfo,
         xcodeVersion: Version(16, 0, 0),
       );
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode = createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: fakeXcodeProjectInterpreter,
       );
     });
@@ -1139,8 +1140,8 @@ void main() {
             projectInfo: projectInfo,
             xcodeVersion: Version(16, 0, 0),
           );
-          xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+          xcode = createTestXcode(
+            processManager: FakeProcessManager.any(),
             xcodeProjectInterpreter: fakeXcodeProjectInterpreter,
           );
         });

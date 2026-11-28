@@ -5,13 +5,12 @@
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/version.dart';
-import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/ios/xcresult.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+import '../../src/test_xcode.dart';
 import 'xcresult_test_data.dart';
 
 void main() {
@@ -78,10 +77,10 @@ void main() {
     Version? xcodeVersion = const Version.withText(15, 0, 0, '15.0'),
   }) {
     final fakeProcessManager = FakeProcessManager.list(<FakeCommand>[]);
-    final xcode = Xcode.test(
-      toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
-      xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-        toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+    final Xcode xcode = createTestXcode(
+      processManager: fakeProcessManager,
+      xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+        processManager: fakeProcessManager,
         version: xcodeVersion,
       ),
     );

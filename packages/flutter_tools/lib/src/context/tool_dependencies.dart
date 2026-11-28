@@ -63,6 +63,7 @@ import '../flutter_device_manager.dart';
 import '../flutter_features.dart';
 import '../flutter_features_config.dart';
 import '../flutter_manifest.dart';
+import '../flutter_plugins.dart';
 import '../git.dart';
 import '../hook_runner.dart';
 import '../ios/application_package.dart';
@@ -143,6 +144,7 @@ class ToolDependencies
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterPluginsContext,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
         GitProvider,
@@ -157,17 +159,21 @@ class ToolDependencies
         MacOSAppContext,
         OperatingSystemUtilsProvider,
         PlatformProvider,
+        PlistParserProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
         ProjectValidatorContext,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
+        SystemClockProvider,
         TargetDevicesContext,
         TerminalProvider,
         UserMessagesProvider,
         ValidateProjectContext,
         WindowsAppContext,
         XcodeBuildSettingsContext,
+        XcodeContext,
+        XcodeProjectInterpreterContext,
         XcodeProjectInterpreterProvider {
   ToolDependencies({
     required this.analytics,
@@ -321,6 +327,9 @@ class ToolDependencies
   Platform get platform => toolContext.platform;
 
   @override
+  PlistParser get plistParser => appleContext.plistParser;
+
+  @override
   ProcessManager get processManager => toolContext.processManager;
 
   @override
@@ -328,6 +337,9 @@ class ToolDependencies
 
   @override
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
 
   @override
   AnsiTerminal get terminal => toolContext.terminal;
@@ -535,12 +547,9 @@ class ToolDependencies
     late final ToolContext finalToolContext;
 
     late final XcodeProjectInterpreter finalXcodeProjectInterpreter =
-        xcodeProjectInterpreter ??
-        XcodeProjectInterpreter(analytics: finalAnalytics, toolContext: finalToolContext);
+        xcodeProjectInterpreter ?? XcodeProjectInterpreter(context: toolDependencies);
 
-    late final Xcode finalXcode =
-        xcode ??
-        Xcode(toolContext: finalToolContext, xcodeProjectInterpreter: finalXcodeProjectInterpreter);
+    late final Xcode finalXcode = xcode ?? Xcode(context: toolDependencies);
 
     final FlutterProjectFactory finalProjectFactory =
         projectFactory ??

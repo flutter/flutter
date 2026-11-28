@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/build_system/exceptions.dart';
 import 'package:flutter_tools/src/build_system/targets/ios.dart';
 import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
-import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -27,6 +26,7 @@ import '../../../src/common.dart';
 import '../../../src/fake_process_manager.dart';
 import '../../../src/fakes.dart';
 import '../../../src/package_config.dart';
+import '../../../src/test_xcode.dart';
 
 const _kSharedConfig = <String>[
   '-dynamiclib',
@@ -88,13 +88,12 @@ void main() {
           schemes: <String>['Runner', 'strawberry'],
         ),
       ),
-      xcode: Xcode.test(
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: processManager,
-        ),
+      xcode: createTestXcode(
+        fileSystem: fileSystem,
+        logger: logger,
+        os: FakeOperatingSystemUtils(),
+        platform: FakePlatform(operatingSystem: 'macos'),
+        processManager: processManager,
       ),
     );
   });

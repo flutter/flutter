@@ -19,6 +19,7 @@ import 'package:test/fake.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/test_xcode.dart';
 
 void main() {
   group('Debug project through Xcode', () {
@@ -1230,17 +1231,15 @@ Xcode setupXcode({
       .file('$flutterRoot/packages/flutter_tools/bin/xcode_debug.js')
       .createSync(recursive: true);
 
-  final xcodeProjectInterpreter = XcodeProjectInterpreter.test(
-    toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+  final XcodeProjectInterpreter xcodeProjectInterpreter = createTestXcodeProjectInterpreter(
+    processManager: FakeProcessManager.any(),
     version: Version(14, 0, 0),
   );
 
-  return Xcode.test(
-    toolContext: FakeToolContext.macosHost(
-      flutterRoot: flutterRoot,
-      fs: fileSystem,
-      processManager: fakeProcessManager,
-    ),
+  return createTestXcode(
+    flutterRoot: flutterRoot,
+    fileSystem: fileSystem,
+    processManager: fakeProcessManager,
     xcodeProjectInterpreter: xcodeProjectInterpreter,
   );
 }
