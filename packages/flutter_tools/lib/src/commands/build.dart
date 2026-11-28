@@ -44,6 +44,7 @@ import 'build_ios_framework.dart';
 import 'build_linux.dart';
 import 'build_macos.dart';
 import 'build_macos_framework.dart';
+import 'build_subcommand.dart';
 import 'build_swift_package.dart';
 import 'build_web.dart';
 import 'build_windows.dart';
@@ -262,30 +263,12 @@ class BuildCommand extends FlutterCommand {
   AppleContext get appleContext => _appleContext;
 }
 
-abstract class BuildSubCommand extends FlutterCommand {
-  BuildSubCommand({
-    required this.logger,
-    required super.verboseHelp,
-    super.outputPreferences,
-    required super.toolContext,
-  }) {
-    requiresPubspecYaml();
-    CommonOptions.fatalWarnings.addTo(argParser, verboseHelp: verboseHelp);
-  }
-
-  @protected
-  final Logger logger;
-
-  /// Whether this command is supported and should be shown.
-  bool get supported => true;
-}
-
 /// A dynamically registered `flutter build` subcommand backed by a tool extension.
 class ExtensionBuildSubCommand extends BuildSubCommand {
   ExtensionBuildSubCommand({
     required this._buildManager,
     required this.target,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
   }) : super(logger: toolContext.logger) {
     registerOptionBundle(const BuildModeOptionsBundle());

@@ -447,11 +447,12 @@ void main() {
         });
       });
 
-      group('toolContext', () {
+      group('context', () {
         test('is preserved when provided to constructor', () {
           final fakeToolContext = FakeToolContext();
           final runner = TestFlutterCommandRunner(toolContext: fakeToolContext);
-          expect(runner.toolContext, same(fakeToolContext));
+          expect(runner.context.fs, same(fakeToolContext.fs));
+          expect(runner.context.logger, same(fakeToolContext.logger));
         });
 
         test('command preserves provided toolContext', () {

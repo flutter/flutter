@@ -19,6 +19,7 @@ import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../cache.dart';
+import '../context/context_core.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../features.dart';
@@ -804,4 +805,14 @@ class _DefaultPub implements Pub {
       }
     }
   }
+}
+
+/// Provides access to [Pub].
+abstract interface class PubProvider {
+  Pub get pub;
+}
+
+/// Convenience getter for [Pub] on [HasContext] classes.
+extension PubContextGetter on HasContext<PubProvider> {
+  Pub get pub => context.pub;
 }

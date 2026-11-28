@@ -30,7 +30,7 @@ import '../version.dart';
 class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
   ConfigCommand({
     required this._androidContext,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required this.featureFlags,
     this._verboseHelp = false,
     this._extensionManager,

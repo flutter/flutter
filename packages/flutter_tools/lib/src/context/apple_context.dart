@@ -12,7 +12,8 @@ import '../macos/xcdevice.dart';
 import '../macos/xcode.dart';
 
 /// Holds Apple-specific dependencies.
-class AppleContext implements PlistParserProvider, XcodeProjectInterpreterProvider {
+class AppleContext
+    implements CocoaPodsProvider, PlistParserProvider, XcodeProjectInterpreterProvider {
   AppleContext({
     required this._cocoaPodsBuilder,
     required this._cocoapodsValidatorBuilder,
@@ -25,6 +26,7 @@ class AppleContext implements PlistParserProvider, XcodeProjectInterpreterProvid
   });
 
   /// Interacts with and executes CocoaPods dependency management commands.
+  @override
   late final CocoaPods cocoaPods = _cocoaPodsBuilder();
 
   /// Validates the host CocoaPods installation health and doctor status.

@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../../runner.dart';
 import '../android/android_builder.dart';
 import '../android/android_sdk.dart';
 import '../android/android_studio.dart';
@@ -102,6 +103,8 @@ import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import '../reporting/unified_analytics.dart';
 import '../resident_runner.dart';
+import '../runner/flutter_command.dart';
+import '../runner/flutter_command_runner.dart';
 import '../runner/local_engine.dart';
 import '../runner/target_devices.dart';
 import '../template.dart';
@@ -127,56 +130,6 @@ import '../windows/windows_workflow.dart';
 import 'android_context.dart';
 import 'apple_context.dart';
 import 'tool_context.dart';
-
-/// Transitional bootstrap adapter supplying [AndroidGradleBuilderContext] before [ToolDependencies] finishes constructing.
-class _BootstrapAndroidGradleBuilderContext implements AndroidGradleBuilderContext {
-  _BootstrapAndroidGradleBuilderContext({
-    required this.analytics,
-    required this._androidContext,
-    required this._toolContext,
-  });
-
-  @override
-  final Analytics analytics;
-  final AndroidContext _androidContext;
-  final ToolContext _toolContext;
-
-  @override
-  AndroidSdk? get androidSdk => _androidContext.androidSdk;
-
-  @override
-  AndroidStudio? get androidStudio => _androidContext.androidStudio;
-
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => _toolContext.botDetector;
-
-  @override
-  Cache get cache => _toolContext.cache;
-
-  @override
-  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  GradleUtils get gradleUtils => _androidContext.gradleUtils;
-
-  @override
-  Java? get java => _androidContext.java;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
-}
 
 /// The root of the Flutter tool's dependency graph.
 ///
@@ -206,6 +159,7 @@ class ToolDependencies
         AndroidSdkProvider,
         AndroidStudioContext,
         AndroidStudioProvider,
+        ApplicationPackageFactoryProvider,
         ArtifactsProvider,
         BotDetectorProvider,
         BuildAssetsContext,
@@ -217,21 +171,29 @@ class ToolDependencies
         BundleBuilderContext,
         CacheProvider,
         CocoaPodsContext,
+        CocoaPodsProvider,
         CodeSigningContext,
         ConfigProvider,
         CoverageCollectorContext,
+        CrashReporterProvider,
         CustomDeviceContext,
         CustomDevicesConfigProvider,
         CustomDevicesContext,
         DeferredComponentsPrebuildValidatorContext,
         DesktopDeviceContext,
         DevFSContext,
+        DeviceManagerProvider,
         DeviceSupportContext,
+        DevtoolsLauncherProvider,
+        DoctorProvider,
         EmulatorManagerContext,
+        ExtensionManagerProvider,
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
         FlutterApplicationPackageFactoryContext,
+        FlutterCommandContext,
+        FlutterCommandRunnerContext,
         FlutterDeviceContext,
         FlutterPlatformContext,
         FlutterPluginsContext,
@@ -255,6 +217,7 @@ class ToolDependencies
         JavaProvider,
         LinuxDeviceContext,
         LocalEngineArtifactsContext,
+        LocalEngineLocatorProvider,
         LoggerProvider,
         MDnsVmServiceDiscoveryProvider,
         MacOSAppContext,
@@ -262,18 +225,27 @@ class ToolDependencies
         MacOSDesignedForIPadDevicesContext,
         NativeAssetsBuilderProvider,
         OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
         PackageConfigContext,
         PlatformProvider,
         PlistParserProvider,
+        PreRunValidatorProvider,
+        ProcessInfoProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
         ProjectToolingContext,
         ProjectValidatorContext,
+        PubProvider,
+        RunToolContext,
         ShutdownHooksProvider,
+        SignalsProvider,
+        StdioProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
         SystemClockProvider,
         TargetDevicesContext,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider,
         TerminalProvider,
         TestCompilerContext,
         TestGoldenComparatorContext,
@@ -294,16 +266,16 @@ class ToolDependencies
         XcodeProjectInterpreterProvider {
   ToolDependencies({
     required this.analytics,
-    required this.androidBuilder,
+    required this._androidBuilderBuilder,
     required this.androidContext,
     required this.androidWorkflow,
     required this.appleContext,
-    required this.applicationPackageFactory,
+    required this._applicationPackageFactoryBuilder,
     required this.assetBundleFactory,
     required this.buildSystem,
     required this.buildTargets,
     required this.crashReporter,
-    required this.deviceManager,
+    required this._deviceManagerBuilder,
     required this.devtoolsLauncher,
     required this.doctor,
     required this._emulatorManagerBuilder,
@@ -313,7 +285,7 @@ class ToolDependencies
     required this.featureFlags,
     required this.macOSWorkflow,
     required this.mdnsVmServiceDiscovery,
-    required this.pub,
+    required this._pubBuilder,
     required this.templatePathProvider,
     required this.templateRenderer,
     required this.toolContext,
@@ -327,8 +299,10 @@ class ToolDependencies
   @override
   final Analytics analytics;
 
+  final AndroidBuilder Function() _androidBuilderBuilder;
+
   /// Builder for Android APK, AAR, and App Bundle artifacts.
-  final AndroidBuilder androidBuilder;
+  late final AndroidBuilder androidBuilder = _androidBuilderBuilder();
 
   /// Sub-context containing Android-specific platform services.
   final AndroidContext androidContext;
@@ -339,8 +313,12 @@ class ToolDependencies
   /// Sub-context containing Apple platform services.
   final AppleContext appleContext;
 
+  final ApplicationPackageFactory Function() _applicationPackageFactoryBuilder;
+
   /// Factory for creating target-platform [ApplicationPackage] instances.
-  final ApplicationPackageFactory applicationPackageFactory;
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactoryBuilder();
 
   /// Factory for creating [AssetBundle] instances.
   final AssetBundleFactory assetBundleFactory;
@@ -354,15 +332,21 @@ class ToolDependencies
   final BuildTargets buildTargets;
 
   /// Captures and submits unhandled tool crash reports and stack traces.
+  @override
   final CrashReporter crashReporter;
 
+  final DeviceManager Function() _deviceManagerBuilder;
+
   /// Manager for discovering and filtering connected target devices.
-  final DeviceManager deviceManager;
+  @override
+  late final DeviceManager deviceManager = _deviceManagerBuilder();
 
   /// Launcher for the Dart DevTools debugger and analysis server.
+  @override
   final DevtoolsLauncher devtoolsLauncher;
 
   /// System health diagnostics and toolchain validator.
+  @override
   final Doctor doctor;
 
   final EmulatorManager Function() _emulatorManagerBuilder;
@@ -377,6 +361,7 @@ class ToolDependencies
   final ExtensionCleanManager extensionCleanManager;
 
   /// Manager for discovering and communicating with active tool extensions.
+  @override
   final ExtensionManager extensionManager;
 
   /// Feature flags that govern tool capabilities and rollouts.
@@ -393,13 +378,18 @@ class ToolDependencies
   @override
   final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
 
+  final Pub Function() _pubBuilder;
+
   /// Interface for interacting with the `pub` package manager.
-  final Pub pub;
+  @override
+  late final Pub pub = _pubBuilder();
 
   /// Resolves filesystem paths for Flutter project templates and template images.
+  @override
   final TemplatePathProvider templatePathProvider;
 
   /// Renderer for mustache project and platform templates.
+  @override
   final TemplateRenderer templateRenderer;
 
   /// Core container holding host environment and SDK configuration dependencies.
@@ -434,6 +424,9 @@ class ToolDependencies
   Cache get cache => toolContext.cache;
 
   @override
+  CocoaPods get cocoaPods => appleContext.cocoaPods;
+
+  @override
   Config get config => toolContext.config;
 
   @override
@@ -458,6 +451,9 @@ class ToolDependencies
   Java? get java => androidContext.java;
 
   @override
+  LocalEngineLocator get localEngineLocator => toolContext.localEngineLocator;
+
+  @override
   Logger get logger => toolContext.logger;
 
   @override
@@ -467,10 +463,19 @@ class ToolDependencies
   OperatingSystemUtils get os => toolContext.os;
 
   @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+
+  @override
   Platform get platform => toolContext.platform;
 
   @override
   PlistParser get plistParser => appleContext.plistParser;
+
+  @override
+  PreRunValidator get preRunValidator => toolContext.preRunValidator;
+
+  @override
+  ProcessInfo get processInfo => toolContext.processInfo;
 
   @override
   ProcessManager get processManager => toolContext.processManager;
@@ -483,6 +488,12 @@ class ToolDependencies
 
   @override
   ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  Signals get signals => toolContext.signals;
+
+  @override
+  Stdio get stdio => toolContext.stdio;
 
   @override
   SystemClock get systemClock => toolContext.systemClock;
@@ -1023,21 +1034,14 @@ class ToolDependencies
       xcodeProjectInterpreterBuilder: () => finalXcodeProjectInterpreter,
     );
 
-    final AndroidBuilder finalAndroidBuilder =
-        androidBuilder ??
-        AndroidGradleBuilder(
-          context: _BootstrapAndroidGradleBuilderContext(
-            analytics: finalAnalytics,
-            androidContext: finalAndroidContext,
-            toolContext: finalToolContext,
-          ),
-        );
+    late final AndroidBuilder finalAndroidBuilder =
+        androidBuilder ?? AndroidGradleBuilder(context: toolDependencies);
 
-    final ApplicationPackageFactory finalApplicationPackageFactory =
+    late final ApplicationPackageFactory finalApplicationPackageFactory =
         applicationPackageFactory ??
         FlutterApplicationPackageFactory(
           androidSdkBuilder: () => finalAndroidContext.androidSdk,
-          context: finalToolContext,
+          context: toolDependencies,
           plistParserBuilder: () => appleContext.plistParser,
           templatePathProvider: finalTemplatePathProvider,
         );
@@ -1054,7 +1058,7 @@ class ToolDependencies
       logger: finalLogger,
     );
 
-    final DeviceManager finalDeviceManager =
+    late final DeviceManager finalDeviceManager =
         deviceManager ??
         FlutterDeviceManager(
           analytics: finalAnalytics,
@@ -1100,16 +1104,16 @@ class ToolDependencies
 
     return toolDependencies = ToolDependencies(
       analytics: finalAnalytics,
-      androidBuilder: finalAndroidBuilder,
+      androidBuilderBuilder: () => finalAndroidBuilder,
       androidContext: finalAndroidContext,
       androidWorkflow: finalAndroidWorkflow,
       appleContext: appleContext,
-      applicationPackageFactory: finalApplicationPackageFactory,
+      applicationPackageFactoryBuilder: () => finalApplicationPackageFactory,
       assetBundleFactory: finalAssetBundleFactory,
       buildSystem: finalBuildSystem,
       buildTargets: finalBuildTargets,
       crashReporter: finalCrashReporter,
-      deviceManager: finalDeviceManager,
+      deviceManagerBuilder: () => finalDeviceManager,
       devtoolsLauncher: finalDevtoolsLauncher,
       doctor: finalDoctor,
       emulatorManagerBuilder: () => finalEmulatorManager,
@@ -1120,7 +1124,7 @@ class ToolDependencies
       flutterHookRunner: flutterHookRunner,
       macOSWorkflow: finalMacOSWorkflow,
       mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-      pub: finalPub,
+      pubBuilder: () => finalPub,
       templatePathProvider: finalTemplatePathProvider,
       templateRenderer: templateRenderer,
       toolContext: finalToolContext,

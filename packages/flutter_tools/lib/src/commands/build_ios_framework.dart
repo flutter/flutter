@@ -30,7 +30,7 @@ import '../macos/xcode.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../version.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 import 'darwin_add_to_app.dart';
 
 abstract class BuildFrameworkCommand extends BuildSubCommand {
@@ -39,7 +39,7 @@ abstract class BuildFrameworkCommand extends BuildSubCommand {
     required this._buildSystem,
     required this.codesign,
     required this.templateRenderer,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
   }) : super(logger: toolContext.logger) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());

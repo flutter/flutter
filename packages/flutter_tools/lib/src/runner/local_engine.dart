@@ -11,6 +11,7 @@ import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/user_messages.dart';
 import '../cache.dart';
+import '../context/context_core.dart';
 import '../dart/package_map.dart';
 
 /// A strategy for locating the `out/` directory of a local engine build.
@@ -254,4 +255,14 @@ class LocalEngineLocator {
     }
     return null;
   }
+}
+
+/// Provides access to [LocalEngineLocator].
+abstract interface class LocalEngineLocatorProvider {
+  LocalEngineLocator get localEngineLocator;
+}
+
+/// Convenience getter for [LocalEngineLocator] on [HasContext] classes.
+extension LocalEngineLocatorContextGetter on HasContext<LocalEngineLocatorProvider> {
+  LocalEngineLocator get localEngineLocator => context.localEngineLocator;
 }

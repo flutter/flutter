@@ -22,13 +22,13 @@ import '../features.dart';
 import '../runner/flutter_command.dart';
 import '../windows/build_windows.dart';
 import '../windows/visual_studio.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 
 /// A command to build a windows desktop target through a build shell script.
 class BuildWindowsCommand extends BuildSubCommand {
   BuildWindowsCommand({
     required this.buildSystem,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
     required this._featureFlags,
     required this._visualStudio,

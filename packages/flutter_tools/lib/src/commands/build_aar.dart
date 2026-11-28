@@ -17,7 +17,7 @@ import '../build_system/build_system.dart';
 import '../context/android_context.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 
 class BuildAarCommand extends BuildSubCommand {
   BuildAarCommand({
@@ -26,7 +26,7 @@ class BuildAarCommand extends BuildSubCommand {
     required this._buildSystem,
     required super.toolContext,
     super.verboseHelp = false,
-  }) : super(logger: toolContext.logger) {
+  }) {
     registerOptionBundles(const <OptionBundle>[
       DartCompileOptionsBundle(),
       AndroidGradleOptionsBundle(),

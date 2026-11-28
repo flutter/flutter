@@ -30,7 +30,7 @@ const _flutterInstallDocs = 'https://flutter.dev/setup';
 class UpgradeCommand extends FlutterCommand {
   UpgradeCommand({
     required FeatureFlags featureFlags,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
     @visibleForTesting UpgradeCommandRunner? commandRunner,
   }) : _featureFlags = featureFlags,

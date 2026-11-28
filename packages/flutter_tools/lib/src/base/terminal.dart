@@ -509,3 +509,13 @@ abstract interface class TerminalProvider {
 extension TerminalContextGetter on HasContext<TerminalProvider> {
   AnsiTerminal get terminal => context.terminal;
 }
+
+/// Provides access to [OutputPreferences].
+abstract interface class OutputPreferencesProvider {
+  OutputPreferences get outputPreferences;
+}
+
+/// Convenience getter for [OutputPreferences] on [HasContext] classes.
+extension OutputPreferencesContextGetter on HasContext<OutputPreferencesProvider> {
+  OutputPreferences get outputPreferences => context.outputPreferences;
+}

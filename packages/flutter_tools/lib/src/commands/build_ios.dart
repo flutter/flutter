@@ -38,7 +38,7 @@ import '../macos/cocoapods.dart';
 import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 
 /// Builds an .app for an iOS app to be used for local testing on an iOS device
 /// or simulator. Can only be run on a macOS host.
@@ -907,7 +907,7 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
     required this._appleContext,
     required this._buildSystem,
     required this._templateRenderer,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
   }) : super(logger: toolContext.logger) {
     registerOptionBundles(const <OptionBundle>[

@@ -203,7 +203,7 @@ class PackagesForwardCommand extends FlutterCommand {
 
   late final Pub _pub = _createPub(runner!.featureFlags, toolContext);
 
-  PubContext context = PubContext.pubForward;
+  PubContext pubContext = PubContext.pubForward;
 
   @override
   ArgParser argParser = ArgParser.allowAnything();
@@ -232,7 +232,7 @@ class PackagesForwardCommand extends FlutterCommand {
     await _pub.interactively(
       <String>[_commandName, ...subArgs],
       command: _commandName,
-      context: context,
+      context: pubContext,
     );
     return FlutterCommandResult.success();
   }

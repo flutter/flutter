@@ -643,3 +643,13 @@ class CocoaPods with HasContext<CocoaPodsContext> {
     }
   }
 }
+
+/// Provides access to [CocoaPods].
+abstract interface class CocoaPodsProvider {
+  CocoaPods get cocoaPods;
+}
+
+/// Convenience getter for [CocoaPods] on [HasContext] classes.
+extension CocoaPodsContextGetter on HasContext<CocoaPodsProvider> {
+  CocoaPods get cocoaPods => context.cocoaPods;
+}

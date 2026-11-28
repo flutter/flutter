@@ -70,7 +70,7 @@ class AttachCommand extends FlutterCommand {
     required this._buildSystem,
     required this._buildTargets,
     required this._devtoolsLauncher,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required this._xcode,
     super.applicationPackages,
     this._flutterHookRunner,

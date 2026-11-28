@@ -17,7 +17,7 @@ import '../features.dart';
 import '../macos/build_macos.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
-import 'build.dart';
+import 'build_subcommand.dart';
 
 /// A command to build a macOS desktop target through a build shell script.
 class BuildMacosCommand extends BuildSubCommand {
@@ -26,7 +26,7 @@ class BuildMacosCommand extends BuildSubCommand {
     required this.buildSystem,
     required this.featureFlags,
     required this.templateRenderer,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
   }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
     registerOptionBundles(const <OptionBundle>[

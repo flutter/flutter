@@ -38,7 +38,7 @@ import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
 import '../version.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 import 'darwin_add_to_app.dart';
 
 const String _kFileAnIssue =
@@ -69,7 +69,7 @@ class BuildSwiftPackage extends BuildSubCommand {
     required this._featureFlags,
     required this._templatePathProvider,
     required this._templateRenderer,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
     required this._xcode,
   }) : super(logger: toolContext.logger) {

@@ -14,6 +14,7 @@ import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
+import 'context/context_core.dart';
 import 'context/tool_context.dart';
 import 'devfs.dart';
 import 'device_port_forwarder.dart';
@@ -1447,4 +1448,14 @@ class NoOpDeviceLogReader implements DeviceLogReader {
 
   @override
   Future<void> provideVmService(FlutterVmService connectedVmService) async {}
+}
+
+/// Provides access to [DeviceManager].
+abstract interface class DeviceManagerProvider {
+  DeviceManager get deviceManager;
+}
+
+/// Convenience getter for [DeviceManager] on [HasContext] classes.
+extension DeviceManagerContextGetter on HasContext<DeviceManagerProvider> {
+  DeviceManager get deviceManager => context.deviceManager;
 }

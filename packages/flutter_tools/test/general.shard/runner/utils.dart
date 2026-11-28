@@ -8,12 +8,12 @@ import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 
-import '../../src/fakes.dart';
+import '../../src/contexts.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 typedef CommandFunction = Future<FlutterCommandResult> Function();
 
-class DummyFlutterCommand extends FlutterCommand {
+class DummyFlutterCommand extends FlutterCommand<FlutterCommandContext> {
   DummyFlutterCommand({
     this.shouldUpdateCache = false,
     this.noUsagePath = false,
@@ -22,15 +22,19 @@ class DummyFlutterCommand extends FlutterCommand {
     this.packagesPath,
     this.fileSystemScheme,
     this.fileSystemRoots = const <String>[],
+    FlutterCommandContext? context,
     ToolContext? toolContext,
     super.deviceManager,
     super.doctor,
-  }) : super(toolContext: toolContext ?? FakeToolContext());
+  }) : super(
+         context: context ?? (toolContext == null ? TestFlutterCommandContext() : null),
+         toolContext: context == null ? toolContext : null,
+       );
 
   @override
   FlutterCommandRunner? get runner => super.runner ?? _fallbackRunner;
   late final FlutterCommandRunner _fallbackRunner = TestFlutterCommandRunner(
-    toolContext: toolContext,
+    commandContext: context,
   );
 
   final bool noUsagePath;

@@ -1448,7 +1448,13 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   Cache get cache => toolContext.cache;
 
   @override
+  CocoaPods get cocoaPods => appleContext.cocoaPods;
+
+  @override
   Config get config => toolContext.config;
+
+  @override
+  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
 
   @override
   FileSystemUtils get fileSystemUtils => FileSystemUtils(fileSystem: fs, platform: platform);
@@ -1469,16 +1475,31 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   Java? get java => androidContext.java;
 
   @override
+  LocalEngineLocator get localEngineLocator => toolContext.localEngineLocator;
+
+  @override
   Logger get logger => toolContext.logger;
 
   @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
+
+  @override
   OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
 
   @override
   Platform get platform => toolContext.platform;
 
   @override
   PlistParser get plistParser => appleContext.plistParser;
+
+  @override
+  PreRunValidator get preRunValidator => toolContext.preRunValidator;
+
+  @override
+  ProcessInfo get processInfo => toolContext.processInfo;
 
   @override
   ProcessManager get processManager => toolContext.processManager;
@@ -1491,6 +1512,12 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
 
   @override
   ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  Signals get signals => toolContext.signals;
+
+  @override
+  Stdio get stdio => toolContext.stdio;
 
   @override
   SystemClock get systemClock => toolContext.systemClock;

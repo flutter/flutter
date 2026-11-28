@@ -14,7 +14,7 @@ import '../web/content_hash.dart';
 import '../web/web_constants.dart';
 import '../web/web_options.dart';
 import '../web_template.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 
 class BuildWebCommand extends BuildSubCommand {
   BuildWebCommand({
@@ -22,7 +22,7 @@ class BuildWebCommand extends BuildSubCommand {
     required this.featureFlags,
     required super.toolContext,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+  }) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

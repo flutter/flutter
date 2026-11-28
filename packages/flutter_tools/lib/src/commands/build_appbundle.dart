@@ -23,7 +23,7 @@ import '../context/tool_context.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 
 class BuildAppBundleCommand extends BuildSubCommand {
   BuildAppBundleCommand({
@@ -32,7 +32,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
     required this._buildSystem,
     required this._templatePathProvider,
     required this._templateRenderer,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     super.verboseHelp = false,
   }) : super(logger: toolContext.logger) {
     registerOptionBundles(const <OptionBundle>[

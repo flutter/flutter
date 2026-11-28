@@ -57,6 +57,7 @@ import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
 import '../resident_runner.dart';
+import '../runner/flutter_command.dart';
 import '../runner/local_engine.dart';
 import '../runner/target_devices.dart';
 import '../test/coverage_collector.dart';
@@ -114,6 +115,7 @@ class ToolContext
         FileSystemProvider,
         FileSystemUtilsProvider,
         FlutterApplicationPackageFactoryContext,
+        FlutterCommandContext,
         FlutterDeviceContext,
         FlutterPlatformContext,
         FlutterPluginsContext,
@@ -133,16 +135,22 @@ class ToolContext
         IntegrationTestTestDeviceContext,
         IosProjectToolingContext,
         LocalEngineArtifactsContext,
+        LocalEngineLocatorProvider,
         LoggerProvider,
         MacOSAppContext,
         NativeAssetsBuilderProvider,
         OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
         PackageConfigContext,
         PlatformProvider,
+        PreRunValidatorProvider,
+        ProcessInfoProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
         ProjectToolingContext,
         ShutdownHooksProvider,
+        SignalsProvider,
+        StdioProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
         SystemClockProvider,
@@ -222,6 +230,7 @@ class ToolContext
   final Git git;
 
   /// Locates local engine builds specified via command-line flags.
+  @override
   final LocalEngineLocator localEngineLocator;
 
   /// Formats and emits console status, trace, warning, and error logs.
@@ -237,6 +246,7 @@ class ToolContext
   final OperatingSystemUtils os;
 
   /// Manages formatting preferences for console output, such as line wrapping width.
+  @override
   final OutputPreferences outputPreferences;
 
   /// Global tool internal state that persists across tool invocations.
@@ -247,9 +257,11 @@ class ToolContext
   final Platform platform;
 
   /// Validates environment prerequisites and file permissions before command execution.
+  @override
   final PreRunValidator preRunValidator;
 
   /// Process resource and memory usage reporting.
+  @override
   final ProcessInfo processInfo;
 
   /// Spawns and manages external host processes.
@@ -269,9 +281,11 @@ class ToolContext
   final ShutdownHooks shutdownHooks;
 
   /// Intercepts and dispatches process signals.
+  @override
   final Signals signals;
 
   /// Provides standard I/O streams (`stdin`, `stdout`, `stderr`).
+  @override
   final Stdio stdio;
 
   /// Provides mockable system time interfaces for timed operations.

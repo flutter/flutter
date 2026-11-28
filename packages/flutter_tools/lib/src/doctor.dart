@@ -27,6 +27,7 @@ import 'base/utils.dart';
 import 'cache.dart';
 import 'context/android_context.dart';
 import 'context/apple_context.dart';
+import 'context/context_core.dart';
 import 'context/tool_context.dart';
 import 'custom_devices/custom_device_workflow.dart';
 import 'device.dart';
@@ -915,4 +916,14 @@ class DoctorText {
       return 'encountered exception: $error\n\n${trace.toString().trim()}\n';
     }
   }
+}
+
+/// Provides access to [Doctor].
+abstract interface class DoctorProvider {
+  Doctor get doctor;
+}
+
+/// Convenience getter for [Doctor] on [HasContext] classes.
+extension DoctorContextGetter on HasContext<DoctorProvider> {
+  Doctor get doctor => context.doctor;
 }

@@ -10,6 +10,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart' as io;
 import '../base/io.dart';
@@ -24,6 +25,7 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../bundle.dart' as bundle;
 import '../cache.dart';
+import '../context/context_core.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/package_map.dart';
@@ -49,6 +51,18 @@ export 'options/common_options.dart';
 export 'options/option_bundle.dart';
 export 'options/option_descriptor.dart';
 export 'options/safe_arg_results.dart';
+
+/// Dependencies required by [FlutterCommand].
+abstract interface class FlutterCommandContext
+    implements
+        FlutterProjectFactoryProvider,
+        OutputPreferencesProvider,
+        PreRunValidatorProvider,
+        ProcessInfoProvider,
+        ProjectToolingContext,
+        SignalsProvider,
+        StdioProvider,
+        TargetDevicesContext {}
 
 abstract class DotEnvRegex {
   // Dot env multi-line block value regex
@@ -178,22 +192,36 @@ abstract final class FlutterCommandCategory {
   static const tools = 'Tools & Devices';
 }
 
-abstract class FlutterCommand extends Command<void> {
+abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<void>
+    with HasContext<C> {
   FlutterCommand({
-    required this.toolContext,
+    C? context,
+    ToolContext? toolContext,
     this._applicationPackages,
     this.verboseHelp = false,
     this._outputPreferences,
     DeviceManager? deviceManager,
     Doctor? doctor,
-  }) : _explicitDeviceManager = deviceManager,
+  }) : assert(
+         context != null || toolContext != null,
+         'Either context or toolContext must be provided.',
+       ),
+       context = context ?? (toolContext! as C),
+       _legacyToolContext = toolContext,
+       _explicitDeviceManager = deviceManager,
        _explicitDoctor = doctor;
 
   /// Whether this command was invoked with verbose help enabled.
   final bool verboseHelp;
 
-  /// The [ToolContext] providing explicit dependency injection for this command.
-  final ToolContext toolContext;
+  @override
+  final C context;
+
+  final ToolContext? _legacyToolContext;
+
+  /// Legacy [ToolContext] accessor kept temporarily while Wave 5 commands
+  /// migrate to [context].
+  ToolContext get toolContext => _legacyToolContext ?? (context as ToolContext);
 
   final OutputPreferences? _outputPreferences;
   final DeviceManager? _explicitDeviceManager;
@@ -202,19 +230,7 @@ abstract class FlutterCommand extends Command<void> {
   DeviceManager? get _deviceManager => _explicitDeviceManager ?? runner?.deviceManager;
   Doctor? get _doctor => _explicitDoctor ?? runner?.doctor;
 
-  SystemClock get _clock => toolContext.systemClock;
-  Logger get _logger => toolContext.logger;
-  Signals get _signals => toolContext.signals;
-  UserMessages get _userMessages => toolContext.userMessages;
-  PreRunValidator get _preRunValidator => toolContext.preRunValidator;
-  OperatingSystemUtils get _os => toolContext.os;
-  Platform get _platform => toolContext.platform;
-  FileSystem get _fs => toolContext.fs;
-  FlutterProjectFactory get _projectFactory => toolContext.projectFactory;
   Analytics get _analytics => runner?.analytics ?? const NoOpAnalytics();
-  Cache get _cache => toolContext.cache;
-  FlutterVersion get _flutterVersion => toolContext.flutterVersion;
-  FileSystemUtils get _fsUtils => toolContext.fileSystemUtils;
 
   /// The option name for a custom VM Service port.
   static const vmServicePortOption = 'vm-service-port';
@@ -273,7 +289,7 @@ abstract class FlutterCommand extends Command<void> {
   ArgParser? get baseArgParser => _argParser;
 
   int? get _usageLineLength {
-    final OutputPreferences prefs = _outputPreferences ?? toolContext.outputPreferences;
+    final OutputPreferences prefs = _outputPreferences ?? outputPreferences;
     return prefs.wrapText ? prefs.wrapColumn : null;
   }
 
@@ -292,7 +308,7 @@ abstract class FlutterCommand extends Command<void> {
 
   bool get deprecated => false;
 
-  ProcessInfo get processInfo => toolContext.processInfo;
+  ProcessInfo get processInfo => context.processInfo;
 
   /// When the command runs and this is true, trigger an async process to
   /// discover devices from discoverers that support wireless devices for an
@@ -351,11 +367,11 @@ abstract class FlutterCommand extends Command<void> {
     if (rest != null && rest.isNotEmpty) {
       return rest.first;
     }
-    return bundle.defaultMainPath(_fs);
+    return bundle.defaultMainPath(fs);
   }
 
   /// Indicates if the current command running has a terminal attached.
-  bool get hasTerminal => toolContext.stdio.hasTerminal;
+  bool get hasTerminal => stdio.hasTerminal;
 
   /// Path to the Dart's package config file.
   ///
@@ -367,7 +383,7 @@ abstract class FlutterCommand extends Command<void> {
   /// This is true if `--ci` is passed to the command or if environment
   /// variable `LUCI_CI` is `True`.
   bool get usingCISystem {
-    return getValue(CommonOptions.ci) || (_platform.environment['LUCI_CI'] == 'True');
+    return getValue(CommonOptions.ci) || (platform.environment['LUCI_CI'] == 'True');
   }
 
   String? get debugLogsDirectoryPath => getValue(CommonOptions.debugLogsDir);
@@ -503,7 +519,7 @@ abstract class FlutterCommand extends Command<void> {
   late final _targetDevices = TargetDevices(
     deviceManager: _deviceManager!,
     doctor: _doctor!,
-    context: toolContext,
+    context: context,
     deviceConnectionInterface: deviceConnectionInterface,
   );
 
@@ -583,7 +599,7 @@ abstract class FlutterCommand extends Command<void> {
 
   /// Returns a [FlutterProject] view of the current directory or a ToolExit error,
   /// if `pubspec.yaml` or `example/pubspec.yaml` is invalid.
-  FlutterProject get project => _projectFactory.fromDirectory(_fs.currentDirectory);
+  FlutterProject get project => projectFactory.fromDirectory(fs.currentDirectory);
 
   /// The path to the package config for the current project.
   ///
@@ -617,11 +633,11 @@ abstract class FlutterCommand extends Command<void> {
 
     final String? buildName = getValue(CommonOptions.buildName);
 
-    final File packageConfigFile = _fs.file(packageConfigPath());
+    final File packageConfigFile = fs.file(packageConfigPath());
 
     final PackageConfig packageConfig = await loadPackageConfigWithLogging(
       packageConfigFile,
-      logger: _logger,
+      logger: logger,
       throwOnError: false,
     );
 
@@ -642,9 +658,9 @@ abstract class FlutterCommand extends Command<void> {
     if (getValue(BuildInfoOptions.analyzeSize)) {
       final String? customDir = getValue(BuildInfoOptions.codeSizeDirectory);
       final Directory directory = (customDir != null)
-          ? _fs.directory(customDir)
-          : _fsUtils.getUniqueDirectory(
-              _fs.directory(getBuildDirectory(toolContext.config, _fs)),
+          ? fs.directory(customDir)
+          : fileSystemUtils.getUniqueDirectory(
+              fs.directory(getBuildDirectory(config, fs)),
               'flutter_size',
             );
       directory.createSync(recursive: true);
@@ -717,7 +733,7 @@ abstract class FlutterCommand extends Command<void> {
         dartDefines.add('$define=$value');
       }
     }
-    _addFlutterVersionToDartDefines(_flutterVersion, dartDefines);
+    _addFlutterVersionToDartDefines(flutterVersion, dartDefines);
     _addFeatureFlagsToDartDefines(dartDefines);
 
     return BuildInfo(
@@ -759,7 +775,7 @@ abstract class FlutterCommand extends Command<void> {
   /// framework, has been set either in the environment or through
   /// `--${FlutterOptions.kDartDefinesOption}` / `--${FlutterOptions.kDartDefineFromFileOption}`.
   void _ensureReservedDartDefineIsUnset(String define, List<String> dartDefines) {
-    if (_platform.environment[define] != null) {
+    if (platform.environment[define] != null) {
       throwToolExit('$define is used by the framework and cannot be set in the environment.');
     }
     if (dartDefines.any((String d) => d == define || d.startsWith('$define='))) {
@@ -847,10 +863,10 @@ abstract class FlutterCommand extends Command<void> {
   /// so that this method can record and report the overall time to analytics.
   @override
   Future<void> run() async {
-    final DateTime startTime = _clock.now();
+    final DateTime startTime = systemClock.now();
 
     if (hasOption(CommonOptions.fatalWarnings)) {
-      _logger.fatalWarnings = getValue(CommonOptions.fatalWarnings);
+      logger.fatalWarnings = getValue(CommonOptions.fatalWarnings);
     }
     _printDeprecationWarning();
     final String? commandPath = await usagePath;
@@ -861,9 +877,9 @@ abstract class FlutterCommand extends Command<void> {
     try {
       commandResult = await verifyThenRunCommand(commandPath);
     } finally {
-      final DateTime endTime = _clock.now();
-      _logger.printTrace(
-        _userMessages.flutterElapsedTime(
+      final DateTime endTime = systemClock.now();
+      logger.printTrace(
+        userMessages.flutterElapsedTime(
           name,
           getElapsedAsMilliseconds(endTime.difference(startTime)),
         ),
@@ -872,19 +888,19 @@ abstract class FlutterCommand extends Command<void> {
         _sendPostUsage(commandPath, commandResult, startTime, endTime);
       }
       if (hasOption(CommonOptions.fatalWarnings)) {
-        _logger.checkForFatalLogs();
+        logger.checkForFatalLogs();
       }
     }
   }
 
   @override
   void printUsage() {
-    _logger.printStatus(usage);
+    logger.printStatus(usage);
   }
 
   @visibleForOverriding
   String get deprecationWarning {
-    return '${_logger.terminal.warningMark} The "$name" command is '
+    return '${logger.terminal.warningMark} The "$name" command is '
         'deprecated and will be removed in a future version of Flutter. '
         'See https://flutter.dev/to/previous-releases '
         'for previous releases of Flutter.\n';
@@ -892,7 +908,7 @@ abstract class FlutterCommand extends Command<void> {
 
   void _printDeprecationWarning() {
     if (deprecated) {
-      _logger.printWarning(deprecationWarning);
+      logger.printWarning(deprecationWarning);
     }
   }
 
@@ -933,7 +949,7 @@ abstract class FlutterCommand extends Command<void> {
     final dartDefineConfigJsonMap = <String, Object?>{};
 
     for (final String path in getValue(CommonOptions.dartDefineFromFile)) {
-      if (!_fs.isFileSync(path)) {
+      if (!fs.isFileSync(path)) {
         throwToolExit(
           'Did not find the file passed to "--${FlutterOptions.kDartDefineFromFileOption}". Path: $path',
         );
@@ -941,7 +957,7 @@ abstract class FlutterCommand extends Command<void> {
 
       String configRaw;
       try {
-        configRaw = decodeUtf8OrUtf16(_fs.file(path).readAsBytesSync());
+        configRaw = decodeUtf8OrUtf16(fs.file(path).readAsBytesSync());
       } on Exception catch (err) {
         throwToolExit(
           'Unable to decode the file at path "$path". '
@@ -1077,17 +1093,17 @@ abstract class FlutterCommand extends Command<void> {
 
   void _registerSignalHandlers(String commandPath, DateTime startTime) {
     void handler(io.ProcessSignal s) {
-      _cache.releaseLock();
+      cache.releaseLock();
       _sendPostUsage(
         commandPath,
         const FlutterCommandResult(ExitStatus.killed),
         startTime,
-        _clock.now(),
+        systemClock.now(),
       );
     }
 
-    _signals.addHandler(ProcessSignal.sigterm, handler);
-    _signals.addHandler(ProcessSignal.sigint, handler);
+    signals.addHandler(ProcessSignal.sigterm, handler);
+    signals.addHandler(ProcessSignal.sigint, handler);
   }
 
   /// Logs data about this command.
@@ -1101,13 +1117,13 @@ abstract class FlutterCommand extends Command<void> {
     DateTime endTime,
   ) {
     // Send command result.
-    final int? maxRss = getMaxRss(processInfo, logger: _logger);
+    final int? maxRss = getMaxRss(processInfo, logger: logger);
     _analytics.send(
       Event.flutterCommandResult(
         commandPath: commandPath,
         result: commandResult.toString(),
         commandHasTerminal: hasTerminal,
-        hostArch: _os.hostPlatform.cliName,
+        hostArch: os.hostPlatform.cliName,
         maxRss: maxRss,
       ),
     );
@@ -1148,7 +1164,7 @@ abstract class FlutterCommand extends Command<void> {
   /// rather than calling [runCommand] directly.
   @mustCallSuper
   Future<FlutterCommandResult> verifyThenRunCommand(String? commandPath) async {
-    _preRunValidator.validate();
+    preRunValidator.validate();
 
     if (wasParsed(DebuggingOptionDescriptors.enableImpeller)) {
       if (getBuildMode().isRelease) {
@@ -1156,17 +1172,17 @@ abstract class FlutterCommand extends Command<void> {
         final flagName = enableImpeller
             ? '--${FlutterOptions.kEnableImpeller}'
             : '--no-${FlutterOptions.kEnableImpeller}';
-        _logger.printWarning(
+        logger.printWarning(
           'The "$flagName" flag is ignored in release builds. '
           'The rendering backend is determined at build time.',
         );
       }
     }
 
-    if (_os.hostPlatform == .darwin_x64) {
+    if (os.hostPlatform == .darwin_x64) {
       // This is about the host machine rather than the project, so it should
       // not fail commands that treat warnings as fatal.
-      _logger.printWarning(
+      logger.printWarning(
         'Flutter is deprecating support for Intel-based Macs. '
         'A future version of Flutter will require an Apple Silicon Mac to build applications.',
         fatal: false,
@@ -1183,7 +1199,7 @@ abstract class FlutterCommand extends Command<void> {
     try {
       project = await _updateCacheAndRunPubGet();
     } finally {
-      _cache.releaseLock();
+      cache.releaseLock();
     }
 
     if (regeneratePlatformSpecificToolingDuringVerify) {
@@ -1207,14 +1223,12 @@ abstract class FlutterCommand extends Command<void> {
       // First always update universal artifacts, as some of these (e.g.
       // ios-deploy on macOS) are required to determine `requiredArtifacts`.
       final bool offline = getValue(CommonOptions.offline);
-      await _cache.updateAll(<DevelopmentArtifact>{
-        DevelopmentArtifact.universal,
-      }, offline: offline);
-      await _cache.updateAll(await requiredArtifacts, offline: offline);
+      await cache.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal}, offline: offline);
+      await cache.updateAll(await requiredArtifacts, offline: offline);
     }
     await validateCommand();
 
-    final FlutterProject project = _projectFactory.fromDirectory(_fs.currentDirectory);
+    final FlutterProject project = projectFactory.fromDirectory(fs.currentDirectory);
     project.checkForDeprecation(deprecationBehavior: deprecationBehavior);
 
     if (shouldRunPub) {
@@ -1272,7 +1286,7 @@ abstract class FlutterCommand extends Command<void> {
   }) {
     final FlutterCommandRunner commandRunner = runner!;
     return project.regeneratePlatformSpecificTooling(
-      context: toolContext,
+      context: context,
       analytics: commandRunner.analytics,
       cocoaPods: commandRunner.cocoaPods,
       deprecationBehavior: deprecationBehavior,
@@ -1334,10 +1348,10 @@ abstract class FlutterCommand extends Command<void> {
       return null;
     }
     if (deviceList.length > 1) {
-      _logger.printStatus(_userMessages.flutterSpecifyDevice);
+      logger.printStatus(userMessages.flutterSpecifyDevice);
       final List<Device> allDevices = await _deviceManager!.getAllDevices();
-      _logger.printStatus('');
-      await Device.printDevices(allDevices, _logger);
+      logger.printStatus('');
+      await Device.printDevices(allDevices, logger);
       return null;
     }
     return deviceList.single;
@@ -1351,20 +1365,20 @@ abstract class FlutterCommand extends Command<void> {
 
       // If there is no pubspec in the current directory, look in the parent
       // until one can be found.
-      final String? path = findProjectRoot(_fs, _fs.currentDirectory.path);
+      final String? path = findProjectRoot(fs, fs.currentDirectory.path);
       if (path == null) {
-        throwToolExit(_userMessages.flutterNoPubspec);
+        throwToolExit(userMessages.flutterNoPubspec);
       }
-      if (path != _fs.currentDirectory.path) {
-        _fs.currentDirectory = path;
-        _logger.printStatus('Changing current working directory to: ${_fs.currentDirectory.path}');
+      if (path != fs.currentDirectory.path) {
+        fs.currentDirectory = path;
+        logger.printStatus('Changing current working directory to: ${fs.currentDirectory.path}');
       }
     }
 
     if (hasOption(CommonOptions.target)) {
       final String targetPath = targetFile;
-      if (!_fs.isFileSync(targetPath)) {
-        throwToolExit(_userMessages.flutterTargetFileMissing(targetPath));
+      if (!fs.isFileSync(targetPath)) {
+        throwToolExit(userMessages.flutterTargetFileMissing(targetPath));
       }
     }
   }
@@ -1377,7 +1391,7 @@ abstract class FlutterCommand extends Command<void> {
     );
     final String help = <String>[
       if (deprecated)
-        '${_logger.terminal.warningMark} Deprecated. This command will be removed in a future version of Flutter.',
+        '${logger.terminal.warningMark} Deprecated. This command will be removed in a future version of Flutter.',
       description,
       '',
       'Global options:',
@@ -1420,7 +1434,7 @@ abstract class FlutterCommand extends Command<void> {
 
 /// A mixin which applies an implementation of [requiredArtifacts] that only
 /// downloads artifacts corresponding to potentially connected devices.
-mixin DeviceBasedDevelopmentArtifacts on FlutterCommand {
+mixin DeviceBasedDevelopmentArtifacts<C extends FlutterCommandContext> on FlutterCommand<C> {
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
     // If there are no devices, use the default configuration.

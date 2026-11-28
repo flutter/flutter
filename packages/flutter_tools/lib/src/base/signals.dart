@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../context/context_core.dart';
 import 'async_guard.dart';
 import 'exit.dart';
 import 'io.dart';
@@ -168,4 +169,14 @@ class LocalSignals implements Signals {
   }
 
   bool _shouldExitFor(ProcessSignal signal) => exitSignals.contains(signal);
+}
+
+/// Provides access to [Signals].
+abstract interface class SignalsProvider {
+  Signals get signals;
+}
+
+/// Convenience getter for [Signals] on [HasContext] classes.
+extension SignalsContextGetter on HasContext<SignalsProvider> {
+  Signals get signals => context.signals;
 }

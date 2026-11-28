@@ -24,14 +24,14 @@ import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../version.dart';
 import '../windows/visual_studio.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 
 class BuildBundleCommand extends BuildSubCommand {
   BuildBundleCommand({
     required this._androidContext,
     required this.buildSystem,
     required this.featureFlags,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
     this._bundleBuilder,
   }) : super(logger: toolContext.logger) {

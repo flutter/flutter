@@ -176,13 +176,13 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
+                () => <FlutterCommand>[
                   CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
                 ],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -232,13 +232,13 @@ void main() {
                   '--local-engine-src-path=./engine/src',
                   'crash',
                 ],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
+                () => <FlutterCommand>[
                   CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
                 ],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -292,7 +292,7 @@ void main() {
                   '--local-engine-src-path=./engine/src',
                   'record',
                 ],
-                (ToolDependencies toolDependencies) {
+                () {
                   final command = ArtifactsRecordingFlutterCommand(
                     toolContext: toolDependencies.toolContext,
                   );
@@ -300,7 +300,7 @@ void main() {
                   return <FlutterCommand>[command];
                 },
                 flutterVersion: '[user-branch]/',
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -338,12 +338,12 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
+                () => <FlutterCommand>[
                   CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
                 ],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -395,7 +395,7 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
+                () => <FlutterCommand>[
                   CrashingFlutterCommand(
                     asyncCrash: true,
                     completer: commandCompleter,
@@ -405,7 +405,7 @@ void main() {
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -447,11 +447,11 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies _) => <FlutterCommand>[command],
+                () => <FlutterCommand>[command],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -527,13 +527,13 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
+                () => <FlutterCommand>[
                   CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
                 ],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -644,13 +644,13 @@ void main() {
               unawaited(
                 runner.run(
                   <String>['crash'],
-                  (ToolDependencies toolDependencies) => <FlutterCommand>[
+                  () => <FlutterCommand>[
                     CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
                   ],
                   // This flutterVersion disables crash reporting.
                   flutterVersion: '[user-branch]/',
                   reportCrashes: true,
-                  toolDependencies: toolDependencies,
+                  context: toolDependencies,
                 ),
               );
               return null;
@@ -716,13 +716,13 @@ void main() {
       );
       await runner.run(
         <String>[_GitNotFoundFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[
+        () => <FlutterCommand>[
           _GitNotFoundFlutterCommand(toolContext: toolDependencies.toolContext),
         ],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         reportCrashes: false,
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(
@@ -745,13 +745,13 @@ void main() {
       );
       await runner.run(
         <String>[_GitNotFoundFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[
+        () => <FlutterCommand>[
           _GitNotFoundFlutterCommand(toolContext: toolDependencies.toolContext),
         ],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         reportCrashes: false,
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(
@@ -773,10 +773,10 @@ void main() {
       );
       await runner.run(
         <String>['--version', '--machine'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
+        () => <FlutterCommand>[],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(logger.traceText, isNot(contains('Showed analytics consent message.')));
@@ -817,7 +817,7 @@ void main() {
       );
       await runner.run(
         <String>['devices', '--machine'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[
+        () => <FlutterCommand>[
           DevicesCommand(
             deviceManager: toolDependencies.deviceManager,
             doctor: toolDependencies.doctor,
@@ -826,7 +826,7 @@ void main() {
         ],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
       expect(stdio.writtenToStdout.join(), isNot(contains('Downloading')));
       expect(stdio.writtenToStderr.join(), isNot(contains('Downloading')));
@@ -888,7 +888,7 @@ void main() {
       final ToolDependencies toolDependencies = await _bootstrapForTest(fs: fs);
       await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) {
+        () {
           command = _DeviceManagerRecordingFlutterCommand(
             toolContext: toolDependencies.toolContext,
           );
@@ -896,7 +896,7 @@ void main() {
         },
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(toolDependencies.deviceManager, isA<FlutterDeviceManager>());
@@ -917,7 +917,7 @@ void main() {
       );
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) {
+        () {
           command = _DeviceManagerRecordingFlutterCommand(
             toolContext: toolDependencies.toolContext,
           );
@@ -932,7 +932,7 @@ void main() {
         },
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(exitCode, 0);
@@ -965,7 +965,7 @@ void main() {
       final int hooksAfterBootstrap = shutdownHooks.registeredHooks.length;
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) {
+        () {
           command = _DeviceManagerRecordingFlutterCommand(
             toolContext: toolDependencies.toolContext,
           );
@@ -980,7 +980,7 @@ void main() {
         },
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(exitCode, 0);
@@ -1001,11 +1001,11 @@ void main() {
       );
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[
+        () => <FlutterCommand>[
           _DeviceManagerRecordingFlutterCommand(toolContext: toolDependencies.toolContext),
         ],
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       final ToolContext(:Logger logger, :AnsiTerminal terminal) = toolDependencies.toolContext;
@@ -1045,10 +1045,10 @@ void main() {
       );
       await runner.run(
         <String>['--disable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
+        () => <FlutterCommand>[],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(fakeAnalytics.telemetryEnabled, false);
@@ -1066,8 +1066,8 @@ void main() {
       );
       await runner.run(
         <String>['--disable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
-        toolDependencies: firstDependencies,
+        () => <FlutterCommand>[],
+        context: firstDependencies,
       );
 
       expect(fakeAnalytics.telemetryEnabled, false);
@@ -1079,8 +1079,8 @@ void main() {
       );
       await runner.run(
         <String>['--enable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
-        toolDependencies: secondDependencies,
+        () => <FlutterCommand>[],
+        context: secondDependencies,
       );
 
       expect(fakeAnalytics.telemetryEnabled, true);
@@ -1101,8 +1101,8 @@ void main() {
         );
         await runner.run(
           <String>['--disable-analytics'],
-          (ToolDependencies toolDependencies) => <FlutterCommand>[],
-          toolDependencies: firstDependencies,
+          () => <FlutterCommand>[],
+          context: firstDependencies,
         );
 
         expect(fakeAnalytics.sentEvents, <Event>[Event.analyticsCollectionEnabled(status: false)]);
@@ -1118,8 +1118,8 @@ void main() {
         );
         await runner.run(
           <String>['--enable-analytics'],
-          (ToolDependencies toolDependencies) => <FlutterCommand>[],
-          toolDependencies: secondDependencies,
+          () => <FlutterCommand>[],
+          context: secondDependencies,
         );
 
         expect(fakeAnalytics.sentEvents, <Event>[Event.analyticsCollectionEnabled(status: true)]);
@@ -1137,8 +1137,8 @@ void main() {
       );
       await runner.run(
         <String>['--disable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
-        toolDependencies: firstDependencies,
+        () => <FlutterCommand>[],
+        context: firstDependencies,
       );
 
       expect(fakeAnalytics.sentEvents, isEmpty);
@@ -1151,8 +1151,8 @@ void main() {
       );
       await runner.run(
         <String>['--enable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
-        toolDependencies: secondDependencies,
+        () => <FlutterCommand>[],
+        context: secondDependencies,
       );
 
       expect(fakeAnalytics.sentEvents, isEmpty);
@@ -1170,10 +1170,10 @@ void main() {
       );
       final int exitCode = await runner.run(
         <String>['--disable-analytics', '--enable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
+        () => <FlutterCommand>[],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(exitCode, 1, reason: 'Should return 1 due to conflicting options for telemetry');
@@ -1207,10 +1207,10 @@ void main() {
           );
           await runner.run(
             <String>[flag],
-            (ToolDependencies toolDependencies) => <FlutterCommand>[],
+            () => <FlutterCommand>[],
             // This flutterVersion disables crash reporting.
             flutterVersion: '[user-branch]/',
-            toolDependencies: toolDependencies,
+            context: toolDependencies,
           );
 
           expect(fakeAnalytics.telemetryEnabled, !enable);

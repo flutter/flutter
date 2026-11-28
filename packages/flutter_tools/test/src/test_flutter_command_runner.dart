@@ -10,7 +10,6 @@ import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/template.dart';
-import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/create.dart';
 import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
@@ -19,7 +18,6 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
@@ -29,8 +27,8 @@ import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import 'contexts.dart';
 import 'fakes.dart';
-import 'throwing_pub.dart';
 
 export 'package:test/test.dart' hide isInstanceOf, test;
 
@@ -41,14 +39,15 @@ CommandRunner<void> createTestCommandRunner([
   FeatureFlags? featureFlags,
   Pub? pub,
   ApplicationPackageFactory? applicationPackageFactory,
+  FlutterCommandContext? commandContext,
 ]) {
-  final ToolContext? resolvedToolContext = toolContext ?? command?.toolContext;
+  final FlutterCommandContext? resolvedContext = commandContext ?? toolContext ?? command?.context;
   final runner = TestFlutterCommandRunner(
     analytics: analytics,
     applicationPackageFactory: applicationPackageFactory,
+    commandContext: resolvedContext,
     featureFlags: featureFlags,
     pub: pub,
-    toolContext: resolvedToolContext,
   );
   if (command != null) {
     runner.addCommand(command);
@@ -92,6 +91,8 @@ Future<String> createProject(
 
 class TestFlutterCommandRunner extends FlutterCommandRunner {
   factory TestFlutterCommandRunner({
+    FlutterCommandRunnerContext? context,
+    FlutterCommandContext? commandContext,
     Analytics? analytics,
     AndroidContext? androidContext,
     ApplicationPackageFactory? applicationPackageFactory,
@@ -109,65 +110,40 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     ToolContext? toolContext,
     bool verboseHelp = false,
   }) {
-    final ToolContext resolvedToolContext = toolContext ?? FakeToolContext();
-    final PlistParser resolvedPlistParser = plistParser ?? FakePlistParser();
-    final TemplatePathProvider resolvedTemplatePathProvider =
-        templatePathProvider ??
-        TemplatePathProvider(flutterRoot: resolvedToolContext.cache.flutterRoot);
-    return TestFlutterCommandRunner._(
-      analytics: analytics ?? const NoOpAnalytics(),
-      androidContext: androidContext ?? FakeAndroidContext(gradleUtils: gradleUtils),
-      applicationPackageFactory:
-          applicationPackageFactory ??
-          FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: () => resolvedPlistParser,
-            templatePathProvider: resolvedTemplatePathProvider,
-            context: resolvedToolContext,
-          ),
-      cocoaPods: cocoaPods ?? FakeCocoaPods(),
-      deviceManager: deviceManager ?? FakeDeviceManager(),
-      devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
-      doctor: doctor ?? FakeDoctor(),
-      extensionManager: extensionManager ?? FakeExtensionManager(),
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      plistParser: resolvedPlistParser,
-      pub: pub ?? const ThrowingPub(),
-      templatePathProvider: resolvedTemplatePathProvider,
-      templateRenderer: templateRenderer ?? const MustacheTemplateRenderer(),
-      toolContext: resolvedToolContext,
-      verboseHelp: verboseHelp,
-    );
+    final FlutterCommandRunnerContext resolvedContext =
+        context ??
+        TestFlutterCommandRunnerContext(
+          base: commandContext ?? toolContext,
+          analytics: analytics,
+          applicationPackageFactory: applicationPackageFactory,
+          cocoaPods: cocoaPods,
+          deviceManager: deviceManager,
+          devtoolsLauncher: devtoolsLauncher,
+          doctor: doctor,
+          extensionManager: extensionManager,
+          featureFlags: featureFlags,
+          gradleUtils: gradleUtils ?? androidContext?.gradleUtils,
+          plistParser: plistParser,
+          pub: pub,
+          templatePathProvider: templatePathProvider,
+          templateRenderer: templateRenderer,
+        );
+    return TestFlutterCommandRunner._(context: resolvedContext, verboseHelp: verboseHelp);
   }
 
-  TestFlutterCommandRunner._({
-    required super.analytics,
-    required super.androidContext,
-    required super.applicationPackageFactory,
-    required super.cocoaPods,
-    required super.deviceManager,
-    required super.devtoolsLauncher,
-    required super.doctor,
-    required super.extensionManager,
-    required super.featureFlags,
-    required super.plistParser,
-    required super.pub,
-    required super.templatePathProvider,
-    required super.templateRenderer,
-    required super.toolContext,
-    super.verboseHelp,
-  });
+  TestFlutterCommandRunner._({required super.context, super.verboseHelp});
 
   @override
   Future<void> runCommand(ArgResults topLevelResults) async {
-    final ToolContext(:Cache cache, :FileSystem fs) = toolContext;
     // For compatibility with tests that set this to a relative path.
-    cache.flutterRoot = fs.path.normalize(fs.path.absolute(cache.flutterRoot));
+    context.cache.flutterRoot = context.fs.path.normalize(
+      context.fs.path.absolute(context.cache.flutterRoot),
+    );
     return super.runCommand(topLevelResults);
   }
 
   @override
   void printUsage() {
-    toolContext.logger.printStatus(usage);
+    context.logger.printStatus(usage);
   }
 }

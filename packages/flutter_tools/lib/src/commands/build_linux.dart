@@ -24,13 +24,13 @@ import '../context/tool_context.dart';
 import '../features.dart';
 import '../linux/build_linux.dart';
 import '../runner/flutter_command.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 
 /// A command to build a linux desktop target through a build shell script.
 class BuildLinuxCommand extends BuildSubCommand {
   BuildLinuxCommand({
     required this.buildSystem,
-    required super.toolContext,
+    required ToolContext super.toolContext,
     required super.verboseHelp,
     required this._featureFlags,
   }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {

@@ -142,7 +142,7 @@ Future<void> main(List<String> args) async {
 
   await runner.run(
     args,
-    (ToolDependencies toolDependencies) {
+    () {
       final ToolDependencies(
         :ExtensionManager extensionManager,
         :FeatureFlags featureFlags,
@@ -162,8 +162,8 @@ Future<void> main(List<String> args) async {
         extensionTemplateManager: templateManager,
       );
     },
+    context: toolDependencies,
     muteCommandLogging: muteCommandLogging,
-    toolDependencies: toolDependencies,
     verbose: verbose,
     verboseHelp: verboseHelp,
   );
