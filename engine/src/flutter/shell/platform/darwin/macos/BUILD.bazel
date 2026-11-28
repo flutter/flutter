@@ -825,12 +825,88 @@ framework_symlinks(
     ],
 )
 
+gn_copy(
+    name = "copy_vmservice_dylib",
+    srcs = ["//engine/src/flutter/shell/vmservice:libvmservice_snapshot.dylib"],
+    outs = ["VMService.framework/Versions/A/VMService"],
+    outputs = ["$root_out_dir/VMService.framework/Versions/A/VMService"],
+    target_compatible_with = select({
+        ":when_is_mac_and_flutter_runtime_mode_profile": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["//engine/src/flutter/shell/vmservice:vmservice_snapshot"],
+)
+
+# `is_mac && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_is_mac_and_flutter_runtime_mode_profile",
+    match_all = [
+        "@platforms//os:macos",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+gn_action(
+    name = "copy_vmservice_framework_info_plist",
+    srcs = ["framework/VMServiceInfo.plist"],
+    args = [
+        "--source",
+        "$(execpath :framework/VMServiceInfo.plist)",
+        "--destination",
+        "$(built VMService.framework/Versions/A/Resources/Info.plist)",
+        "--buildmode",
+        "profile",
+    ],
+    build_outputs = ["VMService.framework/Versions/A/Resources/Info.plist"],
+    env = {
+        "FLUTTER_CLANG": "$(execpath " + HOST_CLANG + "//:bin/clang++)",
+        "FLUTTER_ENGINE_VERSION": ENGINE_VERSION,
+    },
+    script = "//engine/src/flutter/build:copy_info_plist.py",
+    target_compatible_with = select({
+        ":when_is_mac_and_flutter_runtime_mode_profile": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    tools = [
+        HOST_CLANG + "//:bin/clang++",
+        HOST_CLANG + "//:bin/llvm",
+    ],
+)
+
+framework_symlinks(
+    name = "_generate_vmservice_symlinks",
+    args = [
+        "--framework",
+        "VMService.framework",
+        "--version",
+        "A",
+        "--contents",
+        "VMService",
+        "Resources",
+        "--stamp",
+        "VMService.stamp",
+    ],
+    target_compatible_with = select({
+        ":when_is_mac_and_flutter_runtime_mode_profile": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":copy_vmservice_dylib",
+        ":copy_vmservice_framework_info_plist",
+    ],
+)
+
 filegroup(
     name = "universal_flutter_framework",
     srcs = [
         ":_generate_symlinks",
         ":_generate_symlinks_and_verify_framework_module",
-    ],
+    ] + select({
+        "//engine/src/flutter/common:runtime_mode_profile": [
+            ":_generate_vmservice_symlinks",  # flutter_runtime_mode == "profile"
+        ],
+        "//conditions:default": [],
+    }),
     target_compatible_with = select({
         "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -958,7 +1034,15 @@ zip_bundle(
     deps = [
         ":_generate_symlinks",
         ":macos_framework_without_entitlement_config",
-    ],
+    ] + select({
+        "//engine/src/flutter/common:runtime_mode_profile": [
+            # Per-arch CI builders only invoke `zip_macos_flutter_framework`, and
+            # `create_macos_framework.py` reads `VMService.framework` directly from the
+            # per-arch `out/` directories to build the fat framework.
+            ":_generate_vmservice_symlinks",  # flutter_runtime_mode == "profile"
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 gn_generated_file(

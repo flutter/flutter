@@ -166,7 +166,12 @@ its condition reaches its dependents under the same condition. GN's
 placeholder idiom -- `if (c) { real(name) } else { group(name) {} }`, an
 empty group so that dependents can name the target unconditionally -- drops
 the group and keeps the real target under its condition; any other
-duplicate name (branches that could both run, or two rules) is an error.
+duplicate name (branches that could both run, or two rules) is an error --
+except in a file read for its labels alone (a hand-written package's, which
+`dependency_resolver.dart` evaluates for its targets' names and kinds),
+where two rules of one name in complementary branches are both kept
+(`shell/vmservice`'s `vmservice_snapshot_dill`: `flutter_frontend_server` in
+the AOT modes, a `copy` otherwise).
 
 ### Fetch-time conversion
 
@@ -488,7 +493,10 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    which the generation knows neither side as a string, is decided by an
    assumption of its own for a file whose targets are only ever the host's
    (`targetOsIsHostOs`: ANGLE compiles its Metal shaders at build time
-   under it) and is an error elsewhere.
+   under it) and is an error elsewhere. A comparison of `flutter_runtime_mode`
+   with a string that is none of its values is decided (`//flutter` tests
+   `"debug_unopt"` beside `"debug"`; there is no such mode), as one of a CPU
+   name no build is for is.
    `filter_include(configs, [...])` answers from what the block added to
    its configs, and of the default ones only that a config outside them is
    not there; `write_file()` is ignored for the generation log
@@ -659,8 +667,12 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    library (`TemplateMapping.files`: `dart_snapshot_aot`,
    `dart_snapshot_kernel`, `impellerc`), becomes `data`, since the dependent
    reads the product at run time (the GTK shell's suite and its compiled
-   GSettings schemas; `//flutter/testing:fixture_test` and the VM service's
-   AOT snapshot in the profile mode). A generated directory in
+   GSettings schemas). A compiled target's own `data_deps` are its `data`
+   the same way (a shared library and the library it opens by name;
+   `//flutter/testing:fixture_test` and the VM service's AOT snapshot in the
+   profile mode), except those a template forwards to a target that is
+   linked, which stay unread with the template's other bookkeeping (ANGLE's
+   symbolizer for sanitized builds, a label with no Bazel home). A generated directory in
    `include_dirs` is the package's, as Bazel's `includes` spans the output
    tree; one outside its own generated tree that a converted repository
    writes to (`$root_gen_dir/angle`, wherever ANGLE is checked out) has a
@@ -770,7 +782,12 @@ executables stay binaries; `displayTests` and
 bus, which the run inherited from the bot), and which executables need the GPU test backends next
 to them (`gpuBackendTests`: suites, and `flutter_tester_opengles`, an
 ordinary executable that the Dart suites run and that carries them as
-runfiles). A test executable with an `output_name` of its own is named
+runfiles), and which start the VM's service isolate and need its kernel,
+or in profile its AOT snapshot, there too (`vmServiceBinaries`:
+`runtime_unittests` and the two testers; the engine looks next to the
+executable, where GN's root group lays `//flutter/shell/vmservice`'s files,
+and each package gets a `flutter_vm_service_files` copy).
+A test executable with an `output_name` of its own is named
 after it, with an alias under the GN name, as a binary is (above), since
 the file Bazel produces is the rule's name and `run_tests.py` runs the
 file.

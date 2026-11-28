@@ -6777,6 +6777,59 @@ copy("skw_group") {
       );
     });
 
+    test("the VM service isolate's files go beside the executables that start it", () async {
+      // vmServiceBinaries: runtime_unittests (a test of the service isolate)
+      // and flutter_tester. The engine looks for the isolate's kernel, or in
+      // profile its AOT snapshot, next to the running executable, where GN's
+      // root group lays them; each package gets a copy
+      // (flutter_vm_service_files) and the executables list it as data.
+      final GnFileEvaluation suite = await evaluate('''
+executable("runtime_unittests") {
+  testonly = true
+  sources = [ "runtime_unittests.cc" ]
+}
+executable("other_unittests") {
+  testonly = true
+  sources = [ "other_unittests.cc" ]
+}
+''');
+      final String runtime = emitBuildFile(suite, gnPackage: '//flutter/runtime');
+      expect(runtime, contains('"flutter_vm_service_files"'));
+      expect('flutter_vm_service_files('.allMatches(runtime).length, 1);
+      expect(
+        runtime,
+        contains('''
+flutter_vm_service_files(
+    name = "vm_service_files",
+)
+'''),
+      );
+      expect(
+        runtime,
+        contains('''
+    data = [
+        ":gpu_test_backends",
+        ":vm_service_files",
+    ],
+'''),
+      );
+      expect(':vm_service_files"'.allMatches(runtime).length, 1);
+      // The same file elsewhere names no such executable.
+      expect(
+        emitBuildFile(suite, gnPackage: '//flutter/example'),
+        isNot(contains('vm_service_files')),
+      );
+      final GnFileEvaluation tester = await evaluate('''
+executable("flutter_tester") {
+  sources = [ "tester_main.cc" ]
+}
+''');
+      expect(
+        emitBuildFile(tester, gnPackage: '//flutter/shell/testing'),
+        contains('    data = [":vm_service_files"],\n'),
+      );
+    });
+
     test('a suite run_tests.py puts through gtest-parallel becomes a flutter_cc_test', () async {
       // ui_unittests (gtestParallelSuites, with testRuns' runnerArgs): the
       // macro that runs the binary through the runner, with run_tests.py's
@@ -9459,7 +9512,7 @@ source_set("other") {
       );
     });
 
-    test("a shared library's data_deps are its data", () async {
+    test("a compiled target's data_deps are its data", () async {
       // ANGLE's libEGL opens libGLESv2 by name at run time; GN's data_deps
       // place it beside libEGL in the build directory. Bazel's word for a
       // file a binary needs at run time is `data`, which the library's rule
@@ -9474,17 +9527,50 @@ shared_library("libGLESv2") {
 }
 ''', assumptions: generationAssumptions());
       expect(output, contains('    data = [":libGLESv2"],\n'));
-      // On a library that is linked, not loaded, they are still not
-      // converted: its dependents' run-time files are another matter.
-      await expectLater(
-        convert('''
+      // On a library that is linked, what its users read at run time
+      // (//flutter/testing:fixture_test and the VM service's AOT snapshot
+      // in the profile mode): the library's `data`, with it wherever its
+      // runfiles go.
+      final String library = await convert(r'''
 source_set("x") {
   sources = [ "a.cc" ]
-  data_deps = [ ":y" ]
+  if (flutter_runtime_mode == "profile") {
+    data_deps = [ ":y" ]
+  }
 }
-'''),
-        throwsGnError(line: 3, message: 'variable data_deps is not converted yet'),
+copy("y") {
+  sources = [ "y.txt" ]
+  outputs = [ "$root_out_dir/y.txt" ]
+}
+''');
+      expect(
+        library,
+        contains(
+          '    data = select({\n'
+          '        "//engine/src/flutter/common:runtime_mode_profile": [\n'
+          '            ":y",  # flutter_runtime_mode == "profile"\n'
+          '        ],\n'
+          '        "//conditions:default": [],\n'
+          '    }),\n',
+        ),
       );
+      // What a template forwards to a linked target stays unread, as the
+      // template's other bookkeeping does: ANGLE's templates hand every
+      // target of a sanitized build the symbolizer, which has no Bazel
+      // home.
+      final String forwarded = await convert('''
+template("lib") {
+  source_set(target_name) {
+    forward_variables_from(invoker, "*")
+  }
+}
+lib("x") {
+  sources = [ "a.cc" ]
+  data_deps = [ "//build/config/clang:llvm-symbolizer_data" ]
+}
+''');
+      expect(forwarded, contains('    srcs = ["a.cc"],\n'));
+      expect(forwarded, isNot(contains('data = ')));
     });
 
     test('a group that a compiled target depends on links its shared library through '
@@ -9618,6 +9704,75 @@ source_set("x") {
               'include directory ../../third_party/b/include is in another package of the '
               'repository (//third_party/b:include)',
         ),
+      );
+    });
+
+    test('a runtime mode there is none of is never the mode', () async {
+      // //flutter/BUILD.gn: `flutter_runtime_mode == "debug" ||
+      // flutter_runtime_mode == "debug_unopt"`. The argument's values are
+      // debug, profile, release and jit_release.
+      final String output = await convert('''
+source_set("x") {
+  sources = [ "a.cc" ]
+  if (flutter_runtime_mode == "debug" || flutter_runtime_mode == "debug_unopt") {
+    sources += [ "debug.cc" ]
+  }
+  if (flutter_runtime_mode == "debug_unopt") {
+    sources += [ "never.cc" ]
+  }
+  if (flutter_runtime_mode != "debug_unopt") {
+    sources += [ "always.cc" ]
+  }
+}
+''');
+      expect(
+        output,
+        contains(
+          '    srcs = [\n'
+          '        "a.cc",\n'
+          '        "always.cc",  # flutter_runtime_mode != "debug_unopt"\n'
+          '    ] + select({\n'
+          '        "//engine/src/flutter/common:runtime_mode_debug": [\n',
+        ),
+      );
+      expect(output, isNot(contains('never.cc')));
+    });
+
+    test('a file read for its labels alone may define a name by two rules', () async {
+      // shell/vmservice, a hand-written package: vmservice_snapshot_dill is
+      // the frontend server's own compile in the AOT modes and a copy of the
+      // snapshot's kernel otherwise. No one Bazel rule says both, so a
+      // converted file stops there; the dependency resolver, which reads
+      // such a file for its targets' names and kinds, keeps both.
+      final GnBlock file = await parse('''
+if (flutter_runtime_mode == "profile" || flutter_runtime_mode == "release") {
+  flutter_frontend_server("dill") {
+    main_dart = "main.dart"
+    kernel_output = "x.dill"
+    extra_args = [ "--no-link-platform" ]
+  }
+} else {
+  copy("dill") {
+    sources = [ "kernel_blob.bin" ]
+    outputs = [ "x.dill" ]
+  }
+}
+''');
+      GnFileEvaluation read({required bool unlikeDefinitions}) => evaluateGnFile(
+        file,
+        assumptions: linuxHostAssumptions(),
+        templates: templateMappings.keys.toSet(),
+        externalVariables: knownExternalVariables,
+        booleanVariables: knownBooleanVariables,
+        unlikeDefinitions: unlikeDefinitions,
+      );
+      expect(
+        () => read(unlikeDefinitions: false),
+        throwsGnError(line: 8, message: 'target dill is defined more than once'),
+      );
+      expect(
+        read(unlikeDefinitions: true).targets.map((GnTarget t) => '${t.rule} ${t.name}'),
+        <String>['flutter_frontend_server dill', 'copy dill'],
       );
     });
 

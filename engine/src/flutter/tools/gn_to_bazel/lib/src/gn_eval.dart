@@ -72,6 +72,13 @@ const Set<String> comparableCpuNames = <String>{
   'x86',
 };
 
+/// The values of config.gni's `flutter_runtime_mode` (tools/gn's
+/// --runtime-mode). A comparison with any other string is decided, the mode
+/// never being that: //flutter/BUILD.gn tests `flutter_runtime_mode ==
+/// "debug_unopt"` beside `"debug"`, and an unoptimized debug build is
+/// `debug` with `is_debug` -- there is no mode of that name.
+const Set<String> runtimeModeNames = <String>{'debug', 'profile', 'release', 'jit_release'};
+
 /// What a value of config.gni's `full_target_platform_name`
 /// (`<target_platform_name>-<target_cpu>`, with mac spelled `darwin` and win
 /// `windows`) asserts: its OS predicate and its CPU. Null for a string that
@@ -1373,6 +1380,10 @@ final class ImportPolicy {
 /// GN defines outright but reaches on some platforms alone (the desktop
 /// embeddings' accessibility bridge, which only the macOS and Windows
 /// shells name and only they compile).
+/// With [unlikeDefinitions], a name the file defines by two different rules
+/// in branches that cannot both run keeps both definitions
+/// ([_resolveDefinitions]): for a file that is read for the labels other
+/// files name and never emitted (a hand-written package's).
 /// Imports are resolved and loaded through [tree] according to
 /// [importPolicy]; without a tree, imports are only recorded.
 GnFileEvaluation evaluateGnFile(
@@ -1386,6 +1397,7 @@ GnFileEvaluation evaluateGnFile(
   ImportPolicy importPolicy = const ImportPolicy(),
   Condition condition = Condition.always,
   Map<String, Condition> targetConditions = const <String, Condition>{},
+  bool unlikeDefinitions = false,
 }) {
   final settings = _Settings(
     assumptions: assumptions,
@@ -1401,7 +1413,10 @@ GnFileEvaluation evaluateGnFile(
   final evaluator = _Evaluator(settings, file.location.file);
   evaluator.evaluateFile(file, condition);
   final GnFileEvaluation result = evaluator.result;
-  final List<GnTarget> resolved = _resolveDefinitions(List<GnTarget>.of(result.targets));
+  final List<GnTarget> resolved = _resolveDefinitions(
+    List<GnTarget>.of(result.targets),
+    unlikeDefinitions: unlikeDefinitions,
+  );
   result.targets
     ..clear()
     ..addAll(resolved);
@@ -1422,8 +1437,13 @@ GnFileEvaluation evaluateGnFile(
 /// that dependents can name it unconditionally -- keeps the real target
 /// alone, under its own condition: Bazel says what the group said with
 /// `target_compatible_with`. Two definitions that could both run, or of
-/// different rules otherwise, are an error, as the first is in GN.
-List<GnTarget> _resolveDefinitions(List<GnTarget> targets) {
+/// different rules otherwise, are an error, as the first is in GN -- except
+/// that with [unlikeDefinitions] the latter are both kept: no one Bazel
+/// rule says them, and the file is not emitted (shell/vmservice's
+/// vmservice_snapshot_dill, the frontend server's compile in the AOT modes
+/// and a copy of the snapshot's kernel otherwise; its package is
+/// hand-written).
+List<GnTarget> _resolveDefinitions(List<GnTarget> targets, {required bool unlikeDefinitions}) {
   final byName = <String, List<GnTarget>>{};
   for (final target in targets) {
     byName.putIfAbsent(target.name, () => <GnTarget>[]).add(target);
@@ -1462,6 +1482,9 @@ List<GnTarget> _resolveDefinitions(List<GnTarget> targets) {
       continue;
     }
     if (first.rule != second.rule) {
+      if (unlikeDefinitions) {
+        continue;
+      }
       throw duplicate();
     }
     replacements[first] = _merged(first, second, common.and(a.or(b)), a, b);
@@ -4280,6 +4303,10 @@ final class _Evaluator {
     if ((left.name == 'current_cpu' || left.name == 'target_cpu') &&
         !comparableCpuNames.contains(value)) {
       // A CPU no build is for ([comparableCpuNames]).
+      return ConditionConstant(!equals);
+    }
+    if (left.name == 'flutter_runtime_mode' && !runtimeModeNames.contains(value)) {
+      // A runtime mode there is none of ([runtimeModeNames]).
       return ConditionConstant(!equals);
     }
     return ConditionComparison(left.name, equals, value);

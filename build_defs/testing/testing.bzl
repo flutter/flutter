@@ -463,6 +463,73 @@ def flutter_gpu_test_backends(name, visibility = None, **kwargs):
         **kwargs
     )
 
+# The VM service isolate's files (//flutter/shell/vmservice), each by its
+# name in GN's build directory: the kernel the engine loads the isolate
+# from in the JIT modes, and its AOT snapshot in the profile mode, a
+# library by the OS's name.
+_VM_SERVICE_PACKAGE = "//engine/src/flutter/shell/vmservice"
+
+_PROFILE_MODE = "//engine/src/flutter/common:runtime_mode_profile"
+
+def flutter_vm_service_files(name, visibility = None, **kwargs):
+    """The VM service isolate's files in this package, next to its executables.
+
+    GN's root group and //flutter:unittests lay vmservice_snapshot.dill in
+    the build directory, next to every executable, and in the profile mode
+    libvmservice_snapshot.so (.dylib on a Mac) besides; the engine looks for
+    them next to the running executable (runtime/dart_isolate.cc's
+    ResolveVMServiceKernel in the JIT modes, runtime/dart_snapshot.cc's
+    SearchMapping for the AOT snapshot). Here an executable that starts the
+    service isolate -- runtime_unittests, whose DartIsolateTest starts one,
+    and flutter_tester, which serves the VM service unless told not to --
+    lists this target as `data`: a copy of the mode's file in the
+    executable's package, which is where the binary sits in the runfiles
+    tree, in bazel-bin and for `bazel run`. The debug mode's is the kernel
+    (the service is compiled out of the release modes, and the profile
+    mode's VM is precompiled); the profile mode's is the library.
+
+    Args:
+      name: name of the target (a filegroup of the copies).
+      visibility: visibility of the target.
+      **kwargs: the filegroup's other attributes (target_compatible_with,
+        for a target GN defines under a condition).
+    """
+    copy_file(
+        name = "_vs_%s_kernel" % name,
+        src = _VM_SERVICE_PACKAGE + ":vmservice_snapshot.dill",
+        out = "vmservice_snapshot.dill",
+        allow_symlink = True,
+        visibility = ["//visibility:private"],
+    )
+    libraries = {
+        "@platforms//os:linux": "libvmservice_snapshot.so",
+        "@platforms//os:macos": "libvmservice_snapshot.dylib",
+    }
+    for os, library in libraries.items():
+        copy_file(
+            name = "_vs_%s_%s" % (name, library),
+            src = "%s:%s" % (_VM_SERVICE_PACKAGE, library),
+            out = library,
+            allow_symlink = True,
+            target_compatible_with = [os],
+            visibility = ["//visibility:private"],
+        )
+    native.filegroup(
+        name = "_vs_%s_library" % name,
+        srcs = select({os: [library] for os, library in libraries.items()} | {"//conditions:default": []}),
+        visibility = ["//visibility:private"],
+    )
+    native.filegroup(
+        name = name,
+        srcs = select({
+            "//engine/src/flutter/common:runtime_mode_debug": ["vmservice_snapshot.dill"],
+            _PROFILE_MODE: [":_vs_%s_library" % name],
+            "//conditions:default": [],
+        }),
+        visibility = visibility,
+        **kwargs
+    )
+
 def _source_tree_files_impl(ctx):
     # Each file of a tree at `<path>/<its path in the repository>` in this
     # package: with the package at the tree's place under the source root,
@@ -1056,7 +1123,11 @@ def _tester_options(backend, multithreaded, vm_service, microtask_profiling, flu
     options = []
     if multithreaded:
         options.append("--force-multithreading")
-    if not vm_service:
+    if vm_service:
+        # run_tests.py: port 0 has the OS pick a free port, so that tests
+        # run side by side do not meet on the default one.
+        options.append("--vm-service-port=0")
+    else:
         options.append("--disable-vm-service")
     if backend:
         options += ["--enable-impeller", "--impeller-backend=" + backend]

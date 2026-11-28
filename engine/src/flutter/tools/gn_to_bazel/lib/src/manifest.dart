@@ -992,6 +992,19 @@ bundle_directory(
 # uploads, under darwin-x64[-<mode>] -- the recipe's name for the universal
 # artifacts whatever the Mac ("until darwin artifacts are universal and
 # moved out of darwin-x64", artifacts.dart).
+#
+# In profile each build also lays VMService.framework, the VM service
+# isolate's AOT dylib as a framework (the shells' vmservice targets), which
+# the scripts take when the build directories have it:
+# create_macos_framework.py lipos the two into one beside the xcframework,
+# create_ios_framework.py copies the device build's; the archives ship it,
+# and the cache unpacks it as darwin-x64-profile/ and ios-profile/
+# VMService.framework (Artifact.vmserviceFramework).
+_VM_SERVICE_FRAMEWORK = select({
+    "//engine/src/flutter/common:runtime_mode_profile": ["VMService.framework"],
+    "//conditions:default": [],
+})
+
 apple_universal(
     name = "universal_macos_framework",
     args = [
@@ -1012,13 +1025,13 @@ apple_universal(
         "arm64": "macos_arm64",
         "x64": "macos_x64",
     },
-    directories = ["FlutterMacOS.xcframework"],
+    directories = ["FlutterMacOS.xcframework"] + _VM_SERVICE_FRAMEWORK,
     script = "//engine/src/flutter/sky:tools/create_macos_framework.py",
     script_deps = [
         "//engine/src/flutter/sky:tools/create_xcframework.py",
         "//engine/src/flutter/sky:tools/sky_utils.py",
     ],
-    stage = ["FlutterMacOS.framework"],
+    stage = ["FlutterMacOS.framework"] + _VM_SERVICE_FRAMEWORK,
     target_compatible_with = select({
         "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -1062,10 +1075,21 @@ _MAC_DIRECTORY = {
 
 zip_bundle(
     name = "macos_framework",
-    files = {"FlutterMacOS.xcframework": ":universal_macos_framework"},
+    files = {"FlutterMacOS.xcframework": ":universal_macos_framework"} | select({
+        "//engine/src/flutter/common:runtime_mode_profile": {"VMService.framework": ":universal_macos_framework"},
+        "//conditions:default": {},
+    }),
     output = select({
         "//engine/src/flutter/common:runtime_mode_" + mode: directory + "/framework.zip"
         for mode, directory in _MAC_DIRECTORY.items()
+    }),
+    # In profile the target has two directories: each entry by its place.
+    sources = select({
+        "//engine/src/flutter/common:runtime_mode_profile": {
+            "FlutterMacOS.xcframework": "universal_macos_framework/FlutterMacOS.xcframework",
+            "VMService.framework": "universal_macos_framework/VMService.framework",
+        },
+        "//conditions:default": {},
     }),
     target_compatible_with = select({
         "@platforms//os:macos": [],
@@ -1152,7 +1176,7 @@ apple_universal(
     directories = [
         "Flutter.xcframework",
         "extension_safe/Flutter.xcframework",
-    ],
+    ] + _VM_SERVICE_FRAMEWORK,
     files = ["gen_snapshot_arm64"],
     script = "//engine/src/flutter/sky:tools/create_ios_framework.py",
     script_deps = [
@@ -1162,7 +1186,7 @@ apple_universal(
     stage = [
         "Flutter.framework",
         "universal",
-    ],
+    ] + _VM_SERVICE_FRAMEWORK,
     target_compatible_with = select({
         "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -1186,7 +1210,10 @@ zip_bundle(
         "Flutter.xcframework": ":universal_ios_framework",
         "extension_safe/Flutter.xcframework": ":universal_ios_framework",
         "gen_snapshot_arm64": ":universal_ios_framework",
-    },
+    } | select({
+        "//engine/src/flutter/common:runtime_mode_profile": {"VMService.framework": ":universal_ios_framework"},
+        "//conditions:default": {},
+    }),
     output = select({
         "//engine/src/flutter/common:runtime_mode_" + mode: directory + "/artifacts.zip"
         for mode, directory in _IOS_DIRECTORY.items()
@@ -1195,7 +1222,10 @@ zip_bundle(
         "Flutter.xcframework": "universal_ios_framework/Flutter.xcframework",
         "extension_safe/Flutter.xcframework": "universal_ios_framework/extension_safe/Flutter.xcframework",
         "gen_snapshot_arm64": "universal_ios_framework/gen_snapshot_arm64",
-    },
+    } | select({
+        "//engine/src/flutter/common:runtime_mode_profile": {"VMService.framework": "universal_ios_framework/VMService.framework"},
+        "//conditions:default": {},
+    }),
     target_compatible_with = select({
         "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -1695,7 +1725,10 @@ filegroup(
   ConvertedFile(
     '//flutter/shell/platform/darwin/ios',
     condition: 'is_ios',
-    filesGroups: <String>{'universal_flutter_framework'},
+    // universal_flutter_framework, and in profile vmservice_framework
+    // (VMService.framework: the VM service isolate's AOT dylib and its
+    // Info.plist): groups of things to build over the packaging copies.
+    filesGroups: <String>{'universal_flutter_framework', 'vmservice_framework'},
     // Headers GN's check would not let the targets own: the embedding's
     // task queue header, which darwin/common's macOS suite includes (listed
     // in the framework's sources it is the framework's in GN's eyes, an

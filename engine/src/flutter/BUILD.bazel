@@ -39,6 +39,16 @@ filegroup(
         ],
         "//conditions:default": [],
     }) + select({
+        "//engine/src/flutter/common:runtime_mode_debug": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot_dill",  # !is_fuchsia && !is_qnx && flutter_runtime_mode == "debug" || (flutter_runtime_mode == "debug_unopt")
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "//engine/src/flutter/common:runtime_mode_profile": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot",  # !is_fuchsia && !is_qnx && !(flutter_runtime_mode == "debug" || (flutter_runtime_mode == "debug_unopt")) && flutter_runtime_mode == "profile"
+        ],
+        "//conditions:default": [],
+    }) + select({
         "//engine/src/flutter/common:engine_artifacts": [
             # Built alongside gen_snapshot for 64 bit targets
             "//engine/src/flutter/build/bazel/dart_wrap:analyze_snapshot",  # !is_fuchsia && !is_qnx && build_engine_artifacts && host_os == "linux"
@@ -128,11 +138,17 @@ filegroup(
             "//engine/src/flutter/shell/platform/embedder:embedder_unittests",  # enable_unittests
             # These tests require GLFW and thus cannot run on fuchsia.
             "//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests",  # enable_unittests && enable_desktop_embeddings && !is_fuchsia
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot_dill",  # enable_unittests && !is_fuchsia && !is_qnx
             "//engine/src/flutter/testing:testing_unittests",  # enable_unittests
             "//engine/src/flutter/testing/dart",  # enable_unittests
             "//engine/src/flutter/testing/smoke_test_failure",  # enable_unittests
             "//engine/src/flutter/third_party/tonic/tests:tonic_unittests",  # enable_unittests
             "//engine/src/flutter/txt:txt_unittests",  # enable_unittests
+        ],
+        "//conditions:default": [],
+    }) + select({
+        ":when_enable_unittests_and_flutter_runtime_mode_profile": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot",  # enable_unittests && !is_fuchsia && !is_qnx && flutter_runtime_mode == "profile"
         ],
         "//conditions:default": [],
     }) + select({
@@ -210,6 +226,15 @@ selects.config_setting_group(
     match_all = [
         "@platforms//os:android",
         "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `enable_unittests && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_enable_unittests_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/testing:unittests_enabled",
+        "//engine/src/flutter/common:runtime_mode_profile",
     ],
 )
 

@@ -8,7 +8,7 @@ load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//build_defs/cc:copts.bzl", "FLUTTER_CFLAGS_OBJC", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES", "MACOS_CFLAGS_OBJC")
 load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
-load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_dart_snapshot_aot", "flutter_dart_snapshot_kernel", "flutter_test_fixtures")
+load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_test_fixtures")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -182,19 +182,6 @@ cc_library(
     alwayslink = True,
 )
 
-flutter_dart_snapshot_kernel(
-    name = "vmservice_kernel",
-    dart_kernel = "assets/vmservice_kernel.bin",
-    dart_main = "//engine/src/flutter/shell/vmservice:empty.dart",
-)
-
-flutter_dart_snapshot_aot(
-    name = "vmservice_snapshot",
-    dart_elf_filename = "libvmservice_snapshot.so",
-    dart_kernel = "assets/vmservice_kernel.bin",
-    deps = [":vmservice_kernel"],
-)
-
 cc_library(
     name = "fixture_test",
     testonly = True,
@@ -217,7 +204,7 @@ cc_library(
     ],
     data = select({
         "//engine/src/flutter/common:runtime_mode_profile": [
-            ":vmservice_snapshot",  # flutter_runtime_mode == "profile"
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot",  # flutter_runtime_mode == "profile" && !is_fuchsia && !is_qnx
         ],
         "//conditions:default": [],
     }),
