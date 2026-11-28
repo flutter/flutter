@@ -21,8 +21,9 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
 import '../build_info.dart';
+import '../cache.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../dart/language_version.dart';
 import '../device.dart';
@@ -40,6 +41,15 @@ import 'test_golden_comparator.dart';
 import 'test_time_recorder.dart';
 import 'test_wrapper.dart';
 import 'watcher.dart';
+
+/// Dependencies required by [FlutterPlatform].
+abstract interface class FlutterPlatformContext
+    implements
+        FlutterTesterTestDeviceContext,
+        FontConfigManagerContext,
+        IntegrationTestTestDeviceContext,
+        TestCompilerContext,
+        TestGoldenComparatorContext {}
 
 /// The address at which our WebSocket server resides and at which the sky_shell
 /// processes will host the VmService server.
@@ -60,7 +70,7 @@ FlutterPlatform installHook({
   required DebuggingOptions debuggingOptions,
   required String flutterTesterBinPath,
   required TemplateRenderer templateRenderer,
-  required ToolContext toolContext,
+  required FlutterPlatformContext context,
   ApplicationPackageFactory? applicationPackageFactory,
   bool enableVmService = false,
   FlutterProject? flutterProject,
@@ -96,7 +106,7 @@ FlutterPlatform installHook({
     debuggingOptions: debuggingOptions,
     flutterTesterBinPath: flutterTesterBinPath,
     templateRenderer: templateRenderer,
-    toolContext: toolContext,
+    context: context,
     applicationPackageFactory: applicationPackageFactory,
     enableVmService: enableVmService,
     flutterProject: flutterProject,
@@ -302,13 +312,13 @@ void main() {
 typedef Finalizer = Future<void> Function();
 
 /// The flutter test platform used to integrate with package:test.
-class FlutterPlatform extends PlatformPlugin {
+class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformContext> {
   FlutterPlatform({
     required this.buildInfo,
+    required this.context,
     required this.debuggingOptions,
     required this.flutterTesterBinPath,
     required this._templateRenderer,
-    required this._toolContext,
     this._applicationPackageFactory,
     this.enableVmService,
     this.flutterProject,
@@ -334,17 +344,18 @@ class FlutterPlatform extends PlatformPlugin {
             buildInfo,
             flutterProject,
             templateRenderer: _templateRenderer,
-            context: _toolContext,
+            context: context,
             testTimeRecorder: testTimeRecorder,
           ),
       flutterTesterBinPath: flutterTesterBinPath,
-      context: _toolContext,
+      context: context,
     );
   }
 
   final ApplicationPackageFactory? _applicationPackageFactory;
   final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
+  @override
+  final FlutterPlatformContext context;
   final VMServiceConnector _vmServiceConnector;
 
   final String flutterTesterBinPath;
@@ -374,7 +385,7 @@ class FlutterPlatform extends PlatformPlugin {
 
   final String? integrationTestUserIdentifier;
 
-  late final _fontConfigManager = FontConfigManager(context: _toolContext);
+  late final _fontConfigManager = FontConfigManager(context: context);
 
   /// The test compiler produces dill files for each test main.
   ///
@@ -497,13 +508,13 @@ class FlutterPlatform extends PlatformPlugin {
         debuggingOptions: debuggingOptions,
         userIdentifier: integrationTestUserIdentifier,
         compileExpression: _compileExpressionService,
-        toolContext: _toolContext,
+        context: context,
         vmServiceConnector: _vmServiceConnector,
       );
     }
     return FlutterTesterTestDevice(
       id: ourTestCount,
-      toolContext: _toolContext,
+      context: context,
       flutterTesterBinPath: flutterTesterBinPath,
       enableVmService: enableVmService!,
       machine: machine,
@@ -519,7 +530,6 @@ class FlutterPlatform extends PlatformPlugin {
   }
 
   void _handleStartedDevice({required Uri? uri, required int testCount, required String testPath}) {
-    final Logger logger = _toolContext.logger;
     if (uri != null) {
       logger.printTrace('test $testCount: VM Service uri is available at $uri');
       if (_isIntegrationTest) {
@@ -535,8 +545,6 @@ class FlutterPlatform extends PlatformPlugin {
   static const _kExtension = 'ext.$_kEventName';
 
   Future<void> _listenToVmServiceForGoldens({required Uri uri, required String testPath}) async {
-    final ToolContext(:FlutterVersion flutterVersion, :Logger logger, :Platform platform) =
-        _toolContext;
     final goldensBaseUri = Uri.file(testPath, windows: platform.isWindows);
     final FlutterVmService vmService = await _vmServiceConnector(
       uri,
@@ -588,7 +596,6 @@ class FlutterPlatform extends PlatformPlugin {
     StreamChannel<dynamic> testHarnessChannel,
     int ourTestCount,
   ) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ShutdownHooks shutdownHooks) = _toolContext;
     logger.printTrace('test $ourTestCount: starting test $testPath');
 
     _AsyncError? outOfBandError; // error that we couldn't send to the harness that we need to send via our future
@@ -642,7 +649,7 @@ class FlutterPlatform extends PlatformPlugin {
             debuggingOptions.buildInfo,
             flutterProject,
             templateRenderer: _templateRenderer,
-            context: _toolContext,
+            context: context,
             precompiledDillPath: precompiledDillPath,
             testTimeRecorder: testTimeRecorder,
           );
@@ -671,7 +678,7 @@ class FlutterPlatform extends PlatformPlugin {
             debuggingOptions.buildInfo,
             flutterProject,
             templateRenderer: _templateRenderer,
-            context: _toolContext,
+            context: context,
             testTimeRecorder: testTimeRecorder,
           );
           switch (await compiler!.compile(fs.file(mainDart).uri)) {
@@ -800,7 +807,6 @@ class FlutterPlatform extends PlatformPlugin {
   static const _kListenerBuildDirectoryName = 'test';
 
   String _createListenerDart(List<Finalizer> finalizers, int ourTestCount, String testPath) {
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     final Uri testUrl = fs.path.toUri(fs.path.absolute(testPath));
     // When running integration tests on a target device, the listener path is
     // supplied as TargetFile to the build system, which includes TargetFile in
@@ -849,14 +855,13 @@ class FlutterPlatform extends PlatformPlugin {
 
   String _generateTestMain({required Uri testUrl}) {
     assert(testUrl.scheme == 'file');
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     final File file = fs.file(testUrl);
     final PackageConfig packageConfig = debuggingOptions.buildInfo.packageConfig;
 
     final LanguageVersion languageVersion = determineLanguageVersion(
       file,
       packageConfig[flutterProject!.manifest.appName],
-      _toolContext.cache.flutterRoot,
+      cache.flutterRoot,
     );
     return generateTestBootstrap(
       testUrl: testUrl,

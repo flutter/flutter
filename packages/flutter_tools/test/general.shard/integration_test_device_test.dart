@@ -89,7 +89,11 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _TestIntegrationTestTestDeviceContext(
+        artifacts: Artifacts.test(),
+        flutterVersion: FakeFlutterVersion(),
+        logger: BufferLogger.test(),
+      ),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -156,7 +160,11 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: toolContext,
+      context: _TestIntegrationTestTestDeviceContext(
+        artifacts: Artifacts.test(),
+        flutterVersion: FakeFlutterVersion(),
+        logger: BufferLogger.test(),
+      ),
     );
     await expectLater(
       missingPackageDevice.start('entrypointPath'),
@@ -197,7 +205,11 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _TestIntegrationTestTestDeviceContext(
+        artifacts: Artifacts.test(),
+        flutterVersion: FakeFlutterVersion(),
+        logger: BufferLogger.test(),
+      ),
       ddsShutdownTimeout: const Duration(milliseconds: 10),
       vmServiceConnector: fakeVmServiceConnector,
     );
@@ -237,7 +249,11 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _TestIntegrationTestTestDeviceContext(
+        artifacts: Artifacts.test(),
+        flutterVersion: FakeFlutterVersion(),
+        logger: BufferLogger.test(),
+      ),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -257,7 +273,11 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _TestIntegrationTestTestDeviceContext(
+        artifacts: Artifacts.test(),
+        flutterVersion: FakeFlutterVersion(),
+        logger: BufferLogger.test(),
+      ),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -273,7 +293,11 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _TestIntegrationTestTestDeviceContext(
+        artifacts: Artifacts.test(),
+        flutterVersion: FakeFlutterVersion(),
+        logger: BufferLogger.test(),
+      ),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -293,7 +317,11 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, uninstallApp: false),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _TestIntegrationTestTestDeviceContext(
+        artifacts: Artifacts.test(),
+        flutterVersion: FakeFlutterVersion(),
+        logger: BufferLogger.test(),
+      ),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -367,7 +395,11 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _TestIntegrationTestTestDeviceContext(
+        artifacts: Artifacts.test(),
+        flutterVersion: FakeFlutterVersion(),
+        logger: BufferLogger.test(),
+      ),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -433,3 +465,10 @@ class HangingFakeDartDevelopmentServiceLauncher extends Fake
 
   final _completer = Completer<void>();
 }
+
+/// Concrete test implementation of [IntegrationTestTestDeviceContext].
+class _TestIntegrationTestTestDeviceContext({
+  @override required final Artifacts artifacts,
+  @override required final FlutterVersion flutterVersion,
+  @override required final Logger logger,
+}) implements IntegrationTestTestDeviceContext;

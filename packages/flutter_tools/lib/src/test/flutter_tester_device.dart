@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:io' as io; // flutter_ignore: dart_io_import;
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 import 'package:stream_channel/stream_channel.dart';
 
 import '../artifacts.dart';
@@ -14,21 +13,33 @@ import '../base/dds.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/utils.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../device.dart';
 import '../native_assets.dart';
 import '../project.dart';
 import '../resident_runner.dart';
+import '../version.dart';
 import '../vmservice.dart';
 import 'font_config_manager.dart';
 import 'test_device.dart';
 
+/// Dependencies required by [FlutterTesterTestDevice].
+abstract interface class FlutterTesterTestDeviceContext
+    implements
+        ArtifactsProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        WindowsBuildDirectoryContext {}
+
 /// Implementation of [TestDevice] with the Flutter Tester over a [Process].
-class FlutterTesterTestDevice extends TestDevice {
+class FlutterTesterTestDevice extends TestDevice with HasContext<FlutterTesterTestDeviceContext> {
   FlutterTesterTestDevice({
     required this.id,
-    required super.toolContext,
+    required this.context,
     required this.flutterTesterBinPath,
     required this.debuggingOptions,
     required this.enableVmService,
@@ -47,6 +58,8 @@ class FlutterTesterTestDevice extends TestDevice {
 
   /// Used for logging to identify the test that is currently being executed.
   final int id;
+  @override
+  final FlutterTesterTestDeviceContext context;
   final String flutterTesterBinPath;
   final DebuggingOptions debuggingOptions;
   final bool enableVmService;
@@ -59,7 +72,7 @@ class FlutterTesterTestDevice extends TestDevice {
   final FontConfigManager fontConfigManager;
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
-  late final _ddsLauncher = DartDevelopmentService(logger: toolContext.logger);
+  late final _ddsLauncher = DartDevelopmentService(logger: logger);
   final Completer<Uri?> _gotProcessVmServiceUri;
   final _exitCode = Completer<int>();
 
@@ -76,13 +89,6 @@ class FlutterTesterTestDevice extends TestDevice {
     assert(!_exitCode.isCompleted);
     assert(_process == null);
     assert(_server == null);
-
-    final ToolContext(
-      :Artifacts artifacts,
-      :Logger logger,
-      :Platform platform,
-      :ProcessManager processManager,
-    ) = toolContext;
 
     // Prepare our WebSocket server to talk to the engine subprocess.
     // Let the server choose an unused port.
@@ -142,7 +148,7 @@ class FlutterTesterTestDevice extends TestDevice {
       'UNIT_TEST_ASSETS': ?testAssetDirectory,
       if (platform.isWindows && nativeAssetsBuilder != null && flutterProject != null)
         'PATH':
-            '${nativeAssetsBuilder!.windowsBuildDirectory(flutterProject!, context: toolContext)};${platform.environment['PATH']}',
+            '${nativeAssetsBuilder!.windowsBuildDirectory(flutterProject!, context: context)};${platform.environment['PATH']}',
     };
 
     logger.printTrace(
@@ -231,7 +237,6 @@ class FlutterTesterTestDevice extends TestDevice {
 
   @override
   Future<void> kill() async {
-    final Logger logger = toolContext.logger;
     logger.printTrace('test $id: Terminating flutter_tester process');
     _process?.kill(io.ProcessSignal.sigkill);
 
@@ -248,7 +253,7 @@ class FlutterTesterTestDevice extends TestDevice {
     final int exitCode = await _exitCode.future;
 
     // On Windows, the [exitCode] and the terminating signal have no correlation.
-    if (toolContext.platform.isWindows) {
+    if (platform.isWindows) {
       return;
     }
 
@@ -271,7 +276,7 @@ class FlutterTesterTestDevice extends TestDevice {
     return connectToVmService(
       httpUri,
       compileExpression: compileExpression,
-      flutterVersion: toolContext.flutterVersion,
+      flutterVersion: flutterVersion,
       logger: logger,
     );
   }
@@ -309,7 +314,6 @@ class FlutterTesterTestDevice extends TestDevice {
     required Process process,
     required Future<void> Function(Uri uri) reportVmServiceUri,
   }) {
-    final Logger logger = toolContext.logger;
     for (final stream in <Stream<List<int>>>[process.stderr, process.stdout]) {
       stream
           .transform(utf8LineDecoder)

@@ -100,7 +100,11 @@ import '../runner/local_engine.dart';
 import '../runner/target_devices.dart';
 import '../template.dart';
 import '../test/coverage_collector.dart';
+import '../test/flutter_platform.dart';
+import '../test/flutter_tester_device.dart';
+import '../test/flutter_web_platform.dart';
 import '../test/font_config_manager.dart';
+import '../test/integration_test_device.dart';
 import '../test/test_compiler.dart';
 import '../test/test_golden_comparator.dart';
 import '../test/web_test_compiler.dart';
@@ -153,9 +157,12 @@ class ToolDependencies
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterPlatformContext,
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,
+        FlutterTesterTestDeviceContext,
         FlutterVersionProvider,
+        FlutterWebPlatformContext,
         FontConfigManagerContext,
         GitProvider,
         GradleErrorHandlerContext,
@@ -163,6 +170,7 @@ class ToolDependencies
         IOSDeployContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
+        IntegrationTestTestDeviceContext,
         JavaProvider,
         LocalEngineArtifactsContext,
         LoggerProvider,

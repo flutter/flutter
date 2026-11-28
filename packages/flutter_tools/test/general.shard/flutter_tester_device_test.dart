@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_tester_device.dart';
 import 'package:flutter_tools/src/test/font_config_manager.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/fake.dart';
@@ -421,8 +423,9 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
     this.vmServiceHost,
   }) : super(
          id: 999,
-         toolContext: FakeToolContext(
+         context: _TestFlutterTesterTestDeviceContext(
            artifacts: Artifacts.test(),
+           config: Config.test(),
            flutterVersion: FakeFlutterVersion(),
            fs: fileSystem,
            logger: BufferLogger.test(),
@@ -501,3 +504,14 @@ class FakeNativeAssetsBuilder extends Fake implements TestCompilerNativeAssetsBu
     required WindowsBuildDirectoryContext context,
   }) => r'C:\native_assets\path';
 }
+
+/// Concrete test implementation of [FlutterTesterTestDeviceContext].
+class _TestFlutterTesterTestDeviceContext({
+  @override required final Artifacts artifacts,
+  @override required final Config config,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+}) implements FlutterTesterTestDeviceContext;

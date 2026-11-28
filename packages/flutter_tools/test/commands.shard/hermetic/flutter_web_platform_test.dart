@@ -9,11 +9,15 @@ import 'package:fake_async/fake_async.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
@@ -182,11 +186,17 @@ void main() {
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
+      context: _TestFlutterWebPlatformContext(
         artifacts: artifacts,
+        botDetector: const FakeBotDetector(false),
+        cache: Cache.test(processManager: FakeProcessManager.any()),
+        config: Config.test(),
         fs: fileSystem,
         logger: logger,
+        platform: platform,
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
+        systemClock: const SystemClock(),
       ),
       useWasm: false,
       webMemoryFS: WebMemoryFS(),
@@ -303,11 +313,17 @@ void main() {
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
+      context: _TestFlutterWebPlatformContext(
         artifacts: artifacts,
+        botDetector: const FakeBotDetector(false),
+        cache: Cache.test(processManager: FakeProcessManager.any()),
+        config: Config.test(),
         fs: fileSystem,
         logger: logger,
+        platform: platform,
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
+        systemClock: const SystemClock(),
       ),
       useWasm: false,
       webMemoryFS: webMemoryFS,
@@ -415,18 +431,22 @@ void main() {
           ..createSync(recursive: true)
           ..writeAsStringSync('// host.dart.js');
 
-        final toolContext = FakeToolContext(
+        final context = _TestFlutterWebPlatformContext(
           artifacts: testArtifacts,
+          botDetector: const FakeBotDetector(false),
           cache: FakeCache(fileSystem: testFs, flutterRoot: testFs.directory('flutter').path),
+          config: Config.test(),
           fs: testFs,
           logger: logger,
           platform: testPlatform,
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
+          systemClock: const SystemClock(),
         );
         final File ahemFile =
             testFs.file(
                 testFs.path.join(
-                  toolContext.cache.flutterRoot,
+                  context.cache.flutterRoot,
                   'packages',
                   'flutter_tools',
                   'static',
@@ -449,7 +469,7 @@ void main() {
           crossOriginIsolation: true,
           flutterProject: FlutterProject.fromDirectoryTest(projectDir),
           flutterTesterBinPath: testArtifacts.getArtifactPath(Artifact.flutterTester),
-          toolContext: toolContext,
+          context: context,
           useWasm: true,
           webMemoryFS: WebMemoryFS(),
           webRenderer: WebRendererMode.skwasm,
@@ -527,11 +547,17 @@ void main() {
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
+      context: _TestFlutterWebPlatformContext(
         artifacts: artifacts,
+        botDetector: const FakeBotDetector(false),
+        cache: Cache.test(processManager: FakeProcessManager.any()),
+        config: Config.test(),
         fs: fileSystem,
         logger: logger,
+        platform: platform,
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
+        systemClock: const SystemClock(),
       ),
       useWasm: false,
       webMemoryFS: WebMemoryFS(),
@@ -686,3 +712,17 @@ void main() {
     });
   });
 }
+
+/// Concrete test implementation of [FlutterWebPlatformContext].
+class _TestFlutterWebPlatformContext({
+  @override required final Artifacts artifacts,
+  @override required final BotDetector botDetector,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ShutdownHooks shutdownHooks,
+  @override required final SystemClock systemClock,
+}) implements FlutterWebPlatformContext;
