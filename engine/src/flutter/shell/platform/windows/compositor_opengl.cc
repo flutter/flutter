@@ -167,9 +167,13 @@ bool CompositorOpenGL::CreateBackingStore(
 
 bool CompositorOpenGL::SupportsDirectMSAA4Rendering(
     const FlutterBackingStore& store) const {
+  if (store.type != kFlutterBackingStoreTypeOpenGL ||
+      store.open_gl.type != kFlutterOpenGLTargetTypeFramebuffer) {
+    return false;
+  }
   const auto* framebuffer = static_cast<const FramebufferBackingStore*>(
       store.open_gl.framebuffer.user_data);
-  return framebuffer->supports_direct_msaa4_rendering;
+  return framebuffer && framebuffer->supports_direct_msaa4_rendering;
 }
 
 bool CompositorOpenGL::CollectBackingStore(const FlutterBackingStore* store) {
