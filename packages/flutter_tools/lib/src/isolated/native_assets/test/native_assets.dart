@@ -15,11 +15,9 @@ import '../../../base/logger.dart';
 import '../../../base/platform.dart';
 import '../../../build_info.dart';
 import '../../../cache.dart';
-import '../../../context/tool_context.dart';
 import '../../../features.dart';
 import '../../../native_assets.dart';
 import '../../../project.dart';
-import '../../../windows/visual_studio.dart';
 import '../dart_hook_result.dart';
 import '../native_assets.dart';
 
@@ -35,23 +33,19 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
   Future<Uri?> build(
     BuildInfo buildInfo, {
     required FeatureFlags featureFlags,
-    required ToolContext toolContext,
+    required TestCompilerNativeAssetsContext context,
   }) async => (await buildWithHookResult(
     buildInfo,
     featureFlags: featureFlags,
-    toolContext: toolContext,
+    context: context,
   )).nativeAssetsManifest;
 
   @override
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
     required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-  }) => testCompilerBuildNativeAssets(
-    buildInfo,
-    featureFlags: featureFlags,
-    toolContext: toolContext,
-  );
+    required TestCompilerNativeAssetsContext context,
+  }) => testCompilerBuildNativeAssets(buildInfo, featureFlags: featureFlags, context: context);
 
   @override
   String windowsBuildDirectory(
@@ -78,7 +72,7 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
 Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   BuildInfo buildInfo, {
   required FeatureFlags featureFlags,
-  required ToolContext toolContext,
+  required TestCompilerNativeAssetsContext context,
 }) async {
   final BuildInfo(
     :bool buildNativeAssets,
@@ -89,7 +83,7 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   if (!buildNativeAssets) {
     return (nativeAssetsManifest: null, flutterHookResult: null);
   }
-  final ToolContext(
+  final TestCompilerNativeAssetsContext(
     :Cache cache,
     :Config config,
     fs: FileSystem fileSystem,
@@ -97,7 +91,7 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
     :Platform platform,
     :ProcessManager processManager,
     :FlutterProjectFactory projectFactory,
-  ) = toolContext;
+  ) = context;
   final FlutterProject project = projectFactory.fromDirectory(fileSystem.currentDirectory);
   final Uri projectUri = project.directory.uri;
   final String? runPackageName = findRunPackageName(
@@ -167,7 +161,7 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
     ),
     buildDataAssets: true,
     recordedUsesFile: null,
-    visualStudio: platform.isWindows ? VisualStudio(context: toolContext) : null,
+    visualStudio: platform.isWindows ? context.visualStudio : null,
   );
 
   // Then "install" the code assets so they can be used at runtime.

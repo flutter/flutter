@@ -57,7 +57,6 @@ import 'src/isolated/build_targets.dart';
 import 'src/isolated/mustache_template.dart';
 import 'src/isolated/native_assets/test/native_assets.dart';
 import 'src/isolated/resident_web_runner.dart';
-import 'src/native_assets.dart';
 import 'src/project_validator.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
@@ -175,18 +174,24 @@ class ExecutableToolDependencies extends ToolDependencies
     implements
         AnalyzeCommandContext,
         AssembleCommandContext,
+        AttachCommandContext,
         BuildCommandContext,
         ChannelCommandContext,
         CleanCommandContext,
         ConfigCommandContext,
         CreateCommandContext,
         CustomDevicesCommandContext,
+        DaemonCommandContext,
         DoctorCommandContext,
         DowngradeCommandContext,
+        DriveCommandContext,
         EmulatorsCommandContext,
         PackagesCommandContext,
+        RunCommandContext,
+        TestCommandContext,
         UpdatePackagesCommandContext,
-        UpgradeCommandContext {
+        UpgradeCommandContext,
+        WidgetPreviewCommandContext {
   ExecutableToolDependencies(super.other) : super.from();
 }
 
@@ -200,9 +205,7 @@ List<FlutterCommand> generateCommands({
       toolDependencies is ExecutableToolDependencies
       ? toolDependencies
       : ExecutableToolDependencies(toolDependencies);
-  final ToolDependencies(:FeatureFlags featureFlags, :ToolContext toolContext) =
-      executableDependencies;
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder = toolContext.nativeAssetsBuilder;
+  final ToolDependencies(:FeatureFlags featureFlags) = executableDependencies;
   return <FlutterCommand>[
     AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[
@@ -219,17 +222,7 @@ List<FlutterCommand> generateCommands({
       extensionBuildManager: executableDependencies.extensionBuildManager,
       verboseHelp: verboseHelp,
     ),
-    AttachCommand(
-      applicationPackages: toolDependencies.applicationPackageFactory,
-      assetBundleFactory: toolDependencies.assetBundleFactory,
-      buildSystem: toolDependencies.buildSystem,
-      buildTargets: toolDependencies.buildTargets,
-      devtoolsLauncher: toolDependencies.devtoolsLauncher,
-      flutterHookRunner: toolDependencies.flutterHookRunner,
-      toolContext: toolContext,
-      xcode: toolDependencies.appleContext.xcode,
-      verboseHelp: verboseHelp,
-    ),
+    AttachCommand(context: executableDependencies, verboseHelp: verboseHelp),
     BuildCommand(context: executableDependencies, verboseHelp: verboseHelp),
     ChannelCommand(context: executableDependencies, verboseHelp: verboseHelp),
     CleanCommand(
@@ -248,21 +241,7 @@ List<FlutterCommand> generateCommands({
       extensionTemplateManager: extensionTemplateManager,
       verboseHelp: verboseHelp,
     ),
-    DaemonCommand(
-      androidContext: toolDependencies.androidContext,
-      androidWorkflow: toolDependencies.androidWorkflow,
-      applicationPackages: toolDependencies.applicationPackageFactory,
-      assetBundleFactory: toolDependencies.assetBundleFactory,
-      buildSystem: toolDependencies.buildSystem,
-      buildTargets: toolDependencies.buildTargets,
-      deviceManager: toolDependencies.deviceManager,
-      devtoolsLauncher: toolDependencies.devtoolsLauncher,
-      flutterHookRunner: toolDependencies.flutterHookRunner,
-      hidden: !verboseHelp,
-      toolContext: toolContext,
-      webRunnerFactory: toolDependencies.webRunnerFactory,
-      xcode: toolDependencies.appleContext.xcode,
-    ),
+    DaemonCommand(context: executableDependencies, hidden: !verboseHelp),
     DebugAdapterCommand(context: toolDependencies, verboseHelp: verboseHelp),
     DevicesCommand(
       deviceManager: toolDependencies.deviceManager,
@@ -276,17 +255,7 @@ List<FlutterCommand> generateCommands({
       verbose: verbose,
     ),
     DowngradeCommand(context: executableDependencies, verboseHelp: verboseHelp),
-    DriveCommand(
-      applicationPackages: toolDependencies.applicationPackageFactory,
-      assetBundleFactory: toolDependencies.assetBundleFactory,
-      buildSystem: toolDependencies.buildSystem,
-      buildTargets: toolDependencies.buildTargets,
-      devtoolsLauncher: toolDependencies.devtoolsLauncher,
-      flutterHookRunner: toolDependencies.flutterHookRunner,
-      toolContext: toolContext,
-      verboseHelp: verboseHelp,
-      webRunnerFactory: toolDependencies.webRunnerFactory,
-    ),
+    DriveCommand(context: executableDependencies, verboseHelp: verboseHelp),
     EmulatorsCommand(context: executableDependencies, verboseHelp: verboseHelp),
     GenerateCommand(context: toolDependencies),
     GenerateLocalizationsCommand(context: executableDependencies),
@@ -305,44 +274,11 @@ List<FlutterCommand> generateCommands({
       featureFlags: featureFlags,
       context: toolDependencies,
     ),
-    RunCommand(
-      appleContext: toolDependencies.appleContext,
-      applicationPackages: toolDependencies.applicationPackageFactory,
-      assetBundleFactory: toolDependencies.assetBundleFactory,
-      buildSystem: toolDependencies.buildSystem,
-      buildTargets: toolDependencies.buildTargets,
-      toolContext: toolContext,
-      androidContext: toolDependencies.androidContext,
-      androidWorkflow: toolDependencies.androidWorkflow,
-      deviceManager: toolDependencies.deviceManager,
-      devtoolsLauncher: toolDependencies.devtoolsLauncher,
-      flutterHookRunner: toolDependencies.flutterHookRunner,
-      verboseHelp: verboseHelp,
-      webRunnerFactory: toolDependencies.webRunnerFactory,
-    ),
+    RunCommand(context: executableDependencies, verboseHelp: verboseHelp),
     ScreenshotCommand(context: toolDependencies),
     ShellCompletionCommand(context: toolDependencies),
-    TestCommand(
-      applicationPackages: toolDependencies.applicationPackageFactory,
-      assetBundleFactory: toolDependencies.assetBundleFactory,
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      verboseHelp: verboseHelp,
-      verbose: verbose,
-      nativeAssetsBuilder: nativeAssetsBuilder,
-    ),
-    WidgetPreviewCommand(
-      applicationPackages: toolDependencies.applicationPackageFactory,
-      assetBundleFactory: toolDependencies.assetBundleFactory,
-      buildSystem: toolDependencies.buildSystem,
-      buildTargets: toolDependencies.buildTargets,
-      deviceManager: toolDependencies.deviceManager,
-      flutterHookRunner: toolDependencies.flutterHookRunner,
-      pub: toolDependencies.pub,
-      templatePathProvider: toolDependencies.templatePathProvider,
-      toolContext: toolContext,
-      verboseHelp: verboseHelp,
-    ),
+    TestCommand(context: executableDependencies, verboseHelp: verboseHelp, verbose: verbose),
+    WidgetPreviewCommand(context: executableDependencies, verboseHelp: verboseHelp),
     UpgradeCommand(context: executableDependencies, verboseHelp: verboseHelp),
     SymbolizeCommand(context: toolDependencies),
     // Development-only commands. These are always hidden,

@@ -6,116 +6,30 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
-import 'package:process/process.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_device.dart';
-import '../application_package.dart';
 import '../artifacts.dart';
-import '../asset.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/os.dart';
-import '../base/platform.dart';
-import '../base/process.dart';
 import '../base/signals.dart';
-import '../base/terminal.dart';
-import '../base/time.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../cache.dart';
-import '../context/tool_context.dart';
 import '../dart/package_map.dart';
 import '../device.dart';
 import '../drive/drive_service.dart';
 import '../drive/import_validator.dart';
 import '../drive/web_driver_service.dart' show Browser;
-import '../features.dart';
-import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
-import '../project.dart';
-import '../resident_runner.dart';
 import '../runner/flutter_command.dart';
-import '../version.dart';
 import '../web/devfs_config.dart';
 import '../web/web_device.dart';
 import '../web/web_options.dart';
-import '../web/web_runner.dart';
-import '../windows/visual_studio.dart';
 import 'run.dart';
 
-/// Transitional bridge adapting [ToolContext] to [DriverServiceContext].
-class _DriveServiceContext implements DriverServiceContext {
-  _DriveServiceContext({
-    required this.analytics,
-    required this.applicationPackageFactory,
-    required this.assetBundleFactory,
-    required this.buildSystem,
-    required this.buildTargets,
-    required this.devtoolsLauncher,
-    required this.featureFlags,
-    required this.flutterHookRunner,
-    required this.toolContext,
-    required this.webRunnerFactory,
-  });
-
-  @override
-  final Analytics analytics;
-  @override
-  final ApplicationPackageFactory applicationPackageFactory;
-  @override
-  final AssetBundleFactory assetBundleFactory;
-  @override
-  final BuildSystem buildSystem;
-  @override
-  final BuildTargets buildTargets;
-  @override
-  final DevtoolsLauncher devtoolsLauncher;
-  @override
-  final FeatureFlags featureFlags;
-  @override
-  final FlutterHookRunner? flutterHookRunner;
-  final ToolContext toolContext;
-  @override
-  final WebRunnerFactory? webRunnerFactory;
-
-  @override
-  Artifacts get artifacts => toolContext.artifacts;
-  @override
-  Cache get cache => toolContext.cache;
-  @override
-  Config get config => toolContext.config;
-  @override
-  FileSystem get fs => toolContext.fs;
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
-  @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
-  @override
-  Logger get logger => toolContext.logger;
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-  @override
-  OutputPreferences get outputPreferences => toolContext.outputPreferences;
-  @override
-  Platform get platform => toolContext.platform;
-  @override
-  ProcessManager get processManager => toolContext.processManager;
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-  @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
-  @override
-  SystemClock get systemClock => toolContext.systemClock;
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
-  @override
-  VisualStudio get visualStudio => VisualStudio(context: toolContext);
-}
+/// Dependencies required by [DriveCommand].
+abstract interface class DriveCommandContext
+    implements DriverServiceContext, RunCommandBaseContext {}
 
 /// Runs integration (a.k.a. end-to-end) tests.
 ///
@@ -137,21 +51,14 @@ class _DriveServiceContext implements DriverServiceContext {
 /// the application is stopped and the command exits. If all these steps are
 /// successful the exit code will be `0`. Otherwise, you will see a non-zero
 /// exit code.
-class DriveCommand extends RunCommandBase {
+class DriveCommand extends RunCommandBase<DriveCommandContext> {
   DriveCommand({
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
-    required this._devtoolsLauncher,
-    required super.toolContext,
-    super.applicationPackages,
-    this._flutterHookRunner,
+    required super.context,
     @visibleForTesting this._flutterDriverFactory,
     @visibleForTesting
     this.signalsToHandle = const <ProcessSignal>{ProcessSignal.sigint, ProcessSignal.sigterm},
     super.verboseHelp = false,
-    this._webRunnerFactory,
-  }) {
+  }) : super(applicationPackages: context.applicationPackageFactory) {
     requiresPubspecYaml();
 
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
@@ -309,10 +216,7 @@ class DriveCommand extends RunCommandBase {
     return true;
   }
 
-  final DevtoolsLauncher _devtoolsLauncher;
   FlutterDriverFactory? _flutterDriverFactory;
-  final FlutterHookRunner? _flutterHookRunner;
-  final WebRunnerFactory? _webRunnerFactory;
 
   Timer? timeoutTimer;
   Map<ProcessSignal, Object>? screenshotTokens;
@@ -361,7 +265,7 @@ class DriveCommand extends RunCommandBase {
     final Device? device = await targetedDevice;
     final bool isWirelessIOSDevice = device is IOSDevice && device.isWirelesslyConnected;
     if (isWirelessIOSDevice && argResults != null && !wasParsed(_publishPort)) {
-      toolContext.logger.printTrace(
+      logger.printTrace(
         'A wireless iOS device is being used. Changing `publish-port` to be enabled.',
       );
       return false;
@@ -375,7 +279,6 @@ class DriveCommand extends RunCommandBase {
     // are not passed.
     validatePrebuiltAndroidApplicationFlags();
 
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     if (userIdentifier != null) {
       final Device? device = await findTargetDevice();
       if (device is! AndroidDevice) {
@@ -421,7 +324,6 @@ class DriveCommand extends RunCommandBase {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     final String? testFile = _getTestFile();
     if (testFile == null) {
       throwToolExit(null);
@@ -455,19 +357,8 @@ class DriveCommand extends RunCommandBase {
     final web = webDevServerConfig != null;
 
     _flutterDriverFactory ??= FlutterDriverFactory(
-      context: _DriveServiceContext(
-        analytics: analytics,
-        applicationPackageFactory: applicationPackages,
-        assetBundleFactory: assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: _devtoolsLauncher,
-        featureFlags: runner!.featureFlags,
-        flutterHookRunner: _flutterHookRunner,
-        toolContext: toolContext,
-        webRunnerFactory: _webRunnerFactory,
-      ),
-      dartSdkPath: toolContext.artifacts.getArtifactPath(.engineDartBinary),
+      context: context,
+      dartSdkPath: artifacts.getArtifactPath(.engineDartBinary),
     );
     final File packageConfigFile = findPackageConfigFileOrDefault(fs.currentDirectory);
 
@@ -596,7 +487,6 @@ class DriveCommand extends RunCommandBase {
   }
 
   void _registerScreenshotCallbacks(Device device, Directory screenshotDir) {
-    final ToolContext(:Logger logger, :Signals signals) = toolContext;
     logger.printTrace('Registering signal handlers...');
     final tokens = <ProcessSignal, Object>{};
     for (final ProcessSignal signal in signalsToHandle) {
@@ -620,7 +510,6 @@ class DriveCommand extends RunCommandBase {
 
   void _unregisterScreenshotCallbacks() {
     if (screenshotTokens != null) {
-      final ToolContext(:Logger logger, :Signals signals) = toolContext;
       logger.printTrace('Unregistering signal handlers...');
       for (final MapEntry<ProcessSignal, Object> entry in screenshotTokens!.entries) {
         signals.removeHandler(entry.key, entry.value);
@@ -630,7 +519,6 @@ class DriveCommand extends RunCommandBase {
   }
 
   String? _getTestFile() {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     final String? driver = getValue(_driver);
     if (driver != null) {
       return driver;
@@ -677,7 +565,6 @@ class DriveCommand extends RunCommandBase {
     if (!device.supportsScreenshot) {
       return;
     }
-    final ToolContext(:FileSystemUtils fileSystemUtils, :Logger logger) = toolContext;
     try {
       outputDirectory.createSync(recursive: true);
       final File outputFile = fileSystemUtils.getUniqueFile(outputDirectory, 'drive', 'png');

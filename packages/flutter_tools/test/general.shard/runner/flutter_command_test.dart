@@ -25,7 +25,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/commands/run.dart' show RunCommand;
+import 'package:flutter_tools/src/commands/run.dart' show RunCommand, RunCommandContext;
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
@@ -43,6 +43,7 @@ import 'package:unified_analytics/testing.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/run_command_contexts.dart' show TestRunCommandContext;
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -2013,25 +2014,24 @@ class FakeClock extends Fake implements SystemClock {
 
 CommandRunner<void> _createValidationRunner(ToolContext toolContext) {
   final deviceManager = FakeDeviceManager()..attachedDevices = <Device>[FakeDevice('name', 'id')];
+  final runContext = TestRunCommandContext(
+    base: toolContext,
+    assetBundleFactory: _FakeAssetBundleFactory(),
+    buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+    buildTargets: const NoOpBuildTargets(),
+    deviceManager: deviceManager,
+    devtoolsLauncher: FakeDevtoolsLauncher(),
+  );
   return TestFlutterCommandRunner(
+    commandContext: runContext,
     deviceManager: deviceManager,
     doctor: FakeDoctor(),
     featureFlags: TestFeatureFlags(),
-    toolContext: toolContext,
-  )..addCommand(
-    _TestRunCommandThatOnlyValidates(deviceManager: deviceManager, toolContext: toolContext),
-  );
+  )..addCommand(_TestRunCommandThatOnlyValidates(context: runContext));
 }
 
-class _TestRunCommandThatOnlyValidates extends RunCommand {
-  _TestRunCommandThatOnlyValidates({required super.toolContext, super.deviceManager})
-    : super(
-        appleContext: FakeAppleContext(),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-      );
+class _TestRunCommandThatOnlyValidates extends RunCommand<RunCommandContext> {
+  _TestRunCommandThatOnlyValidates({required super.context});
 
   @override
   Future<WebDevServerConfig?> getWebDevServerConfig() async => null;

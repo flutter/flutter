@@ -41,6 +41,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../../src/common.dart';
+import '../../../src/contexts/run_command_contexts.dart' show TestWidgetPreviewCommandContext;
 import '../../../src/fakes.dart';
 import '../../../src/test_build_system.dart';
 import '../../../src/test_flutter_command_runner.dart';
@@ -333,22 +334,27 @@ void main() {
     required Pub pub,
     required FakeToolContext toolContext,
     DeviceManager? deviceManager,
+    FeatureFlags? featureFlags,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ResidentRunnerFactory? residentRunnerFactoryOverride,
   }) {
     return WidgetPreviewCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: flutterRoot,
-        logger: logger,
-        platform: platform,
+      context: TestWidgetPreviewCommandContext(
+        base: toolContext,
+        analytics: fakeAnalytics,
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: flutterRoot,
+          logger: logger,
+          platform: platform,
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        deviceManager: deviceManager ?? fakeDeviceManager,
+        featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
+        pub: pub,
+        templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
       ),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      deviceManager: deviceManager ?? fakeDeviceManager,
-      pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-      toolContext: toolContext,
       dtdServicesOverride: fakeDtdServices,
       analysisServerFactoryOverride:
           analysisServerFactoryOverride ?? () async => FakeAnalysisServer(),
@@ -375,6 +381,7 @@ void main() {
     runner.addCommand(
       createWidgetPreviewCommand(
         deviceManager: runner.deviceManager,
+        featureFlags: runner.featureFlags,
         pub: pub,
         toolContext: toolContext,
         analysisServerFactoryOverride: analysisServerFactoryOverride,

@@ -285,6 +285,7 @@ class ToolDependencies
         TemplateRendererProvider,
         TerminalProvider,
         TestCompilerContext,
+        TestCompilerNativeAssetsContext,
         TestGoldenComparatorContext,
         UserMessagesProvider,
         ValidateProjectContext,

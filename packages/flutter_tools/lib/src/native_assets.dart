@@ -5,15 +5,30 @@
 import 'asset.dart';
 import 'base/config.dart';
 import 'base/file_system.dart';
+import 'base/logger.dart';
+import 'base/platform.dart';
+import 'base/process.dart';
 import 'build_info.dart';
+import 'cache.dart';
 import 'context/context_core.dart';
-import 'context/tool_context.dart';
 import 'features.dart';
 import 'project.dart';
+import 'windows/visual_studio.dart';
 
 /// Dependencies required by [TestCompilerNativeAssetsBuilder.windowsBuildDirectory].
 abstract interface class WindowsBuildDirectoryContext
     implements ConfigProvider, FileSystemProvider {}
+
+/// Dependencies required by [TestCompilerNativeAssetsBuilder].
+abstract interface class TestCompilerNativeAssetsContext
+    implements
+        CacheProvider,
+        FlutterProjectFactoryProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        VisualStudioProvider,
+        WindowsBuildDirectoryContext {}
 
 typedef TestCompilerNativeAssetsBuildResult = ({
   Uri? nativeAssetsManifest,
@@ -26,19 +41,15 @@ abstract class TestCompilerNativeAssetsBuilder {
   Future<Uri?> build(
     BuildInfo buildInfo, {
     required FeatureFlags featureFlags,
-    required ToolContext toolContext,
+    required TestCompilerNativeAssetsContext context,
   });
 
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
     required FeatureFlags featureFlags,
-    required ToolContext toolContext,
+    required TestCompilerNativeAssetsContext context,
   }) async => (
-    nativeAssetsManifest: await build(
-      buildInfo,
-      featureFlags: featureFlags,
-      toolContext: toolContext,
-    ),
+    nativeAssetsManifest: await build(buildInfo, featureFlags: featureFlags, context: context),
     flutterHookResult: null,
   );
 
