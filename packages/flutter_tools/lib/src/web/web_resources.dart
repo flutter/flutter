@@ -35,9 +35,13 @@ bool isValidWebFlavorName(String flavor) {
 }
 
 /// Whether [relativePath] is inside the reserved `web/flavors/` directory.
+///
+/// The name is matched literally. On a case-insensitive filesystem, `Flavors/`
+/// may resolve to the same directory as `flavors/`, but the tool only reserves
+/// the lowercase name.
 bool isWebFlavorsPath(String relativePath) {
   final String firstSegment = relativePath.split('/').first;
-  return firstSegment.toLowerCase() == kWebFlavorsDirectoryName;
+  return firstSegment == kWebFlavorsDirectoryName;
 }
 
 String _relativePath(FileSystem fileSystem, File file, Directory directory) {

@@ -53,10 +53,7 @@ void main() {
     );
 
     expect(paths(resources), <String>['index.html', 'manifest.json']);
-    expect(
-      paths(resources).where((String path) => path.startsWith('flavors/')),
-      isEmpty,
-    );
+    expect(paths(resources).where((String path) => path.startsWith('flavors/')), isEmpty);
   });
 
   test('a flavor file replaces the shared file', () {
@@ -114,6 +111,18 @@ void main() {
     );
 
     expect(paths(resources), <String>['index.html']);
+  });
+
+  test('matches the reserved directory name literally', () {
+    writeFile('index.html');
+    writeFile('Flavors/staging/manifest.json');
+
+    final List<WebResource> resources = resolveWebResources(
+      webDirectory: webDirectory,
+      flavor: 'staging',
+    );
+
+    expect(paths(resources), <String>['Flavors/staging/manifest.json', 'index.html']);
   });
 
   test('a missing flavor directory falls back to shared resources', () {
