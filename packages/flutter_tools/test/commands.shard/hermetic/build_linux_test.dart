@@ -23,6 +23,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/build_command_context.dart' show TestBuildCommandContext;
 import '../../src/contexts/build_non_apple_command_contexts.dart' show TestBuildLinuxCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -119,13 +120,16 @@ void main() {
     bool verboseHelp = false,
   }) {
     final Logger resolvedLogger = commandLogger ?? logger;
-    final toolContext = FakeToolContext(
+    final context = TestBuildCommandContext(
+      analytics: fakeAnalytics,
       artifacts: DeferredArtifacts(FakeArtifacts(fileSystem: fileSystem)),
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       cache: Cache.test(
         rootOverride: fileSystem.directory(_kTestFlutterRoot),
         logger: resolvedLogger,
         processManager: processManager,
       ),
+      featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
       fs: fileSystem,
       logger: resolvedLogger,
       os: osUtils ?? FakeOperatingSystemUtils(),
@@ -136,17 +140,10 @@ void main() {
         logger: resolvedLogger,
         config: FakeConfig(),
       ),
-    );
-    return BuildCommand(
-      androidContext: FakeAndroidContext(),
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
       templatePathProvider: const TemplatePathProvider(flutterRoot: _kTestFlutterRoot),
       templateRenderer: FakeTemplateRenderer(),
-      toolContext: toolContext,
-      verboseHelp: verboseHelp,
     );
+    return BuildCommand(context: context, verboseHelp: verboseHelp);
   }
 
   BuildLinuxCommand createBuildLinuxCommand({

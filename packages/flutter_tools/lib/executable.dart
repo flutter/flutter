@@ -175,6 +175,7 @@ class ExecutableToolDependencies extends ToolDependencies
     implements
         AnalyzeCommandContext,
         AssembleCommandContext,
+        BuildCommandContext,
         ChannelCommandContext,
         CleanCommandContext,
         ConfigCommandContext,
@@ -229,18 +230,7 @@ List<FlutterCommand> generateCommands({
       xcode: toolDependencies.appleContext.xcode,
       verboseHelp: verboseHelp,
     ),
-    BuildCommand(
-      androidBuilder: toolDependencies.androidBuilder,
-      androidContext: toolDependencies.androidContext,
-      appleContext: toolDependencies.appleContext,
-      buildSystem: toolDependencies.buildSystem,
-      extensionBuildManager: toolDependencies.extensionBuildManager,
-      featureFlags: featureFlags,
-      templatePathProvider: toolDependencies.templatePathProvider,
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      verboseHelp: verboseHelp,
-    ),
+    BuildCommand(context: executableDependencies, verboseHelp: verboseHelp),
     ChannelCommand(context: executableDependencies, verboseHelp: verboseHelp),
     CleanCommand(
       context: executableDependencies,

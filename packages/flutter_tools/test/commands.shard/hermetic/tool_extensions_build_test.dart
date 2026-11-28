@@ -29,6 +29,7 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/build_command_context.dart';
 import '../../src/contexts/project_command_contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -438,14 +439,15 @@ void main() {
       );
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: MemoryFileSystem.test(), logger: logger),
+        context: TestBuildCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          fs: MemoryFileSystem.test(),
+          logger: logger,
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
+        ),
       );
 
       final CommandRunner<void> commandRunner = createTestCommandRunner(
@@ -803,19 +805,17 @@ void main() {
         );
 
         final command = BuildCommand(
-          androidContext: FakeAndroidContext(),
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          extensionBuildManager: buildManager,
-          featureFlags: featureFlags,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: TestBuildCommandContext(
             artifacts: Artifacts.test(fileSystem: fs),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
             cache: cache,
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
             fs: fs,
             logger: logger,
             processManager: FakeProcessManager.any(),
+            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            templateRenderer: FakeTemplateRenderer(),
           ),
         );
 
@@ -992,8 +992,8 @@ void main() {
 
       final subCommand = ExtensionBuildSubCommand(
         buildManager: fakeBuildManager,
+        context: TestFlutterCommandContext(cache: cache, fs: fs, logger: BufferLogger.test()),
         target: target,
-        toolContext: FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test()),
         verboseHelp: false,
       );
 
@@ -1022,13 +1022,13 @@ void main() {
       final config = Config.test()..setValue('build-dir', 'custom_build_root');
       final subCommand = ExtensionBuildSubCommand(
         buildManager: buildManager,
-        target: target,
-        toolContext: FakeToolContext(
+        context: TestFlutterCommandContext(
           cache: cache,
           config: config,
           fs: fs,
           logger: BufferLogger.test(),
         ),
+        target: target,
         verboseHelp: false,
       );
 
@@ -1052,8 +1052,8 @@ void main() {
         );
         final subCommand = ExtensionBuildSubCommand(
           buildManager: buildManager,
+          context: TestFlutterCommandContext(cache: cache, fs: fs, logger: BufferLogger.test()),
           target: target,
-          toolContext: FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test()),
           verboseHelp: false,
         );
 
@@ -1082,19 +1082,17 @@ void main() {
       );
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: TestBuildCommandContext(
           artifacts: Artifacts.test(fileSystem: fs),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cache: cache,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           processManager: FakeProcessManager.any(),
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
         ),
       );
 
@@ -1212,19 +1210,17 @@ void main() {
       );
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: TestBuildCommandContext(
           artifacts: Artifacts.test(fileSystem: fs),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cache: cache,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           processManager: FakeProcessManager.any(),
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
         ),
       );
 
