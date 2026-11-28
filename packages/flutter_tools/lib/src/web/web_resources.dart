@@ -93,6 +93,9 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
 ///
 /// Returns the flavor-specific file when it exists, otherwise the shared file.
 /// Returns null when neither exists.
+///
+/// [relativePath] is trusted. It is joined to [webDirectory] as given and is not
+/// sanitized or restricted to that directory.
 File? resolveWebResourceFile({
   required Directory webDirectory,
   required String relativePath,

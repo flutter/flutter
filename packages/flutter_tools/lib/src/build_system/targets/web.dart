@@ -1177,6 +1177,31 @@ class Dart2WasmTarget extends Dart2WebTarget {
   }
 }
 
+/// Files under `web/` that are processed by [WebTemplatedFiles] instead of
+/// being copied verbatim.
+const Set<String> _kTemplatedWebResources = <String>{'index.html', 'flutter_bootstrap.js'};
+
+/// A [Source] for [file], which is expected to be inside the project.
+Source _webResourceSource(Environment environment, File file) {
+  final FileSystem fileSystem = environment.fileSystem;
+  final String relativePath = fileSystem.path
+      .relative(file.path, from: environment.resolvedProjectDir.path)
+      .replaceAll(fileSystem.path.separator, '/');
+  return Source.pattern('{PROJECT_DIR}/$relativePath', optional: true);
+}
+
+/// The web resources that are copied verbatim for the selected flavor.
+List<WebResource> _copiedWebResources(Environment environment) {
+  final List<WebResource> resources = resolveWebResources(
+    webDirectory: environment.resolvedProjectDir.childDirectory('web'),
+    flavor: environment.defines[kFlavorBuildKey],
+  );
+  return <WebResource>[
+    for (final resource in resources)
+      if (!_kTemplatedWebResources.contains(resource.relativePath)) resource,
+  ];
+}
+
 /// Unpacks the dart2js or dart2wasm compilation and resources to a given
 /// output directory.
 class WebReleaseBundle extends Target {
@@ -1247,16 +1272,9 @@ class WebReleaseBundle extends Target {
         if (environment.featureFlags.isRecordUseEnabled)
           for (final String filename in _recordedUsesFileNames)
             Source.pattern('{BUILD_DIR}/$filename'),
-        // Web resources are copied verbatim, so adding, removing, or editing
-        // one has to invalidate this target. The templated files are handled by
-        // [WebTemplatedFiles] and are excluded here.
-        for (final resource in resolveWebResources(
-          webDirectory: environment.resolvedProjectDir.childDirectory('web'),
-          flavor: environment.defines[kFlavorBuildKey],
-        ))
-          if (resource.relativePath != 'index.html' &&
-              resource.relativePath != 'flutter_bootstrap.js')
-            Source.pattern('{PROJECT_DIR}/web/${resource.relativePath}', optional: true),
+        // Copied resources are inputs, so edits to them rebuild the bundle.
+        for (final resource in _copiedWebResources(environment))
+          _webResourceSource(environment, resource.file),
       ],
     ),
     if (_hasWebContentHash) ...<Source>[
@@ -1289,7 +1307,6 @@ class WebReleaseBundle extends Target {
     final FileSystem fileSystem = environment.fileSystem;
     environment.outputDir.createSync(recursive: true);
     final Directory outputDir = environment.resolvedOutputDir;
-    final Directory projectDir = environment.resolvedProjectDir;
     final compiledFiles = <File>[
       for (final Dart2WebTarget target in compileTargets) ...target.buildFiles(environment),
     ];
@@ -1358,21 +1375,10 @@ class WebReleaseBundle extends Target {
       );
     }
 
-    final Directory webResources = projectDir.childDirectory('web');
-    final List<WebResource> inputResourceFiles = resolveWebResources(
-      webDirectory: webResources,
-      flavor: environment.defines[kFlavorBuildKey],
-    );
-
-    // Copy other resource files out of web/ directory.
+    // Copy the resolved web resources to the output directory.
     final copiedInputResourceFiles = <File>[];
     final outputResourcesFiles = <File>[];
-    for (final resource in inputResourceFiles) {
-      if (resource.relativePath == 'index.html' ||
-          resource.relativePath == 'flutter_bootstrap.js') {
-        // Skip these, these are handled by the templated file target.
-        continue;
-      }
+    for (final WebResource resource in _copiedWebResources(environment)) {
       final File outputFile = fileSystem.file(
         fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
       );
@@ -1679,21 +1685,25 @@ $supportsDart2WasmLine''';
 
   @override
   List<Source> get inputs => <Source>[
-    Source.fromEnvironment(
-      (Environment environment) => <Source>[
-        for (final WebResource resource in resolveWebResources(
-          webDirectory: environment.resolvedProjectDir.childDirectory('web'),
-          flavor: environment.defines[kFlavorBuildKey],
-        ))
-          Source.pattern('{PROJECT_DIR}/web/${resource.relativePath}', optional: true),
-      ],
-    ),
     const Source.hostArtifact(HostArtifact.flutterWebSdk),
     if (_hasWasmBuild)
       const Source.pattern('{BUILD_DIR}/${Dart2WasmTarget.supportJsFileName}', optional: true),
     if (compileTargets != null)
       for (final Dart2WebTarget target in compileTargets!)
         for (final String stem in target.buildPatternStems) Source.pattern('{BUILD_DIR}/$stem'),
+    Source.fromEnvironment((Environment environment) {
+      final Directory webDirectory = environment.resolvedProjectDir.childDirectory('web');
+      return <Source>[
+        for (final name in _kTemplatedWebResources)
+          if (resolveWebResourceFile(
+                webDirectory: webDirectory,
+                relativePath: name,
+                flavor: environment.defines[kFlavorBuildKey],
+              )
+              case final File file)
+            _webResourceSource(environment, file),
+      ];
+    }),
   ];
 
   @override
