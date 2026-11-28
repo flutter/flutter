@@ -400,6 +400,16 @@ class WebOptionsBundle extends OptionBundle {
   ];
 }
 
+/// A bundle exposing the app flavor, which selects `web/flavors/<flavor>/`.
+class WebFlavorOptionsBundle extends OptionBundle {
+  const WebFlavorOptionsBundle();
+
+  @override
+  List<OptionDescriptor<Object?>> get descriptors => const <OptionDescriptor<Object?>>[
+    BuildInfoOptions.flavor,
+  ];
+}
+
 /// A bundle encapsulating web development server and browser debugging options.
 class WebServerOptionsBundle extends OptionBundle {
   const WebServerOptionsBundle();

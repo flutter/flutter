@@ -29,6 +29,7 @@ class BuildWebCommand extends BuildSubCommand {
       BuildModeOptionsBundle(),
       DartCompileOptionsBundle(),
       WebOptionsBundle(),
+      WebFlavorOptionsBundle(),
     ]);
   }
 
