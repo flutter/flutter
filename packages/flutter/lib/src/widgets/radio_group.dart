@@ -359,8 +359,13 @@ class _SkipUnselectedRadioPolicy<T> extends ReadingOrderTraversalPolicy {
   /// Whether focus traversal from the current node can reach the node.
   ///
   /// Besides the node's own state, a focus scope that skips traversal hides the
-  /// nodes inside it from traversal that starts outside it.
-  static bool _isTraversalCandidate(FocusNode node, FocusNode currentNode) {
+  /// nodes inside it from traversal that starts outside it. The `currentPath`
+  /// holds the current node and its ancestors.
+  static bool _isTraversalCandidate(
+    FocusNode node,
+    FocusNode currentNode,
+    Set<FocusNode> currentPath,
+  ) {
     if (node == currentNode) {
       return true;
     }
@@ -368,10 +373,7 @@ class _SkipUnselectedRadioPolicy<T> extends ReadingOrderTraversalPolicy {
       return false;
     }
     for (final FocusNode ancestor in node.ancestors) {
-      if (ancestor is FocusScopeNode &&
-          ancestor.skipTraversal &&
-          ancestor != currentNode &&
-          !currentNode.ancestors.contains(ancestor)) {
+      if (ancestor is FocusScopeNode && ancestor.skipTraversal && !currentPath.contains(ancestor)) {
         return false;
       }
     }
@@ -383,19 +385,21 @@ class _SkipUnselectedRadioPolicy<T> extends ReadingOrderTraversalPolicy {
     final Iterable<FocusNode> nodesInReadOrder = super.sortDescendants(descendants, currentNode);
     RadioClient<T>? selected = radios.firstWhereOrNull(_radioSelected);
 
+    final currentPath = <FocusNode>{currentNode, ...currentNode.ancestors};
+
     // If Tab can't reach the selected radio, for example because it is
     // disabled, treat the group as if none of the radios are selected, so that
     // the first of its own radios becomes the Tab stop. The descendants hold
     // only this group's own members. If Tab can reach a radio inside a nested
     // focus traversal group or focus scope that is one of these members
     // instead, defer to that group's or scope's policy.
-    if (selected != null && !_isTraversalCandidate(selected.focusNode, currentNode)) {
+    if (selected != null && !_isTraversalCandidate(selected.focusNode, currentNode, currentPath)) {
       final Set<FocusNode> members = descendants.toSet();
       final bool nestedCandidate = radios.any(
         (RadioClient<T> radio) =>
             !members.contains(radio.focusNode) &&
             radio.focusNode.ancestors.any(members.contains) &&
-            _isTraversalCandidate(radio.focusNode, currentNode),
+            _isTraversalCandidate(radio.focusNode, currentNode, currentPath),
       );
       if (!nestedCandidate) {
         selected = null;
