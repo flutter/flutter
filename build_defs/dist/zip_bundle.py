@@ -11,7 +11,13 @@ directory's real files. Each `-i` source is resolved to the file it names
 before zip.py sees it -- a directory (the javadoc tree, a tree artifact
 whose files the sandbox links one by one) to a copy with its files
 resolved, since zip.py keeps a directory's symlinks as symlinks; everything
-else is zip.py's own command line. A source that is a symlink output of the
+else is zip.py's own command line. A versioned framework bundle in such a
+directory (the universal macOS xcframework's FlutterMacOS.framework; in
+profile VMService.framework, an entry of its own) has links of its own,
+which that copy resolves with the sandbox's -- and which the sandbox had
+already staged as directories: they are made again in the copy
+(assemble_directory.py's relink_frameworks), and stored as the links the
+recipe's own archive has (`zip -y`). A source that is a symlink output of the
 build (a framework bundle's `Versions/Current -> A`, framework.bzl), which
 Bazel hands over as the symlink it is, with its relative target, stays one:
 that is the entry GN's archive has. The sandbox's own links are absolute.
@@ -33,8 +39,9 @@ import sys
 import tempfile
 import zipfile
 
-# modes.py, beside this script.
+# assemble_directory.py and modes.py, beside this script.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import assemble_directory  # pylint: disable=wrong-import-position
 import modes  # pylint: disable=wrong-import-position
 
 
@@ -60,14 +67,18 @@ def main(argv):
   args = argv[2:]
   with tempfile.TemporaryDirectory() as resolved_trees:
     for i, arg in enumerate(args):
-      if arg == '-i' and i + 1 < len(args):
+      if arg == '-i' and i + 2 < len(args):
         source = args[i + 1]
         if os.path.islink(source) and not os.path.isabs(os.readlink(source)):
           continue
         source = os.path.realpath(source)
         if os.path.isdir(source):
-          copy = os.path.join(resolved_trees, str(i))
+          # Under the entry's own name: a bundle that is the entry itself
+          # (VMService.framework) is known for one by its name.
+          name = os.path.basename(args[i + 2].rstrip('/')) or 'tree'
+          copy = os.path.join(resolved_trees, str(i), name)
           shutil.copytree(source, copy, symlinks=False)
+          assemble_directory.relink_frameworks(copy)
           source = copy
         args[i + 1] = source
     _store_shipped_modes()
