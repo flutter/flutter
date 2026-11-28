@@ -320,7 +320,7 @@ class FakeDartDevelopmentServiceException implements DartDevelopmentServiceExcep
 class TestFlutterDevice extends FlutterDevice {
   TestFlutterDevice(super.device, {Future<Uri>? vmServiceUri})
     : super(
-        toolContext: FakeToolContext(artifacts: Artifacts.test()),
+        context: FakeToolContext(artifacts: Artifacts.test()),
         generator: FakeResidentCompiler(),
         targetPlatform: .unsupported,
         buildInfo: BuildInfo.debug,
@@ -451,7 +451,7 @@ class FakeDelegateFlutterDevice extends FlutterDevice {
     this.fakeDevFS, {
     Future<Uri>? vmServiceUri,
   }) : super(
-         toolContext: FakeToolContext(artifacts: Artifacts.test()),
+         context: FakeToolContext(artifacts: Artifacts.test()),
          targetPlatform: .unsupported,
          buildInfo: buildInfo,
          generator: residentCompiler,

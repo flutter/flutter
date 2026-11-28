@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -1234,7 +1235,7 @@ flutter:
   test('ResidentRunner printHelpDetails hides v on web in profile mode', () async {
     final FlutterDevice flutterDevice = await FlutterDevice.create(
       FakeDevice(targetPlatform: TargetPlatform.web_javascript),
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _createFlutterDeviceContext(artifacts: Artifacts.test()),
       buildInfo: BuildInfo.profile,
       target: 'lib/main.dart',
     );
@@ -1584,7 +1585,7 @@ flutter:
 
   test('FlutterDevice uses dartdevc configuration when targeting web', () async {
     final artifacts = Artifacts.test();
-    final toolContext = FakeToolContext(
+    final FlutterDeviceContext deviceContext = _createFlutterDeviceContext(
       artifacts: artifacts,
       config: config,
       fs: fs,
@@ -1595,7 +1596,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: toolContext,
+              context: deviceContext,
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1637,7 +1638,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: FakeToolContext(),
+              context: _createFlutterDeviceContext(),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1662,7 +1663,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: FakeToolContext(),
+              context: _createFlutterDeviceContext(),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1686,7 +1687,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: FakeToolContext(),
+              context: _createFlutterDeviceContext(),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1709,7 +1710,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: FakeToolContext(),
+              context: _createFlutterDeviceContext(),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1747,7 +1748,7 @@ flutter:
         };
     final flutterDevice = FlutterDevice(
       device,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _createFlutterDeviceContext(artifacts: Artifacts.test()),
       generator: FakeResidentCompiler(),
       targetPlatform: .unsupported,
       buildInfo: BuildInfo.debug,
@@ -1824,7 +1825,7 @@ flutter:
         };
     final flutterDevice = FlutterDevice(
       device,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: _createFlutterDeviceContext(artifacts: Artifacts.test()),
       generator: FakeResidentCompiler(),
       targetPlatform: .unsupported,
       buildInfo: BuildInfo.debug,
@@ -2194,7 +2195,7 @@ flutter:
     final device = FakeDevice();
     final FlutterDevice flutterDevice = await FlutterDevice.create(
       device,
-      toolContext: FakeToolContext(
+      context: _createFlutterDeviceContext(
         artifacts: Artifacts.test(),
         config: config,
         fs: fs,
@@ -2210,6 +2211,55 @@ flutter:
     expect(compilerFactory.lastTargetPlatform, TargetPlatform.android_arm);
     expect(compilerFactory.lastTargetModelOverride, TargetModel.flutterRunner);
   });
+}
+
+/// Concrete test implementation of [FlutterDeviceContext].
+class _TestFlutterDeviceContext({
+  @override required final Artifacts artifacts,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final FlutterVersion flutterVersion,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ShutdownHooks shutdownHooks,
+}) implements FlutterDeviceContext;
+
+FlutterDeviceContext _createFlutterDeviceContext({
+  Artifacts? artifacts,
+  Config? config,
+  FileSystem? fs,
+  Logger? logger,
+  OperatingSystemUtils? os,
+  Platform? platform,
+  ProcessManager? processManager,
+  FlutterProjectFactory? projectFactory,
+  FlutterVersion? flutterVersion,
+  ShutdownHooks? shutdownHooks,
+}) {
+  final FileSystem resolvedFs = fs ?? MemoryFileSystem.test();
+  final Logger resolvedLogger = logger ?? BufferLogger.test();
+  final Config resolvedConfig = config ?? Config.test();
+  return _TestFlutterDeviceContext(
+    artifacts: artifacts ?? Artifacts.test(),
+    config: resolvedConfig,
+    fs: resolvedFs,
+    projectFactory:
+        projectFactory ??
+        FlutterProjectFactory(
+          config: resolvedConfig,
+          fileSystem: resolvedFs,
+          logger: resolvedLogger,
+        ),
+    flutterVersion: flutterVersion ?? FakeFlutterVersion(),
+    logger: resolvedLogger,
+    os: os ?? FakeOperatingSystemUtils(),
+    platform: platform ?? FakePlatform(),
+    processManager: processManager ?? FakeProcessManager.any(),
+    shutdownHooks: shutdownHooks ?? ShutdownHooks(),
+  );
 }
 
 class _FakeResidentCompilerFactory implements ResidentCompilerFactory {

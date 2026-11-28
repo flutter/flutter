@@ -846,9 +846,9 @@ class RunCommand extends RunCommandBase {
         await FlutterDevice.create(
           device,
           buildInfo: buildInfo,
+          context: toolContext,
           residentCompilerFactory: residentCompilerFactory,
           target: targetFile,
-          toolContext: toolContext,
           userIdentifier: userIdentifier,
         ),
     ];

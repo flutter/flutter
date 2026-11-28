@@ -1339,7 +1339,7 @@ void main() {
     final residentRunner = FakeResidentRunner(
       FlutterDevice(
         FakeDevice(),
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           artifacts: Artifacts.test(),
           fs: fs,
           logger: testLogger,
@@ -1718,7 +1718,7 @@ TerminalHandler setUpTerminalHandler(
   final processInfo = ProcessInfo.test(MemoryFileSystem.test());
   final device = FlutterDevice(
     FakeDevice()..supportsScreenshot = supportsScreenshot,
-    toolContext: FakeToolContext(
+    context: FakeToolContext(
       artifacts: Artifacts.test(),
       fs: localFileSystem,
       logger: testLogger,

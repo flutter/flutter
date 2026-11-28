@@ -19,9 +19,19 @@ import '../project.dart';
 /// Represents an ARM macOS target that can run iPad apps.
 ///
 /// https://developer.apple.com/documentation/apple-silicon/running-your-ios-apps-on-macos
-class MacOSDesignedForIPadDevice extends DesktopDevice {
-  MacOSDesignedForIPadDevice({required this._mdnsVmServiceDiscovery, required super.toolContext})
-    : super('mac-designed-for-ipad', platformType: PlatformType.macos, ephemeral: false);
+class MacOSDesignedForIPadDevice extends DesktopDevice<ToolContext> {
+  MacOSDesignedForIPadDevice({
+    required this._mdnsVmServiceDiscovery,
+    required ToolContext toolContext,
+  }) : super(
+         'mac-designed-for-ipad',
+         platformType: PlatformType.macos,
+         ephemeral: false,
+         context: toolContext,
+       );
+
+  @override
+  ToolContext get toolContext => context;
 
   final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
 

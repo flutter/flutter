@@ -26,9 +26,15 @@ import 'build_linux.dart';
 import 'linux_workflow.dart';
 
 /// A device that represents a desktop Linux target.
-class LinuxDevice extends DesktopDevice {
-  LinuxDevice({required this._analytics, required this._featureFlags, required super.toolContext})
-    : super('linux', platformType: PlatformType.linux, ephemeral: false);
+class LinuxDevice extends DesktopDevice<ToolContext> {
+  LinuxDevice({
+    required this._analytics,
+    required this._featureFlags,
+    required ToolContext toolContext,
+  }) : super('linux', platformType: PlatformType.linux, ephemeral: false, context: toolContext);
+
+  @override
+  ToolContext get toolContext => context;
 
   final Analytics _analytics;
   final FeatureFlags _featureFlags;

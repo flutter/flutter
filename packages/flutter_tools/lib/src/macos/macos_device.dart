@@ -26,14 +26,17 @@ import 'build_macos.dart';
 import 'macos_workflow.dart';
 
 /// A device that represents a desktop MacOS target.
-class MacOSDevice extends DesktopDevice {
+class MacOSDevice extends DesktopDevice<ToolContext> {
   MacOSDevice({
     required this._analytics,
     required this._appleContext,
     required this._featureFlags,
     required this._templateRenderer,
-    required super.toolContext,
-  }) : super('macos', platformType: PlatformType.macos, ephemeral: false);
+    required ToolContext toolContext,
+  }) : super('macos', platformType: PlatformType.macos, ephemeral: false, context: toolContext);
+
+  @override
+  ToolContext get toolContext => context;
 
   /// The process exit code when terminated by `SIGABRT` (`-SIGABRT`).
   @visibleForTesting

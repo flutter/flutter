@@ -49,6 +49,7 @@ import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
 import '../dart/package_map.dart';
 import '../dart/pub.dart';
+import '../desktop_device.dart';
 import '../devfs.dart';
 import '../device.dart';
 import '../devtools_launcher.dart';
@@ -160,12 +161,14 @@ class ToolDependencies
         ConfigProvider,
         CoverageCollectorContext,
         DeferredComponentsPrebuildValidatorContext,
+        DesktopDeviceContext,
         DevFSContext,
         DeviceSupportContext,
         EmulatorManagerContext,
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterDeviceContext,
         FlutterPlatformContext,
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,

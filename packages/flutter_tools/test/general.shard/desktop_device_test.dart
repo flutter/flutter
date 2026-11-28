@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -701,6 +702,15 @@ void main() {
   });
 }
 
+/// Concrete test implementation of [DesktopDeviceContext].
+class _TestDesktopDeviceContext({
+  @override required final BotDetector botDetector,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final ProcessManager processManager,
+}) implements DesktopDeviceContext;
+
 FakeDesktopDevice setUpDesktopDevice({
   FileSystem? fileSystem,
   Logger? logger,
@@ -710,7 +720,8 @@ FakeDesktopDevice setUpDesktopDevice({
   bool nullExecutablePathForDevice = false,
 }) {
   return FakeDesktopDevice(
-    toolContext: FakeToolContext(
+    context: _TestDesktopDeviceContext(
+      botDetector: const FakeBotDetector(false),
       fs: fileSystem ?? MemoryFileSystem.test(),
       logger: logger ?? BufferLogger.test(),
       os: operatingSystemUtils ?? FakeOperatingSystemUtils(),
@@ -722,9 +733,9 @@ FakeDesktopDevice setUpDesktopDevice({
 }
 
 /// A trivial subclass of DesktopDevice for testing the shared functionality.
-class FakeDesktopDevice extends DesktopDevice {
+class FakeDesktopDevice extends DesktopDevice<DesktopDeviceContext> {
   FakeDesktopDevice({
-    required super.toolContext,
+    required super.context,
     this.portForwarder = const NoOpDevicePortForwarder(),
     this.nullExecutablePathForDevice = false,
   }) : super('dummy', platformType: PlatformType.linux, ephemeral: false);

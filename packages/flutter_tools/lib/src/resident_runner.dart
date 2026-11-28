@@ -35,6 +35,7 @@ import 'build_system/tools/shader_compiler.dart';
 import 'bundle.dart';
 import 'cache.dart';
 import 'compile.dart';
+import 'context/context_core.dart';
 import 'context/tool_context.dart';
 import 'convert.dart';
 import 'devfs.dart';
@@ -52,11 +53,26 @@ import 'vmservice.dart';
 import 'web/web_debug_config.dart';
 import 'windows/visual_studio.dart';
 
-class FlutterDevice {
+/// Dependencies required by [FlutterDevice] and [FlutterDevice.create].
+abstract interface class FlutterDeviceContext
+    implements
+        ArtifactsProvider,
+        ConfigProvider,
+        DevFSContext,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ShutdownHooksProvider {}
+
+class FlutterDevice with HasContext<FlutterDeviceContext> {
   FlutterDevice(
     this.device, {
     required this.buildInfo,
-    required this._toolContext,
+    required this.context,
     required this.developmentShaderCompiler,
     required this.generator,
     required this.targetPlatform,
@@ -70,14 +86,14 @@ class FlutterDevice {
   /// Create a [FlutterDevice] with optional code generation enabled.
   static Future<FlutterDevice> create(
     Device device, {
-    required ToolContext toolContext,
+    required FlutterDeviceContext context,
     required BuildInfo buildInfo,
     required String? target,
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,
     String? userIdentifier,
   }) async {
-    final ToolContext(
+    final FlutterDeviceContext(
       :Artifacts artifacts,
       :Config config,
       :FileSystem fs,
@@ -85,7 +101,7 @@ class FlutterDevice {
       :Platform platform,
       :ProcessManager processManager,
       :ShutdownHooks shutdownHooks,
-    ) = toolContext;
+    ) = context;
 
     final TargetPlatform targetPlatform = await device.targetPlatform;
 
@@ -116,7 +132,7 @@ class FlutterDevice {
 
     return FlutterDevice(
       device,
-      toolContext: toolContext,
+      context: context,
       buildInfo: buildInfo,
       developmentShaderCompiler: shaderCompiler,
       generator: generator,
@@ -129,7 +145,10 @@ class FlutterDevice {
   final Device? device;
   final ResidentCompiler? generator;
   final BuildInfo buildInfo;
-  final ToolContext _toolContext;
+
+  @override
+  final FlutterDeviceContext context;
+
   final String? userIdentifier;
   final DevelopmentShaderCompiler developmentShaderCompiler;
   final VMServiceConnector _vmServiceConnector;
@@ -161,13 +180,6 @@ class FlutterDevice {
     PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
     required DebuggingOptions debuggingOptions,
   }) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :FlutterVersion flutterVersion,
-      :FileSystem fs,
-      :Logger logger,
-      :FlutterProjectFactory projectFactory,
-    ) = _toolContext;
     this.vmServiceUri ??= Future<Uri>.value(vmServiceUri);
     // FYI, this message is used as a sentinel in tests.
     logger.printTrace('Connecting to service protocol: $vmServiceUri');
@@ -325,18 +337,11 @@ class FlutterDevice {
 
   Future<Uri?> setupDevFS(String fsName, Directory rootDirectory) {
     // One devFS per device. Shared by all running instances.
-    devFS = DevFS(
-      vmService!,
-      fsName,
-      rootDirectory,
-      buildMode: buildInfo.mode,
-      context: _toolContext,
-    );
+    devFS = DevFS(vmService!, fsName, rootDirectory, buildMode: buildInfo.mode, context: context);
     return devFS!.create();
   }
 
   Future<void> startEchoingDeviceLog(DebuggingOptions debuggingOptions) async {
-    final Logger logger = _toolContext.logger;
     if (_loggingSubscription != null) {
       return;
     }
@@ -374,8 +379,6 @@ class FlutterDevice {
   }
 
   Future<int> runHot({required HotRunner hotRunner, String? route}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        _toolContext;
     final prebuiltMode = hotRunner.applicationBinary != null;
     final String modeName = hotRunner.debuggingOptions.buildInfo.mode.friendlyName;
     logger.printStatus(
@@ -435,8 +438,6 @@ class FlutterDevice {
   }
 
   Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        _toolContext;
     final TargetPlatform targetPlatform = await device!.targetPlatform;
     package = await coldRunner.applicationPackageFactory.getPackageForPlatform(
       targetPlatform,
@@ -506,8 +507,6 @@ class FlutterDevice {
     required List<Uri> invalidatedFiles,
     required PackageConfig packageConfig,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        _toolContext;
     final Status devFSStatus = logger.startProgress(
       'Syncing files to device ${device!.displayName}...',
       progressId: 'devFS.update',

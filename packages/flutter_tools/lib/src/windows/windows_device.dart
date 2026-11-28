@@ -26,9 +26,15 @@ import 'visual_studio.dart';
 import 'windows_workflow.dart';
 
 /// A device that represents a desktop Windows target.
-class WindowsDevice extends DesktopDevice {
-  WindowsDevice({required this._analytics, required this._featureFlags, required super.toolContext})
-    : super('windows', platformType: PlatformType.windows, ephemeral: false);
+class WindowsDevice extends DesktopDevice<ToolContext> {
+  WindowsDevice({
+    required this._analytics,
+    required this._featureFlags,
+    required ToolContext toolContext,
+  }) : super('windows', platformType: PlatformType.windows, ephemeral: false, context: toolContext);
+
+  @override
+  ToolContext get toolContext => context;
 
   final Analytics _analytics;
   final FeatureFlags _featureFlags;

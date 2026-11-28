@@ -37,6 +37,7 @@ import '../commands/validate_project.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
 import '../dart/package_map.dart';
+import '../desktop_device.dart';
 import '../devfs.dart';
 import '../emulator.dart';
 import '../flutter_plugins.dart';
@@ -54,6 +55,7 @@ import '../native_assets.dart';
 import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../resident_runner.dart';
 import '../runner/local_engine.dart';
 import '../runner/target_devices.dart';
 import '../test/coverage_collector.dart';
@@ -101,11 +103,13 @@ class ToolContext
         ConfigProvider,
         CoverageCollectorContext,
         DeferredComponentsPrebuildValidatorContext,
+        DesktopDeviceContext,
         DevFSContext,
         DeviceSupportContext,
         EmulatorManagerContext,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterDeviceContext,
         FlutterPlatformContext,
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,

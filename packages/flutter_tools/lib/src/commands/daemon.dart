@@ -930,7 +930,7 @@ class AppDomain extends Domain {
 
     final FlutterDevice flutterDevice = await FlutterDevice.create(
       device,
-      toolContext: toolContext,
+      context: toolContext,
       buildInfo: options.buildInfo,
       target: target,
       userIdentifier: userIdentifier,

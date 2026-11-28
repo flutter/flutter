@@ -231,7 +231,7 @@ name: my_app
         final devices = <FlutterDevice>[
           FlutterDevice(
             device,
-            toolContext: FakeToolContext(artifacts: Artifacts.test()),
+            context: FakeToolContext(artifacts: Artifacts.test()),
             targetPlatform: .unsupported,
             generator: residentCompiler,
             buildInfo: BuildInfo.debug,
@@ -255,7 +255,7 @@ name: my_app
         final devices = <FlutterDevice>[
           FlutterDevice(
             device,
-            toolContext: FakeToolContext(artifacts: Artifacts.test()),
+            context: FakeToolContext(artifacts: Artifacts.test()),
             targetPlatform: .unsupported,
             generator: residentCompiler,
             buildInfo: BuildInfo.debug,

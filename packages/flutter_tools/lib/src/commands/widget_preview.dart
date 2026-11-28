@@ -686,7 +686,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
             .path;
         final FlutterDevice flutterDevice = await FlutterDevice.create(
           device,
-          toolContext: toolContext,
+          context: toolContext,
           buildInfo: debuggingOptions.buildInfo,
           target: target,
         );
