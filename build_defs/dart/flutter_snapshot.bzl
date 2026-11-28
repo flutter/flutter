@@ -11,11 +11,15 @@ product build, `-Ddart.vm.profile=true` in profile) and runs gen_snapshot
 over the kernel: in the JIT modes an application snapshot
 (`--snapshot_kind=app`, the isolate's data and instructions beside the
 kernel, with `--enable_asserts` in an unoptimized debug build), in the AOT
-modes an assembly snapshot for iOS (`--snapshot_kind=app-aot-assembly`,
-`ios/snapshot_assembly.S`) or an ELF for Android. The iOS scenario app
-(testing/ios_scenario_app) is its one user: the JIT files are copied into
+modes an assembly snapshot for iOS and macOS
+(`--snapshot_kind=app-aot-assembly`, `ios/snapshot_assembly.S`), which it
+links into a dylib named after the target, or an ELF for Android and for
+Linux. It has two users. The iOS scenario app (testing/ios_scenario_app),
+which this macro is for: the JIT files are copied into
 App.framework/flutter_assets, the assembly compiled into App.framework's
-dylib.
+dylib. And the VM service isolate (shell/vmservice), whose package is
+hand-written over the rules here and in snapshot.bzl, in every shape the
+template has.
 
 Here: `_<name>_kernel` is a dart_kernel (kernel.bzl) writing kernel_blob.bin;
 `_<name>_jit_snapshot` the application snapshot, compatible in the JIT
@@ -26,8 +30,11 @@ two rules with fixed outputs, and `_<name>_snapshot` an alias of the mode's;
 into the `ios/` subdirectory of the app's gen dir, which here is the ios
 package's own directory: the assembly is `<name>.snapshot_assembly.S` of
 this package instead, and the package that compiles it names it so. The
-Android ELF (`android/libs/<abi>/libapp.so`) has no user among the
-converted files and is not declared.
+dylib the template links of the assembly (`lib<name>.dylib` at the build
+root, with VMService.framework's install name whoever invokes it) and the
+ELFs (`android/libs/<abi>/libapp.so`, Linux's at the build root) have no
+user in the scenario app -- it compiles the assembly into its own dylib --
+and are not declared.
 
 gen_snapshot is the wrapped Dart build's host tool for the target
 (dart_wrap:gen_snapshot_host: GN's compiled_action runs the host
@@ -128,7 +135,7 @@ def _aot_assembly_snapshot_impl(ctx):
 
 aot_assembly_snapshot = rule(
     implementation = _aot_assembly_snapshot_impl,
-    doc = "flutter_snapshot's AOT half on iOS: gen_snapshot --snapshot_kind=app-aot-assembly over a kernel.",
+    doc = "flutter_snapshot's AOT half on iOS and macOS: gen_snapshot --snapshot_kind=app-aot-assembly over a kernel.",
     attrs = {
         "kernel": attr.label(
             allow_single_file = True,
@@ -137,7 +144,7 @@ aot_assembly_snapshot = rule(
         ),
         "assembly": attr.output(
             mandatory = True,
-            doc = "The assembly file (GN's ios/snapshot_assembly.S).",
+            doc = "The assembly file (GN's ios/snapshot_assembly.S, mac/snapshot_assembly.S).",
         ),
         "_gen_snapshot": _gen_snapshot_attr(),
     },

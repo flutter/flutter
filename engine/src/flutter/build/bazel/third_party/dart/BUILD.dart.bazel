@@ -328,3 +328,38 @@ filegroup(
     name = "test_runner",
     srcs = ["third_party/pkg/test/pkgs/test/bin/test.dart"],
 )
+
+# The VM service isolate's entry point, which //flutter/shell/vmservice
+# compiles to kernel and to its AOT snapshot with this tree's own package
+# configuration (GN: flutter_snapshot's main_dart and package_config), and
+# the Dart packages it reaches -- dart_runtime_service and dds, with dtd,
+# dap_adapters and devtools_shared below them, vm_service, shelf and the
+# http and web-socket packages, the core and tools packages -- as measured
+# on the compile's depfile (41 packages, 461 files); whole package groups,
+# for the next roll. dart_kernel stages them where gclient syncs this tree
+# (its package_trees), the entry point and the configuration with them.
+exports_files([
+    ".dart_tool/package_config.json",
+    "pkg/dart_runtime_service_vm/bin/vm_service_entrypoint.dart",
+])
+
+filegroup(
+    name = "vm_service_sources",
+    srcs = glob([
+        "pkg/dap_adapters/lib/**/*.dart",
+        "pkg/dart_runtime_service/lib/**/*.dart",
+        "pkg/dart_runtime_service_vm/lib/**/*.dart",
+        "pkg/dart_service_protocol_shared/lib/**/*.dart",
+        "pkg/dds/lib/**/*.dart",
+        "pkg/dds_service_extensions/lib/**/*.dart",
+        "pkg/dtd/lib/**/*.dart",
+        "pkg/meta/lib/**/*.dart",
+        "pkg/vm_service/lib/**/*.dart",
+        "third_party/devtools/devtools_shared/lib/**/*.dart",
+        "third_party/pkg/core/pkgs/*/lib/**/*.dart",
+        "third_party/pkg/dap/lib/**/*.dart",
+        "third_party/pkg/http/pkgs/*/lib/**/*.dart",
+        "third_party/pkg/shelf/pkgs/*/lib/**/*.dart",
+        "third_party/pkg/tools/pkgs/*/lib/**/*.dart",
+    ]),
+)

@@ -52,11 +52,41 @@ def engine_package_config_path(package_config):
       package_config: the configuration File.
 
     Returns:
-      None when the File sits where it belongs (the checkout's own), else
-      the path to lay it at (ENGINE_PACKAGE_CONFIG_PATH): its packages'
-      roots, relative to it, are then the checkout's paths.
+      None when the File sits where it belongs (the checkout's own) or is
+      not the engine's (another tree's own configuration: the Dart tree's,
+      see tree_path), else the path to lay it at
+      (ENGINE_PACKAGE_CONFIG_PATH): its packages' roots, relative to it, are
+      then the checkout's paths.
     """
-    return ENGINE_PACKAGE_CONFIG_PATH if package_config.short_path.startswith("../") else None
+    path = package_config.short_path
+    return ENGINE_PACKAGE_CONFIG_PATH if path.startswith("../") and path.endswith("/" + ENGINE_PACKAGE_CONFIG_PATH) else None
+
+def tree_path(file, trees):
+    """Where a file of another repository sits under the root its repository's tree is staged at.
+
+    A tree of `package_trees` is a repository's files at the path under the
+    source root where gclient syncs that repository (the Dart tree's at
+    engine/src/flutter/third_party/dart): any other file of the repository
+    -- an entry point, the tree's own package configuration -- belongs at
+    the same place, where the package configuration's relative roots and
+    the entry point's imports resolve as they do in the checkout.
+
+    Args:
+      file: the File.
+      trees: package_trees: targets, each mapped to its repository's path
+        under the source root.
+
+    Returns:
+      The file's path under the staged root, or None for a file of this
+      repository or of a repository none of the trees is of.
+    """
+    if not file.short_path.startswith("../"):
+        return None
+    repository, relative = file.short_path.split("/", 2)[1:]
+    for target, virtual_path in trees.items():
+        if target.label.repo_name == repository:
+            return virtual_path.strip("/") + "/" + relative
+    return None
 
 DartPackageRootInfo = provider(
     doc = "A filesystem root of staged package sources (dart_package_root).",
@@ -81,6 +111,18 @@ def _stage_trees(ctx, trees, root_name, sibling):
             ctx.actions.symlink(output = link, target_file = f)
             staged.append(link)
     return staged
+
+def _staged(ctx, file, path, root_name, staged):
+    """`file` at `path` under the root `root_name` beside the rule's output: the link a staged tree has there, or a new one (appended to `staged`)."""
+    name = root_name + "/" + path
+    place = ctx.outputs.out.short_path[:-len(ctx.outputs.out.basename)] + name
+    for link in staged:
+        if link.short_path == place:
+            return link
+    link = ctx.actions.declare_file(name, sibling = ctx.outputs.out)
+    ctx.actions.symlink(output = link, target_file = file)
+    staged.append(link)
+    return link
 
 def _dart_package_root_impl(ctx):
     # A marker in the package directory, which the root's name is relative to.
@@ -116,7 +158,7 @@ PLATFORM_DILLS = {
     "vm": "vm_platform_strong.dill",
 }
 
-def compile_to_kernel(ctx, main, out, srcs, package_config, platform, args = [], product = False, roots = ["."], extra_inputs = [], target = "flutter", package_config_path = None):
+def compile_to_kernel(ctx, main, out, srcs, package_config, platform, args = [], product = False, roots = ["."], extra_inputs = [], target = "flutter", package_config_path = None, main_path = None):
     """The frontend server's compile of `main` to the kernel `out`, as dart_kernel runs it.
 
     For rules with dart_kernel's tool attributes (KERNEL_TOOL_ATTRS): the
@@ -141,6 +183,8 @@ def compile_to_kernel(ctx, main, out, srcs, package_config, platform, args = [],
       package_config_path: the configuration's path under one of `roots`,
         where that is not its path from the execution root (one staged
         under a root of its own).
+      main_path: the entry point's path under one of `roots`, likewise (an
+        entry point of another repository, staged with its tree).
     """
     if target not in PLATFORM_DILLS:
         fail("%s: target must be one of %s, not %s" % (ctx.label, PLATFORM_DILLS.keys(), target))
@@ -169,7 +213,10 @@ def compile_to_kernel(ctx, main, out, srcs, package_config, platform, args = [],
         arguments.add("--filesystem-root", root)
     arguments.add("--filesystem-scheme", SOURCE_URI_SCHEME)
     arguments.add("--output-dill", out)
-    arguments.add(main, format = SOURCE_URI_SCHEME + ":///%s")
+    if main_path:
+        arguments.add(SOURCE_URI_SCHEME + ":///" + main_path)
+    else:
+        arguments.add(main, format = SOURCE_URI_SCHEME + ":///%s")
     ctx.actions.run(
         executable = ctx.executable._dartaotruntime,
         arguments = [arguments],
@@ -214,13 +261,20 @@ def _dart_kernel_impl(ctx):
     # The engine's configuration from another repository (a checkout without
     # `gclient sync`): under the same root, at the checkout's path, so that
     # the packages get the URIs they have in a synced checkout -- and the
-    # kernel is the same file.
+    # kernel is the same file. A staged tree's own configuration (the Dart
+    # tree's, for an entry point of that tree) likewise, at its place in the
+    # tree.
     package_config = ctx.file.package_config
-    package_config_path = engine_package_config_path(package_config)
+    package_config_path = engine_package_config_path(package_config) or tree_path(package_config, ctx.attr.package_trees)
     if package_config_path:
-        link = ctx.actions.declare_file(root_name + "/" + package_config_path, sibling = ctx.outputs.out)
-        ctx.actions.symlink(output = link, target_file = package_config)
-        package_config = link
+        package_config = _staged(ctx, package_config, package_config_path, root_name, staged)
+
+    # An entry point of a staged tree's repository: compiled at its place
+    # in the tree, as its imports and its recorded URI have it in the
+    # checkout.
+    main_path = tree_path(ctx.file.main, ctx.attr.package_trees)
+    if main_path:
+        _staged(ctx, ctx.file.main, main_path, root_name, staged)
     if ctx.attr.package_trees or package_config_path:
         roots.append(ctx.outputs.out.dirname + "/" + root_name)
     shared = [root[DartPackageRootInfo] for root in ctx.attr.package_roots]
@@ -237,6 +291,7 @@ def _dart_kernel_impl(ctx):
         product = ctx.attr.product,
         roots = roots,
         package_config_path = package_config_path,
+        main_path = main_path,
     )
     return [DefaultInfo(files = depset([ctx.outputs.out]))]
 

@@ -216,7 +216,9 @@ outside the sandbox and not there without `gclient sync`; the converter's
 `scriptTools` makes the host's `clang++` (`HOST_CLANG`) a tool of those
 actions and sets `FLUTTER_CLANG` to its path.
 `shell/vmservice/BUILD.bazel` is hand-written
-(the VM-service kernel and its AOT snapshot per ABI). Against CI's artifacts
+(the VM service isolate's kernel, compiled from the Dart tree's entry point,
+and its AOT snapshot: per Android ABI here; for Linux and as a dylib for the
+Apple platforms besides). Against CI's artifacts
 of the base commit: the embedding jar byte-identical (456 classes), the
 arm64 debug and profile `flutter.jar` the same classes and libraries,
 `artifacts.zip`, the poms and javadoc the same modulo dates and hashes, every
