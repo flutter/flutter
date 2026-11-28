@@ -549,26 +549,23 @@ class WebAssetServer implements AssetReader {
 
     if (!file.existsSync()) {
       final Directory webDirectory = fs.currentDirectory.childDirectory('web');
-      if (_flavor != null && isValidWebFlavorName(_flavor)) {
-        final Uri? flavorPath = resolveRequestPathUnder(
-          webDirectory.childDirectory(kWebFlavorsDirectoryName).childDirectory(_flavor).uri,
+      for (final Directory root in webResourceSearchRoots(
+        webDirectory: webDirectory,
+        flavor: _flavor,
+      )) {
+        final Uri? candidate = resolveRequestPathUnder(
+          root.uri,
           requestPath,
           fileSystem: fs,
           windows: platform.isWindows,
         );
-        if (flavorPath != null) {
-          file = fs.file(flavorPath);
+        if (candidate == null) {
+          continue;
         }
-      }
-      if (!file.existsSync()) {
-        final Uri? webPath = resolveRequestPathUnder(
-          webDirectory.uri,
-          requestPath,
-          fileSystem: fs,
-          windows: platform.isWindows,
-        );
-        if (webPath != null) {
-          file = fs.file(webPath);
+        final File candidateFile = fs.file(candidate);
+        if (candidateFile.existsSync()) {
+          file = candidateFile;
+          break;
         }
       }
     }

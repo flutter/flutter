@@ -1076,6 +1076,9 @@ const kFlavor = 'Flavor';
 
 /// The key under which [BuildInfo.toBuildSystemEnvironment] passes the app
 /// flavor to the build system.
+///
+/// This is distinct from [kFlavor], which is the define name read by the asset
+/// targets and is not written by [BuildInfo.toBuildSystemEnvironment].
 const kFlavorBuildKey = 'FLAVOR';
 
 /// Environment variable of the flavor to be set in dartDefines to be accessed

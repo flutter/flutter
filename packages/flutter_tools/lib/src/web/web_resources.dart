@@ -46,6 +46,24 @@ String _relativePath(FileSystem fileSystem, File file, Directory directory) {
       .replaceAll(fileSystem.path.separator, '/');
 }
 
+/// The directory that holds the resources for [flavor], or null when [flavor]
+/// is null or is not a usable directory name.
+Directory? webFlavorDirectory({required Directory webDirectory, String? flavor}) {
+  if (flavor == null || !isValidWebFlavorName(flavor)) {
+    return null;
+  }
+  return webDirectory.childDirectory(kWebFlavorsDirectoryName).childDirectory(flavor);
+}
+
+/// The directories searched for web resources, in precedence order.
+///
+/// A file in the flavor directory shadows the file with the same relative path
+/// in [webDirectory].
+List<Directory> webResourceSearchRoots({required Directory webDirectory, String? flavor}) {
+  final Directory? flavorDirectory = webFlavorDirectory(webDirectory: webDirectory, flavor: flavor);
+  return <Directory>[?flavorDirectory, webDirectory];
+}
+
 /// Resolves the web resources for the web app with the given [flavor].
 ///
 /// A file in `web/flavors/<flavor>/` replaces the file in [webDirectory] at the
@@ -64,24 +82,31 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
   // Keyed by relative path so that a flavor file shadows the shared file.
   final resources = <String, WebResource>{};
 
-  if (flavor != null && isValidWebFlavorName(flavor)) {
-    final Directory flavorDirectory = webDirectory
-        .childDirectory(kWebFlavorsDirectoryName)
-        .childDirectory(flavor);
-    if (flavorDirectory.existsSync()) {
-      for (final File file in flavorDirectory.listSync(recursive: true).whereType<File>()) {
-        final String relativePath = _relativePath(fileSystem, file, flavorDirectory);
-        resources[relativePath] = WebResource(relativePath: relativePath, file: file);
-      }
+  void addFile(File file, Directory relativeTo) {
+    final String relativePath = _relativePath(fileSystem, file, relativeTo);
+    resources.putIfAbsent(relativePath, () => WebResource(relativePath: relativePath, file: file));
+  }
+
+  void addDirectory(Directory directory, Directory relativeTo) {
+    for (final File file in directory.listSync(recursive: true).whereType<File>()) {
+      addFile(file, relativeTo);
     }
   }
 
-  for (final File file in webDirectory.listSync(recursive: true).whereType<File>()) {
-    final String relativePath = _relativePath(fileSystem, file, webDirectory);
-    if (isWebFlavorsPath(relativePath)) {
-      continue;
+  // The flavor directory goes first so that its files win.
+  final Directory? flavorDirectory = webFlavorDirectory(webDirectory: webDirectory, flavor: flavor);
+  if (flavorDirectory != null && flavorDirectory.existsSync()) {
+    addDirectory(flavorDirectory, flavorDirectory);
+  }
+
+  // The reserved directory is skipped instead of visited and filtered.
+  for (final FileSystemEntity entity in webDirectory.listSync()) {
+    if (entity is File) {
+      addFile(entity, webDirectory);
+    } else if (entity is Directory &&
+        fileSystem.path.basename(entity.path) != kWebFlavorsDirectoryName) {
+      addDirectory(entity, webDirectory);
     }
-    resources.putIfAbsent(relativePath, () => WebResource(relativePath: relativePath, file: file));
   }
 
   final List<WebResource> result = resources.values.toList()
@@ -94,8 +119,8 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
 /// Returns the flavor-specific file when it exists, otherwise the shared file.
 /// Returns null when neither exists.
 ///
-/// [relativePath] is trusted. It is joined to [webDirectory] as given and is not
-/// sanitized or restricted to that directory.
+/// [relativePath] is trusted. It is joined to the search roots as given and is
+/// not sanitized or restricted to them.
 File? resolveWebResourceFile({
   required Directory webDirectory,
   required String relativePath,
@@ -103,21 +128,13 @@ File? resolveWebResourceFile({
 }) {
   final FileSystem fileSystem = webDirectory.fileSystem;
   final List<String> segments = relativePath.split('/');
-  if (flavor != null && isValidWebFlavorName(flavor)) {
-    final File flavorFile = fileSystem.file(
-      fileSystem.path.joinAll(<String>[
-        webDirectory.path,
-        kWebFlavorsDirectoryName,
-        flavor,
-        ...segments,
-      ]),
+  for (final Directory root in webResourceSearchRoots(webDirectory: webDirectory, flavor: flavor)) {
+    final File candidate = fileSystem.file(
+      fileSystem.path.joinAll(<String>[root.path, ...segments]),
     );
-    if (flavorFile.existsSync()) {
-      return flavorFile;
+    if (candidate.existsSync()) {
+      return candidate;
     }
   }
-  final File sharedFile = fileSystem.file(
-    fileSystem.path.joinAll(<String>[webDirectory.path, ...segments]),
-  );
-  return sharedFile.existsSync() ? sharedFile : null;
+  return null;
 }
