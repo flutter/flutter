@@ -553,6 +553,40 @@ flutter:
     );
   });
 
+  test('WebReleaseBundle reports every collision in one error', () async {
+    environment.defines[kBuildMode] = 'release';
+    environment.projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: foo
+flutter:
+  assets:
+    - logo.png
+    - banner.png
+''');
+    for (final name in <String>['logo.png', 'banner.png']) {
+      environment.projectDir.childFile(name)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('asset-bytes');
+      environment.projectDir.childDirectory('web').childFile('assets/$name')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('from web');
+    }
+    environment.buildDir.childFile('main.dart.js').createSync();
+    environment.buildDir.childFile('main.dart.js.info.json').createSync();
+    environment.buildDir.childFile('main.dart.js.map').createSync();
+
+    await expectToolExitLater(
+      WebReleaseBundle(
+        <WebCompilerConfig>[const JsCompilerConfig()],
+        const NoOpAnalytics(),
+        engineRevision: _kEngineRevision,
+      ).build(environment),
+      allOf(
+        contains('web/assets/logo.png -> assets/logo.png'),
+        contains('web/assets/banner.png -> assets/banner.png'),
+      ),
+    );
+  });
+
   test('WebReleaseBundle does not reject a pre-hash asset path with --web-content-hash', () async {
     environment.defines[kBuildMode] = 'release';
     environment.outputDir.childFile('flutter_bootstrap.js')
