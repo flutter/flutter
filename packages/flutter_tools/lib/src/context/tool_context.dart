@@ -33,6 +33,8 @@ import '../build_info.dart';
 import '../bundle_builder.dart';
 import '../cache.dart';
 import '../commands/analyze_base.dart';
+import '../commands/analyze_continuously.dart';
+import '../commands/analyze_once.dart';
 import '../commands/validate_project.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
@@ -75,6 +77,7 @@ import '../test/web_test_compiler.dart';
 import '../version.dart';
 import '../web/compile.dart';
 import '../web/web_runner.dart';
+import '../widget_preview/lsp_preview_detector.dart';
 import '../windows/application_package.dart';
 import '../windows/visual_studio.dart';
 
@@ -96,6 +99,8 @@ class ToolContext
     implements
         AnalysisServerContext,
         AnalyzeBaseContext,
+        AnalyzeContinuouslyContext,
+        AnalyzeOnceContext,
         AndroidApkContext,
         AndroidProjectToolingContext,
         AndroidSdkContext,
@@ -141,6 +146,7 @@ class ToolContext
         LocalEngineArtifactsContext,
         LocalEngineLocatorProvider,
         LoggerProvider,
+        LspPreviewDetectorContext,
         MacOSAppContext,
         NativeAssetsBuilderProvider,
         OperatingSystemUtilsProvider,

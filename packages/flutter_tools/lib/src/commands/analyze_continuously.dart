@@ -9,18 +9,21 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
-import '../context/tool_context.dart';
 import '../dart/analysis.dart';
 import 'analyze_base.dart';
 
-class AnalyzeContinuously extends AnalyzeBase<ToolContext> {
+/// Dependencies required by [AnalyzeContinuously].
+abstract interface class AnalyzeContinuouslyContext
+    implements AnalysisServerContext, AnalyzeBaseContext, ShutdownHooksProvider {}
+
+class AnalyzeContinuously extends AnalyzeBase<AnalyzeContinuouslyContext> {
   AnalyzeContinuously(
     super.argResults,
     List<Directory> repoPackages, {
     required this._analytics,
+    required super.context,
     required super.suppressAnalytics,
-    required ToolContext toolContext,
-  }) : super(context: toolContext, repoPackages: repoPackages);
+  }) : super(repoPackages: repoPackages);
 
   final Analytics _analytics;
 
@@ -139,7 +142,7 @@ class AnalyzeContinuously extends AnalyzeBase<ToolContext> {
             issueCount > 0 ? 1 : 0,
             analytics: _analytics,
             logger: logger,
-            shutdownHooks: context.shutdownHooks,
+            shutdownHooks: shutdownHooks,
           );
         });
       }

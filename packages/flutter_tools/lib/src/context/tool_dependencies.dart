@@ -124,6 +124,7 @@ import '../tester/flutter_tester.dart';
 import '../version.dart';
 import '../web/compile.dart';
 import '../web/web_runner.dart';
+import '../widget_preview/lsp_preview_detector.dart';
 import '../windows/application_package.dart';
 import '../windows/build_windows.dart';
 import '../windows/visual_studio.dart';
@@ -161,6 +162,7 @@ class ToolDependencies
         AndroidSdkProvider,
         AndroidStudioContext,
         AndroidStudioProvider,
+        AndroidWorkflowProvider,
         ApplicationPackageFactoryProvider,
         ArtifactsProvider,
         BotDetectorProvider,
@@ -174,6 +176,7 @@ class ToolDependencies
         CacheProvider,
         CocoaPodsContext,
         CocoaPodsProvider,
+        CocoaPodsValidatorProvider,
         CodeSigningContext,
         ConfigProvider,
         CoverageCollectorContext,
@@ -188,6 +191,7 @@ class ToolDependencies
         DeviceSupportContext,
         DevtoolsLauncherProvider,
         DoctorProvider,
+        DoctorValidatorsContext,
         EmulatorManagerContext,
         ExtensionManagerProvider,
         FeatureFlagsProvider,
@@ -216,6 +220,8 @@ class ToolDependencies
         IOSDeployContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
+        IOSSimulatorUtilsProvider,
+        IOSWorkflowProvider,
         IntegrationTestTestDeviceContext,
         IosProjectToolingContext,
         JavaProvider,
@@ -223,6 +229,7 @@ class ToolDependencies
         LocalEngineArtifactsContext,
         LocalEngineLocatorProvider,
         LoggerProvider,
+        LspPreviewDetectorContext,
         MDnsVmServiceDiscoveryProvider,
         MacOSAppContext,
         MacOSDesignedForIPadDeviceContext,
@@ -264,11 +271,13 @@ class ToolDependencies
         WindowsAppContext,
         WindowsBuildDirectoryContext,
         WindowsDeviceContext,
+        WindowsWorkflowProvider,
         WriteBundleContext,
         XcodeBuildSettingsContext,
         XcodeContext,
         XcodeProjectInterpreterContext,
-        XcodeProjectInterpreterProvider {
+        XcodeProjectInterpreterProvider,
+        XcodeProvider {
   ToolDependencies({
     required this.analytics,
     required this._androidBuilderBuilder,
@@ -313,6 +322,7 @@ class ToolDependencies
   final AndroidContext androidContext;
 
   /// Evaluates host readiness and toolchain requirements for Android workflows.
+  @override
   final AndroidWorkflow androidWorkflow;
 
   /// Sub-context containing Apple platform services.
@@ -411,6 +421,7 @@ class ToolDependencies
   final WebRunnerFactory? webRunnerFactory;
 
   /// Evaluates host readiness and toolchain requirements for Windows workflows.
+  @override
   final WindowsWorkflow windowsWorkflow;
 
   @override
@@ -432,6 +443,9 @@ class ToolDependencies
   CocoaPods get cocoaPods => appleContext.cocoaPods;
 
   @override
+  CocoaPodsValidator get cocoapodsValidator => appleContext.cocoapodsValidator;
+
+  @override
   Config get config => toolContext.config;
 
   @override
@@ -451,6 +465,12 @@ class ToolDependencies
 
   @override
   GradleUtils get gradleUtils => androidContext.gradleUtils;
+
+  @override
+  IOSSimulatorUtils get iosSimulatorUtils => appleContext.iosSimulatorUtils;
+
+  @override
+  IOSWorkflow get iosWorkflow => appleContext.iosWorkflow;
 
   @override
   Java? get java => androidContext.java;
@@ -508,6 +528,9 @@ class ToolDependencies
 
   @override
   UserMessages get userMessages => toolContext.userMessages;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
 
   @override
   XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
@@ -1095,15 +1118,10 @@ class ToolDependencies
           validatorsProviderBuilder: ({ExtensionManager? extensionManager}) =>
               doctorValidatorsProvider ??
               DoctorValidatorsProvider.create(
-                androidContext: finalAndroidContext,
-                androidWorkflow: finalAndroidWorkflow,
-                appleContext: appleContext,
+                context: toolDependencies,
                 deviceManager: finalDeviceManager,
                 extensionManager: extensionManager,
-                featureFlags: finalFeatureFlags,
                 httpClientFactory: httpClientFactory,
-                toolContext: finalToolContext,
-                windowsWorkflow: finalWindowsWorkflow,
               ),
         );
 

@@ -304,13 +304,13 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   );
 
   late final _lspPreviewDetector = LspPreviewDetector(
+    context: toolContext,
     dtd: _dtdService,
     onChangeDetected: onChangeDetected,
     onPubspecChangeDetected: _onPubspecChangeDetected,
     previewAnalytics: previewAnalytics,
     project: rootProject,
     suppressAnalytics: !analytics.okToSend,
-    toolContext: toolContext,
     analysisServerFactory: _analysisServerFactoryOverride,
     onNonDartFileChangeDetected: _onNonDartFileChangeDetected,
   );

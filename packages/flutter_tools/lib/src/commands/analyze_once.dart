@@ -7,18 +7,20 @@ import 'dart:async';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
 import '../dart/analysis.dart';
 import 'analyze_base.dart';
 
-class AnalyzeOnce extends AnalyzeBase<ToolContext> {
+/// Dependencies required by [AnalyzeOnce].
+abstract interface class AnalyzeOnceContext implements AnalysisServerContext, AnalyzeBaseContext {}
+
+class AnalyzeOnce extends AnalyzeBase<AnalyzeOnceContext> {
   AnalyzeOnce(
     super.argResults,
     List<Directory> repoPackages, {
+    required super.context,
     required super.suppressAnalytics,
-    required ToolContext toolContext,
     this.workingDirectory,
-  }) : super(context: toolContext, repoPackages: repoPackages);
+  }) : super(repoPackages: repoPackages);
 
   /// The working directory for testing analysis using dartanalyzer.
   final Directory? workingDirectory;

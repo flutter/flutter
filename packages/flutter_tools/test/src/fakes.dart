@@ -1451,6 +1451,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   CocoaPods get cocoaPods => appleContext.cocoaPods;
 
   @override
+  CocoaPodsValidator get cocoapodsValidator => appleContext.cocoapodsValidator;
+
+  @override
   Config get config => toolContext.config;
 
   @override
@@ -1470,6 +1473,12 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
 
   @override
   GradleUtils get gradleUtils => androidContext.gradleUtils;
+
+  @override
+  IOSSimulatorUtils get iosSimulatorUtils => appleContext.iosSimulatorUtils;
+
+  @override
+  IOSWorkflow get iosWorkflow => appleContext.iosWorkflow;
 
   @override
   Java? get java => androidContext.java;
@@ -1527,6 +1536,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
 
   @override
   UserMessages get userMessages => toolContext.userMessages;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
 
   @override
   XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;

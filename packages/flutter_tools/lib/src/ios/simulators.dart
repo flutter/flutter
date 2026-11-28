@@ -21,6 +21,7 @@ import '../base/template.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
+import '../context/context_core.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
@@ -1213,4 +1214,14 @@ class _IOSSimulatorDevicePortForwarder extends DevicePortForwarder {
       await unforward(port);
     }
   }
+}
+
+/// Provides access to [IOSSimulatorUtils].
+abstract interface class IOSSimulatorUtilsProvider {
+  IOSSimulatorUtils get iosSimulatorUtils;
+}
+
+/// Convenience getter for [IOSSimulatorUtils] on [HasContext] classes.
+extension IOSSimulatorUtilsContextGetter on HasContext<IOSSimulatorUtilsProvider> {
+  IOSSimulatorUtils get iosSimulatorUtils => context.iosSimulatorUtils;
 }

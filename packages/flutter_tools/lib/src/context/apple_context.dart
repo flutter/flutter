@@ -13,7 +13,14 @@ import '../macos/xcode.dart';
 
 /// Holds Apple-specific dependencies.
 class AppleContext
-    implements CocoaPodsProvider, PlistParserProvider, XcodeProjectInterpreterProvider {
+    implements
+        CocoaPodsProvider,
+        CocoaPodsValidatorProvider,
+        IOSSimulatorUtilsProvider,
+        IOSWorkflowProvider,
+        PlistParserProvider,
+        XcodeProjectInterpreterProvider,
+        XcodeProvider {
   AppleContext({
     required this._cocoaPodsBuilder,
     required this._cocoapodsValidatorBuilder,
@@ -30,12 +37,15 @@ class AppleContext
   late final CocoaPods cocoaPods = _cocoaPodsBuilder();
 
   /// Validates the host CocoaPods installation health and doctor status.
+  @override
   late final CocoaPodsValidator cocoapodsValidator = _cocoapodsValidatorBuilder();
 
   /// Manages discovery, booting, and queries for iOS simulator devices.
+  @override
   late final IOSSimulatorUtils iosSimulatorUtils = _iosSimulatorUtilsBuilder();
 
   /// Evaluates host readiness and toolchain requirements for iOS workflows.
+  @override
   late final IOSWorkflow iosWorkflow = _iosWorkflowBuilder();
 
   /// Parses Apple Property List (`.plist`) XML and binary format files.
@@ -46,6 +56,7 @@ class AppleContext
   late final XCDevice xcdevice = _xcdeviceBuilder();
 
   /// Inspects and validates the host Xcode installation and SDK version compliance.
+  @override
   late final Xcode xcode = _xcodeBuilder();
 
   /// Evaluates Xcode project settings, schemes, and target configurations.

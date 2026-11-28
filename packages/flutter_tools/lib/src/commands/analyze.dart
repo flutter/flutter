@@ -392,15 +392,15 @@ class AnalyzeCommand extends FlutterCommand {
         argResults!,
         runner!.getRepoPackages(),
         analytics: analytics,
+        context: toolContext,
         suppressAnalytics: _suppressAnalytics,
-        toolContext: toolContext,
       ).analyze();
     } else {
       await AnalyzeOnce(
         argResults!,
         runner!.getRepoPackages(),
+        context: toolContext,
         suppressAnalytics: _suppressAnalytics,
-        toolContext: toolContext,
         workingDirectory: workingDirectory,
       ).analyze();
     }

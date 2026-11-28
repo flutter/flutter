@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import '../base/platform.dart';
+import '../context/context_core.dart';
 import '../doctor_validator.dart';
 import '../features.dart';
 import '../macos/xcode.dart';
@@ -28,4 +29,14 @@ class IOSWorkflow implements Workflow {
 
   @override
   bool get canListEmulators => false;
+}
+
+/// Provides access to [IOSWorkflow].
+abstract interface class IOSWorkflowProvider {
+  IOSWorkflow get iosWorkflow;
+}
+
+/// Convenience getter for [IOSWorkflow] on [HasContext] classes.
+extension IOSWorkflowContextGetter on HasContext<IOSWorkflowProvider> {
+  IOSWorkflow get iosWorkflow => context.iosWorkflow;
 }

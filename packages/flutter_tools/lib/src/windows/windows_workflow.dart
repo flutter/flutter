@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import '../base/platform.dart';
+import '../context/context_core.dart';
 import '../doctor_validator.dart';
 import '../features.dart';
 
@@ -27,4 +28,14 @@ class WindowsWorkflow implements Workflow {
 
   @override
   bool get canListEmulators => false;
+}
+
+/// Provides access to [WindowsWorkflow].
+abstract interface class WindowsWorkflowProvider {
+  WindowsWorkflow get windowsWorkflow;
+}
+
+/// Convenience getter for [WindowsWorkflow] on [HasContext] classes.
+extension WindowsWorkflowContextGetter on HasContext<WindowsWorkflowProvider> {
+  WindowsWorkflow get windowsWorkflow => context.windowsWorkflow;
 }
