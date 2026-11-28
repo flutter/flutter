@@ -1821,3 +1821,8 @@ class DownloadProgress {
     return '($size in $time)';
   }
 }
+
+/// Provides access to [Cache].
+abstract interface class CacheProvider {
+  Cache get cache;
+}

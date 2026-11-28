@@ -10,10 +10,19 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../flutter_manifest.dart';
 import '../project.dart';
 import 'xcodeproj.dart';
+
+/// Dependencies required by [updateGeneratedXcodeProperties].
+abstract interface class XcodeBuildSettingsContext
+    implements
+        ArtifactsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider {}
 
 /// Writes or rewrites Xcode property files with the specified information.
 ///
@@ -25,7 +34,7 @@ import 'xcodeproj.dart';
 Future<void> updateGeneratedXcodeProperties({
   required FlutterProject project,
   required BuildInfo buildInfo,
-  required ToolContext toolContext,
+  required XcodeBuildSettingsContext context,
   String? targetOverride,
   bool useMacOSConfig = false,
   String? buildDirOverride,
@@ -36,7 +45,7 @@ Future<void> updateGeneratedXcodeProperties({
   final List<String> xcodeBuildSettings = await _xcodeBuildSettingsLines(
     project: project,
     buildInfo: buildInfo,
-    toolContext: toolContext,
+    context: context,
     targetOverride: targetOverride,
     useMacOSConfig: useMacOSConfig,
     buildDirOverride: buildDirOverride,
@@ -54,7 +63,7 @@ Future<void> updateGeneratedXcodeProperties({
   _updateGeneratedEnvironmentVariablesScript(
     project: project,
     xcodeBuildSettings: xcodeBuildSettings,
-    os: toolContext.os,
+    os: context.os,
     useMacOSConfig: useMacOSConfig,
   );
 }
@@ -166,20 +175,20 @@ Future<List<String>> _xcodeBuildSettingsLines({
   required FlutterProject project,
   required BuildInfo buildInfo,
   required bool printWarnings,
-  required ToolContext toolContext,
+  required XcodeBuildSettingsContext context,
   String? targetOverride,
   bool useMacOSConfig = false,
   String? buildDirOverride,
   String? configurationBuildDir,
   String? macOSDeploymentTarget,
 }) async {
-  final ToolContext(
+  final XcodeBuildSettingsContext(
     :Artifacts artifacts,
     :Cache cache,
     :Config config,
     :FileSystem fs,
     :Logger logger,
-  ) = toolContext;
+  ) = context;
   final xcodeBuildSettings = <String>[];
 
   final String flutterRoot = fs.path.normalize(cache.flutterRoot);

@@ -5004,9 +5004,13 @@ CreateCommand createCreateCommand({
         appleContext ??
         FakeAppleContext(
           cocoaPods: CocoaPods(
-            analytics: const NoOpAnalytics(),
-            toolContext: resolvedToolContext,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            context: FakeToolDependencies(
+              analytics: const NoOpAnalytics(),
+              appleContext: FakeAppleContext(
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              ),
+              toolContext: resolvedToolContext,
+            ),
           ),
         ),
     featureFlags: resolvedFeatureFlags,
