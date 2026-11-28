@@ -49,6 +49,7 @@ class _TestTextFormField extends FormField<String> {
          initialValue: controller != null ? controller.text : (initialValue ?? ''),
          builder: (FormFieldState<String> field) {
            final state = field as _TestTextFormFieldState;
+           final String? errorText = field.errorText;
            return Column(
              mainAxisSize: MainAxisSize.min,
              children: <Widget>[
@@ -58,7 +59,7 @@ class _TestTextFormField extends FormField<String> {
                  controller: state._effectiveController,
                  onChanged: field.didChange,
                ),
-               if (field.errorText != null) Text(field.errorText!),
+               if (errorText != null) Text(errorText),
              ],
            );
          },
