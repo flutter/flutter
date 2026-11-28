@@ -67,12 +67,12 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
                 _currentProject().ios,
                 buildInfo,
                 templatePathProvider: _templatePathProvider,
-                toolContext: _toolContext,
+                context: _toolContext,
               )
             : IOSApp.fromPrebuiltApp(
                 applicationBinary,
                 plistParser: _plistParser,
-                toolContext: _toolContext,
+                context: _toolContext,
               );
       case .tester:
         return FlutterTesterApp.fromCurrentDirectory(_toolContext.fs);
@@ -81,12 +81,12 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
             ? MacOSApp.fromMacOSProject(
                 _currentProject().macos,
                 plistParser: _plistParser,
-                toolContext: _toolContext,
+                context: _toolContext,
               )
             : MacOSApp.fromPrebuiltApp(
                 applicationBinary,
                 plistParser: _plistParser,
-                toolContext: _toolContext,
+                context: _toolContext,
               );
       case .web:
         final FlutterProject currentProject = _currentProject();
@@ -100,8 +100,8 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
             : LinuxApp.fromPrebuiltApp(applicationBinary);
       case .windows:
         return applicationBinary == null
-            ? WindowsApp.fromWindowsProject(_currentProject().windows, toolContext: _toolContext)
-            : WindowsApp.fromPrebuiltApp(applicationBinary, toolContext: _toolContext);
+            ? WindowsApp.fromWindowsProject(_currentProject().windows, context: _toolContext)
+            : WindowsApp.fromPrebuiltApp(applicationBinary, context: _toolContext);
       case .fuchsia || .unsupported:
         TargetPlatform.throwUnsupportedTarget();
     }

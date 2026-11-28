@@ -400,7 +400,7 @@ Future<void> buildMacOS({
   final String? applicationBundle = MacOSApp.fromMacOSProject(
     flutterProject.macos,
     plistParser: plistParser,
-    toolContext: toolContext,
+    context: toolContext,
   ).applicationBundle(buildInfo);
   if (applicationBundle != null) {
     final Directory outputDirectory = fs.directory(applicationBundle);

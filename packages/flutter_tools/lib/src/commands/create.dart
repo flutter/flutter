@@ -5,18 +5,15 @@
 import 'package:args/args.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:yaml/yaml.dart';
 
 import '../android/gradle_utils.dart' as gradle;
 import '../android/java.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/net.dart';
-import '../base/platform.dart';
 import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
@@ -410,11 +407,6 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
   Future<FlutterCommandResult> runCommand() async {
     final FileSystem fs = toolContext.fs;
     final Logger logger = toolContext.logger;
-    final Platform platform = toolContext.platform;
-    final ProcessManager processManager = toolContext.processManager;
-    final FileSystemUtils fsUtils = toolContext.fileSystemUtils;
-    final Config config = toolContext.config;
-    final AnsiTerminal terminal = toolContext.terminal;
     final Cache cache = toolContext.cache;
     final FlutterProjectFactory projectFactory = toolContext.projectFactory;
 
@@ -574,13 +566,7 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
     String? developmentTeam;
     if (includeIos) {
       developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-        processManager: processManager,
-        platform: platform,
-        logger: logger,
-        config: config,
-        terminal: terminal,
-        fileSystem: fs,
-        fileSystemUtils: fsUtils,
+        context: toolContext,
         plistParser: appleContext.plistParser,
       );
     }

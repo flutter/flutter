@@ -153,7 +153,7 @@ class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackag
       'com.example.test',
       'Runner',
       templatePathProvider: templatePathProvider,
-      toolContext: toolContext,
+      context: toolContext,
     );
   }
 }

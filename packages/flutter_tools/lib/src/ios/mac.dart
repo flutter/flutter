@@ -380,7 +380,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     autoSigningConfigs = await getCodeSigningIdentityDevelopmentTeamBuildSetting(
       buildSettings: buildSettings,
       plistParser: plistParser,
-      toolContext: toolContext,
+      context: toolContext,
     );
   }
 

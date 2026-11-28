@@ -5,6 +5,7 @@
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -13,26 +14,30 @@ import 'package:flutter_tools/src/windows/application_package.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart' show FakeToolContext;
 
 void main() {
   group('PrebuiltWindowsApp', () {
     late FakeOperatingSystemUtils os;
     late FileSystem fileSystem;
     late BufferLogger logger;
-    late FakeToolContext toolContext;
+    late WindowsAppContext context;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
       os = FakeOperatingSystemUtils();
       logger = BufferLogger.test();
-      toolContext = FakeToolContext(fs: fileSystem, logger: logger, os: os);
+      context = _TestWindowsAppContext(
+        config: Config.test(),
+        fs: fileSystem,
+        logger: logger,
+        os: os,
+      );
     });
 
     test('Error on non-existing exe file', () {
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('not_existing.exe'),
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -42,7 +47,7 @@ void main() {
     test('Success on exe file', () {
       fileSystem.file('file.exe').createSync();
       final windowsApp =
-          WindowsApp.fromPrebuiltApp(fileSystem.file('file.exe'), toolContext: toolContext)!
+          WindowsApp.fromPrebuiltApp(fileSystem.file('file.exe'), context: context)!
               as PrebuiltWindowsApp;
 
       expect(windowsApp.name, 'file.exe');
@@ -51,7 +56,7 @@ void main() {
     test('Error on non-existing zip file', () {
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('not_existing.zip'),
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -62,7 +67,7 @@ void main() {
       fileSystem.file('app.zip').createSync();
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -76,7 +81,7 @@ void main() {
       };
       final WindowsApp? windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        toolContext: toolContext,
+        context: context,
       );
 
       expect(windowsApp, isNull);
@@ -93,7 +98,7 @@ void main() {
       };
 
       expect(
-        () => WindowsApp.fromPrebuiltApp(fileSystem.file('app.zip'), toolContext: toolContext),
+        () => WindowsApp.fromPrebuiltApp(fileSystem.file('app.zip'), context: context),
         throwsToolExit(
           message: r'Unable to find "C:\Windows\System32\tar.exe". Unable to extract app.zip.',
         ),
@@ -113,7 +118,7 @@ void main() {
       };
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -131,7 +136,7 @@ void main() {
         fileSystem.directory(exePath).createSync(recursive: true);
       };
       final windowsApp =
-          WindowsApp.fromPrebuiltApp(fileSystem.file('app.zip'), toolContext: toolContext)!
+          WindowsApp.fromPrebuiltApp(fileSystem.file('app.zip'), context: context)!
               as PrebuiltWindowsApp;
 
       expect(logger.errorText, isEmpty);
@@ -143,7 +148,7 @@ void main() {
       fileSystem.file('not_existing.app').createSync();
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('not_existing.app'),
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -151,6 +156,14 @@ void main() {
     });
   });
 }
+
+/// Concrete test implementation of [WindowsAppContext].
+class _TestWindowsAppContext({
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+}) implements WindowsAppContext;
 
 class FakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {
   FakeOperatingSystemUtils();

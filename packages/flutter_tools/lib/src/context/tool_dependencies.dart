@@ -57,6 +57,8 @@ import '../flutter_features_config.dart';
 import '../flutter_manifest.dart';
 import '../git.dart';
 import '../hook_runner.dart';
+import '../ios/application_package.dart';
+import '../ios/code_signing.dart';
 import '../ios/device_support.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/ios_workflow.dart';
@@ -65,6 +67,7 @@ import '../ios/plist_parser.dart';
 import '../ios/simulators.dart';
 import '../ios/xcode_build_settings.dart';
 import '../ios/xcodeproj.dart';
+import '../macos/application_package.dart';
 import '../macos/cocoapods.dart';
 import '../macos/cocoapods_validator.dart';
 import '../macos/macos_workflow.dart';
@@ -85,6 +88,7 @@ import '../runner/local_engine.dart';
 import '../template.dart';
 import '../version.dart';
 import '../web/web_runner.dart';
+import '../windows/application_package.dart';
 import '../windows/windows_workflow.dart';
 import 'android_context.dart';
 import 'apple_context.dart';
@@ -112,19 +116,24 @@ class ToolDependencies
         ArtifactsProvider,
         CacheProvider,
         CocoaPodsContext,
+        CodeSigningContext,
         ConfigProvider,
         DeviceSupportContext,
         FileSystemProvider,
         FileSystemUtilsProvider,
         FlutterVersionProvider,
+        IOSAppContext,
         IOSDeployContext,
         LoggerProvider,
+        MacOSAppContext,
         OperatingSystemUtilsProvider,
         PlatformProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
+        TerminalProvider,
+        WindowsAppContext,
         XcodeBuildSettingsContext,
         XcodeProjectInterpreterProvider {
   ToolDependencies({
@@ -271,6 +280,9 @@ class ToolDependencies
 
   @override
   ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
 
   @override
   XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;

@@ -27,9 +27,12 @@ import '../base/user_messages.dart';
 import '../cache.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../git.dart';
+import '../ios/application_package.dart';
+import '../ios/code_signing.dart';
 import '../ios/device_support.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/xcode_build_settings.dart';
+import '../macos/application_package.dart';
 import '../macos/swift_package_manager.dart';
 import '../migrations/swift_package_manager_integration_migration.dart';
 import '../native_assets.dart';
@@ -38,6 +41,7 @@ import '../pre_run_validator.dart';
 import '../project.dart';
 import '../runner/local_engine.dart';
 import '../version.dart';
+import '../windows/application_package.dart';
 
 /// Holds the core, platform-independent services used throughout the tool.
 ///
@@ -57,19 +61,24 @@ class ToolContext
     implements
         ArtifactsProvider,
         CacheProvider,
+        CodeSigningContext,
         ConfigProvider,
         DeviceSupportContext,
         FileSystemProvider,
         FileSystemUtilsProvider,
         FlutterVersionProvider,
+        IOSAppContext,
         IOSDeployContext,
         LoggerProvider,
+        MacOSAppContext,
         OperatingSystemUtilsProvider,
         PlatformProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
+        TerminalProvider,
+        WindowsAppContext,
         XcodeBuildSettingsContext {
   ToolContext({
     required this.artifacts,
@@ -183,6 +192,7 @@ class ToolContext
   final SystemClock systemClock;
 
   /// Formats terminal text output, colorization, and ANSI terminal capabilities.
+  @override
   final AnsiTerminal terminal;
 
   /// Centralized templates for user-facing status strings and error messages.

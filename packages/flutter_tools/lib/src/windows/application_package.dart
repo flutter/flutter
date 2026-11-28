@@ -11,7 +11,11 @@ import '../base/os.dart';
 import '../build_info.dart';
 import '../cmake.dart';
 import '../cmake_project.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
+
+/// Dependencies required by [WindowsApp].
+abstract interface class WindowsAppContext
+    implements ConfigProvider, FileSystemProvider, LoggerProvider, OperatingSystemUtilsProvider {}
 
 abstract class WindowsApp extends ApplicationPackage {
   WindowsApp({required String projectBundleId}) : super(id: projectBundleId);
@@ -19,9 +23,9 @@ abstract class WindowsApp extends ApplicationPackage {
   /// Creates a new [WindowsApp] from a windows sub project.
   factory WindowsApp.fromWindowsProject(
     WindowsProject project, {
-    required ToolContext toolContext,
+    required WindowsAppContext context,
   }) {
-    return BuildableWindowsApp(project: project, toolContext: toolContext);
+    return BuildableWindowsApp(project: project, context: context);
   }
 
   /// Creates a new [WindowsApp] from an existing executable or a zip archive.
@@ -29,9 +33,9 @@ abstract class WindowsApp extends ApplicationPackage {
   /// `applicationBinary` is the path to the executable or the zipped archive.
   static WindowsApp? fromPrebuiltApp(
     FileSystemEntity applicationBinary, {
-    required ToolContext toolContext,
+    required WindowsAppContext context,
   }) {
-    final ToolContext(:FileSystem fs, :Logger logger, :OperatingSystemUtils os) = toolContext;
+    final WindowsAppContext(:FileSystem fs, :Logger logger, :OperatingSystemUtils os) = context;
     if (!applicationBinary.existsSync()) {
       logger.printError('File "${applicationBinary.path}" does not exist.');
       return null;
@@ -103,16 +107,16 @@ class PrebuiltWindowsApp extends WindowsApp implements PrebuiltApplicationPackag
   final FileSystemEntity applicationPackage;
 }
 
-class BuildableWindowsApp extends WindowsApp {
-  BuildableWindowsApp({required this.project, required this._toolContext})
+class BuildableWindowsApp extends WindowsApp with HasContext<WindowsAppContext> {
+  BuildableWindowsApp({required this.project, required this.context})
     : super(projectBundleId: project.parent.manifest.appName);
 
   final WindowsProject project;
-  final ToolContext _toolContext;
+  @override
+  final WindowsAppContext context;
 
   @override
   String executable(BuildMode buildMode, TargetPlatform targetPlatform, [String? flavor]) {
-    final ToolContext(:Config config, :FileSystem fs) = _toolContext;
     final String? binaryName = getCmakeExecutableName(project);
     return fs.path.join(
       getWindowsBuildDirectory(targetPlatform, config: config, fileSystem: fs, flavor: flavor),

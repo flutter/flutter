@@ -563,9 +563,9 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
           buildInfo,
         );
         // Create XcodeCodeSigningSettings for dependency injection into createExportPlist
-        final codeSigningSettings = XcodeCodeSigningSettings.fromContexts(
-          appleContext: _appleContext,
-          toolContext: toolContext,
+        final codeSigningSettings = XcodeCodeSigningSettings(
+          context: toolContext,
+          plistParser: _appleContext.plistParser,
         );
         generatedExportPlist = await createExportPlist(
           exportMethod: exportMethod,
@@ -855,10 +855,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     // Use provided or create new XcodeCodeSigningSettings instance
     final XcodeCodeSigningSettings settings =
         codeSigningSettings ??
-        XcodeCodeSigningSettings.fromContexts(
-          appleContext: _appleContext,
-          toolContext: toolContext,
-        );
+        XcodeCodeSigningSettings(context: toolContext, plistParser: _appleContext.plistParser);
 
     // Search for profiles matching the specifier (could be name or UUID)
     await for (final FileSystemEntity entity in profileDirectory.list()) {

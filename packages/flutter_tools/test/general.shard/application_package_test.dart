@@ -677,7 +677,7 @@ void main() {
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('not_existing.ipa'),
         plistParser: testPlistParser,
-        toolContext: toolContext,
+        context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(
@@ -691,7 +691,7 @@ void main() {
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('regular_folder'),
         plistParser: testPlistParser,
-        toolContext: toolContext,
+        context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(logger.errorText, 'Folder "regular_folder" is not an app bundle.\n');
@@ -702,7 +702,7 @@ void main() {
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
         plistParser: testPlistParser,
-        toolContext: toolContext,
+        context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(logger.errorText, 'Invalid prebuilt iOS app. Does not contain Info.plist.\n');
@@ -714,7 +714,7 @@ void main() {
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
         plistParser: testPlistParser,
-        toolContext: toolContext,
+        context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(
@@ -731,7 +731,7 @@ void main() {
           IOSApp.fromPrebuiltApp(
                 fileSystem.file('bundle.app'),
                 plistParser: testPlistParser,
-                toolContext: toolContext,
+                context: toolContext,
               )!
               as PrebuiltIOSApp;
       expect(logger.errorText, isEmpty);
@@ -746,7 +746,7 @@ void main() {
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('app.ipa'),
         plistParser: testPlistParser,
-        toolContext: toolContext,
+        context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(
@@ -777,7 +777,7 @@ void main() {
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('app.ipa'),
         plistParser: testPlistParser,
-        toolContext: toolContext,
+        context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(logger.errorText, 'Invalid prebuilt iOS ipa. Does not contain a single app bundle.\n');
@@ -800,7 +800,7 @@ void main() {
           IOSApp.fromPrebuiltApp(
                 fileSystem.file('app.ipa'),
                 plistParser: testPlistParser,
-                toolContext: toolContext,
+                context: toolContext,
               )!
               as PrebuiltIOSApp;
       expect(logger.errorText, isEmpty);
@@ -816,7 +816,7 @@ void main() {
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: toolContext,
       ) as BuildableIOSApp?;
 
       expect(iosApp, null);
@@ -829,7 +829,7 @@ void main() {
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: toolContext,
       ) as BuildableIOSApp?;
 
       expect(iosApp, null);
@@ -843,7 +843,7 @@ void main() {
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: toolContext,
       ) as BuildableIOSApp?;
 
       expect(iosApp, null);
@@ -862,7 +862,7 @@ void main() {
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: toolContext,
       ) as BuildableIOSApp?;
 
       expect(iosApp, null);
@@ -875,7 +875,7 @@ void main() {
         'com.foo.bar',
         'Name.With.Dots',
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: toolContext,
       );
       expect(iosApp.name, 'Name.With.Dots');
       expect(iosApp.archiveBundleOutputPath, 'build/ios/archive/Name.With.Dots.xcarchive');
@@ -893,7 +893,7 @@ void main() {
         'com.foo.bar',
         'Runner',
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: toolContext,
       );
       final String iconDirSuffix = fileSystem.path.join(
         'Runner',
@@ -911,7 +911,7 @@ void main() {
         'com.foo.bar',
         'Runner',
         templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-        toolContext: toolContext,
+        context: toolContext,
       );
       final String iconDirSuffix = fileSystem.path.join(
         'Runner',
@@ -961,7 +961,7 @@ void main() {
         'com.foo.bar',
         'Runner',
         templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-        toolContext: toolContext,
+        context: toolContext,
       );
       final String iconDirSuffix = fileSystem.path.join(
         'Runner',
@@ -986,7 +986,7 @@ void main() {
         'com.foo.bar',
         'Runner',
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: toolContext,
       );
       final String launchImageDirSuffix = fileSystem.path.join(
         'Runner',
@@ -1004,7 +1004,7 @@ void main() {
         'com.foo.bar',
         'Runner',
         templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-        toolContext: toolContext,
+        context: toolContext,
       );
       final String launchImageDirSuffix = fileSystem.path.join(
         'Runner',
@@ -1054,7 +1054,7 @@ void main() {
         'com.foo.bar',
         'Runner',
         templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-        toolContext: toolContext,
+        context: toolContext,
       );
       final String launchImageDirSuffix = fileSystem.path.join(
         'Runner',

@@ -268,12 +268,12 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
     if (argResults!.wasParsed('select-ios-signing-settings')) {
       final settings = XcodeCodeSigningSettings(
+        context: _toolContext,
         plistParser: PlistParser(
           fileSystem: fs,
           logger: logger,
           processManager: _toolContext.processManager,
         ),
-        toolContext: _toolContext,
       );
 
       await settings.selectSettings();

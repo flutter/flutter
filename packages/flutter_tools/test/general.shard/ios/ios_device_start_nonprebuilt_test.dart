@@ -164,7 +164,7 @@ void main() {
         'flutter',
         'My Super Awesome App',
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       );
 
       processManager.addCommand(const FakeCommand(command: kRunReleaseArgs));
@@ -211,7 +211,7 @@ void main() {
         'flutter',
         'My Super Awesome App',
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       );
 
       final LaunchResult launchResult = await iosDevice.startApp(
@@ -247,7 +247,7 @@ void main() {
         'flutter',
         'My Super Awesome App',
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       );
       fileSystem
           .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -340,7 +340,7 @@ void main() {
         'flutter',
         'My Super Awesome App',
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       );
       fileSystem
           .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -478,7 +478,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -577,7 +577,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
 
         fileSystem.directory('build/ios/iphoneos').deleteSync(recursive: true);
@@ -651,7 +651,7 @@ void main() {
         'flutter',
         'My Super Awesome App',
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       );
 
       // The first xcrun call should fail with a
@@ -782,7 +782,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -844,7 +844,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -903,7 +903,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -946,7 +946,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1020,7 +1020,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1092,7 +1092,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1182,7 +1182,7 @@ void main() {
             'flutter',
             'My Super Awesome App',
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: FakeToolContext(fs: fileSystem),
           );
           fileSystem
               .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1260,7 +1260,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1332,7 +1332,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1381,7 +1381,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1430,7 +1430,7 @@ void main() {
           'flutter',
           'My Super Awesome App',
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')

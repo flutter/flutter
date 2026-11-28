@@ -31,9 +31,9 @@ class DarwinAddToAppCodesigning {
     required ToolContext toolContext,
   }) : this(
          logger: toolContext.logger,
-         xcodeCodeSigningSettings: XcodeCodeSigningSettings.fromContexts(
-           appleContext: appleContext,
-           toolContext: toolContext,
+         xcodeCodeSigningSettings: XcodeCodeSigningSettings(
+           context: toolContext,
+           plistParser: appleContext.plistParser,
          ),
        );
 

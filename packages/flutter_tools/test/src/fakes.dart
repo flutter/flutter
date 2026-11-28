@@ -1466,6 +1466,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
   XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
 
   Cache get _cache => toolContext.cache;

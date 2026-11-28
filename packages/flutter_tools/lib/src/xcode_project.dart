@@ -7,19 +7,15 @@ library;
 
 import 'dart:async';
 
-import 'package:process/process.dart';
 import 'package:yaml/yaml.dart' as yaml;
 
 import 'base/common.dart';
-import 'base/config.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
 import 'base/io.dart';
 import 'base/logger.dart';
-import 'base/platform.dart';
 import 'base/process.dart';
 import 'base/template.dart';
-import 'base/terminal.dart';
 import 'base/utils.dart';
 import 'base/version.dart';
 import 'build_info.dart';
@@ -1233,13 +1229,6 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     required TemplateRenderer templateRenderer,
     required ToolContext toolContext,
   }) async {
-    final ToolContext(
-      :Config config,
-      :FileSystemUtils fileSystemUtils,
-      :Platform platform,
-      :ProcessManager processManager,
-      :AnsiTerminal terminal,
-    ) = toolContext;
     final Template template = await Template.fromName(
       path,
       fileSystem: _fileSystem,
@@ -1252,13 +1241,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
         parent.manifest.iosBundleIdentifier ?? 'com.example.${parent.manifest.appName}';
 
     final String? iosDevelopmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-      processManager: processManager,
-      platform: platform,
-      logger: _logger,
-      config: config,
-      terminal: terminal,
-      fileSystem: _fileSystem,
-      fileSystemUtils: fileSystemUtils,
+      context: toolContext,
       plistParser: plistParser,
     );
 
