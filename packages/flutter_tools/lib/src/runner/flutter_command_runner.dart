@@ -644,7 +644,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
     if (engineBuildPaths != null) {
       final Artifacts localArtifacts = Artifacts.getLocalEngine(
         engineBuildPaths,
-        toolContext: toolContext,
+        context: toolContext,
       );
       // Update the artifacts the commands were created with.
       if (artifacts is DeferredArtifacts) {

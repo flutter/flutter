@@ -35,6 +35,7 @@ import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
+import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../cache.dart';
@@ -43,6 +44,7 @@ import '../commands/validate_project.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
 import '../dart/pub.dart';
+import '../devfs.dart';
 import '../device.dart';
 import '../devtools_launcher.dart';
 import '../doctor.dart';
@@ -84,6 +86,7 @@ import '../native_assets.dart';
 import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../project_validator.dart';
 import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import '../reporting/unified_analytics.dart';
@@ -122,26 +125,33 @@ class ToolDependencies
         AnalyticsProvider,
         ArtifactsProvider,
         BotDetectorProvider,
+        BuildDirectoryContext,
         CacheProvider,
         CocoaPodsContext,
         CodeSigningContext,
         ConfigProvider,
+        DevFSContext,
         DeviceSupportContext,
         EmulatorManagerContext,
+        FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
+        GitProvider,
         IOSAppContext,
         IOSDeployContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
+        JavaProvider,
+        LocalEngineArtifactsContext,
         LoggerProvider,
         MacOSAppContext,
         OperatingSystemUtilsProvider,
         PlatformProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
+        ProjectValidatorContext,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
         TargetDevicesContext,
@@ -236,6 +246,7 @@ class ToolDependencies
   final ExtensionManager extensionManager;
 
   /// Feature flags that govern tool capabilities and rollouts.
+  @override
   final FeatureFlags featureFlags;
 
   /// Runner for Dart build and link hooks when supported by the embedder.
@@ -285,6 +296,12 @@ class ToolDependencies
 
   @override
   FileSystem get fs => toolContext.fs;
+
+  @override
+  Git get git => toolContext.git;
+
+  @override
+  Java? get java => androidContext.java;
 
   @override
   Logger get logger => toolContext.logger;

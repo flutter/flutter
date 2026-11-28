@@ -9,12 +9,14 @@ import 'package:file/file.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/runner/local_engine.dart';
+import 'package:process/process.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
 import '../src/package_config.dart';
 import 'test_utils.dart';
 
@@ -87,10 +89,9 @@ void main() {
     artifacts = switch (engineBuildPaths) {
       final EngineBuildPaths paths => Artifacts.getLocalEngine(
         paths,
-        toolContext: FakeToolContext(
+        context: _TestLocalEngineArtifactsContext(
           cache: cache,
           fs: fileSystem,
-          logger: logger,
           os: cache.osUtils,
           platform: platform,
           processManager: processManager,
@@ -289,3 +290,12 @@ void main() {
     },
   );
 }
+
+/// Concrete test implementation of [LocalEngineArtifactsContext].
+class _TestLocalEngineArtifactsContext({
+  @override required final Cache cache,
+  @override required final FileSystem fs,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+}) implements LocalEngineArtifactsContext;

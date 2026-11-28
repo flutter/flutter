@@ -107,6 +107,9 @@ class WebDevFS implements DevFS {
   final WebDebugConfig webConfig;
   final ToolContext _toolContext;
 
+  @override
+  DevFSContext get context => _toolContext;
+
   late WebAssetServer webAssetServer;
 
   Dwds get dwds => webAssetServer.dwds;

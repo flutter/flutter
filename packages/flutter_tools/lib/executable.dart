@@ -186,12 +186,8 @@ List<FlutterCommand> generateCommands({
   return <FlutterCommand>[
     AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[
-        GeneralInfoProjectValidator(
-          androidContext: toolDependencies.androidContext,
-          logger: logger,
-          processManager: processManager,
-        ),
-        VariableDumpMachineProjectValidator(featureFlags: featureFlags, toolContext: toolContext),
+        GeneralInfoProjectValidator(context: toolDependencies),
+        VariableDumpMachineProjectValidator(context: toolDependencies),
       ],
       androidBuilder: toolDependencies.androidBuilder,
       suppressAnalytics: !toolDependencies.analytics.okToSend,

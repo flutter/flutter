@@ -7,6 +7,8 @@ library;
 
 import 'package:meta/meta.dart';
 
+import 'context/context_core.dart';
+
 /// All current Flutter feature flags.
 const allFlutterFeatures = <Feature>[
   flutterWebFeature,
@@ -501,4 +503,14 @@ final class FeatureChannelSetting {
   String toString() {
     return 'FeatureChannelSetting <available: $available, enabledByDefault: $enabledByDefault>';
   }
+}
+
+/// Provides access to [FeatureFlags].
+abstract interface class FeatureFlagsProvider {
+  FeatureFlags get featureFlags;
+}
+
+/// Convenience getter for [FeatureFlags] on [HasContext] classes.
+extension FeatureFlagsContextGetter on HasContext<FeatureFlagsProvider> {
+  FeatureFlags get featureFlags => context.featureFlags;
 }

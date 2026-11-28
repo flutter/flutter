@@ -68,9 +68,10 @@ void main() {
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[
           GeneralInfoProjectValidator(
-            androidContext: FakeAndroidContext(java: java),
-            logger: loggerTest,
-            processManager: processManager,
+            context: FakeToolDependencies(
+              androidContext: FakeAndroidContext(java: java),
+              toolContext: toolContext,
+            ),
           ),
         ],
         suppressAnalytics: true,

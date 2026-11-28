@@ -6,6 +6,7 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -334,7 +335,7 @@ void main() {
             'out',
             'android_debug_unopt',
           ),
-          toolContext: FakeToolContext(
+          context: _TestLocalEngineArtifactsContext(
             cache: cache,
             fs: fileSystem,
             os: FakeOperatingSystemUtils(),
@@ -729,7 +730,7 @@ void main() {
             'out',
             'android_debug_unopt',
           ),
-          toolContext: FakeToolContext(
+          context: _TestLocalEngineArtifactsContext(
             cache: cache,
             fs: fileSystem,
             os: FakeOperatingSystemUtils(),
@@ -779,7 +780,7 @@ void main() {
             'out',
             'android_debug_unopt',
           ),
-          toolContext: FakeToolContext(
+          context: _TestLocalEngineArtifactsContext(
             cache: cache,
             fs: fileSystem,
             os: FakeOperatingSystemUtils(),
@@ -819,7 +820,7 @@ void main() {
             'out',
             'android_debug_unopt',
           ),
-          toolContext: FakeToolContext(
+          context: _TestLocalEngineArtifactsContext(
             cache: cache,
             fs: fileSystem,
             os: FakeOperatingSystemUtils(),
@@ -933,7 +934,13 @@ void main() {
       );
       final Artifacts localArtifacts = Artifacts.getLocalEngine(
         EngineBuildPaths(targetEngine: targetEngine, hostEngine: hostEngine, webSdk: webSdk),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _TestLocalEngineArtifactsContext(
+          cache: Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any()),
+          fs: fileSystem,
+          os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
+          processManager: FakeProcessManager.any(),
+        ),
       );
 
       expect(localArtifacts.usesLocalArtifacts, isTrue);
@@ -992,3 +999,12 @@ void main() {
     });
   });
 }
+
+/// Concrete test implementation of [LocalEngineArtifactsContext].
+class _TestLocalEngineArtifactsContext({
+  @override required final Cache cache,
+  @override required final FileSystem fs,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+}) implements LocalEngineArtifactsContext;

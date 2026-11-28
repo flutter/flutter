@@ -2,20 +2,32 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:process/process.dart';
-
+import 'android/java.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/platform.dart';
+import 'base/process.dart';
 import 'cache.dart';
-import 'context/android_context.dart';
-import 'context/tool_context.dart';
+import 'context/context_core.dart';
 import 'features.dart';
 import 'flutter_manifest.dart';
 import 'git.dart';
 import 'project.dart';
 import 'project_validator_result.dart';
 import 'version.dart';
+
+/// Dependencies required by [VariableDumpMachineProjectValidator] and
+/// [GeneralInfoProjectValidator].
+abstract interface class ProjectValidatorContext
+    implements
+        CacheProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        GitProvider,
+        JavaProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider {}
 
 abstract class ProjectValidator {
   const ProjectValidator();
@@ -37,14 +49,12 @@ abstract class MachineProjectValidator extends ProjectValidator {
 /// Validator run for all platforms that extract information from the pubspec.yaml.
 ///
 /// Specific info from different platforms should be written in their own ProjectValidator.
-class VariableDumpMachineProjectValidator extends MachineProjectValidator {
-  const VariableDumpMachineProjectValidator({
-    required this._featureFlags,
-    required this._toolContext,
-  });
+class VariableDumpMachineProjectValidator extends MachineProjectValidator
+    with HasContext<ProjectValidatorContext> {
+  const VariableDumpMachineProjectValidator({required this.context});
 
-  final FeatureFlags _featureFlags;
-  final ToolContext _toolContext;
+  @override
+  final ProjectValidatorContext context;
 
   String _toJsonValue(Object? obj) {
     var value = obj.toString();
@@ -57,14 +67,12 @@ class VariableDumpMachineProjectValidator extends MachineProjectValidator {
 
   @override
   Future<List<ProjectValidatorResult>> start(FlutterProject project) async {
-    final ToolContext(:Cache cache, :FileSystem fs, :Git git, :Logger logger, :Platform platform) =
-        _toolContext;
     final version = FlutterVersion(
       cache: cache,
       flutterRoot: cache.flutterRoot,
       fs: fs,
       git: git,
-      isOmitLegacyVersionFileEnabled: () => _featureFlags.isOmitLegacyVersionFileEnabled,
+      isOmitLegacyVersionFileEnabled: () => featureFlags.isOmitLegacyVersionFileEnabled,
       logger: logger,
       platform: platform,
     );
@@ -126,16 +134,12 @@ class VariableDumpMachineProjectValidator extends MachineProjectValidator {
 /// Validator run for all platforms that extract information from the pubspec.yaml.
 ///
 /// Specific info from different platforms should be written in their own ProjectValidator.
-class GeneralInfoProjectValidator extends ProjectValidator {
-  const GeneralInfoProjectValidator({
-    required this.androidContext,
-    required this.logger,
-    required this.processManager,
-  });
+class GeneralInfoProjectValidator extends ProjectValidator
+    with HasContext<ProjectValidatorContext> {
+  const GeneralInfoProjectValidator({required this.context});
 
-  final AndroidContext androidContext;
-  final Logger logger;
-  final ProcessManager processManager;
+  @override
+  final ProjectValidatorContext context;
 
   @override
   Future<List<ProjectValidatorResult>> start(FlutterProject project) async {
@@ -162,7 +166,7 @@ class GeneralInfoProjectValidator extends ProjectValidator {
     }
     result.add(
       await project.android.validateJavaAndGradleAgpVersions(
-        java: androidContext.java,
+        java: java,
         logger: logger,
         processManager: processManager,
       ),

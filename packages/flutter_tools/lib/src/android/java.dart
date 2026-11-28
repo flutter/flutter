@@ -11,6 +11,7 @@ import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/version.dart';
+import '../context/context_core.dart';
 import 'android_studio.dart';
 
 const _javaExecutable = 'java';
@@ -289,4 +290,14 @@ String _formatJavaVersionWarning(String javaVersionRaw) {
       'If there is a version please look for an existing bug '
       'https://github.com/flutter/flutter/issues/ '
       'and if one does not exist file a new issue.';
+}
+
+/// Provides access to [Java].
+abstract interface class JavaProvider {
+  Java? get java;
+}
+
+/// Convenience getter for [Java] on [HasContext] classes.
+extension JavaContextGetter on HasContext<JavaProvider> {
+  Java? get java => context.java;
 }

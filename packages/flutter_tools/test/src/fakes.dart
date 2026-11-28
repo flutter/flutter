@@ -1454,6 +1454,12 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   FileSystem get fs => toolContext.fs;
 
   @override
+  Git get git => toolContext.git;
+
+  @override
+  Java? get java => androidContext.java;
+
+  @override
   Logger get logger => toolContext.logger;
 
   @override

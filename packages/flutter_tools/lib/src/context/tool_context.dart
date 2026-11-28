@@ -24,11 +24,13 @@ import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
+import '../build_info.dart';
 import '../cache.dart';
 import '../commands/analyze_base.dart';
 import '../commands/validate_project.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
+import '../devfs.dart';
 import '../emulator.dart';
 import '../git.dart';
 import '../ios/application_package.dart';
@@ -69,19 +71,23 @@ class ToolContext
         AnalyzeBaseContext,
         ArtifactsProvider,
         BotDetectorProvider,
+        BuildDirectoryContext,
         CacheProvider,
         CodeSigningContext,
         ConfigProvider,
+        DevFSContext,
         DeviceSupportContext,
         EmulatorManagerContext,
         FileSystemProvider,
         FileSystemUtilsProvider,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
+        GitProvider,
         IOSAppContext,
         IOSDeployContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
+        LocalEngineArtifactsContext,
         LoggerProvider,
         MacOSAppContext,
         OperatingSystemUtilsProvider,
@@ -153,6 +159,7 @@ class ToolContext
   final FileSystem fs;
 
   /// Wraps host `git` operations, tracking repository state and branch revisions.
+  @override
   final Git git;
 
   /// Locates local engine builds specified via command-line flags.

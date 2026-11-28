@@ -21,7 +21,7 @@ abstract interface class AndroidSdkProvider {
 }
 
 /// Holds Android-specific dependencies.
-class AndroidContext implements AndroidSdkProvider {
+class AndroidContext implements AndroidSdkProvider, JavaProvider {
   AndroidContext({
     required this._androidSdkBuilder,
     required this._androidStudioBuilder,
@@ -40,6 +40,7 @@ class AndroidContext implements AndroidSdkProvider {
   late final GradleUtils gradleUtils = _gradleUtilsBuilder();
 
   /// Discovers and validates the active Java Development Kit (JDK) binary.
+  @override
   late final Java? java = _javaBuilder();
 
   final AndroidSdk? Function() _androidSdkBuilder;

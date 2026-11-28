@@ -330,7 +330,7 @@ class FlutterDevice {
       fsName,
       rootDirectory,
       buildMode: buildInfo.mode,
-      toolContext: _toolContext,
+      context: _toolContext,
     );
     return devFS!.create();
   }

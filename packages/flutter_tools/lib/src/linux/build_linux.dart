@@ -100,7 +100,7 @@ Future<void> buildLinux(
   final Directory platformBuildDirectory = fs
       .directory(linuxProject.parent.directory.path)
       .childDirectory(
-        getLinuxBuildDirectory(targetPlatform, flavor: buildInfo.flavor, toolContext: toolContext),
+        getLinuxBuildDirectory(targetPlatform, flavor: buildInfo.flavor, context: toolContext),
       );
   final Directory buildDirectory = platformBuildDirectory.childDirectory(buildModeName);
   try {
@@ -150,11 +150,7 @@ Future<void> buildLinux(
       // This analysis is only supported for release builds.
       outputDirectory: fs.directory(
         fs.path.join(
-          getLinuxBuildDirectory(
-            targetPlatform,
-            flavor: buildInfo.flavor,
-            toolContext: toolContext,
-          ),
+          getLinuxBuildDirectory(targetPlatform, flavor: buildInfo.flavor, context: toolContext),
           'release',
           'bundle',
         ),

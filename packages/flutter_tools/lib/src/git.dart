@@ -5,6 +5,7 @@
 import 'base/io.dart';
 import 'base/platform.dart';
 import 'base/process.dart';
+import 'context/context_core.dart';
 import 'convert.dart';
 
 /// Wrapper around the command-line `git` executable on the host.
@@ -156,4 +157,14 @@ interface class Git {
   }
 
   static const _useNoGlobCygwinGit = {'MSYS': 'noglob', 'CYGWIN': 'noglob'};
+}
+
+/// Provides access to [Git].
+abstract interface class GitProvider {
+  Git get git;
+}
+
+/// Convenience getter for [Git] on [HasContext] classes.
+extension GitContextGetter on HasContext<GitProvider> {
+  Git get git => context.git;
 }
