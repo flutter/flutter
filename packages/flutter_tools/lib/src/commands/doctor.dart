@@ -2,25 +2,28 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import '../android/android_sdk.dart';
 import '../android/android_workflow.dart';
+import '../android/java.dart';
 import '../base/common.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/user_messages.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../doctor.dart';
 import '../experimental/extension_manager.dart';
 import '../runner/flutter_command.dart';
 
+/// Dependencies required by [DoctorCommand].
+abstract interface class DoctorCommandContext
+    implements AndroidSdkProvider, DoctorProvider, FlutterCommandContext, JavaProvider {}
+
 /// The `flutter doctor` command, which displays diagnostic information about the
 /// installed developer environment and tooling.
-class DoctorCommand extends FlutterCommand {
+class DoctorCommand extends FlutterCommand<DoctorCommandContext> {
   DoctorCommand({
-    required this._androidContext,
-    required this._doctor,
-    required super.toolContext,
+    required DoctorCommandContext super.context,
     this.extensionManager,
     this.verbose = false,
   }) {
@@ -39,8 +42,6 @@ class DoctorCommand extends FlutterCommand {
     );
   }
 
-  final AndroidContext _androidContext;
-  final Doctor _doctor;
   final bool verbose;
   final ExtensionManager? extensionManager;
 
@@ -58,7 +59,7 @@ class DoctorCommand extends FlutterCommand {
     if (argResults?.wasParsed('check-for-remote-artifacts') ?? false) {
       final String engineRevision = stringArg('check-for-remote-artifacts')!;
       if (engineRevision.startsWith(RegExp(r'[a-f0-9]{1,40}'))) {
-        final bool success = await _doctor.checkRemoteArtifacts(engineRevision);
+        final bool success = await doctor.checkRemoteArtifacts(engineRevision);
         if (success) {
           throwToolExit(
             'Artifacts for engine $engineRevision are missing or are '
@@ -76,23 +77,17 @@ class DoctorCommand extends FlutterCommand {
     final bool androidLicenses = boolArg('android-licenses');
     AndroidLicenseValidator? androidLicenseValidator;
     if (androidLicenses) {
-      final ToolContext(
-        :Logger logger,
-        :Platform platform,
-        :Stdio stdio,
-        :UserMessages userMessages,
-      ) = toolContext;
       androidLicenseValidator = AndroidLicenseValidator(
-        androidSdk: _androidContext.androidSdk,
-        java: _androidContext.java,
+        androidSdk: androidSdk,
+        java: java,
         logger: logger,
         platform: platform,
-        processManager: toolContext.processManager,
+        processManager: processManager,
         stdio: stdio,
         userMessages: userMessages,
       );
     }
-    final bool success = await _doctor.diagnose(
+    final bool success = await doctor.diagnose(
       androidLicenses: androidLicenses,
       verbose: verbose,
       androidLicenseValidator: androidLicenseValidator,

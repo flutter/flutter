@@ -27,6 +27,8 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestConfigCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/fakes.dart' as fakes;
@@ -81,30 +83,30 @@ void main() {
     final Platform resolvedPlatform = platform ?? FakePlatform();
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
     return ConfigCommand(
-      verboseHelp: verboseHelp,
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      extensionManager: extensionManager,
-      androidContext: FakeAndroidContext(
+      context: TestConfigCommandContext(
         androidSdk: androidSdk,
         androidStudio: androidStudio,
-        java: java,
-      ),
-      toolContext: FakeToolContext(
-        config:
-            config ??
-            (fileSystem != null
-                ? Config.test(directory: resolvedFs.directory('/'))
-                : defaultConfig),
-        logger: resolvedLogger,
-        flutterVersion: flutterVersion ?? fakeFlutterVersion,
-        platform: resolvedPlatform,
+        base: TestFlutterCommandContext(
+          config:
+              config ??
+              (fileSystem != null
+                  ? Config.test(directory: resolvedFs.directory('/'))
+                  : defaultConfig),
+          flutterVersion: flutterVersion ?? fakeFlutterVersion,
+          processUtils:
+              processUtils ??
+              ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager),
+          terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+        ),
+        featureFlags: featureFlags ?? TestFeatureFlags(),
         fs: resolvedFs,
+        java: java,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
         processManager: resolvedProcessManager,
-        processUtils:
-            processUtils ??
-            ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager),
-        terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
       ),
+      extensionManager: extensionManager,
+      verboseHelp: verboseHelp,
     );
   }
 

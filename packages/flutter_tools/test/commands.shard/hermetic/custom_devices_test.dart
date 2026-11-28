@@ -19,7 +19,6 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/custom_devices.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_config.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
@@ -32,6 +31,8 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestCustomDevicesCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -201,7 +202,7 @@ CustomDevicesCommand createCustomDevicesCommand({
   FileSystem? fileSystem,
   ProcessManager? processManager,
   Logger? logger,
-  ToolContext? toolContext,
+  CustomDevicesCommandContext? context,
   bool featureEnabled = false,
 }) {
   platform ??= FakePlatform();
@@ -231,22 +232,26 @@ CustomDevicesCommand createCustomDevicesCommand({
     },
   );
 
-  final ToolContext effectiveToolContext =
-      toolContext ??
-      FakeToolContext(
+  final CustomDevicesCommandContext effectiveContext =
+      context ??
+      TestCustomDevicesCommandContext(
+        analytics: const NoOpAnalytics(),
+        base: TestFlutterCommandContext(
+          os: operatingSystemUtils,
+          terminal: terminal != null ? terminal(platform) : FakeTerminal(platform: platform),
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const NoOpBuildTargets(),
         customDevicesConfig: customDevicesConfig,
+        featureFlags: TestFeatureFlags(areCustomDevicesEnabled: featureEnabled),
         fs: fileSystem,
         logger: logger,
-        os: operatingSystemUtils,
         platform: platform,
         processManager: processManager,
-        terminal: terminal != null ? terminal(platform) : FakeTerminal(platform: platform),
+        visualStudio: _FakeVisualStudio(),
       );
 
-  return CustomDevicesCommand(
-    featureFlags: TestFeatureFlags(areCustomDevicesEnabled: featureEnabled),
-    toolContext: effectiveToolContext,
-  );
+  return CustomDevicesCommand(context: effectiveContext);
 }
 
 /// May take platform, logger, processManager and fileSystem from context if
@@ -258,7 +263,7 @@ CommandRunner<void> createCustomDevicesCommandRunner({
   FileSystem? fileSystem,
   ProcessManager? processManager,
   Logger? logger,
-  ToolContext? toolContext,
+  CustomDevicesCommandContext? context,
   bool featureEnabled = false,
 }) {
   final CustomDevicesCommand command = createCustomDevicesCommand(
@@ -268,7 +273,7 @@ CommandRunner<void> createCustomDevicesCommandRunner({
     fileSystem: fileSystem,
     processManager: processManager,
     logger: logger,
-    toolContext: toolContext,
+    context: context,
     featureEnabled: featureEnabled,
   );
   return createTestCommandRunner(command);

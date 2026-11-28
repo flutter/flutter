@@ -8,7 +8,6 @@ import '../android/android_builder.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import '../project_validator.dart';
 import '../runner/flutter_command.dart';
@@ -19,13 +18,21 @@ import 'android_analyze.dart';
 import 'ios_analyze.dart';
 import 'validate_project.dart';
 
-class AnalyzeCommand extends FlutterCommand {
+/// Dependencies required by [AnalyzeCommand].
+abstract interface class AnalyzeCommandContext
+    implements
+        AnalyzeContinuouslyContext,
+        AnalyzeOnceContext,
+        FlutterCommandContext,
+        ValidateProjectContext {}
+
+class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext> {
   AnalyzeCommand({
     required this._allProjectValidators,
     required this._suppressAnalytics,
-    required super.toolContext,
+    required AnalyzeCommandContext super.context,
     this._androidBuilder,
-    bool verboseHelp = false,
+    super.verboseHelp,
     this.workingDirectory,
   }) {
     argParser.addFlag(
@@ -241,7 +248,7 @@ class AnalyzeCommand extends FlutterCommand {
     }
 
     // Or we're not in a project directory.
-    if (!toolContext.fs.file('pubspec.yaml').existsSync()) {
+    if (!fs.file('pubspec.yaml').existsSync()) {
       return false;
     }
 
@@ -261,9 +268,6 @@ class AnalyzeCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
-
     final int trustFlagCount = <bool>[
       boolArg('trust-plugins'),
       boolArg('always-trust-plugins'),
@@ -383,7 +387,7 @@ class AnalyzeCommand extends FlutterCommand {
       }
       return ValidateProject(
         allProjectValidators: _allProjectValidators,
-        context: toolContext,
+        context: context,
         userPath: directoryPath,
         machine: outputMachineFormat,
       ).run();
@@ -392,14 +396,14 @@ class AnalyzeCommand extends FlutterCommand {
         argResults!,
         runner!.getRepoPackages(),
         analytics: analytics,
-        context: toolContext,
+        context: context,
         suppressAnalytics: _suppressAnalytics,
       ).analyze();
     } else {
       await AnalyzeOnce(
         argResults!,
         runner!.getRepoPackages(),
-        context: toolContext,
+        context: context,
         suppressAnalytics: _suppressAnalytics,
         workingDirectory: workingDirectory,
       ).analyze();

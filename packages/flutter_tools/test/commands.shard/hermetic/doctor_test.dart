@@ -22,7 +22,6 @@ import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/doctor.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_workflow.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
@@ -42,6 +41,8 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestDoctorCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -841,13 +842,13 @@ void main() {
   group('DoctorCommand', () {
     test('executes diagnose via injected Doctor', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
-      final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
+      final commandContext = TestDoctorCommandContext(
+        androidSdk: null,
         doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        java: null,
       );
-      expect(command.toolContext, same(fakeToolContext));
+      final command = DoctorCommand(context: commandContext);
+      expect(command.context, same(commandContext));
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await runner.run(<String>['doctor']);
@@ -858,11 +859,8 @@ void main() {
 
     test('passes verbose flag to doctor.diagnose', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: fakeToolContext,
-        doctor: fakeDoctor,
+        context: TestDoctorCommandContext(androidSdk: null, doctor: fakeDoctor, java: null),
         verbose: true,
       );
 
@@ -875,11 +873,8 @@ void main() {
 
     test('passes --android-licenses to doctor.diagnose', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: TestDoctorCommandContext(androidSdk: null, doctor: fakeDoctor, java: null),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -891,28 +886,23 @@ void main() {
     });
 
     test(
-      'lazily constructs AndroidLicenseValidator from AndroidContext only for --android-licenses',
+      'lazily resolves androidSdk and java from DoctorCommandContext only for --android-licenses',
       () async {
         var sdkEvaluations = 0;
         var javaEvaluations = 0;
-        final androidContext = AndroidContext(
-          androidSdkBuilder: () {
-            sdkEvaluations++;
-            return FakeAndroidSdk();
-          },
-          androidStudioBuilder: () => null,
-          gradleUtilsBuilder: FakeGradleUtils.new,
-          javaBuilder: () {
-            javaEvaluations++;
-            return FakeJava();
-          },
-        );
         final fakeDoctor = FakeDiagnoseDoctor();
-        final fakeToolContext = FakeToolContext();
         final command = DoctorCommand(
-          androidContext: androidContext,
-          doctor: fakeDoctor,
-          toolContext: fakeToolContext,
+          context: _LazyDoctorCommandContext(
+            doctor: fakeDoctor,
+            androidSdkBuilder: () {
+              sdkEvaluations++;
+              return FakeAndroidSdk();
+            },
+            javaBuilder: () {
+              javaEvaluations++;
+              return FakeJava();
+            },
+          ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -930,11 +920,8 @@ void main() {
 
     test('checks remote artifacts when flag provided', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: TestDoctorCommandContext(androidSdk: null, doctor: fakeDoctor, java: null),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -945,11 +932,8 @@ void main() {
 
     test('throws ToolExit on missing remote artifacts', () async {
       final fakeDoctor = FakeDiagnoseDoctor(checkRemoteArtifactsResult: true);
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: TestDoctorCommandContext(androidSdk: null, doctor: fakeDoctor, java: null),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1609,6 +1593,27 @@ class FakeDiagnoseDoctor extends Fake implements Doctor {
     checkRemoteArtifactsRevision = engineRevision;
     return checkRemoteArtifactsResult;
   }
+}
+
+/// Lazy test implementation of [DoctorCommandContext].
+class _LazyDoctorCommandContext extends TestFlutterCommandContext implements DoctorCommandContext {
+  _LazyDoctorCommandContext({
+    required this.doctor,
+    required this._androidSdkBuilder,
+    required this._javaBuilder,
+  });
+
+  final AndroidSdk? Function() _androidSdkBuilder;
+  final Java? Function() _javaBuilder;
+
+  @override
+  final Doctor doctor;
+
+  @override
+  late final AndroidSdk? androidSdk = _androidSdkBuilder();
+
+  @override
+  late final Java? java = _javaBuilder();
 }
 
 DoctorValidatorsProvider _fakeValidatorsProviderBuilder({ExtensionManager? extensionManager}) =>

@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -200,6 +201,7 @@ class ToolDependencies
         DoctorProvider,
         DoctorValidatorsContext,
         EmulatorManagerContext,
+        EmulatorManagerProvider,
         ExtensionManagerProvider,
         FeatureFlagsProvider,
         FileSystemProvider,
@@ -319,6 +321,39 @@ class ToolDependencies
     this.webRunnerFactory,
   });
 
+  /// Creates a [ToolDependencies] view delegating all fields and lazy getters
+  /// to [other] without eagerly evaluating any lazy services.
+  @protected
+  ToolDependencies.from(ToolDependencies other)
+    : analytics = other.analytics,
+      _androidBuilderBuilder = (() => other.androidBuilder),
+      androidContext = other.androidContext,
+      androidWorkflow = other.androidWorkflow,
+      appleContext = other.appleContext,
+      _applicationPackageFactoryBuilder = (() => other.applicationPackageFactory),
+      assetBundleFactory = other.assetBundleFactory,
+      buildSystem = other.buildSystem,
+      buildTargets = other.buildTargets,
+      crashReporter = other.crashReporter,
+      _deviceManagerBuilder = (() => other.deviceManager),
+      devtoolsLauncher = other.devtoolsLauncher,
+      doctor = other.doctor,
+      _emulatorManagerBuilder = (() => other.emulatorManager),
+      extensionBuildManager = other.extensionBuildManager,
+      extensionCleanManager = other.extensionCleanManager,
+      extensionManager = other.extensionManager,
+      featureFlags = other.featureFlags,
+      flutterHookRunner = other.flutterHookRunner,
+      macOSWorkflow = other.macOSWorkflow,
+      mdnsVmServiceDiscovery = other.mdnsVmServiceDiscovery,
+      _pubBuilder = (() => other.pub),
+      templatePathProvider = other.templatePathProvider,
+      templateRenderer = other.templateRenderer,
+      toolContext = other.toolContext,
+      _visualStudioBuilder = (() => other.visualStudio),
+      webRunnerFactory = other.webRunnerFactory,
+      windowsWorkflow = other.windowsWorkflow;
+
   /// Telemetry and analytics reporter for command and feature usage.
   @override
   final Analytics analytics;
@@ -378,6 +413,7 @@ class ToolDependencies
   final EmulatorManager Function() _emulatorManagerBuilder;
 
   /// Manager for discovering, launching, and creating emulators.
+  @override
   late final EmulatorManager emulatorManager = _emulatorManagerBuilder();
 
   /// Manager for querying custom build targets and executing builds via tool extensions.

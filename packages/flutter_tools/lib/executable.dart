@@ -122,21 +122,23 @@ Future<void> main(List<String> args) async {
         widgetPreviews: widgetPreviews,
       );
 
-  final ToolDependencies toolDependencies = await ToolDependencies.bootstrap(
-    buildTargets: const BuildTargetsImpl(),
-    enablePreRunValidator: true,
-    extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
-    flutterHookRunner: FlutterHookRunnerNative(),
-    logger: logger,
-    nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
-    outputPreferences: outputPreferences,
-    platform: platform,
-    shutdownHooks: shutdownHooks,
-    stdio: stdio,
-    templateRenderer: const MustacheTemplateRenderer(),
-    terminal: terminal,
-    // The web runner is not supported in google3 because it depends on dwds.
-    webRunnerFactory: DwdsWebRunnerFactory(),
+  final toolDependencies = ExecutableToolDependencies(
+    await ToolDependencies.bootstrap(
+      buildTargets: const BuildTargetsImpl(),
+      enablePreRunValidator: true,
+      extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
+      flutterHookRunner: FlutterHookRunnerNative(),
+      logger: logger,
+      nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
+      outputPreferences: outputPreferences,
+      platform: platform,
+      shutdownHooks: shutdownHooks,
+      stdio: stdio,
+      templateRenderer: const MustacheTemplateRenderer(),
+      terminal: terminal,
+      // The web runner is not supported in google3 because it depends on dwds.
+      webRunnerFactory: DwdsWebRunnerFactory(),
+    ),
   );
 
   await runner.run(
@@ -168,23 +170,40 @@ Future<void> main(List<String> args) async {
   );
 }
 
+/// The composition-root dependency graph augmented with command contexts.
+class ExecutableToolDependencies extends ToolDependencies
+    implements
+        AnalyzeCommandContext,
+        CleanCommandContext,
+        ConfigCommandContext,
+        CustomDevicesCommandContext,
+        DoctorCommandContext,
+        EmulatorsCommandContext {
+  ExecutableToolDependencies(super.other) : super.from();
+}
+
 List<FlutterCommand> generateCommands({
   required ToolDependencies toolDependencies,
   required bool verbose,
   required bool verboseHelp,
   ExtensionTemplateManager? extensionTemplateManager,
 }) {
-  final ToolDependencies(:FeatureFlags featureFlags, :ToolContext toolContext) = toolDependencies;
+  final ExecutableToolDependencies executableDependencies =
+      toolDependencies is ExecutableToolDependencies
+      ? toolDependencies
+      : ExecutableToolDependencies(toolDependencies);
+  final ToolDependencies(:FeatureFlags featureFlags, :ToolContext toolContext) =
+      executableDependencies;
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder = toolContext.nativeAssetsBuilder;
   return <FlutterCommand>[
     AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[
-        GeneralInfoProjectValidator(context: toolDependencies),
-        VariableDumpMachineProjectValidator(context: toolDependencies),
+        GeneralInfoProjectValidator(context: executableDependencies),
+        VariableDumpMachineProjectValidator(context: executableDependencies),
       ],
-      androidBuilder: toolDependencies.androidBuilder,
-      suppressAnalytics: !toolDependencies.analytics.okToSend,
-      toolContext: toolContext,
+      androidBuilder: executableDependencies.androidBuilder,
+      context: executableDependencies,
+      suppressAnalytics: !executableDependencies.analytics.okToSend,
       verboseHelp: verboseHelp,
     ),
     AssembleCommand(
@@ -221,20 +240,16 @@ List<FlutterCommand> generateCommands({
     ),
     ChannelCommand(verboseHelp: verboseHelp, toolContext: toolContext),
     CleanCommand(
-      extensionCleanManager: toolDependencies.extensionCleanManager,
+      context: executableDependencies,
+      extensionCleanManager: executableDependencies.extensionCleanManager,
       verbose: verbose,
-      toolContext: toolContext,
-      xcode: toolDependencies.appleContext.xcode,
-      xcodeProjectInterpreter: toolDependencies.appleContext.xcodeProjectInterpreter,
     ),
     ConfigCommand(
+      context: executableDependencies,
+      extensionManager: executableDependencies.extensionManager,
       verboseHelp: verboseHelp,
-      androidContext: toolDependencies.androidContext,
-      toolContext: toolContext,
-      featureFlags: featureFlags,
-      extensionManager: toolDependencies.extensionManager,
     ),
-    CustomDevicesCommand(featureFlags: featureFlags, toolContext: toolContext),
+    CustomDevicesCommand(context: executableDependencies),
     CreateCommand(
       androidContext: toolDependencies.androidContext,
       appleContext: toolDependencies.appleContext,
@@ -269,10 +284,8 @@ List<FlutterCommand> generateCommands({
       verboseHelp: verboseHelp,
     ),
     DoctorCommand(
-      androidContext: toolDependencies.androidContext,
-      doctor: toolDependencies.doctor,
-      extensionManager: toolDependencies.extensionManager,
-      toolContext: toolContext,
+      context: executableDependencies,
+      extensionManager: executableDependencies.extensionManager,
       verbose: verbose,
     ),
     DowngradeCommand(toolContext: toolContext, verboseHelp: verboseHelp),
@@ -287,14 +300,9 @@ List<FlutterCommand> generateCommands({
       verboseHelp: verboseHelp,
       webRunnerFactory: toolDependencies.webRunnerFactory,
     ),
-    EmulatorsCommand(
-      doctor: toolDependencies.doctor,
-      emulatorManager: toolDependencies.emulatorManager,
-      toolContext: toolContext,
-      verboseHelp: verboseHelp,
-    ),
+    EmulatorsCommand(context: executableDependencies, verboseHelp: verboseHelp),
     GenerateCommand(context: toolDependencies),
-    GenerateLocalizationsCommand(toolContext: toolContext),
+    GenerateLocalizationsCommand(context: executableDependencies),
     InstallCommand(
       applicationPackages: toolDependencies.applicationPackageFactory,
       context: toolDependencies,

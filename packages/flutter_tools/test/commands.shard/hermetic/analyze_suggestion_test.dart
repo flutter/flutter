@@ -8,6 +8,7 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -15,6 +16,8 @@ import 'package:flutter_tools/src/project_validator.dart';
 import 'package:flutter_tools/src/project_validator_result.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestAnalyzeCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -136,14 +139,16 @@ environment:
           ProjectValidatorDummy(),
           ProjectValidatorSecondDummy(),
         ],
-        suppressAnalytics: true,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
+        context: TestAnalyzeCommandContext(
+          base: TestFlutterCommandContext(artifacts: Artifacts.test()),
+          botDetector: const FakeBotDetector(false),
           fs: fileSystem,
           logger: loggerTest,
           platform: platform,
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
         ),
+        suppressAnalytics: true,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -168,14 +173,16 @@ environment:
       final loggerTest = BufferLogger.test();
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[ProjectValidatorCrash()],
-        suppressAnalytics: true,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
+        context: TestAnalyzeCommandContext(
+          base: TestFlutterCommandContext(artifacts: Artifacts.test()),
+          botDetector: const FakeBotDetector(false),
           fs: fileSystem,
           logger: loggerTest,
           platform: platform,
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
         ),
+        suppressAnalytics: true,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -190,14 +197,16 @@ environment:
       final loggerTest = BufferLogger.test();
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
-        suppressAnalytics: true,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
+        context: TestAnalyzeCommandContext(
+          base: TestFlutterCommandContext(artifacts: Artifacts.test()),
+          botDetector: const FakeBotDetector(false),
           fs: fileSystem,
           logger: loggerTest,
           platform: platform,
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
         ),
+        suppressAnalytics: true,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
       Future<void> result() =>

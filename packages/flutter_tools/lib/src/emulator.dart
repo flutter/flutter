@@ -342,3 +342,13 @@ class CreateEmulatorResult {
   final String? output;
   final String? error;
 }
+
+/// Provides access to [EmulatorManager].
+abstract interface class EmulatorManagerProvider {
+  EmulatorManager get emulatorManager;
+}
+
+/// Convenience getter for [EmulatorManager] on [HasContext] classes.
+extension EmulatorManagerContextGetter on HasContext<EmulatorManagerProvider> {
+  EmulatorManager get emulatorManager => context.emulatorManager;
+}

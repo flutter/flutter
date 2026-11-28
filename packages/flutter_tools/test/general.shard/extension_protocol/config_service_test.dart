@@ -15,6 +15,7 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/sdk_command_contexts.dart' show TestConfigCommandContext;
 import '../../src/fakes.dart';
 
 final class _SecondaryConfigurationExtension extends ConfigurationExtension {
@@ -180,9 +181,13 @@ void main() {
       );
 
       final command = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: FakeToolContext(logger: logger),
-        featureFlags: featureFlags,
+        context: TestConfigCommandContext(
+          androidSdk: null,
+          androidStudio: null,
+          featureFlags: featureFlags,
+          java: null,
+          logger: logger,
+        ),
         extensionManager: manager,
       );
 
