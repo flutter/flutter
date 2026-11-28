@@ -87,7 +87,7 @@ class _TestTextFormFieldState extends FormFieldState<String> {
     } else {
       _testFormField.controller!.addListener(_handleControllerChanged);
     }
-    _initialValue = widget.initialValue ?? _testFormField.controller?.text;
+    _initialValue = widget.initialValue;
   }
 
   @override
