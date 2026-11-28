@@ -874,6 +874,55 @@ void main() {
       expect(response.statusCode, HttpStatus.notFound);
     });
 
+    test('serves the flavor version of a web resource at the shared path', () async {
+      fileSystem.file('web/index.html')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('hello');
+      fileSystem.file('web/manifest.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('shared');
+      fileSystem.file('web/flavors/staging/manifest.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('staging');
+
+      final WebAssetServer server = await WebAssetServer.start(
+        null,
+        null,
+        const BuildInfo(
+          BuildMode.debug,
+          'staging',
+          trackWidgetCreation: true,
+          treeShakeIcons: false,
+          packageConfigPath: '.dart_tool/package_config.json',
+        ),
+        false,
+        const DartDevelopmentServiceConfiguration(enable: false),
+        Uri.base,
+        null,
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          config: Config.test(),
+          fs: fileSystem,
+          flutterVersion: FakeFlutterVersion(),
+          logger: BufferLogger.test(),
+          platform: platform,
+        ),
+        webConfig: const WebDebugConfig(
+          useSseForDebugBackend: false,
+          useSseForDebugProxy: false,
+          useSseForInjectedClient: false,
+        ),
+        useLocalCanvasKit: false,
+        testMode: true,
+      );
+
+      final Response response = await server.handleRequest(
+        Request('GET', Uri.parse('http://localhost:8080/manifest.json')),
+      );
+      expect(response.statusCode, HttpStatus.ok);
+      expect(await response.readAsString(), 'staging');
+    });
+
     group('on Windows', () {
       late FileSystem windowsFileSystem;
       late Platform windowsPlatform;
