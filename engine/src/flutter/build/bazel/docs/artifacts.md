@@ -14,7 +14,9 @@ at `$root_build_dir/zip_archives/<output>`. `ci/host_debug` uploads
 `zip_bundle.bzl` is the template's Bazel side: the same script under the
 synced Python (`@cpython3`, through `zip_bundle.py`, which resolves the
 sandbox's input symlinks to the files they name -- `zip.py` keeps a symlink
-as a symlink entry), the readme written from `@engine_version`'s version
+as a symlink entry -- and makes a versioned framework bundle's own links
+again in a directory it resolved, so that the archive stores them as links),
+the readme written from `@engine_version`'s version
 byte for byte (its title is the nested `generated_file`'s name,
 `_<bundle>_license_md`, as GN evaluates `target_name` there), the archive at
 `zip_archives/<output>` under the package. The converter maps the template
