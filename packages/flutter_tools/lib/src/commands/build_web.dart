@@ -187,11 +187,15 @@ class BuildWebCommand extends BuildSubCommand {
       flavor: buildInfo.flavor,
     );
     if (indexHtmlFile != null) {
+      final String indexHtmlPath = toolContext.fs.path.relative(
+        indexHtmlFile.path,
+        from: project.directory.path,
+      );
       final String indexHtmlContent = indexHtmlFile.readAsStringSync();
       if (!indexHtmlContent.contains(kBaseHrefPlaceholder) && baseHref != null) {
         throwToolExit(
           "Couldn't find the placeholder for base href. "
-          'Please add `<base href="$kBaseHrefPlaceholder">` to ${indexHtmlFile.path}',
+          'Please add `<base href="$kBaseHrefPlaceholder">` to $indexHtmlPath',
         );
       }
       if (webContentHash) {
