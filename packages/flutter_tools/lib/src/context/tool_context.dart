@@ -64,6 +64,7 @@ import '../test/flutter_tester_device.dart';
 import '../test/flutter_web_platform.dart';
 import '../test/font_config_manager.dart';
 import '../test/integration_test_device.dart';
+import '../test/runner.dart';
 import '../test/test_compiler.dart';
 import '../test/test_golden_comparator.dart';
 import '../test/web_test_compiler.dart';
@@ -113,10 +114,12 @@ class ToolContext
         FlutterPlatformContext,
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,
+        FlutterTestRunnerContext,
         FlutterTesterTestDeviceContext,
         FlutterVersionProvider,
         FlutterWebPlatformContext,
         FontConfigManagerContext,
+        FuchsiaTesterContext,
         GitProvider,
         GradleErrorHandlerContext,
         IOSAppContext,

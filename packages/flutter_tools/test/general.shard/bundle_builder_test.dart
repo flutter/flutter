@@ -58,6 +58,15 @@ class _TestBundleBuilderContext({
   @override required final VisualStudio visualStudio,
 }) implements BundleBuilderContext;
 
+/// Concrete test implementation of [BuildAssetsContext].
+class _TestBuildAssetsContext({
+  @override required final Cache cache,
+  @override required final FileSystem fs,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final Logger logger,
+  @override required final Platform platform,
+}) implements BuildAssetsContext;
+
 /// Concrete test implementation of [WriteBundleContext].
 class _TestWriteBundleContext({
   @override required final Artifacts artifacts,
@@ -464,10 +473,16 @@ flutter:
         );
 
       final logger = BufferLogger.test();
-      final toolContext = FakeToolContext(
-        fs: fileSystem,
-        logger: logger,
+      final context = _TestBuildAssetsContext(
         cache: Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.empty()),
+        fs: fileSystem,
+        projectFactory: FlutterProjectFactory(
+          config: Config.test(),
+          fileSystem: fileSystem,
+          logger: logger,
+        ),
+        logger: logger,
+        platform: FakePlatform(),
       );
 
       await fuchsia_asset_builder.run(<String>[
@@ -477,7 +492,7 @@ flutter:
         '--asset-manifest-out=out/fuchsia.manifest',
         '--component-name=my_component',
         '--depfile=out/assets.d',
-      ], toolContext: toolContext);
+      ], context: context);
 
       expect(logger.errorText, isEmpty);
       expect(fileSystem.file('out/assets/assets/foo.txt'), exists);

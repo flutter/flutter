@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
@@ -13,22 +12,37 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/template.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../device.dart';
 import '../native_assets.dart';
 import '../project.dart';
 import '../web/chrome.dart';
 import '../web/memory_fs.dart';
 import '../web/web_debug_config.dart';
+import 'coverage_collector.dart';
 import 'flutter_platform.dart' as loader;
 import 'flutter_web_platform.dart';
 import 'test_time_recorder.dart';
 import 'test_wrapper.dart';
 import 'watcher.dart';
 import 'web_test_compiler.dart';
+
+/// Dependencies required by [FlutterTestRunner].
+abstract interface class FlutterTestRunnerContext
+    implements
+        FlutterWebPlatformContext,
+        OperatingSystemUtilsProvider,
+        TerminalProvider,
+        WebTestCompilerContext,
+        loader.FlutterPlatformContext {}
+
+/// Dependencies required by the Fuchsia test runner.
+abstract interface class FuchsiaTesterContext
+    implements CoverageCollectorContext, FlutterProjectFactoryProvider, FlutterTestRunnerContext {}
 
 /// Immutable specification of test filtering, selection, and sharding options for `package:test`.
 @immutable
@@ -141,18 +155,20 @@ class TestExecutionSpecification {
 }
 
 /// Launching the `flutter_tester` process from the test runner.
-interface class FlutterTestRunner {
+interface class FlutterTestRunner with HasContext<FlutterTestRunnerContext> {
   const FlutterTestRunner({
     required this._analytics,
+    required this.context,
     required this._templateRenderer,
-    required this._toolContext,
     this._applicationPackageFactory,
   });
 
   final Analytics _analytics;
   final ApplicationPackageFactory? _applicationPackageFactory;
   final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
+
+  @override
+  final FlutterTestRunnerContext context;
 
   /// Runs tests using package:test and the Flutter engine.
   Future<int> runTests(
@@ -160,16 +176,6 @@ interface class FlutterTestRunner {
     List<Uri> testFiles,
     TestExecutionSpecification spec,
   ) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :FileSystem fs,
-      :Logger logger,
-      :OperatingSystemUtils os,
-      :Platform platform,
-      :ProcessManager processManager,
-      :AnsiTerminal terminal,
-    ) = _toolContext;
-
     // Configure package:test to use the Flutter engine for child processes.
     final String flutterTesterBinPath = artifacts.getArtifactPath(Artifact.flutterTester);
 
@@ -193,7 +199,7 @@ interface class FlutterTestRunner {
           .absolute
           .uri
           .toFilePath();
-      final WebMemoryFS result = await WebTestCompiler(analytics: _analytics, context: _toolContext)
+      final WebMemoryFS result = await WebTestCompiler(analytics: _analytics, context: context)
           .initialize(
             projectDirectory: flutterProject!.directory,
             testOutputDir: tempBuildDir,
@@ -223,7 +229,7 @@ interface class FlutterTestRunner {
           flutterProject: flutterProject,
           flutterTesterBinPath: flutterTesterBinPath,
           templateRenderer: _templateRenderer,
-          context: _toolContext,
+          context: context,
           useWasm: debuggingOptions.webConfig.useWasm,
           webMemoryFS: result,
           webRenderer: debuggingOptions.webConfig.renderer,
@@ -249,7 +255,7 @@ interface class FlutterTestRunner {
       debuggingOptions: debuggingOptions,
       flutterTesterBinPath: flutterTesterBinPath,
       templateRenderer: _templateRenderer,
-      context: _toolContext,
+      context: context,
       applicationPackageFactory: _applicationPackageFactory,
       enableVmService: spec.enableVmService,
       flutterProject: flutterProject,

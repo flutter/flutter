@@ -394,8 +394,8 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       FlutterTestRunner(
         analytics: analytics,
         applicationPackageFactory: applicationPackages,
+        context: toolContext,
         templateRenderer: _templateRenderer,
-        toolContext: toolContext,
       );
 
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
