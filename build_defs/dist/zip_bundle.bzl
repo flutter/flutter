@@ -158,7 +158,8 @@ def _zip_bundle_impl(ctx):
     # directory's real files. zip_bundle.py resolves each source to the file
     # it names before zip.py sees it -- except a symlink output
     # (framework.bzl's, with a relative target), which is the symlink GN's
-    # archive stores.
+    # archive stores -- and makes a framework bundle's own links again in a
+    # directory it resolved (assemble_directory.py's relink_frameworks).
     args = ctx.actions.args()
     args.add_all([ctx.file._wrapper, ctx.file._script])
     args.add("-o", output)
@@ -247,7 +248,7 @@ def _zip_bundle_impl(ctx):
         executable = ctx.executable._python,
         arguments = [args],
         inputs = depset(
-            inputs + [ctx.file._wrapper, ctx.file._modes, ctx.file._script],
+            inputs + [ctx.file._wrapper, ctx.file._modes, ctx.file._relink, ctx.file._script],
             transitive = [ctx.attr._python_runtime[DefaultInfo].files],
         ),
         outputs = [output],
@@ -319,6 +320,11 @@ zip_bundle = rule(
             default = "//build_defs/dist:modes.py",
             allow_single_file = True,
             doc = "The mode an entry is stored with, which zip_bundle.py imports.",
+        ),
+        "_relink": attr.label(
+            default = "//build_defs/dist:assemble_directory.py",
+            allow_single_file = True,
+            doc = "relink_frameworks, which zip_bundle.py imports: a framework bundle's links in a directory entry.",
         ),
         "_python": attr.label(
             default = "@cpython3//:bin/python3",
