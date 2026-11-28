@@ -877,12 +877,29 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
   @protected
   @mustCallSuper
   TwoDimensionalViewportParentData parentDataOf(RenderBox child) {
-    assert(
-      _children.containsValue(child) ||
-          _keepAliveBucket.containsValue(child) ||
-          _debugOrphans!.contains(child),
-    );
+    assert(_debugIsKnownChild(child));
     return child.parentData! as TwoDimensionalViewportParentData;
+  }
+
+  // Whether the given child is tracked by this viewport, either as an active
+  // child, a kept alive child, or an orphan.
+  //
+  // This is called from parentDataOf, which runs for every child several times
+  // per frame, so the common case is checked with constant time lookups keyed
+  // by the vicinity in the child's parent data before falling back to linear
+  // scans. The vicinity can be stale, for example before the child is first
+  // laid out, or after it was moved to a new slot.
+  bool _debugIsKnownChild(RenderBox child) {
+    final ParentData? childParentData = child.parentData;
+    if (childParentData is TwoDimensionalViewportParentData) {
+      final ChildVicinity vicinity = childParentData.vicinity;
+      if (_children[vicinity] == child || _keepAliveBucket[vicinity] == child) {
+        return true;
+      }
+    }
+    return _children.containsValue(child) ||
+        _keepAliveBucket.containsValue(child) ||
+        _debugOrphans!.contains(child);
   }
 
   /// Returns the active child located at the provided [ChildVicinity], if there

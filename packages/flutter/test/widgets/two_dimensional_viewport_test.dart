@@ -2251,6 +2251,44 @@ void main() {
       expect(viewport.testGetChildFor(const ChildVicinity(xIndex: 10, yIndex: 10)), isNull);
     }, variant: TargetPlatformVariant.all());
 
+    testWidgets('parentDataOf asserts the child belongs to the viewport', (
+      WidgetTester tester,
+    ) async {
+      final childKeys = <ChildVicinity, UniqueKey>{};
+      final delegate = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 5,
+        maxYIndex: 5,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          childKeys[vicinity] = childKeys[vicinity] ?? UniqueKey();
+          return SizedBox.square(key: childKeys[vicinity], dimension: 200);
+        },
+      );
+      addTearDown(delegate.dispose);
+
+      await tester.pumpWidget(simpleBuilderTest(delegate: delegate));
+      await tester.pumpAndSettle();
+
+      final viewport =
+          getViewport(tester, childKeys.values.first) as RenderSimpleBuilderTableViewport;
+      const vicinity = ChildVicinity(xIndex: 0, yIndex: 0);
+      final RenderBox child = viewport.testGetChildFor(vicinity)!;
+      expect(viewport.parentDataOf(child).vicinity, vicinity);
+
+      // A box that is not a child of the viewport, even with parent data that
+      // points at the vicinity of an existing child.
+      final RenderBox notAChild = RenderConstrainedBox(
+        additionalConstraints: const BoxConstraints(),
+      )..parentData = (TestExtendedParentData()..vicinity = vicinity);
+      addTearDown(notAChild.dispose);
+      expect(() => viewport.parentDataOf(notAChild), throwsAssertionError);
+
+      final RenderBox noParentData = RenderConstrainedBox(
+        additionalConstraints: const BoxConstraints(),
+      );
+      addTearDown(noParentData.dispose);
+      expect(() => viewport.parentDataOf(noParentData), throwsAssertionError);
+    });
+
     testWidgets('asserts vicinity is valid when children are asked to build', (
       WidgetTester tester,
     ) async {
