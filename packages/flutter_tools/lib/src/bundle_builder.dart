@@ -105,7 +105,7 @@ class BundleBuilder {
       featureFlags: _featureFlags,
       platform: hostPlatform,
       projectFactory: projectFactory,
-      visualStudio: VisualStudio(toolContext: _toolContext),
+      visualStudio: VisualStudio(context: _toolContext),
       xcode: null,
       generateDartPluginRegistry: true,
     );

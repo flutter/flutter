@@ -194,7 +194,7 @@ class BuildCommand extends FlutterCommand {
         featureFlags: featureFlags,
         toolContext: toolContext,
         verboseHelp: verboseHelp,
-        visualStudio: VisualStudio(toolContext: toolContext),
+        visualStudio: VisualStudio(context: toolContext),
       ),
     );
   }

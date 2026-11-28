@@ -1469,6 +1469,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   Platform get platform => toolContext.platform;
 
   @override
+  PlistParser get plistParser => appleContext.plistParser;
+
+  @override
   ProcessManager get processManager => toolContext.processManager;
 
   @override
@@ -1476,6 +1479,12 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
 
   @override
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
 
   @override
   AnsiTerminal get terminal => toolContext.terminal;

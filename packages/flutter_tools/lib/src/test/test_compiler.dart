@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
-import 'package:process/process.dart';
 
 import '../artifacts.dart';
 import '../base/config.dart';
@@ -19,11 +18,23 @@ import '../build_info.dart';
 import '../bundle.dart';
 import '../cache.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../dart/language_version.dart';
 import '../flutter_plugins.dart';
 import '../project.dart';
 import 'test_time_recorder.dart';
+
+/// Dependencies required by [TestCompiler].
+abstract interface class TestCompilerContext
+    implements
+        ArtifactsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ShutdownHooksProvider {}
 
 /// A request to the [TestCompiler] for recompilation.
 final class _CompilationRequest {
@@ -98,7 +109,7 @@ final class TestCompilerFailure extends TestCompilerResult {
 ///
 /// This class is a wrapper around compiler that allows multiple isolates to
 /// enqueue compilation requests, but ensures only one compilation at a time.
-class TestCompiler {
+class TestCompiler with HasContext<TestCompilerContext> {
   /// Creates a new [TestCompiler] which acts as a frontend_server proxy.
   ///
   /// [BuildInfo.trackWidgetCreation] configures whether
@@ -115,15 +126,13 @@ class TestCompiler {
     BuildInfo buildInfo,
     this.flutterProject, {
     required this.templateRenderer,
-    required ToolContext toolContext,
+    required this.context,
     String? precompiledDillPath,
     this.testTimeRecorder,
-  }) : _toolContext = toolContext,
-       testFilePath =
-           precompiledDillPath ?? _computeTestFilePath(toolContext, flutterProject, buildInfo),
+  }) : testFilePath =
+           precompiledDillPath ?? _computeTestFilePath(context, flutterProject, buildInfo),
        shouldCopyDillFile = precompiledDillPath == null {
     this.buildInfo = buildInfo.copyWith(initializeFromDill: testFilePath);
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     // Compiler maintains and updates single incremental dill file.
     // Incremental compilation requests done for each test copy that file away
     // for independent execution.
@@ -145,11 +154,11 @@ class TestCompiler {
   }
 
   static String _computeTestFilePath(
-    ToolContext toolContext,
+    TestCompilerContext context,
     FlutterProject? flutterProject,
     BuildInfo buildInfo,
   ) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+    final TestCompilerContext(:Config config, :FileSystem fs) = context;
     return fs.path.join(
       flutterProject!.directory.path,
       getBuildDirectory(config, fs),
@@ -175,7 +184,9 @@ class TestCompiler {
   final ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory();
 
   final TemplateRenderer templateRenderer;
-  final ToolContext _toolContext;
+
+  @override
+  final TestCompilerContext context;
 
   ResidentCompiler? compiler;
   late File outputDill;
@@ -214,15 +225,6 @@ class TestCompiler {
   /// Create the resident compiler used to compile the test.
   @visibleForTesting
   Future<ResidentCompiler?> createCompiler() async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Config config,
-      :FileSystem fs,
-      :Logger logger,
-      :Platform platform,
-      :ProcessManager processManager,
-      :ShutdownHooks shutdownHooks,
-    ) = _toolContext;
     final ResidentCompiler residentCompiler = residentCompilerFactory.create(
       artifacts: artifacts,
       logger: logger,
@@ -248,8 +250,6 @@ class TestCompiler {
     if (!isEmpty) {
       return;
     }
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger, :Platform platform) =
-        _toolContext;
     while (compilationQueue.isNotEmpty) {
       final _CompilationRequest request = compilationQueue.first;
       logger.printTrace('Compiling ${request.mainUri}');

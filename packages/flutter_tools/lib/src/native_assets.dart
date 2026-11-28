@@ -3,10 +3,16 @@
 // found in the LICENSE file.
 
 import 'asset.dart';
+import 'base/config.dart';
+import 'base/file_system.dart';
 import 'build_info.dart';
 import 'context/tool_context.dart';
 import 'features.dart';
 import 'project.dart';
+
+/// Dependencies required by [TestCompilerNativeAssetsBuilder.windowsBuildDirectory].
+abstract interface class WindowsBuildDirectoryContext
+    implements ConfigProvider, FileSystemProvider {}
 
 typedef TestCompilerNativeAssetsBuildResult = ({
   Uri? nativeAssetsManifest,
@@ -41,5 +47,8 @@ abstract class TestCompilerNativeAssetsBuilder {
   /// return value of this function, DLLs in the native assets build directory can
   /// be found by the dynamic linker. This is necessary to support native asset
   /// libraries that dynamically link to other libraries.
-  String windowsBuildDirectory(FlutterProject project, {required ToolContext toolContext});
+  String windowsBuildDirectory(
+    FlutterProject project, {
+    required WindowsBuildDirectoryContext context,
+  });
 }

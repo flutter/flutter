@@ -1048,7 +1048,7 @@ abstract class ResidentRunner extends ResidentHandlers {
     androidSdkBuilder: null,
     featureFlags: featureFlags,
     projectFactory: toolContext.projectFactory,
-    visualStudio: VisualStudio(toolContext: toolContext),
+    visualStudio: VisualStudio(context: toolContext),
     xcode: xcode,
     projectDir: fileSystem.directory(projectRootPath),
     packageConfigPath: debuggingOptions.buildInfo.packageConfigPath,

@@ -4,13 +4,18 @@
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/web.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -19,6 +24,20 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
+
+/// Concrete test implementation of [WebCompileContext].
+class _TestWebCompileContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final AnsiTerminal terminal,
+}) implements WebCompileContext;
 
 void main() {
   late MemoryFileSystem fileSystem;
@@ -71,7 +90,7 @@ environement:
       buildSystem: buildSystem,
       buildTargets: const BuildTargetsImpl(),
       featureFlags: TestFeatureFlags(),
-      toolContext: FakeToolContext(
+      context: _TestWebCompileContext(
         artifacts: FakeArtifacts(fileSystem: fileSystem),
         cache: FakeCache(fileSystem: fileSystem),
         config: FakeConfig(),
@@ -80,6 +99,11 @@ environement:
         logger: logger,
         platform: FakePlatform(),
         processManager: FakeProcessManager.any(),
+        projectFactory: FlutterProjectFactory(
+          config: FakeConfig(),
+          fileSystem: fileSystem,
+          logger: logger,
+        ),
         terminal: FakeTerminal(),
       ),
     );
@@ -138,7 +162,7 @@ environement:
       buildSystem: buildSystem,
       buildTargets: const BuildTargetsImpl(),
       featureFlags: TestFeatureFlags(),
-      toolContext: FakeToolContext(
+      context: _TestWebCompileContext(
         artifacts: FakeArtifacts(fileSystem: fileSystem),
         cache: FakeCache(fileSystem: fileSystem),
         config: FakeConfig(),
@@ -147,6 +171,11 @@ environement:
         logger: logger,
         platform: FakePlatform(),
         processManager: FakeProcessManager.any(),
+        projectFactory: FlutterProjectFactory(
+          config: FakeConfig(),
+          fileSystem: fileSystem,
+          logger: logger,
+        ),
         terminal: FakeTerminal(),
       ),
     );
@@ -195,7 +224,7 @@ environement:
           buildSystem: buildSystem,
           buildTargets: const BuildTargetsImpl(),
           featureFlags: TestFeatureFlags(),
-          toolContext: FakeToolContext(
+          context: _TestWebCompileContext(
             artifacts: FakeArtifacts(fileSystem: fileSystem),
             cache: FakeCache(fileSystem: fileSystem),
             config: FakeConfig(),
@@ -204,6 +233,11 @@ environement:
             logger: logger,
             platform: FakePlatform(),
             processManager: FakeProcessManager.any(),
+            projectFactory: FlutterProjectFactory(
+              config: FakeConfig(),
+              fileSystem: fileSystem,
+              logger: logger,
+            ),
             terminal: FakeTerminal(),
           ),
         );
@@ -295,7 +329,7 @@ environement:
         buildSystem: buildSystem,
         buildTargets: const BuildTargetsImpl(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
+        context: _TestWebCompileContext(
           artifacts: Artifacts.testLocalEngine(
             localEngine: 'out/host_debug_unopt',
             localEngineHost: 'out/host_debug_unopt',
@@ -308,6 +342,11 @@ environement:
           logger: logger,
           platform: FakePlatform(),
           processManager: FakeProcessManager.any(),
+          projectFactory: FlutterProjectFactory(
+            config: FakeConfig(),
+            fileSystem: fileSystem,
+            logger: logger,
+          ),
           terminal: FakeTerminal(),
         ),
       );

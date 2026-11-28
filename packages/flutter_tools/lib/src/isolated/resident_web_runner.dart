@@ -319,7 +319,7 @@ class ResidentWebRunner extends ResidentRunner {
             buildSystem: buildSystem,
             buildTargets: buildTargets,
             featureFlags: featureFlags,
-            toolContext: toolContext,
+            context: toolContext,
           );
           await webBuilder.buildWeb(
             flutterProject,
@@ -479,7 +479,7 @@ class ResidentWebRunner extends ResidentRunner {
             buildSystem: buildSystem,
             buildTargets: buildTargets,
             featureFlags: featureFlags,
-            toolContext: toolContext,
+            context: toolContext,
           );
           await webBuilder.buildWeb(
             flutterProject,

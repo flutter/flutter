@@ -54,8 +54,11 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
   );
 
   @override
-  String windowsBuildDirectory(FlutterProject project, {required ToolContext toolContext}) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+  String windowsBuildDirectory(
+    FlutterProject project, {
+    required WindowsBuildDirectoryContext context,
+  }) {
+    final WindowsBuildDirectoryContext(:Config config, :FileSystem fs) = context;
     final String buildDir = getBuildDirectory(config, fs);
     return project.directory.uri.resolve('$buildDir/native_assets/windows/').toFilePath();
   }
@@ -164,7 +167,7 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
     ),
     buildDataAssets: true,
     recordedUsesFile: null,
-    visualStudio: platform.isWindows ? VisualStudio(toolContext: toolContext) : null,
+    visualStudio: platform.isWindows ? VisualStudio(context: toolContext) : null,
   );
 
   // Then "install" the code assets so they can be used at runtime.

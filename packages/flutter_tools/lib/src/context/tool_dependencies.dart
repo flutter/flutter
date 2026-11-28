@@ -46,6 +46,7 @@ import '../commands/analyze_base.dart';
 import '../commands/validate_project.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
+import '../dart/package_map.dart';
 import '../dart/pub.dart';
 import '../devfs.dart';
 import '../device.dart';
@@ -98,9 +99,16 @@ import '../resident_runner.dart';
 import '../runner/local_engine.dart';
 import '../runner/target_devices.dart';
 import '../template.dart';
+import '../test/coverage_collector.dart';
+import '../test/font_config_manager.dart';
+import '../test/test_compiler.dart';
+import '../test/test_golden_comparator.dart';
+import '../test/web_test_compiler.dart';
 import '../version.dart';
+import '../web/compile.dart';
 import '../web/web_runner.dart';
 import '../windows/application_package.dart';
+import '../windows/visual_studio.dart';
 import '../windows/windows_workflow.dart';
 import 'android_context.dart';
 import 'apple_context.dart';
@@ -137,6 +145,7 @@ class ToolDependencies
         CocoaPodsContext,
         CodeSigningContext,
         ConfigProvider,
+        CoverageCollectorContext,
         DeferredComponentsPrebuildValidatorContext,
         DevFSContext,
         DeviceSupportContext,
@@ -147,6 +156,7 @@ class ToolDependencies
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
+        FontConfigManagerContext,
         GitProvider,
         GradleErrorHandlerContext,
         IOSAppContext,
@@ -158,19 +168,28 @@ class ToolDependencies
         LoggerProvider,
         MacOSAppContext,
         OperatingSystemUtilsProvider,
+        PackageConfigContext,
         PlatformProvider,
         PlistParserProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
         ProjectValidatorContext,
+        ShutdownHooksProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
         SystemClockProvider,
         TargetDevicesContext,
         TerminalProvider,
+        TestCompilerContext,
+        TestGoldenComparatorContext,
         UserMessagesProvider,
         ValidateProjectContext,
+        VisualStudioContext,
+        WebAssetServerContext,
+        WebCompileContext,
+        WebTestCompilerContext,
         WindowsAppContext,
+        WindowsBuildDirectoryContext,
         XcodeBuildSettingsContext,
         XcodeContext,
         XcodeProjectInterpreterContext,
@@ -337,6 +356,9 @@ class ToolDependencies
 
   @override
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
 
   @override
   SystemClock get systemClock => toolContext.systemClock;

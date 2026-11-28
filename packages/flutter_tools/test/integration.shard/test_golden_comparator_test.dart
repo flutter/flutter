@@ -107,12 +107,12 @@ void main() {
       ),
       project,
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: toolContext,
     );
     final comparator = TestGoldenComparator(
       compilerFactory: () => compiler,
       flutterTesterBinPath: artifacts.getArtifactPath(.flutterTester),
-      toolContext: toolContext,
+      context: toolContext,
     );
     addTearDown(() async {
       await toolContext.shutdownHooks.runShutdownHooks(logger);

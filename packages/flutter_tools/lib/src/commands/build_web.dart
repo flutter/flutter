@@ -207,7 +207,7 @@ class BuildWebCommand extends BuildSubCommand {
       buildSystem: buildSystem,
       buildTargets: const BuildTargetsImpl(),
       featureFlags: featureFlags,
-      toolContext: toolContext,
+      context: toolContext,
     );
     await webBuilder.buildWeb(
       project,

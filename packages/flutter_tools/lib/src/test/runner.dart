@@ -193,8 +193,8 @@ interface class FlutterTestRunner {
           .absolute
           .uri
           .toFilePath();
-      final WebMemoryFS result =
-          await WebTestCompiler(analytics: _analytics, toolContext: _toolContext).initialize(
+      final WebMemoryFS result = await WebTestCompiler(analytics: _analytics, context: _toolContext)
+          .initialize(
             projectDirectory: flutterProject!.directory,
             testOutputDir: tempBuildDir,
             testFiles: testFiles.map((Uri uri) => uri.toFilePath()).toList(),

@@ -6,13 +6,24 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' show ProcessException;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+
+/// Concrete test implementation of [VisualStudioContext].
+class _TestVisualStudioContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements VisualStudioContext;
 
 const programFilesPath = r'C:\Program Files (x86)';
 const String visualStudioPath = programFilesPath + r'\Microsoft Visual Studio\2017\Community';
@@ -343,12 +354,12 @@ VisualStudioFixture setUpVisualStudio() {
   final FileSystem fileSystem = MemoryFileSystem.test(style: FileSystemStyle.windows);
   final logger = BufferLogger.test();
   final visualStudio = VisualStudio(
-    toolContext: FakeToolContext(
+    context: _TestVisualStudioContext(
       fs: fileSystem,
-      platform: windowsPlatform,
       logger: logger,
-      processManager: processManager,
       os: FakeOperatingSystemUtils(),
+      platform: windowsPlatform,
+      processUtils: ProcessUtils(processManager: processManager, logger: logger),
     ),
   );
   return VisualStudioFixture(visualStudio, fileSystem, processManager, logger);
@@ -373,13 +384,14 @@ void setNoViableToolchainInstallation(VisualStudioFixture fixture) {
 void main() {
   group('Visual Studio', () {
     test('isInstalled throws when PROGRAMFILES(X86) env not set', () {
+      final logger = BufferLogger.test();
       final visualStudio = VisualStudio(
-        toolContext: FakeToolContext(
-          logger: BufferLogger.test(),
+        context: _TestVisualStudioContext(
           fs: MemoryFileSystem.test(style: FileSystemStyle.windows),
-          platform: FakePlatform(operatingSystem: 'windows'),
-          processManager: FakeProcessManager.any(),
+          logger: logger,
           os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(operatingSystem: 'windows'),
+          processUtils: ProcessUtils(processManager: FakeProcessManager.any(), logger: logger),
         ),
       );
 
@@ -424,13 +436,14 @@ void main() {
       );
       setMockAnyVisualStudioInstallation(null, fileSystem, fakeProcessManager, null, exception);
 
+      final logger = BufferLogger.test();
       final visualStudio = VisualStudio(
-        toolContext: FakeToolContext(
-          logger: BufferLogger.test(),
+        context: _TestVisualStudioContext(
           fs: fileSystem,
-          platform: windowsPlatform,
-          processManager: fakeProcessManager,
+          logger: logger,
           os: FakeOperatingSystemUtils(),
+          platform: windowsPlatform,
+          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
       );
 
@@ -448,13 +461,14 @@ void main() {
       setMockPrereleaseVisualStudioBuildToolsInstallation(null, fileSystem, fakeProcessManager, 1);
       setMockAnyVisualStudioInstallation(null, fileSystem, fakeProcessManager, 1);
 
+      final logger = BufferLogger.test();
       final visualStudio = VisualStudio(
-        toolContext: FakeToolContext(
-          logger: BufferLogger.test(),
+        context: _TestVisualStudioContext(
           fs: fileSystem,
-          platform: windowsPlatform,
-          processManager: fakeProcessManager,
+          logger: logger,
           os: FakeOperatingSystemUtils(),
+          platform: windowsPlatform,
+          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
       );
 

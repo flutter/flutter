@@ -35,6 +35,7 @@ import '../commands/analyze_base.dart';
 import '../commands/validate_project.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
+import '../dart/package_map.dart';
 import '../devfs.dart';
 import '../emulator.dart';
 import '../flutter_plugins.dart';
@@ -54,8 +55,16 @@ import '../pre_run_validator.dart';
 import '../project.dart';
 import '../runner/local_engine.dart';
 import '../runner/target_devices.dart';
+import '../test/coverage_collector.dart';
+import '../test/font_config_manager.dart';
+import '../test/test_compiler.dart';
+import '../test/test_golden_comparator.dart';
+import '../test/web_test_compiler.dart';
 import '../version.dart';
+import '../web/compile.dart';
+import '../web/web_runner.dart';
 import '../windows/application_package.dart';
+import '../windows/visual_studio.dart';
 
 /// Holds the core, platform-independent services used throughout the tool.
 ///
@@ -84,6 +93,7 @@ class ToolContext
         CacheProvider,
         CodeSigningContext,
         ConfigProvider,
+        CoverageCollectorContext,
         DeferredComponentsPrebuildValidatorContext,
         DevFSContext,
         DeviceSupportContext,
@@ -93,6 +103,7 @@ class ToolContext
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
+        FontConfigManagerContext,
         GitProvider,
         GradleErrorHandlerContext,
         IOSAppContext,
@@ -103,17 +114,26 @@ class ToolContext
         LoggerProvider,
         MacOSAppContext,
         OperatingSystemUtilsProvider,
+        PackageConfigContext,
         PlatformProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
+        ShutdownHooksProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
         SystemClockProvider,
         TargetDevicesContext,
         TerminalProvider,
+        TestCompilerContext,
+        TestGoldenComparatorContext,
         UserMessagesProvider,
         ValidateProjectContext,
+        VisualStudioContext,
+        WebAssetServerContext,
+        WebCompileContext,
+        WebTestCompilerContext,
         WindowsAppContext,
+        WindowsBuildDirectoryContext,
         XcodeBuildSettingsContext {
   ToolContext({
     required this.artifacts,
@@ -218,6 +238,7 @@ class ToolContext
   final FlutterProjectFactory projectFactory;
 
   /// Manages lifecycle callbacks executed upon tool termination or interrupt signals.
+  @override
   final ShutdownHooks shutdownHooks;
 
   /// Intercepts and dispatches process signals.

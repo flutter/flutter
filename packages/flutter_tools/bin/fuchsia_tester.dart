@@ -149,7 +149,7 @@ Future<void> run(
       libraryNames: libraryNames,
       packagesPath: packagesPath,
       resolver: await CoverageCollector.getResolver(packagesPath),
-      toolContext: toolContext,
+      context: toolContext,
     );
     if (!argResults.options.contains(_kOptionTestDirectory)) {
       throwToolExit('Use of --coverage requires setting --test-directory');

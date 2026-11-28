@@ -15,7 +15,13 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+
+/// Concrete test implementation of [TestGoldenComparatorContext].
+class _TestTestGoldenComparatorContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final ProcessManager processManager,
+}) implements TestGoldenComparatorContext;
 
 void main() {
   final testUri1 = Uri(scheme: 'file', path: 'test_file_1');
@@ -56,7 +62,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -77,7 +83,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -98,7 +104,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -119,7 +125,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -140,7 +146,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -161,7 +167,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -184,7 +190,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -211,7 +217,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -240,7 +246,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.empty(),
@@ -257,7 +263,7 @@ void main() {
     final comparator = TestGoldenComparator(
       compilerFactory: () => testCompiler,
       flutterTesterBinPath: 'flutter_tester',
-      toolContext: FakeToolContext(
+      context: _TestTestGoldenComparatorContext(
         fs: fileSystem,
         logger: logger,
         processManager: FakeProcessManager.empty(),

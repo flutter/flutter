@@ -110,7 +110,7 @@ Future<void> buildWindows(
     platform: platform,
   );
 
-  final VisualStudio visualStudio = visualStudioOverride ?? VisualStudio(toolContext: toolContext);
+  final VisualStudio visualStudio = visualStudioOverride ?? VisualStudio(context: toolContext);
   final String? cmakePath = visualStudio.cmakePath;
   final String? cmakeGenerator = visualStudio.cmakeGenerator;
   if (cmakePath == null || cmakeGenerator == null) {

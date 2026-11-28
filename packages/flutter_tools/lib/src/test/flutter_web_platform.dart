@@ -148,11 +148,11 @@ class FlutterWebPlatform extends PlatformPlugin {
         buildInfo,
         flutterProject,
         templateRenderer: templateRenderer,
-        toolContext: _toolContext,
+        context: _toolContext,
         testTimeRecorder: testTimeRecorder,
       ),
       flutterTesterBinPath: flutterTesterBinPath,
-      toolContext: _toolContext,
+      context: _toolContext,
       environment: <String, String>{
         // Chrome is the only supported browser currently.
         'FLUTTER_TEST_BROWSER': 'chrome',
@@ -215,7 +215,7 @@ class FlutterWebPlatform extends PlatformPlugin {
     final shelf.Server server = await serverFactory();
     final FileSystem fs = toolContext.fs;
     if (testPackageUri == null) {
-      final PackageConfig packageConfig = await currentPackageConfig(toolContext: toolContext);
+      final PackageConfig packageConfig = await currentPackageConfig(context: toolContext);
       testPackageUri = packageConfig['test']!.packageUriRoot;
     }
     final String testPackagePath = fs.path.fromUri(testPackageUri);

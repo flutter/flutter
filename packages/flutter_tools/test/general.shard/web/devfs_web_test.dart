@@ -32,6 +32,7 @@ import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/module_metadata.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/web_template.dart';
 import 'package:logging/logging.dart' as logging;
 import 'package:meta/meta.dart';
@@ -44,6 +45,17 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fake_web_devfs.dart';
 import '../../src/fakes.dart';
 import '../../src/throwing_pub.dart';
+
+/// Concrete test implementation of [WebAssetServerContext].
+class _TestWebAssetServerContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+}) implements WebAssetServerContext;
 
 const kTransparentImage = <int>[
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
@@ -68,6 +80,7 @@ void main() {
   late FakeHttpServer httpServer;
   late BufferLogger logger;
   late Artifacts artifacts;
+  late Cache cache;
   late Config config;
   late FileSystem fs;
   late FlutterVersion flutterVersion;
@@ -105,7 +118,7 @@ void main() {
       );
       flutterVersion = FakeFlutterVersion();
       final os = FakeOperatingSystemUtils();
-      final cache = FlutterCache(
+      cache = FlutterCache(
         flutterRoot: '',
         fileSystem: fs,
         isLocalEngineBuilder: () => artifacts.localEngineInfo != null,
@@ -138,7 +151,15 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: toolContext,
+        context: _TestWebAssetServerContext(
+          artifacts: artifacts,
+          cache: cache,
+          config: config,
+          fs: fs,
+          flutterVersion: flutterVersion,
+          logger: logger,
+          platform: platform,
+        ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
       );
@@ -385,12 +406,14 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: false,
@@ -410,12 +433,14 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: false,
@@ -437,12 +462,14 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -463,12 +490,14 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -529,12 +558,14 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: true,
@@ -1595,7 +1626,7 @@ void main() {
       const DartDevelopmentServiceConfiguration(enable: false),
       Uri.base,
       null,
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: Artifacts.test(),
         cache: Cache.test(processManager: FakeProcessManager.any()),
         config: config,
@@ -1632,7 +1663,7 @@ void main() {
       const DartDevelopmentServiceConfiguration(enable: false),
       Uri.base,
       null,
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: Artifacts.test(),
         cache: Cache.test(processManager: FakeProcessManager.any()),
         config: config,
@@ -1879,12 +1910,14 @@ void main() {
       InternetAddress.anyIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: false,
@@ -1947,12 +1980,14 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -1999,12 +2034,14 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -2058,12 +2095,14 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -2113,12 +2152,14 @@ const config = {
       InternetAddress.anyIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: false,

@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
@@ -11,6 +10,7 @@ import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/project_migrator.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
@@ -18,7 +18,7 @@ import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../cache.dart';
 import '../compile.dart' show kDdcCanaryFeatures;
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../features.dart' show FeatureFlags;
 import '../flutter_plugins.dart';
 import '../platform_plugins.dart';
@@ -29,6 +29,20 @@ import 'compiler_config.dart';
 import 'migrations/scrub_generated_plugin_registrant.dart';
 
 export 'compiler_config.dart';
+
+/// Dependencies required by [WebBuilder].
+abstract interface class WebCompileContext
+    implements
+        ArtifactsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        TerminalProvider {}
 
 /// Whether the application has web plugins.
 const kHasWebPlugins = 'HasWebPlugins';
@@ -42,20 +56,22 @@ const kStaticAssetsUrl = 'staticAssetsUrl';
 /// Prefix for web-define variables stored in [Environment.defines].
 const kWebDefinePrefix = 'webDefine:';
 
-class WebBuilder {
+class WebBuilder with HasContext<WebCompileContext> {
   WebBuilder({
     required this._analytics,
     required this._buildSystem,
     required this._buildTargets,
     required this._featureFlags,
-    required this._toolContext,
+    required this.context,
   });
 
   final Analytics _analytics;
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
   final FeatureFlags _featureFlags;
-  final ToolContext _toolContext;
+
+  @override
+  final WebCompileContext context;
 
   /// Builds the web application using the specified compiler configurations
   /// and generates the necessary web assets in the output directory.
@@ -69,18 +85,7 @@ class WebBuilder {
     String? outputDirectoryPath,
     Map<String, String> webDefines = const <String, String>{},
   }) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :Config config,
-      :FlutterVersion flutterVersion,
-      fs: FileSystem fileSystem,
-      :Logger logger,
-      :Platform platform,
-      :ProcessManager processManager,
-      :FlutterProjectFactory projectFactory,
-      :Terminal terminal,
-    ) = _toolContext;
+    final FileSystem fileSystem = fs;
     final bool hasWebPlugins = (await findPlugins(
       flutterProject,
       logger: logger,

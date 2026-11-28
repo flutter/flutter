@@ -353,7 +353,7 @@ class AssembleCommand extends FlutterCommand {
       featureFlags: _featureFlags,
       platform: platform,
       projectFactory: projectFactory,
-      visualStudio: VisualStudio(toolContext: toolContext),
+      visualStudio: VisualStudio(context: toolContext),
       xcode: _xcode,
       engineVersion: artifacts.usesLocalArtifacts ? null : flutterVersion.engineRevision,
       generateDartPluginRegistry: true,

@@ -237,7 +237,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
       if (windowsWorkflow.appliesToHostPlatform)
         VisualStudioValidator(
           userMessages: userMessages,
-          visualStudio: VisualStudio(toolContext: _toolContext),
+          visualStudio: VisualStudio(context: _toolContext),
         ),
       if (proxyValidator.shouldShow) proxyValidator,
       if (_deviceManager case final DeviceManager deviceManager when deviceManager.canListAnything)

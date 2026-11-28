@@ -6,6 +6,10 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:coverage/coverage.dart' show HitMap;
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
 import 'package:flutter_tools/src/test/test_device.dart' show TestDevice;
 import 'package:flutter_tools/src/test/test_time_recorder.dart';
@@ -14,9 +18,30 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../src/common.dart';
+import '../src/fake_process_manager.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
 import '../src/logging_logger.dart';
+
+/// Concrete test implementation of [CoverageCollectorContext].
+class _TestCoverageCollectorContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements CoverageCollectorContext;
+
+CoverageCollectorContext _createCoverageCollectorContext({required FileSystem fs, Logger? logger}) {
+  final Logger resolvedLogger = logger ?? BufferLogger.test();
+  return _TestCoverageCollectorContext(
+    fs: fs,
+    logger: resolvedLogger,
+    os: FakeOperatingSystemUtils(),
+    platform: FakePlatform(),
+    processUtils: ProcessUtils(processManager: FakeProcessManager.any(), logger: resolvedLogger),
+  );
+}
 
 void main() {
   test('Coverage collector Can handle coverage SentinelException', () async {
@@ -370,7 +395,7 @@ void main() {
         libraryNames: <String>{'foo', 'bar'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createCoverageCollectorContext(fs: fileSystem),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -452,7 +477,7 @@ void main() {
         libraryNames: <String>{'foo', 'bar'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createCoverageCollectorContext(fs: fileSystem),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -495,7 +520,7 @@ void main() {
         libraryNames: <String>{'foo', 'bar'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createCoverageCollectorContext(fs: fileSystem),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -513,7 +538,7 @@ void main() {
         libraryNames: <String>{'foo'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createCoverageCollectorContext(fs: fileSystem),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -549,7 +574,7 @@ void main() {
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
         testTimeRecorder: testTimeRecorder,
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createCoverageCollectorContext(fs: fileSystem, logger: logger),
         verbose: false,
       );
       await collector.collectCoverage(

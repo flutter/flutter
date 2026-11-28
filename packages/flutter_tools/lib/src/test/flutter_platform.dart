@@ -334,11 +334,11 @@ class FlutterPlatform extends PlatformPlugin {
             buildInfo,
             flutterProject,
             templateRenderer: _templateRenderer,
-            toolContext: _toolContext,
+            context: _toolContext,
             testTimeRecorder: testTimeRecorder,
           ),
       flutterTesterBinPath: flutterTesterBinPath,
-      toolContext: _toolContext,
+      context: _toolContext,
     );
   }
 
@@ -374,7 +374,7 @@ class FlutterPlatform extends PlatformPlugin {
 
   final String? integrationTestUserIdentifier;
 
-  late final _fontConfigManager = FontConfigManager(toolContext: _toolContext);
+  late final _fontConfigManager = FontConfigManager(context: _toolContext);
 
   /// The test compiler produces dill files for each test main.
   ///
@@ -642,7 +642,7 @@ class FlutterPlatform extends PlatformPlugin {
             debuggingOptions.buildInfo,
             flutterProject,
             templateRenderer: _templateRenderer,
-            toolContext: _toolContext,
+            context: _toolContext,
             precompiledDillPath: precompiledDillPath,
             testTimeRecorder: testTimeRecorder,
           );
@@ -671,7 +671,7 @@ class FlutterPlatform extends PlatformPlugin {
             debuggingOptions.buildInfo,
             flutterProject,
             templateRenderer: _templateRenderer,
-            toolContext: _toolContext,
+            context: _toolContext,
             testTimeRecorder: testTimeRecorder,
           );
           switch (await compiler!.compile(fs.file(mainDart).uri)) {

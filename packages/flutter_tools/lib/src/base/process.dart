@@ -734,3 +734,13 @@ abstract interface class ProcessUtilsProvider {
 extension ProcessUtilsContextGetter on HasContext<ProcessUtilsProvider> {
   ProcessUtils get processUtils => context.processUtils;
 }
+
+/// Provides access to [ShutdownHooks].
+abstract interface class ShutdownHooksProvider {
+  ShutdownHooks get shutdownHooks;
+}
+
+/// Convenience getter for [ShutdownHooks] on [HasContext] classes.
+extension ShutdownHooksContextGetter on HasContext<ShutdownHooksProvider> {
+  ShutdownHooks get shutdownHooks => context.shutdownHooks;
+}

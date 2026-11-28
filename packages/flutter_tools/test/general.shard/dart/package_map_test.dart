@@ -10,7 +10,13 @@ import 'package:flutter_tools/src/dart/package_map.dart';
 import 'package:package_config/package_config.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart';
+
+/// Concrete test implementation of [PackageConfigContext].
+class _TestPackageConfigContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+}) implements PackageConfigContext;
 
 void main() {
   group('findPackageConfigFile', () {
@@ -82,7 +88,7 @@ void main() {
       packageConfig.writeAsStringSync('{"configVersion": 2, "packages": []}');
 
       final PackageConfig config = await currentPackageConfig(
-        toolContext: FakeToolContext(
+        context: _TestPackageConfigContext(
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(script: Uri.parse('file:///ambient/bin/main.dart')),
@@ -106,7 +112,7 @@ void main() {
       packageConfig.writeAsStringSync('{"configVersion": 2, "packages": []}');
 
       final PackageConfig config = await currentPackageConfig(
-        toolContext: FakeToolContext(
+        context: _TestPackageConfigContext(
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(script: Uri.parse('file:///script_dir/bin/flutter_tools.dart')),
@@ -120,7 +126,7 @@ void main() {
 
       await expectLater(
         currentPackageConfig(
-          toolContext: FakeToolContext(
+          context: _TestPackageConfigContext(
             fs: fileSystem,
             logger: logger,
             platform: FakePlatform(script: Uri.parse('file:///script_dir/bin/flutter_tools.dart')),
