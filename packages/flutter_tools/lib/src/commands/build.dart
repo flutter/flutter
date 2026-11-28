@@ -4,6 +4,7 @@
 
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode;
 import 'package:meta/meta.dart';
+import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_builder.dart';
@@ -17,12 +18,19 @@ import '../base/bot_detector.dart';
 import '../base/common.dart' show throwToolExit;
 import '../base/config.dart';
 import '../base/file_system.dart';
+import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
+import '../base/signals.dart';
 import '../base/template.dart';
+import '../base/terminal.dart';
+import '../base/time.dart';
+import '../base/user_messages.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
+import '../build_system/build_targets.dart';
 import '../build_system/targets/extension.dart';
 import '../cache.dart';
 import '../context/android_context.dart';
@@ -31,9 +39,13 @@ import '../context/tool_context.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../ios/code_signing.dart';
+import '../isolated/build_targets.dart';
 import '../macos/xcode.dart';
+import '../pre_run_validator.dart';
+import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
+import '../version.dart';
 import '../windows/visual_studio.dart';
 import 'build_aar.dart';
 import 'build_apk.dart';
@@ -82,35 +94,19 @@ class BuildCommand extends FlutterCommand {
             toolContext: toolContext,
           ),
         );
-    _addSubcommand(
-      BuildAarCommand(
-        androidBuilder: resolvedAndroidBuilder,
-        androidContext: androidContext,
-        buildSystem: buildSystem,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
+    final subcommandContext = _BuildCommandSubcommandContext(
+      androidBuilder: resolvedAndroidBuilder,
+      androidContext: androidContext,
+      buildSystem: buildSystem,
+      featureFlags: featureFlags,
+      getAnalytics: () => analytics,
+      templatePathProvider: templatePathProvider,
+      templateRenderer: templateRenderer,
+      toolContext: toolContext,
     );
-    _addSubcommand(
-      BuildApkCommand(
-        androidBuilder: resolvedAndroidBuilder,
-        androidContext: androidContext,
-        buildSystem: buildSystem,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildAppBundleCommand(
-        androidBuilder: resolvedAndroidBuilder,
-        androidContext: androidContext,
-        buildSystem: buildSystem,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
+    _addSubcommand(BuildAarCommand(context: subcommandContext, verboseHelp: verboseHelp));
+    _addSubcommand(BuildApkCommand(context: subcommandContext, verboseHelp: verboseHelp));
+    _addSubcommand(BuildAppBundleCommand(context: subcommandContext, verboseHelp: verboseHelp));
     _addSubcommand(
       BuildIOSCommand(
         appleContext: appleContext,
@@ -164,23 +160,8 @@ class BuildCommand extends FlutterCommand {
         verboseHelp: verboseHelp,
       ),
     );
-    _addSubcommand(
-      BuildBundleCommand(
-        androidContext: androidContext,
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildWebCommand(
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
+    _addSubcommand(BuildBundleCommand(context: subcommandContext, verboseHelp: verboseHelp));
+    _addSubcommand(BuildWebCommand(context: subcommandContext, verboseHelp: verboseHelp));
     _addSubcommand(
       BuildMacosCommand(
         appleContext: appleContext,
@@ -191,23 +172,8 @@ class BuildCommand extends FlutterCommand {
         verboseHelp: verboseHelp,
       ),
     );
-    _addSubcommand(
-      BuildLinuxCommand(
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildWindowsCommand(
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-        visualStudio: VisualStudio(context: toolContext),
-      ),
-    );
+    _addSubcommand(BuildLinuxCommand(context: subcommandContext, verboseHelp: verboseHelp));
+    _addSubcommand(BuildWindowsCommand(context: subcommandContext, verboseHelp: verboseHelp));
   }
 
   final ExtensionBuildManager? _extensionBuildManager;
@@ -379,4 +345,117 @@ class _BuildCommandAndroidGradleBuilderContext implements AndroidGradleBuilderCo
 
   @override
   ProcessUtils get processUtils => _toolContext.processUtils;
+}
+
+/// Transitional bridge adapting [BuildCommand] dependencies to non-Apple build subcommand contexts.
+class _BuildCommandSubcommandContext
+    implements
+        BuildAarCommandContext,
+        BuildApkCommandContext,
+        BuildAppBundleCommandContext,
+        BuildBundleCommandContext,
+        BuildLinuxCommandContext,
+        BuildWebCommandContext,
+        BuildWindowsCommandContext {
+  _BuildCommandSubcommandContext({
+    required this.androidBuilder,
+    required this._androidContext,
+    required this.buildSystem,
+    required this.featureFlags,
+    required this._getAnalytics,
+    required this.templatePathProvider,
+    required this.templateRenderer,
+    required this._toolContext,
+  });
+
+  final AndroidContext _androidContext;
+  final Analytics Function() _getAnalytics;
+  final ToolContext _toolContext;
+
+  @override
+  Analytics get analytics => _getAnalytics();
+
+  @override
+  final AndroidBuilder androidBuilder;
+
+  @override
+  AndroidSdk? get androidSdk => _androidContext.androidSdk;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  BuildTargets get buildTargets => const BuildTargetsImpl();
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  Config get config => _toolContext.config;
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+
+  @override
+  OutputPreferences get outputPreferences => _toolContext.outputPreferences;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  PreRunValidator get preRunValidator => _toolContext.preRunValidator;
+
+  @override
+  ProcessInfo get processInfo => _toolContext.processInfo;
+
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
+
+  @override
+  Signals get signals => _toolContext.signals;
+
+  @override
+  Stdio get stdio => _toolContext.stdio;
+
+  @override
+  SystemClock get systemClock => _toolContext.systemClock;
+
+  @override
+  final TemplatePathProvider templatePathProvider;
+
+  @override
+  final TemplateRenderer templateRenderer;
+
+  @override
+  AnsiTerminal get terminal => _toolContext.terminal;
+
+  @override
+  UserMessages get userMessages => _toolContext.userMessages;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(context: _toolContext);
 }

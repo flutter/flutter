@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import '../build_info.dart';
+import '../context/context_core.dart';
 import '../project.dart';
 
 abstract class AndroidBuilder {
@@ -43,4 +44,14 @@ abstract class AndroidBuilder {
   ///
   /// The return future resolves to the path of the json file.
   Future<String> outputsAppLinkSettings(String buildVariant, {required FlutterProject project});
+}
+
+/// Provides access to [AndroidBuilder].
+abstract interface class AndroidBuilderProvider {
+  AndroidBuilder get androidBuilder;
+}
+
+/// Convenience getter for [AndroidBuilder] on [HasContext] classes.
+extension AndroidBuilderContextGetter on HasContext<AndroidBuilderProvider> {
+  AndroidBuilder get androidBuilder => context.androidBuilder;
 }

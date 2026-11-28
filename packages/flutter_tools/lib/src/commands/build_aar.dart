@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_builder.dart';
@@ -10,23 +9,18 @@ import '../android/android_sdk.dart';
 import '../android/gradle_utils.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
-import '../base/logger.dart';
 import '../base/os.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../context/android_context.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import 'build_subcommand.dart';
 
-class BuildAarCommand extends BuildSubCommand {
-  BuildAarCommand({
-    required this._androidBuilder,
-    required this._androidContext,
-    required this._buildSystem,
-    required super.toolContext,
-    super.verboseHelp = false,
-  }) {
+/// Dependencies required by [BuildAarCommand].
+abstract interface class BuildAarCommandContext
+    implements AndroidBuilderProvider, AndroidSdkProvider, FlutterCommandContext {}
+
+class BuildAarCommand extends BuildSubCommand<BuildAarCommandContext> {
+  BuildAarCommand({required BuildAarCommandContext super.context, super.verboseHelp = false}) {
     registerOptionBundles(const <OptionBundle>[
       DartCompileOptionsBundle(),
       AndroidGradleOptionsBundle(),
@@ -66,28 +60,6 @@ class BuildAarCommand extends BuildSubCommand {
     defaultsTo: true,
     help: 'Build a release version of the current project.',
   );
-
-  final AndroidBuilder _androidBuilder;
-  final AndroidContext _androidContext;
-  final BuildSystem _buildSystem;
-
-  /// The [AndroidBuilder] used to build the AAR.
-  @visibleForTesting
-  AndroidBuilder get androidBuilder => _androidBuilder;
-
-  /// The [AndroidContext] containing Android-specific toolchain dependencies.
-  @visibleForTesting
-  AndroidContext get androidContext => _androidContext;
-
-  /// The [AndroidSdk] instance, if available.
-  @visibleForTesting
-  AndroidSdk? get androidSdk => _androidContext.androidSdk;
-
-  /// The [BuildSystem] used for building the project.
-  @visibleForTesting
-  BuildSystem get buildSystem => _buildSystem;
-
-  FileSystem get _fileSystem => toolContext.fs;
 
   @override
   final name = 'aar';
@@ -143,7 +115,6 @@ class BuildAarCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Logger logger = toolContext.logger;
     if (androidSdk == null) {
       exitWithNoSdkMessage(analytics: analytics, logger: logger);
     }
@@ -158,7 +129,7 @@ class BuildAarCommand extends BuildSubCommand {
         ? buildNumberArg
         : '1.0';
 
-    final File targetFile = _fileSystem.file(_fileSystem.path.join('lib', 'main.dart'));
+    final File targetFile = fs.file(fs.path.join('lib', 'main.dart'));
     for (final FlagOptionDescriptor descriptor in const [_debugMode, _profileMode, _releaseMode]) {
       if (getValue(descriptor)) {
         androidBuildInfo.add(
@@ -176,7 +147,7 @@ class BuildAarCommand extends BuildSubCommand {
       throwToolExit('Please specify a build mode and try again.');
     }
 
-    await _androidBuilder.buildAar(
+    await androidBuilder.buildAar(
       project: project,
       target: targetFile.path,
       androidBuildInfo: androidBuildInfo,
@@ -201,10 +172,10 @@ class BuildAarCommand extends BuildSubCommand {
     if (remainingArguments.isEmpty) {
       return super.project;
     }
-    final File mainFile = _fileSystem.file(remainingArguments.first);
+    final File mainFile = fs.file(remainingArguments.first);
     final String path;
     if (!mainFile.existsSync()) {
-      final Directory pathProject = _fileSystem.directory(remainingArguments.first);
+      final Directory pathProject = fs.directory(remainingArguments.first);
       if (!pathProject.existsSync()) {
         throwToolExit('${remainingArguments.first} does not exist');
       }
@@ -212,10 +183,10 @@ class BuildAarCommand extends BuildSubCommand {
     } else {
       path = mainFile.parent.path;
     }
-    final String? projectRoot = findProjectRoot(_fileSystem, path);
+    final String? projectRoot = findProjectRoot(fs, path);
     if (projectRoot == null) {
       throwToolExit('${mainFile.parent.path} is not a valid flutter project');
     }
-    return toolContext.projectFactory.fromDirectory(_fileSystem.directory(projectRoot));
+    return projectFactory.fromDirectory(fs.directory(projectRoot));
   }
 }

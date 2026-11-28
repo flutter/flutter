@@ -2,40 +2,30 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import '../artifacts.dart';
+import '../android/android_sdk.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
-import '../base/logger.dart';
-import '../base/platform.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../bundle_builder.dart';
-import '../cache.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../features.dart';
-import '../isolated/build_targets.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
-import '../version.dart';
-import '../windows/visual_studio.dart';
 import 'build_subcommand.dart';
 
-class BuildBundleCommand extends BuildSubCommand {
+/// Dependencies required by [BuildBundleCommand].
+abstract interface class BuildBundleCommandContext
+    implements AndroidSdkProvider, BundleBuilderContext, FlutterCommandContext {}
+
+class BuildBundleCommand extends BuildSubCommand<BuildBundleCommandContext> {
   BuildBundleCommand({
-    required this._androidContext,
-    required this.buildSystem,
-    required this.featureFlags,
-    required ToolContext super.toolContext,
+    required BuildBundleCommandContext super.context,
     required super.verboseHelp,
     this._bundleBuilder,
-  }) : super(logger: toolContext.logger) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+  }) {
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),
       BuildModeOptionsBundle(defaultToRelease: false),
@@ -89,10 +79,7 @@ class BuildBundleCommand extends BuildSubCommand {
       );
   }
 
-  final AndroidContext _androidContext;
-  final BuildSystem buildSystem;
   final BundleBuilder? _bundleBuilder;
-  final FeatureFlags featureFlags;
 
   @override
   final name = 'bundle';
@@ -108,7 +95,6 @@ class BuildBundleCommand extends BuildSubCommand {
 
   @override
   Future<Event> unifiedAnalyticsUsageValues(String commandPath) async {
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
     final String projectDir = fs.file(targetFile).parent.parent.path;
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.directory(projectDir));
     return Event.commandUsageValues(
@@ -155,18 +141,7 @@ class BuildBundleCommand extends BuildSubCommand {
 
     final BuildInfo buildInfo = await getBuildInfo();
     final BundleBuilder bundleBuilder =
-        _bundleBuilder ??
-        BundleBuilder(
-          androidSdkBuilder: () => _androidContext.androidSdk,
-          context: _LegacyBundleBuilderContext(
-            analytics: analytics,
-            buildSystem: buildSystem,
-            buildTargets: const BuildTargetsImpl(),
-            featureFlags: featureFlags,
-            toolContext: toolContext,
-            visualStudio: VisualStudio(context: toolContext),
-          ),
-        );
+        _bundleBuilder ?? BundleBuilder(androidSdkBuilder: () => androidSdk, context: context);
 
     await bundleBuilder.build(
       buildInfo: buildInfo,
@@ -178,47 +153,4 @@ class BuildBundleCommand extends BuildSubCommand {
     );
     return FlutterCommandResult.success();
   }
-}
-
-/// Transitional bridge adapting [ToolContext] to [BundleBuilderContext].
-class _LegacyBundleBuilderContext implements BundleBuilderContext {
-  _LegacyBundleBuilderContext({
-    required this.analytics,
-    required this.buildSystem,
-    required this.buildTargets,
-    required this.featureFlags,
-    required this._toolContext,
-    required this.visualStudio,
-  });
-
-  @override
-  final Analytics analytics;
-  @override
-  final BuildSystem buildSystem;
-  @override
-  final BuildTargets buildTargets;
-  @override
-  final FeatureFlags featureFlags;
-  final ToolContext _toolContext;
-  @override
-  final VisualStudio visualStudio;
-
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-  @override
-  Cache get cache => _toolContext.cache;
-  @override
-  Config get config => _toolContext.config;
-  @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
-  @override
-  FileSystem get fs => _toolContext.fs;
-  @override
-  Logger get logger => _toolContext.logger;
-  @override
-  Platform get platform => _toolContext.platform;
-  @override
-  ProcessManager get processManager => _toolContext.processManager;
-  @override
-  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
 }

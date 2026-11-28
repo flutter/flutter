@@ -156,6 +156,7 @@ class ToolDependencies
         AnalyzeBaseContext,
         AnalyticsProvider,
         AndroidApkContext,
+        AndroidBuilderProvider,
         AndroidGradleBuilderContext,
         AndroidProjectToolingContext,
         AndroidSdkContext,
@@ -316,6 +317,7 @@ class ToolDependencies
   final AndroidBuilder Function() _androidBuilderBuilder;
 
   /// Builder for Android APK, AAR, and App Bundle artifacts.
+  @override
   late final AndroidBuilder androidBuilder = _androidBuilderBuilder();
 
   /// Sub-context containing Android-specific platform services.

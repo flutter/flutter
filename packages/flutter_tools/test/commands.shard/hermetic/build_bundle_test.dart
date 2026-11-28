@@ -13,14 +13,14 @@ import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_bundle.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/build_non_apple_command_contexts.dart'
+    show TestBuildBundleCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -66,7 +66,7 @@ flutter:
 
   BuildBundleCommand createBuildBundleCommand({
     Analytics? analytics,
-    AndroidContext? androidContext,
+    AndroidSdk? androidSdk,
     BuildSystem? buildSystem,
     BundleBuilder? bundleBuilder,
     FeatureFlags? featureFlags,
@@ -76,12 +76,16 @@ flutter:
     bool verboseHelp = false,
   }) {
     final BufferLogger resolvedLogger = logger ?? BufferLogger.test();
-    final ToolContext toolContext = FakeToolContext(
+    final context = TestBuildBundleCommandContext(
+      analytics: analytics ?? fakeAnalytics,
+      androidSdk: androidSdk,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
       cache: Cache.test(
         rootOverride: fileSystem.directory('/flutter'),
         logger: resolvedLogger,
         processManager: processManager ?? FakeProcessManager.any(),
       ),
+      featureFlags: featureFlags ?? TestFeatureFlags(),
       fs: fileSystem,
       logger: resolvedLogger,
       platform: platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/flutter'}),
@@ -93,10 +97,7 @@ flutter:
       ),
     );
     return BuildBundleCommand(
-      androidContext: androidContext ?? FakeAndroidContext(),
-      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      toolContext: toolContext,
+      context: context,
       verboseHelp: verboseHelp,
       bundleBuilder: bundleBuilder ?? fakeBundleBuilder,
     );
@@ -111,7 +112,7 @@ flutter:
     final CommandRunner<void> runner = createTestCommandRunner(
       effectiveCommand,
       fakeAnalytics,
-      effectiveCommand.toolContext,
+      null,
       effectiveCommand.featureFlags,
     );
     await runner.run(<String>[
@@ -519,20 +520,11 @@ flutter:
     ]);
   });
 
-  test('forwards AndroidContext.androidSdk lazily to Environment', () async {
+  test('forwards context.androidSdk lazily to Environment', () async {
     setUpMockProjectFiles();
 
     final fakeAndroidSdk = FakeAndroidSdk();
     var sdkEvaluations = 0;
-    final androidContext = AndroidContext(
-      androidSdkBuilder: () {
-        sdkEvaluations++;
-        return fakeAndroidSdk;
-      },
-      androidStudioBuilder: () => null,
-      gradleUtilsBuilder: FakeGradleUtils.new,
-      javaBuilder: () => null,
-    );
     final logger = BufferLogger.test();
     AndroidSdk? capturedAndroidSdk;
     var evaluatedBeforeEnvironmentAccess = true;
@@ -544,15 +536,18 @@ flutter:
       capturedAndroidSdk = environment.androidSdk;
     });
     final command = BuildBundleCommand(
-      androidContext: androidContext,
-      buildSystem: buildSystem,
-      featureFlags: TestFeatureFlags(),
-      toolContext: FakeToolContext(
+      context: _LazyAndroidSdkBuildBundleCommandContext(
+        androidSdkBuilder: () {
+          sdkEvaluations++;
+          return fakeAndroidSdk;
+        },
+        buildSystem: buildSystem,
         cache: Cache.test(
           rootOverride: fileSystem.directory('/flutter'),
           logger: logger,
           processManager: FakeProcessManager.any(),
         ),
+        featureFlags: TestFeatureFlags(),
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/flutter'}),
@@ -573,6 +568,26 @@ flutter:
     expect(sdkEvaluations, 1);
     expect(capturedAndroidSdk, same(fakeAndroidSdk));
   });
+}
+
+/// Concrete test implementation of [BuildBundleCommandContext] with lazy [androidSdk].
+class _LazyAndroidSdkBuildBundleCommandContext extends TestBuildBundleCommandContext {
+  _LazyAndroidSdkBuildBundleCommandContext({
+    required this._androidSdkBuilder,
+    required super.buildSystem,
+    required super.featureFlags,
+    super.cache,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.processManager,
+    super.projectFactory,
+  });
+
+  final AndroidSdk? Function() _androidSdkBuilder;
+
+  @override
+  AndroidSdk? get androidSdk => _androidSdkBuilder();
 }
 
 class FakeBundleBuilder extends Fake implements BundleBuilder {

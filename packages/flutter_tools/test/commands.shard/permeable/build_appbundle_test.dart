@@ -14,11 +14,9 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_appbundle.dart';
 import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:process/process.dart';
@@ -27,11 +25,12 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts/build_non_apple_command_contexts.dart'
+    show TestBuildAppBundleCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
     show
         FakeAndroidContext,
-        FakeBuildSystem,
         FakeFlutterVersion,
         FakeOperatingSystemUtils,
         FakeSignals,
@@ -241,12 +240,10 @@ void main() {
 
     test('alias aab', () async {
       final command = BuildAppBundleCommand(
-        androidBuilder: FakeAndroidBuilder(),
-        androidContext: FakeAndroidContext(),
-        buildSystem: FakeBuildSystem(),
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestBuildAppBundleCommandContext(
+          androidBuilder: FakeAndroidBuilder(),
+          logger: BufferLogger.test(),
+        ),
       );
       expect(command.aliases, contains('aab'));
     });
@@ -676,34 +673,30 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
     ),
   );
   final command = BuildAppBundleCommand(
-    androidBuilder:
-        androidBuilder ??
-        AndroidGradleBuilder(
-          context: TestAndroidGradleBuilderContext(
-            analytics: resolvedAnalytics,
-            androidSdk: androidContext.androidSdk,
-            androidStudio: androidContext.androidStudio,
-            artifacts: toolContext.artifacts,
-            botDetector: toolContext.botDetector,
-            cache: toolContext.cache,
-            fileSystemUtils: toolContext.fileSystemUtils,
-            fs: toolContext.fs,
-            gradleUtils: androidContext.gradleUtils,
-            java: androidContext.java,
-            logger: toolContext.logger,
-            platform: toolContext.platform,
-            processUtils: toolContext.processUtils,
+    context: TestBuildAppBundleCommandContext(
+      base: toolContext,
+      androidBuilder:
+          androidBuilder ??
+          AndroidGradleBuilder(
+            context: TestAndroidGradleBuilderContext(
+              analytics: resolvedAnalytics,
+              androidSdk: androidContext.androidSdk,
+              androidStudio: androidContext.androidStudio,
+              artifacts: toolContext.artifacts,
+              botDetector: toolContext.botDetector,
+              cache: toolContext.cache,
+              fileSystemUtils: toolContext.fileSystemUtils,
+              fs: toolContext.fs,
+              gradleUtils: androidContext.gradleUtils,
+              java: androidContext.java,
+              logger: toolContext.logger,
+              platform: toolContext.platform,
+              processUtils: toolContext.processUtils,
+            ),
           ),
-        ),
-    androidContext: androidContext,
-    buildSystem: FlutterBuildSystem(
-      fileSystem: localFs,
-      logger: resolvedLogger,
-      platform: localPlatform,
+      androidSdk: androidContext.androidSdk,
+      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
     ),
-    templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: toolContext,
   );
   final CommandRunner<void> runner = createTestCommandRunner(
     command,

@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_aar.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
@@ -29,6 +28,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts/build_non_apple_command_contexts.dart' show TestBuildAarCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeFlutterProjectFactory;
 import '../../src/test_build_system.dart';
@@ -121,32 +121,29 @@ void main() {
       ),
     );
     final command = BuildAarCommand(
-      androidBuilder:
-          androidBuilder ??
-          AndroidGradleBuilder(
-            context: TestAndroidGradleBuilderContext(
-              analytics: resolvedAnalytics,
-              androidSdk: androidContext.androidSdk,
-              androidStudio: androidContext.androidStudio,
-              artifacts: toolContext.artifacts,
-              botDetector: toolContext.botDetector,
-              cache: toolContext.cache,
-              fileSystemUtils: toolContext.fileSystemUtils,
-              fs: toolContext.fs,
-              gradleUtils: androidContext.gradleUtils,
-              java: androidContext.java,
-              logger: toolContext.logger,
-              platform: toolContext.platform,
-              processUtils: toolContext.processUtils,
+      context: TestBuildAarCommandContext(
+        base: toolContext,
+        androidBuilder:
+            androidBuilder ??
+            AndroidGradleBuilder(
+              context: TestAndroidGradleBuilderContext(
+                analytics: resolvedAnalytics,
+                androidSdk: androidContext.androidSdk,
+                androidStudio: androidContext.androidStudio,
+                artifacts: toolContext.artifacts,
+                botDetector: toolContext.botDetector,
+                cache: toolContext.cache,
+                fileSystemUtils: toolContext.fileSystemUtils,
+                fs: toolContext.fs,
+                gradleUtils: androidContext.gradleUtils,
+                java: androidContext.java,
+                logger: toolContext.logger,
+                platform: toolContext.platform,
+                processUtils: toolContext.processUtils,
+              ),
             ),
-          ),
-      androidContext: androidContext,
-      buildSystem: FlutterBuildSystem(
-        fileSystem: localFs,
-        logger: resolvedLogger,
-        platform: localPlatform,
+        androidSdk: androidContext.androidSdk,
       ),
-      toolContext: toolContext,
     );
     final CommandRunner<void> runner = createTestCommandRunner(
       command,
