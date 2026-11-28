@@ -33,6 +33,8 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts/build_apple_command_contexts.dart'
+    show TestBuildSwiftPackageContext, TestBuildSwiftPackageUtilsContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -81,10 +83,7 @@ void main() {
       buildSystem: FakeBuildSystem(),
       cocoaPods: cocoaPods ?? FakeCocoaPods(),
       codesign: FakeDarwinAddToAppCodesigning(),
-      featureFlags: FakeFeatureFlags(),
-      templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
+      context: TestBuildSwiftPackageContext(
         artifacts: FakeArtifacts(_engineArtifactPath),
         cache: FakeCache(fs, _flutterRoot),
         config: Config.test(),
@@ -95,6 +94,9 @@ void main() {
         processManager: processManager,
         signals: FakeSignals(),
       ),
+      featureFlags: FakeFeatureFlags(),
+      templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
+      templateRenderer: const MustacheTemplateRenderer(),
       verboseHelp: false,
       xcode: FakeXcode(),
     );
@@ -112,10 +114,7 @@ void main() {
           processManager: processManager,
         );
 
-        final runner = TestFlutterCommandRunner(
-          toolContext: command.toolContext,
-          verboseHelp: true,
-        );
+        final runner = TestFlutterCommandRunner(commandContext: command.context, verboseHelp: true);
         runner.addCommand(command);
 
         expect(
@@ -140,10 +139,7 @@ void main() {
           processManager: processManager,
         );
 
-        final runner = TestFlutterCommandRunner(
-          toolContext: command.toolContext,
-          verboseHelp: true,
-        );
+        final runner = TestFlutterCommandRunner(commandContext: command.context, verboseHelp: true);
         runner.addCommand(command);
 
         expect(
@@ -172,7 +168,7 @@ void main() {
           );
 
           final runner = TestFlutterCommandRunner(
-            toolContext: command.toolContext,
+            commandContext: command.context,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -215,7 +211,7 @@ void main() {
 
           final runner = TestFlutterCommandRunner(
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: command.toolContext,
+            commandContext: command.context,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -256,7 +252,7 @@ void main() {
 
           final runner = TestFlutterCommandRunner(
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: command.toolContext,
+            commandContext: command.context,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -3404,13 +3400,7 @@ BuildSwiftPackageUtils _createTestUtils({
     analytics: FakeAnalytics(),
     buildSystem: buildSystem ?? FakeBuildSystem(),
     cocoaPods: cocoaPods ?? FakeCocoaPods(),
-    featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
-    flutterRoot: _flutterRoot,
-    project:
-        project ?? FakeFlutterProject(directory: fs.directory(_flutterAppPath), isModule: isModule),
-    templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
+    context: TestBuildSwiftPackageUtilsContext(
       artifacts: FakeArtifacts(_engineArtifactPath),
       cache: FakeCache(fs, _flutterRoot),
       config: Config.test(),
@@ -3420,6 +3410,12 @@ BuildSwiftPackageUtils _createTestUtils({
       platform: FakePlatform(),
       processManager: processManager,
     ),
+    featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+    flutterRoot: _flutterRoot,
+    project:
+        project ?? FakeFlutterProject(directory: fs.directory(_flutterAppPath), isModule: isModule),
+    templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
+    templateRenderer: const MustacheTemplateRenderer(),
     xcode: FakeXcode(),
   );
 }

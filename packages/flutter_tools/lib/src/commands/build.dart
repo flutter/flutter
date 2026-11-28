@@ -39,7 +39,10 @@ import '../context/tool_context.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../ios/code_signing.dart';
+import '../ios/plist_parser.dart';
+import '../ios/xcodeproj.dart';
 import '../isolated/build_targets.dart';
+import '../macos/cocoapods.dart';
 import '../macos/xcode.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
@@ -76,8 +79,6 @@ class BuildCommand extends FlutterCommand {
     bool verboseHelp = false,
   }) : _appleContext = appleContext,
        super(toolContext: toolContext, verboseHelp: verboseHelp) {
-    final Xcode xcode = appleContext.xcode;
-
     final codesign = DarwinAddToAppCodesigning(
       logger: toolContext.logger,
       xcodeCodeSigningSettings: XcodeCodeSigningSettings(
@@ -97,6 +98,7 @@ class BuildCommand extends FlutterCommand {
     final subcommandContext = _BuildCommandSubcommandContext(
       androidBuilder: resolvedAndroidBuilder,
       androidContext: androidContext,
+      appleContext: appleContext,
       buildSystem: buildSystem,
       featureFlags: featureFlags,
       getAnalytics: () => analytics,
@@ -109,54 +111,50 @@ class BuildCommand extends FlutterCommand {
     _addSubcommand(BuildAppBundleCommand(context: subcommandContext, verboseHelp: verboseHelp));
     _addSubcommand(
       BuildIOSCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        buildSystem: subcommandContext.buildSystem,
+        context: subcommandContext,
+        templateRenderer: subcommandContext.templateRenderer,
         verboseHelp: verboseHelp,
       ),
     );
     _addSubcommand(
       BuildIOSFrameworkCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
+        buildSystem: subcommandContext.buildSystem,
         codesign: codesign,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: subcommandContext,
+        templateRenderer: subcommandContext.templateRenderer,
         verboseHelp: verboseHelp,
       ),
     );
     _addSubcommand(
       BuildMacOSFrameworkCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
+        buildSystem: subcommandContext.buildSystem,
         codesign: codesign,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: subcommandContext,
+        templateRenderer: subcommandContext.templateRenderer,
         verboseHelp: verboseHelp,
       ),
     );
     _addSubcommand(
       BuildSwiftPackage(
         analytics: analytics,
-        buildSystem: buildSystem,
-        cocoaPods: appleContext.cocoaPods,
+        buildSystem: subcommandContext.buildSystem,
+        cocoaPods: subcommandContext.cocoaPods,
         codesign: codesign,
-        featureFlags: featureFlags,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: subcommandContext,
+        featureFlags: subcommandContext.featureFlags,
+        templatePathProvider: subcommandContext.templatePathProvider,
+        templateRenderer: subcommandContext.templateRenderer,
         verboseHelp: verboseHelp,
-        xcode: xcode,
+        xcode: subcommandContext.xcode,
       ),
     );
 
     _addSubcommand(
       BuildIOSArchiveCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        buildSystem: subcommandContext.buildSystem,
+        context: subcommandContext,
+        templateRenderer: subcommandContext.templateRenderer,
         verboseHelp: verboseHelp,
       ),
     );
@@ -164,11 +162,9 @@ class BuildCommand extends FlutterCommand {
     _addSubcommand(BuildWebCommand(context: subcommandContext, verboseHelp: verboseHelp));
     _addSubcommand(
       BuildMacosCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        buildSystem: subcommandContext.buildSystem,
+        context: subcommandContext,
+        templateRenderer: subcommandContext.templateRenderer,
         verboseHelp: verboseHelp,
       ),
     );
@@ -347,19 +343,24 @@ class _BuildCommandAndroidGradleBuilderContext implements AndroidGradleBuilderCo
   ProcessUtils get processUtils => _toolContext.processUtils;
 }
 
-/// Transitional bridge adapting [BuildCommand] dependencies to non-Apple build subcommand contexts.
+/// Transitional bridge adapting [BuildCommand] dependencies to build subcommand contexts.
 class _BuildCommandSubcommandContext
     implements
         BuildAarCommandContext,
         BuildApkCommandContext,
         BuildAppBundleCommandContext,
         BuildBundleCommandContext,
+        BuildFrameworkCommandContext,
+        BuildIOSCommandContext,
         BuildLinuxCommandContext,
+        BuildMacosCommandContext,
+        BuildSwiftPackageContext,
         BuildWebCommandContext,
         BuildWindowsCommandContext {
   _BuildCommandSubcommandContext({
     required this.androidBuilder,
     required this._androidContext,
+    required this._appleContext,
     required this.buildSystem,
     required this.featureFlags,
     required this._getAnalytics,
@@ -369,6 +370,7 @@ class _BuildCommandSubcommandContext
   });
 
   final AndroidContext _androidContext;
+  final AppleContext _appleContext;
   final Analytics Function() _getAnalytics;
   final ToolContext _toolContext;
 
@@ -385,6 +387,9 @@ class _BuildCommandSubcommandContext
   Artifacts get artifacts => _toolContext.artifacts;
 
   @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
   final BuildSystem buildSystem;
 
   @override
@@ -392,6 +397,9 @@ class _BuildCommandSubcommandContext
 
   @override
   Cache get cache => _toolContext.cache;
+
+  @override
+  CocoaPods get cocoaPods => _appleContext.cocoaPods;
 
   @override
   Config get config => _toolContext.config;
@@ -419,6 +427,9 @@ class _BuildCommandSubcommandContext
 
   @override
   Platform get platform => _toolContext.platform;
+
+  @override
+  PlistParser get plistParser => _appleContext.plistParser;
 
   @override
   PreRunValidator get preRunValidator => _toolContext.preRunValidator;
@@ -458,4 +469,10 @@ class _BuildCommandSubcommandContext
 
   @override
   late final VisualStudio visualStudio = VisualStudio(context: _toolContext);
+
+  @override
+  Xcode get xcode => _appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => _appleContext.xcodeProjectInterpreter;
 }

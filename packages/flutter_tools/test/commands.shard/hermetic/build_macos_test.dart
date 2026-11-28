@@ -26,6 +26,7 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/build_apple_command_contexts.dart' show TestBuildMacosCommandContext;
 import '../../src/fake_build_command.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -580,11 +581,16 @@ STDERR STUFF
     );
 
     final bool supported = BuildMacosCommand(
-      appleContext: FakeAppleContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(),
+      context: TestBuildMacosCommandContext(
+        botDetector: const FakeBotDetector(false),
+        cocoaPods: FakeCocoaPods(),
+        featureFlags: TestFeatureFlags(),
+        plistParser: FakePlistParser(),
+        xcode: FakeXcode(),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      ),
       templateRenderer: FakeTemplateRenderer(),
-      toolContext: FakeToolContext(),
       verboseHelp: false,
     ).supported;
     await expectLater(
@@ -596,11 +602,17 @@ STDERR STUFF
   test('hidden when not enabled on macOS host', () {
     expect(
       BuildMacosCommand(
-        appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(),
+        context: TestBuildMacosCommandContext(
+          botDetector: const FakeBotDetector(false),
+          cocoaPods: FakeCocoaPods(),
+          featureFlags: TestFeatureFlags(),
+          platform: macosPlatform,
+          plistParser: FakePlistParser(),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        ),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(platform: macosPlatform),
         verboseHelp: false,
       ).hidden,
       true,
@@ -610,11 +622,17 @@ STDERR STUFF
   test('Not hidden when enabled and on macOS host', () {
     expect(
       BuildMacosCommand(
-        appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+        context: TestBuildMacosCommandContext(
+          botDetector: const FakeBotDetector(false),
+          cocoaPods: FakeCocoaPods(),
+          featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+          platform: macosPlatform,
+          plistParser: FakePlistParser(),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        ),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(platform: macosPlatform),
         verboseHelp: false,
       ).hidden,
       false,

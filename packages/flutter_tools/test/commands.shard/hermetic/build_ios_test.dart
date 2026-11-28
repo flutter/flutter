@@ -27,6 +27,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../general.shard/ios/xcresult_test_data.dart';
 import '../../src/common.dart';
+import '../../src/contexts/build_apple_command_contexts.dart' show TestBuildIOSCommandContext;
 import '../../src/fake_build_command.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -288,10 +289,16 @@ void main() {
     fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
 
     final bool supported = BuildIOSCommand(
-      appleContext: FakeAppleContext(),
       buildSystem: FakeBuildSystem(),
+      context: TestBuildIOSCommandContext(
+        botDetector: const FakeBotDetector(false),
+        cocoaPods: FakeCocoaPods(),
+        logger: BufferLogger.test(),
+        plistParser: FakePlistParser(),
+        xcode: FakeXcode(),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      ),
       templateRenderer: FakeTemplateRenderer(),
-      toolContext: FakeToolContext(logger: BufferLogger.test()),
       verboseHelp: false,
     ).supported;
     await expectLater(
