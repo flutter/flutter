@@ -39,8 +39,8 @@ void main() {
   late FakeFlutterVersion fakeFlutterVersion;
   late FakeAnalytics fakeAnalytics;
   late MemoryFileSystem fs;
-  late Config config;
-  late BufferLogger logger;
+  late Config defaultConfig;
+  late BufferLogger testLogger;
 
   setUpAll(() {
     Cache.disableLocking();
@@ -48,8 +48,8 @@ void main() {
 
   setUp(() {
     fs = MemoryFileSystem.test();
-    config = Config.test(directory: fs.directory('/'));
-    logger = BufferLogger.test();
+    defaultConfig = Config.test(directory: fs.directory('/'));
+    testLogger = BufferLogger.test();
     fakeJava = fakes.FakeJava(javaHome: 'path/to/jdk');
     fakeAndroidStudio = FakeAndroidStudio();
     fakeAndroidSdk = FakeAndroidSdk(fileSystem: fs);
@@ -76,8 +76,8 @@ void main() {
     bool verboseHelp = false,
     ExtensionManager? extensionManager,
   }) {
-    final FileSystem fs = fileSystem ?? MemoryFileSystem.test();
-    final Logger resolvedLogger = logger ?? BufferLogger.test();
+    final FileSystem resolvedFs = fileSystem ?? fs;
+    final Logger resolvedLogger = logger ?? testLogger;
     final Platform resolvedPlatform = platform ?? FakePlatform();
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
     return ConfigCommand(
@@ -90,11 +90,15 @@ void main() {
         java: java,
       ),
       toolContext: FakeToolContext(
-        config: config ?? Config.test(directory: fs.directory('/')),
+        config:
+            config ??
+            (fileSystem != null
+                ? Config.test(directory: resolvedFs.directory('/'))
+                : defaultConfig),
         logger: resolvedLogger,
-        flutterVersion: flutterVersion ?? FakeFlutterVersion(),
+        flutterVersion: flutterVersion ?? fakeFlutterVersion,
         platform: resolvedPlatform,
-        fs: fs,
+        fs: resolvedFs,
         processManager: resolvedProcessManager,
         processUtils:
             processUtils ??
@@ -109,12 +113,8 @@ void main() {
   }
 
   group('config', () {
-    testWithoutContext('machine flag displays values in json format', () async {
+    test('machine flag displays values in json format', () async {
       final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
         androidStudio: fakeAndroidStudio,
         androidSdk: fakeAndroidSdk,
         java: fakeJava,
@@ -124,7 +124,7 @@ void main() {
       await commandRunner.run(<String>['config', '--machine']);
 
       expect(
-        json.decode(logger.statusText),
+        json.decode(testLogger.statusText),
         equals(<String, Object?>{
           'android-studio-dir': 'path/to/android/studio',
           'android-sdk': 'path/to/android/sdk',
@@ -134,41 +134,32 @@ void main() {
       expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext('machine flag outputs empty json when tools are not found', () async {
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+    test('machine flag outputs empty json when tools are not found', () async {
+      final ConfigCommand configCommand = createConfigCommand();
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
       await commandRunner.run(<String>['config', '--machine']);
 
-      expect(json.decode(logger.statusText), equals(<String, Object?>{}));
+      expect(json.decode(testLogger.statusText), equals(<String, Object?>{}));
       expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext('machine flag includes custom values in output', () async {
+    test('machine flag includes custom values in output', () async {
       final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
         androidStudio: fakeAndroidStudio,
         androidSdk: fakeAndroidSdk,
         java: fakeJava,
       );
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
-      config.setValue('android-studio-dir', 'dummy/dir/to/android/studio');
-      config.setValue('android-sdk', 'dummy/dir/to/android/sdk');
-      config.setValue('jdk-dir', 'dummy/dir/to/jdk');
+      defaultConfig.setValue('android-studio-dir', 'dummy/dir/to/android/studio');
+      defaultConfig.setValue('android-sdk', 'dummy/dir/to/android/sdk');
+      defaultConfig.setValue('jdk-dir', 'dummy/dir/to/jdk');
 
       await commandRunner.run(<String>['config', '--machine']);
 
       expect(
-        json.decode(logger.statusText),
+        json.decode(testLogger.statusText),
         equals(<String, Object?>{
           'android-studio-dir': 'dummy/dir/to/android/studio',
           'android-sdk': 'dummy/dir/to/android/sdk',
@@ -178,41 +169,26 @@ void main() {
       expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext('Can set build-dir', () async {
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+    test('Can set build-dir', () async {
+      final ConfigCommand configCommand = createConfigCommand();
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
       await commandRunner.run(<String>['config', '--build-dir=foo']);
 
-      expect(config.getValue('build-dir'), 'foo');
+      expect(defaultConfig.getValue('build-dir'), 'foo');
       expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext('throws error on absolute path to build-dir', () async {
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+    test('throws error on absolute path to build-dir', () async {
+      final ConfigCommand configCommand = createConfigCommand();
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
       expect(() => commandRunner.run(<String>['config', '--build-dir=/foo']), throwsToolExit());
       expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext('allows setting and removing feature flags', () async {
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+    test('allows setting and removing feature flags', () async {
+      final ConfigCommand configCommand = createConfigCommand();
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
       await commandRunner.run(<String>[
@@ -225,12 +201,12 @@ void main() {
         '--enable-macos-desktop',
       ]);
 
-      expect(config.getValue('enable-android'), true);
-      expect(config.getValue('enable-ios'), true);
-      expect(config.getValue('enable-web'), true);
-      expect(config.getValue('enable-linux-desktop'), true);
-      expect(config.getValue('enable-windows-desktop'), true);
-      expect(config.getValue('enable-macos-desktop'), true);
+      expect(defaultConfig.getValue('enable-android'), true);
+      expect(defaultConfig.getValue('enable-ios'), true);
+      expect(defaultConfig.getValue('enable-web'), true);
+      expect(defaultConfig.getValue('enable-linux-desktop'), true);
+      expect(defaultConfig.getValue('enable-windows-desktop'), true);
+      expect(defaultConfig.getValue('enable-macos-desktop'), true);
 
       await commandRunner.run(<String>[
         'config',
@@ -242,68 +218,53 @@ void main() {
         '--no-enable-macos-desktop',
       ]);
 
-      expect(config.getValue('enable-android'), false);
-      expect(config.getValue('enable-ios'), false);
-      expect(config.getValue('enable-web'), false);
-      expect(config.getValue('enable-linux-desktop'), false);
-      expect(config.getValue('enable-windows-desktop'), false);
-      expect(config.getValue('enable-macos-desktop'), false);
+      expect(defaultConfig.getValue('enable-android'), false);
+      expect(defaultConfig.getValue('enable-ios'), false);
+      expect(defaultConfig.getValue('enable-web'), false);
+      expect(defaultConfig.getValue('enable-linux-desktop'), false);
+      expect(defaultConfig.getValue('enable-windows-desktop'), false);
+      expect(defaultConfig.getValue('enable-macos-desktop'), false);
 
       await commandRunner.run(<String>['config', '--clear-features']);
 
-      expect(config.getValue('enable-android'), null);
-      expect(config.getValue('enable-ios'), null);
-      expect(config.getValue('enable-web'), null);
-      expect(config.getValue('enable-linux-desktop'), null);
-      expect(config.getValue('enable-windows-desktop'), null);
-      expect(config.getValue('enable-macos-desktop'), null);
+      expect(defaultConfig.getValue('enable-android'), null);
+      expect(defaultConfig.getValue('enable-ios'), null);
+      expect(defaultConfig.getValue('enable-web'), null);
+      expect(defaultConfig.getValue('enable-linux-desktop'), null);
+      expect(defaultConfig.getValue('enable-windows-desktop'), null);
+      expect(defaultConfig.getValue('enable-macos-desktop'), null);
 
       expect(
-        logger.statusText,
+        testLogger.statusText,
         contains('You may need to restart any open editors for them to read new settings.'),
       );
       expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext('displays notice when setting is changed', () async {
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+    test('displays notice when setting is changed', () async {
+      final ConfigCommand configCommand = createConfigCommand();
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
       await commandRunner.run(<String>['config', '--enable-web']);
 
       expect(
-        logger.statusText,
+        testLogger.statusText,
         containsIgnoringWhitespace('You may need to restart any open editors'),
       );
     });
 
-    testWithoutContext('warns when Swift Package Manager is disabled', () async {
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+    test('warns when Swift Package Manager is disabled', () async {
+      final ConfigCommand configCommand = createConfigCommand();
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
       await commandRunner.run(<String>['config', '--no-enable-swift-package-manager']);
 
-      expect(logger.warningText, contains(kSwiftPackageManagerDisabledWarning));
+      expect(testLogger.warningText, contains(kSwiftPackageManagerDisabledWarning));
     });
 
-    testWithoutContext('displays which config settings are available on stable', () async {
+    test('displays which config settings are available on stable', () async {
       fakeFlutterVersion.channel = 'stable';
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+      final ConfigCommand configCommand = createConfigCommand();
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
       await commandRunner.run(<String>[
@@ -316,20 +277,15 @@ void main() {
 
       await commandRunner.run(<String>['config', '--list']);
 
-      expect(logger.statusText, containsIgnoringWhitespace('enable-web: true'));
-      expect(logger.statusText, containsIgnoringWhitespace('enable-linux-desktop: true'));
-      expect(logger.statusText, containsIgnoringWhitespace('enable-windows-desktop: true'));
-      expect(logger.statusText, containsIgnoringWhitespace('enable-macos-desktop: true'));
+      expect(testLogger.statusText, containsIgnoringWhitespace('enable-web: true'));
+      expect(testLogger.statusText, containsIgnoringWhitespace('enable-linux-desktop: true'));
+      expect(testLogger.statusText, containsIgnoringWhitespace('enable-windows-desktop: true'));
+      expect(testLogger.statusText, containsIgnoringWhitespace('enable-macos-desktop: true'));
       expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext('analytics flag enables/disables analytics', () async {
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+    test('analytics flag enables/disables analytics', () async {
+      final ConfigCommand configCommand = createConfigCommand();
       final CommandRunner<void> commandRunner = createRunner(configCommand);
 
       expect(fakeAnalytics.telemetryEnabled, true);
@@ -341,13 +297,33 @@ void main() {
       expect(fakeAnalytics.telemetryEnabled, true);
     });
 
-    testWithoutContext('analytics reported with help usages', () async {
-      final ConfigCommand configCommand = createConfigCommand(
-        config: config,
-        logger: logger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
-      );
+    test(
+      'analytics flag warns and does not change telemetry when DASH__SUPPRESS_ANALYTICS=true',
+      () async {
+        final ConfigCommand configCommand = createConfigCommand(
+          platform: FakePlatform(
+            environment: <String, String>{DashEnvVar.suppressAnalytics.name: 'true'},
+          ),
+        );
+        final CommandRunner<void> commandRunner = createRunner(configCommand);
+
+        expect(fakeAnalytics.telemetryEnabled, true);
+
+        await commandRunner.run(<String>['config', '--no-analytics']);
+        expect(fakeAnalytics.telemetryEnabled, true);
+        expect(testLogger.warningText, contains('Analytics reporting was not disabled'));
+
+        await fakeAnalytics.setTelemetry(false);
+        await commandRunner.run(<String>['config', '--analytics']);
+        expect(fakeAnalytics.telemetryEnabled, false);
+        expect(testLogger.warningText, contains('Analytics reporting was not enabled'));
+
+        expect(testLogger.statusText, isNot(contains('Analytics reporting')));
+      },
+    );
+
+    test('analytics reported with help usages', () async {
+      final ConfigCommand configCommand = createConfigCommand();
       createRunner(configCommand);
 
       await fakeAnalytics.setTelemetry(false);
@@ -363,35 +339,44 @@ void main() {
       );
     });
 
-    testWithoutContext('resolves dependencies from injected ToolContext on write', () async {
+    test('analytics usage mentions feature branch when on a user branch', () async {
+      fakeFlutterVersion.channel = kUserBranch;
+      final ConfigCommand configCommand = createConfigCommand();
+      createRunner(configCommand);
+
+      expect(
+        configCommand.usage,
+        containsIgnoringWhitespace(
+          'Analytics reporting is currently disabled when running from a feature branch.',
+        ),
+      );
+    });
+
+    test('resolves dependencies from injected ToolContext on write', () async {
       final fakeInjectedConfig = Config.test(name: 'injected', directory: fs.directory('/'));
       final fakeInjectedLogger = BufferLogger.test();
 
       final ConfigCommand configCommand = createConfigCommand(
         config: fakeInjectedConfig,
         logger: fakeInjectedLogger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
       );
 
       final CommandRunner<void> commandRunner = createRunner(configCommand);
       await commandRunner.run(<String>['config', '--enable-web']);
 
       expect(fakeInjectedConfig.getValue('enable-web'), true);
-      expect(config.getValue('enable-web'), isNull);
+      expect(defaultConfig.getValue('enable-web'), isNull);
 
       expect(fakeInjectedLogger.statusText, contains('Setting "enable-web" value to "true"'));
-      expect(logger.statusText, isNot(contains('Setting "enable-web" value to "true"')));
+      expect(testLogger.statusText, isNot(contains('Setting "enable-web" value to "true"')));
     });
 
-    testWithoutContext('resolves dependencies from injected ToolContext on read', () async {
+    test('resolves dependencies from injected ToolContext on read', () async {
       final fakeLocalConfig = FakeConfig();
       final fakeLocalLogger = BufferLogger.test();
       final ConfigCommand configCommand = createConfigCommand(
         config: fakeLocalConfig,
         logger: fakeLocalLogger,
-        fileSystem: fs,
-        flutterVersion: fakeFlutterVersion,
       );
       final CommandRunner<void> commandRunner = createRunner(configCommand);
       await commandRunner.run(<String>['config', '--list']);
@@ -400,57 +385,50 @@ void main() {
       expect(fakeLocalConfig.keysQueried, isTrue);
     });
 
-    testWithoutContext(
-      'custom configuration options and feature flags are registered in parser',
-      () async {
-        final mockExtension = FakeConfigurationExtension(
-          title: 'My Extension',
-          featureFlags: <FeatureFlag>[
-            const FeatureFlag(
-              name: 'my-ext-feature',
-              help: 'My extension feature help',
-              enabledByDefault: true,
-            ),
-          ],
-          configOptions: <ConfigOption>[
-            const ConfigOption(
-              name: 'my-ext-option',
-              help: 'My extension option help',
-              value: 'default-value',
-            ),
-          ],
-        );
-        final fakeExtensionManager = FakeExtensionManager(
-          extensions: <ConfigurationExtension>[mockExtension],
-        );
+    test('custom configuration options and feature flags are registered in parser', () async {
+      final mockExtension = FakeConfigurationExtension(
+        title: 'My Extension',
+        featureFlags: <FeatureFlag>[
+          const FeatureFlag(
+            name: 'my-ext-feature',
+            help: 'My extension feature help',
+            enabledByDefault: true,
+          ),
+        ],
+        configOptions: <ConfigOption>[
+          const ConfigOption(
+            name: 'my-ext-option',
+            help: 'My extension option help',
+            value: 'default-value',
+          ),
+        ],
+      );
+      final fakeExtensionManager = FakeExtensionManager(
+        extensions: <ConfigurationExtension>[mockExtension],
+      );
 
-        final ConfigCommand configCommand = createConfigCommand(
-          config: config,
-          logger: logger,
-          fileSystem: fs,
-          flutterVersion: fakeFlutterVersion,
-          extensionManager: fakeExtensionManager,
-          featureFlags: fakes.TestFeatureFlags(isToolExtensionsEnabled: true),
-        );
-        createRunner(configCommand);
+      final ConfigCommand configCommand = createConfigCommand(
+        extensionManager: fakeExtensionManager,
+        featureFlags: fakes.TestFeatureFlags(isToolExtensionsEnabled: true),
+      );
+      createRunner(configCommand);
 
-        await configCommand.initializeDynamicOptions();
-        final ArgParser parser = configCommand.argParser;
+      await configCommand.initializeDynamicOptions();
+      final ArgParser parser = configCommand.argParser;
 
-        expect(parser.options, contains('my-ext-feature'));
-        expect(parser.options, contains('my-ext-option'));
+      expect(parser.options, contains('my-ext-feature'));
+      expect(parser.options, contains('my-ext-option'));
 
-        expect(parser.options['my-ext-feature']!.isFlag, true);
-        expect(parser.options['my-ext-feature']!.help, 'My extension feature help');
-        expect(parser.options['my-ext-feature']!.defaultsTo, true);
+      expect(parser.options['my-ext-feature']!.isFlag, true);
+      expect(parser.options['my-ext-feature']!.help, 'My extension feature help');
+      expect(parser.options['my-ext-feature']!.defaultsTo, true);
 
-        expect(parser.options['my-ext-option']!.isFlag, false);
-        expect(parser.options['my-ext-option']!.help, 'My extension option help');
-        expect(parser.options['my-ext-option']!.defaultsTo, 'default-value');
-      },
-    );
+      expect(parser.options['my-ext-option']!.isFlag, false);
+      expect(parser.options['my-ext-option']!.help, 'My extension option help');
+      expect(parser.options['my-ext-option']!.defaultsTo, 'default-value');
+    });
 
-    testWithoutContext(
+    test(
       'custom configuration options and feature flags can be set/cleared via runCommand',
       () async {
         final mockExtension = FakeConfigurationExtension(
@@ -467,10 +445,6 @@ void main() {
         );
 
         final ConfigCommand configCommand = createConfigCommand(
-          config: config,
-          logger: logger,
-          fileSystem: fs,
-          flutterVersion: fakeFlutterVersion,
           extensionManager: fakeExtensionManager,
           featureFlags: fakes.TestFeatureFlags(isToolExtensionsEnabled: true),
         );
@@ -479,52 +453,45 @@ void main() {
 
         await commandRunner.run(<String>['config', '--my-ext-feature', '--my-ext-option=my-value']);
 
-        expect(config.getValue('my-ext-feature'), true);
-        expect(config.getValue('my-ext-option'), 'my-value');
+        expect(defaultConfig.getValue('my-ext-feature'), true);
+        expect(defaultConfig.getValue('my-ext-option'), 'my-value');
 
         // Test disabling flag
         await commandRunner.run(<String>['config', '--no-my-ext-feature']);
-        expect(config.getValue('my-ext-feature'), false);
+        expect(defaultConfig.getValue('my-ext-feature'), false);
 
         await commandRunner.run(<String>['config', '--clear-features']);
-        expect(config.getValue('my-ext-feature'), null);
+        expect(defaultConfig.getValue('my-ext-feature'), null);
 
         await commandRunner.run(<String>['config', '--my-ext-option=']);
-        expect(config.getValue('my-ext-option'), null);
+        expect(defaultConfig.getValue('my-ext-option'), null);
       },
     );
 
-    testWithoutContext(
-      'conflicting extension options and feature flags are skipped without throwing',
-      () async {
-        final mockExtension = FakeConfigurationExtension(
-          title: 'Conflicting Extension',
-          featureFlags: <FeatureFlag>[
-            const FeatureFlag(name: 'analytics', help: 'Conflicting analytics flag'),
-          ],
-          configOptions: <ConfigOption>[
-            const ConfigOption(name: 'android-sdk', help: 'Conflicting android-sdk option'),
-          ],
-        );
-        final fakeExtensionManager = FakeExtensionManager(
-          extensions: <ConfigurationExtension>[mockExtension],
-        );
+    test('conflicting extension options and feature flags are skipped without throwing', () async {
+      final mockExtension = FakeConfigurationExtension(
+        title: 'Conflicting Extension',
+        featureFlags: <FeatureFlag>[
+          const FeatureFlag(name: 'analytics', help: 'Conflicting analytics flag'),
+        ],
+        configOptions: <ConfigOption>[
+          const ConfigOption(name: 'android-sdk', help: 'Conflicting android-sdk option'),
+        ],
+      );
+      final fakeExtensionManager = FakeExtensionManager(
+        extensions: <ConfigurationExtension>[mockExtension],
+      );
 
-        final ConfigCommand configCommand = createConfigCommand(
-          config: config,
-          logger: logger,
-          fileSystem: fs,
-          flutterVersion: fakeFlutterVersion,
-          extensionManager: fakeExtensionManager,
-          featureFlags: fakes.TestFeatureFlags(isToolExtensionsEnabled: true),
-        );
-        await configCommand.initializeDynamicOptions();
-        final ArgParser parser = configCommand.argParser;
+      final ConfigCommand configCommand = createConfigCommand(
+        extensionManager: fakeExtensionManager,
+        featureFlags: fakes.TestFeatureFlags(isToolExtensionsEnabled: true),
+      );
+      await configCommand.initializeDynamicOptions();
+      final ArgParser parser = configCommand.argParser;
 
-        expect(parser.options.containsKey('analytics'), isTrue);
-        expect(parser.options.containsKey('android-sdk'), isTrue);
-      },
-    );
+      expect(parser.options.containsKey('analytics'), isTrue);
+      expect(parser.options.containsKey('android-sdk'), isTrue);
+    });
   });
 }
 
@@ -581,7 +548,7 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   Future<void> ensureInitialized() async {}
 }
 
-class FakeConfigurationExtension extends Fake implements ConfigurationExtension {
+final class FakeConfigurationExtension extends ConfigurationExtension {
   FakeConfigurationExtension({
     required this.title,
     required this.featureFlags,

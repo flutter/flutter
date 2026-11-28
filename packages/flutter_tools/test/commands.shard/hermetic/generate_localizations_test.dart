@@ -15,15 +15,15 @@ import 'package:flutter_tools/src/localizations/gen_l10n_types.dart';
 
 import '../../integration.shard/test_data/basic_project.dart';
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
   late FileSystem fileSystem;
   late BufferLogger logger;
   late Artifacts artifacts;
-  late FakeProcessManager processManager;
+  late FakeToolContext toolContext;
 
   setUpAll(() {
     Cache.disableLocking();
@@ -33,421 +33,335 @@ void main() {
     fileSystem = MemoryFileSystem.test();
     logger = BufferLogger.test();
     artifacts = Artifacts.test();
-    processManager = FakeProcessManager.empty();
+    toolContext = FakeToolContext(
+      artifacts: artifacts,
+      fs: fileSystem,
+      logger: logger,
+      processManager: FakeProcessManager.any(),
+    );
   });
 
-  testUsingContext(
-    'default l10n settings',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
+  test('default l10n settings', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
 {
   "helloWorld": "Hello, World!",
   "@helloWorld": {
     "description": "Sample description"
   }
 }''');
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: processManager,
-      );
-      await createTestCommandRunner(command).run(<String>['gen-l10n']);
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+  });
 
-  testUsingContext(
-    'throws error when arguments are invalid',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
+  test('throws error when arguments are invalid', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
 {
   "helloWorld": "Hello, World!",
   "@helloWorld": {
     "description": "Sample description"
   }
 }''');
-      fileSystem.file('header.txt').writeAsStringSync('a header file');
-      fileSystem.file('pubspec.yaml').writeAsStringSync('''
+    fileSystem.file('header.txt').writeAsStringSync('a header file');
+    fileSystem.file('pubspec.yaml').writeAsStringSync('''
 flutter:
   generate: true''');
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    expect(
+      () =>
+          createTestCommandRunner(command)
+              .run(<String>['gen-l10n', '--header="some header', '--header-file="header.txt"']),
+      throwsToolExit(),
+    );
+  });
+
+  test('l10n yaml file takes precedence over command line arguments', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
+{
+  "helloWorld": "Hello, World!",
+  "@helloWorld": {
+    "description": "Sample description"
+  }
+}''');
+    fileSystem.file('l10n.yaml').createSync();
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    await createTestCommandRunner(command).run(<String>['gen-l10n']);
+
+    expect(
+      logger.statusText,
+      contains('Because l10n.yaml exists, the options defined there will be used instead.'),
+    );
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+  });
+
+  test('nullable-getter help message is expected string', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
+{
+  "helloWorld": "Hello, World!",
+  "@helloWorld": {
+    "description": "Sample description"
+  }
+}''');
+    fileSystem.file('l10n.yaml').createSync();
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    await createTestCommandRunner(command).run(<String>['gen-l10n']);
+    expect(command.usage, contains(' If this value is set to false, then '));
+  });
+
+  test('dart format is run when --format is passed', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
+{
+  "helloWorld": "Hello, World!",
+  "@helloWorld": {
+    "description": "Sample description"
+  }
+}''');
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>[
+          'Artifact.engineDartBinary',
+          'format',
+          '/lib/l10n/app_localizations_en.dart',
+          '/lib/l10n/app_localizations.dart',
+        ],
+      ),
+    ]);
+
+    final command = GenerateLocalizationsCommand(
+      toolContext: FakeToolContext(
         artifacts: artifacts,
+        fs: fileSystem,
+        logger: logger,
         processManager: processManager,
-      );
-      expect(
-        () => createTestCommandRunner(
-          command,
-        ).run(<String>['gen-l10n', '--header="some header', '--header-file="header.txt"']),
-        throwsToolExit(),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
+      ),
+    );
 
-  testUsingContext(
-    'l10n yaml file takes precedence over command line arguments',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
+    await createTestCommandRunner(command).run(<String>['gen-l10n', '--format']);
+
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('dart format is not run when --no-format is passed', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
 {
   "helloWorld": "Hello, World!",
   "@helloWorld": {
     "description": "Sample description"
   }
 }''');
-      fileSystem.file('l10n.yaml').createSync();
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: FakeProcessManager.any(),
-      );
-      await createTestCommandRunner(command).run(<String>['gen-l10n']);
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
 
-      expect(
-        logger.statusText,
-        contains('Because l10n.yaml exists, the options defined there will be used instead.'),
-      );
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
 
-  testUsingContext(
-    'nullable-getter help message is expected string',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
+    await createTestCommandRunner(command).run(<String>['gen-l10n', '--no-format']);
+
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+  });
+
+  test('dart format is run when format: true is passed into l10n.yaml', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
 {
   "helloWorld": "Hello, World!",
   "@helloWorld": {
     "description": "Sample description"
   }
 }''');
-      fileSystem.file('l10n.yaml').createSync();
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: FakeProcessManager.any(),
-      );
-      await createTestCommandRunner(command).run(<String>['gen-l10n']);
-      expect(command.usage, contains(' If this value is set to false, then '));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
-
-  testUsingContext(
-    'dart format is run when --format is passed',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
-{
-  "helloWorld": "Hello, World!",
-  "@helloWorld": {
-    "description": "Sample description"
-  }
-}''');
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      processManager.addCommand(
-        const FakeCommand(
-          command: <String>[
-            'Artifact.engineDartBinary',
-            'format',
-            '/lib/l10n/app_localizations_en.dart',
-            '/lib/l10n/app_localizations.dart',
-          ],
-        ),
-      );
-
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: processManager,
-      );
-
-      await createTestCommandRunner(command).run(<String>['gen-l10n', '--format']);
-
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
-
-  testUsingContext(
-    'dart format is not run when --no-format is passed',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
-{
-  "helloWorld": "Hello, World!",
-  "@helloWorld": {
-    "description": "Sample description"
-  }
-}''');
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: processManager,
-      );
-
-      await createTestCommandRunner(command).run(<String>['gen-l10n', '--no-format']);
-
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
-
-  testUsingContext(
-    'dart format is run when format: true is passed into l10n.yaml',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
-{
-  "helloWorld": "Hello, World!",
-  "@helloWorld": {
-    "description": "Sample description"
-  }
-}''');
-      final File configFile = fileSystem.file('l10n.yaml')..createSync();
-      configFile.writeAsStringSync('''
+    final File configFile = fileSystem.file('l10n.yaml')..createSync();
+    configFile.writeAsStringSync('''
 format: true
 ''');
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      processManager.addCommand(
-        const FakeCommand(
-          command: <String>[
-            'Artifact.engineDartBinary',
-            'format',
-            '/lib/l10n/app_localizations_en.dart',
-            '/lib/l10n/app_localizations.dart',
-          ],
-        ),
-      );
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>[
+          'Artifact.engineDartBinary',
+          'format',
+          '/lib/l10n/app_localizations_en.dart',
+          '/lib/l10n/app_localizations.dart',
+        ],
+      ),
+    ]);
+    final command = GenerateLocalizationsCommand(
+      toolContext: FakeToolContext(
         artifacts: artifacts,
+        fs: fileSystem,
+        logger: logger,
         processManager: processManager,
-      );
-      await createTestCommandRunner(command).run(<String>['gen-l10n']);
+      ),
+    );
+    await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+    expect(processManager, hasNoRemainingExpectations);
+  });
 
-  testUsingContext(
-    'dart format is not running when format: false is passed into l10n.yaml',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
+  test('dart format is not running when format: false is passed into l10n.yaml', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
 {
   "helloWorld": "Hello, World!",
   "@helloWorld": {
     "description": "Sample description"
   }
 }''');
-      final File configFile = fileSystem.file('l10n.yaml')..createSync();
-      configFile.writeAsStringSync('''
+    final File configFile = fileSystem.file('l10n.yaml')..createSync();
+    configFile.writeAsStringSync('''
 format: false
 ''');
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: processManager,
-      );
-      await createTestCommandRunner(command).run(<String>['gen-l10n']);
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+  });
 
   // Regression test for https://github.com/flutter/flutter/issues/119594
-  testUsingContext(
-    'dart format is working when the untranslated messages file is produced',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
+  test('dart format is working when the untranslated messages file is produced', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
 {
   "helloWorld": "Hello, World!",
   "untranslated": "Test untranslated message."
 }''');
-      fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_es.arb'))
-        ..createSync(recursive: true)
-        ..writeAsStringSync('''
+    fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_es.arb'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('''
 {
   "helloWorld": "Hello, World!"
 }''');
-      final File configFile = fileSystem.file('l10n.yaml')..createSync();
-      configFile.writeAsStringSync('''
+    final File configFile = fileSystem.file('l10n.yaml')..createSync();
+    configFile.writeAsStringSync('''
 format: true
 untranslated-messages-file: lib/l10n/untranslated.json
 ''');
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      processManager.addCommand(
-        const FakeCommand(
-          command: <String>[
-            'Artifact.engineDartBinary',
-            'format',
-            '/lib/l10n/app_localizations_en.dart',
-            '/lib/l10n/app_localizations_es.dart',
-            '/lib/l10n/app_localizations.dart',
-          ],
-        ),
-      );
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>[
+          'Artifact.engineDartBinary',
+          'format',
+          '/lib/l10n/app_localizations_en.dart',
+          '/lib/l10n/app_localizations_es.dart',
+          '/lib/l10n/app_localizations.dart',
+        ],
+      ),
+    ]);
+    final command = GenerateLocalizationsCommand(
+      toolContext: FakeToolContext(
         artifacts: artifacts,
+        fs: fileSystem,
+        logger: logger,
         processManager: processManager,
-      );
-      await createTestCommandRunner(command).run(<String>['gen-l10n']);
+      ),
+    );
+    await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_es.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-      final File untranslatedMessagesFile = fileSystem.file(
-        fileSystem.path.join('lib', 'l10n', 'untranslated.json'),
-      );
-      expect(untranslatedMessagesFile.existsSync(), true);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_es.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+    final File untranslatedMessagesFile = fileSystem.file(
+      fileSystem.path.join('lib', 'l10n', 'untranslated.json'),
+    );
+    expect(untranslatedMessagesFile.existsSync(), true);
+    expect(processManager, hasNoRemainingExpectations);
+  });
 
   // Regression test for https://github.com/flutter/flutter/issues/120530.
-  testUsingContext(
-    'dart format is run when generateLocalizations is called through build target',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
+  test('dart format is run when generateLocalizations is called through build target', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
 {
   "helloWorld": "Hello, World!",
   "@helloWorld": {
     "description": "Sample description"
   }
 }''');
-      final File configFile = fileSystem.file('l10n.yaml')..createSync();
-      configFile.writeAsStringSync('''
+    final File configFile = fileSystem.file('l10n.yaml')..createSync();
+    configFile.writeAsStringSync('''
 format: true
 ''');
-      const Target buildTarget = GenerateLocalizationsTarget();
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      processManager.addCommand(
-        const FakeCommand(
-          command: <String>[
-            'Artifact.engineDartBinary',
-            'format',
-            '/lib/l10n/app_localizations_en.dart',
-            '/lib/l10n/app_localizations.dart',
-          ],
-        ),
-      );
-      final environment = Environment.test(
-        fileSystem.currentDirectory,
-        artifacts: artifacts,
-        processManager: processManager,
-        fileSystem: fileSystem,
-        logger: BufferLogger.test(),
-      );
-      await buildTarget.build(environment);
+    const Target buildTarget = GenerateLocalizationsTarget();
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>[
+          'Artifact.engineDartBinary',
+          'format',
+          '/lib/l10n/app_localizations_en.dart',
+          '/lib/l10n/app_localizations.dart',
+        ],
+      ),
+    ]);
+    final environment = Environment.test(
+      fileSystem.currentDirectory,
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: processManager,
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+    );
+    await buildTarget.build(environment);
 
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-  );
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+    expect(processManager, hasNoRemainingExpectations);
+  });
 
-  testUsingContext('generates normalized input & output file paths', () async {
+  test('generates normalized input & output file paths', () async {
     final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
       ..createSync(recursive: true);
     arbFile.writeAsStringSync('''
@@ -464,10 +378,13 @@ format: false
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
 
-    processManager.addCommand(const FakeCommand(command: <String>[]));
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(command: <String>[]),
+    ]);
     final environment = Environment.test(
       fileSystem.currentDirectory,
       artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
       processManager: processManager,
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
@@ -483,211 +400,165 @@ format: false
     expect(depfile.outputs, everyElement(isNot(contains(oppositeSeparator))));
   });
 
-  testUsingContext(
-    'nullable-getter defaults to true',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
+  test('nullable-getter defaults to true', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
 {
   "helloWorld": "Hello, World!",
   "@helloWorld": {
     "description": "Sample description"
   }
 }''');
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: processManager,
-      );
-      await createTestCommandRunner(command).run(<String>['gen-l10n']);
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
-      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-      expect(outputDirectory.existsSync(), isTrue);
-      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), isTrue);
-      expect(
-        outputDirectory.childFile('app_localizations.dart').readAsStringSync(),
-        contains('static AppLocalizations? of(BuildContext context)'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
-
-  testUsingContext(
-    'throw when generate: false when run with l10n.yaml',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
-{
-  "helloWorld": "Hello, World!",
-  "@helloWorld": {
-    "description": "Sample description"
-  }
-}''');
-      fileSystem.file('l10n.yaml').createSync();
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync('''
-  name: test
-  environment:
-    sdk: ^3.7.0-0
-
-  dependencies:
-    flutter:
-      sdk: flutter
-
-  flutter:
-    generate: false
-  ''');
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: processManager,
-      );
-      expect(
-        () async => createTestCommandRunner(command).run(<String>['gen-l10n']),
-        throwsToolExit(
-          message:
-              'Attempted to generate localizations code without having the flutter: generate flag turned on.',
-        ),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
-
-  testUsingContext(
-    'throw when generate: false when run via commandline options',
-    () async {
-      final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-        ..createSync(recursive: true);
-      arbFile.writeAsStringSync('''
-{
-  "helloWorld": "Hello, World!",
-  "@helloWorld": {
-    "description": "Sample description"
-  }
-}''');
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync('''
-  name: test
-  environment:
-    sdk: ^3.7.0-0
-
-  dependencies:
-    flutter:
-      sdk: flutter
-
-  flutter:
-    generate: false
-  ''');
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: processManager,
-      );
-      expect(
-        () async => createTestCommandRunner(command).run(<String>['gen-l10n']),
-        throwsToolExit(
-          message:
-              'Attempted to generate localizations code without having the flutter: generate flag turned on.',
-        ),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => FakeProcessManager.any(),
-    },
-  );
-
-  testUsingContext('throws error when unexpected positional argument is provided', () {
-    final command = GenerateLocalizationsCommand(
-      fileSystem: fileSystem,
-      logger: logger,
-      artifacts: artifacts,
-      processManager: processManager,
+    final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+    expect(outputDirectory.existsSync(), isTrue);
+    expect(outputDirectory.childFile('app_localizations.dart').existsSync(), isTrue);
+    expect(
+      outputDirectory.childFile('app_localizations.dart').readAsStringSync(),
+      contains('static AppLocalizations? of(BuildContext context)'),
     );
+  });
+
+  test('use-explicit-plural-values is forwarded from the command line', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
+{
+  "itemCount": "{count,plural, =1{exactly one} one{{count} item} other{{count} items}}",
+  "@itemCount": {
+    "description": "Sample description"
+  }
+}''');
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    await createTestCommandRunner(command)
+        .run(<String>['gen-l10n', '--use-explicit-plural-values']);
+
+    final File outputFile = fileSystem.file(
+      fileSystem.path.join('lib', 'l10n', 'app_localizations_en.dart'),
+    );
+    expect(outputFile.existsSync(), isTrue);
+    final String content = outputFile.readAsStringSync();
+    expect(content, contains('count == 1'));
+    expect(content, contains(r"one: '$count item',"));
+  });
+
+  test('throw when generate: false when run with l10n.yaml', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
+{
+  "helloWorld": "Hello, World!",
+  "@helloWorld": {
+    "description": "Sample description"
+  }
+}''');
+    fileSystem.file('l10n.yaml').createSync();
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync('''
+  name: test
+  environment:
+    sdk: ^3.7.0-0
+
+  dependencies:
+    flutter:
+      sdk: flutter
+
+  flutter:
+    generate: false
+  ''');
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    expect(
+      () async => createTestCommandRunner(command).run(<String>['gen-l10n']),
+      throwsToolExit(
+        message: 'Attempted to generate localizations code without having the flutter: generate flag turned on.',
+      ),
+    );
+  });
+
+  test('throw when generate: false when run via commandline options', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
+{
+  "helloWorld": "Hello, World!",
+  "@helloWorld": {
+    "description": "Sample description"
+  }
+}''');
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync('''
+  name: test
+  environment:
+    sdk: ^3.7.0-0
+
+  dependencies:
+    flutter:
+      sdk: flutter
+
+  flutter:
+    generate: false
+  ''');
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    expect(
+      () async => createTestCommandRunner(command).run(<String>['gen-l10n']),
+      throwsToolExit(
+        message: 'Attempted to generate localizations code without having the flutter: generate flag turned on.',
+      ),
+    );
+  });
+
+  test('throws error when unexpected positional argument is provided', () {
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
     expect(
       () async => createTestCommandRunner(command).run(<String>['gen-l10n', 'false']),
       throwsToolExit(message: 'Unexpected positional argument "false".'),
     );
   });
 
-  testUsingContext('throws error when synthetic-package is provided', () async {
-    final command = GenerateLocalizationsCommand(
-      fileSystem: fileSystem,
-      logger: logger,
-      artifacts: artifacts,
-      processManager: processManager,
-    );
+  test('throws error when synthetic-package is provided', () async {
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
     await expectLater(
       () async => createTestCommandRunner(command).run(<String>['gen-l10n', '--synthetic-package']),
       throwsToolExit(message: 'synthetic-package'),
     );
   });
 
-  testUsingContext(
-    'prints warning when --no-synthetic-package is provided',
-    () async {
-      final command = GenerateLocalizationsCommand(
-        fileSystem: fileSystem,
-        logger: logger,
-        artifacts: artifacts,
-        processManager: processManager,
-      );
-      fileSystem
-          .file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-          .createSync(recursive: true);
-      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      await createTestCommandRunner(command).run(<String>['gen-l10n', '--no-synthetic-package']);
-      expect(logger.warningText, contains('synthetic-package'));
-    },
-    overrides: <Type, Generator>{Logger: () => logger},
-  );
+  test('prints warning when --no-synthetic-package is provided', () async {
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb')).createSync(recursive: true);
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    await createTestCommandRunner(command).run(<String>['gen-l10n', '--no-synthetic-package']);
+    expect(logger.warningText, contains('synthetic-package'));
+  });
 
   group(AppResourceBundle, () {
-    testWithoutContext("can be parsed without FormatException when it's content is empty", () {
+    test("can be parsed without FormatException when it's content is empty", () {
       final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
         ..createSync(recursive: true);
       expect(AppResourceBundle(arbFile), isA<AppResourceBundle>());
     });
 
-    testUsingContext(
-      "would not fail the gen-l10n command when it's content is empty",
-      () async {
-        fileSystem
-            .file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
-            .createSync(recursive: true);
-        final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
-        pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-        final command = GenerateLocalizationsCommand(
-          fileSystem: fileSystem,
-          logger: logger,
-          artifacts: artifacts,
-          processManager: processManager,
-        );
-        await createTestCommandRunner(command).run(<String>['gen-l10n']);
+    test("would not fail the gen-l10n command when it's content is empty", () async {
+      fileSystem
+          .file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+          .createSync(recursive: true);
+      final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+      pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+      final command = GenerateLocalizationsCommand(toolContext: toolContext);
+      await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
-        final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
-        expect(outputDirectory.existsSync(), true);
-        expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
-        expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => fileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-      },
-    );
+      final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
+      expect(outputDirectory.existsSync(), true);
+      expect(outputDirectory.childFile('app_localizations_en.dart').existsSync(), true);
+      expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
+    });
   });
 }

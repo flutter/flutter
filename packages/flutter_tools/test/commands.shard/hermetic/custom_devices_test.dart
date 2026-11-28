@@ -2,20 +2,18 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
-import 'package:flutter_tools/src/base/context.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
-import 'package:flutter_tools/src/base/user_messages.dart';
+import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/custom_devices.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
@@ -23,13 +21,13 @@ import 'package:flutter_tools/src/custom_devices/custom_device.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_config.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/test_build_system.dart';
+import '../../src/test_flutter_command_runner.dart';
 
 const linuxFlutterRoot = '/flutter';
 const windowsFlutterRoot = r'C:\flutter';
@@ -172,131 +170,17 @@ final Platform windowsPlatform = FakePlatform(
   environment: <String, String>{'FLUTTER_ROOT': windowsFlutterRoot},
 );
 
-class FakeTerminal implements Terminal {
+class FakeTerminal extends AnsiTerminal {
   factory FakeTerminal({required Platform platform}) {
     return FakeTerminal._private(stdio: FakeStdio(), platform: platform);
   }
 
-  FakeTerminal._private({required this.stdio, required Platform platform})
-    : terminal = AnsiTerminal(stdio: stdio, platform: platform);
+  FakeTerminal._private({required this.stdio, required super.platform}) : super(stdio: stdio);
 
   final FakeStdio stdio;
-  final AnsiTerminal terminal;
 
   void simulateStdin(String line) {
     stdio.simulateStdin(line);
-  }
-
-  @override
-  set usesTerminalUi(bool value) => terminal.usesTerminalUi = value;
-
-  @override
-  bool get usesTerminalUi => terminal.usesTerminalUi;
-
-  @override
-  String bolden(String message) => terminal.bolden(message);
-
-  @override
-  String clearScreen() => terminal.clearScreen();
-
-  @override
-  String color(String message, TerminalColor color) => terminal.color(message, color);
-
-  @override
-  Stream<String> get keystrokes => terminal.keystrokes;
-
-  @override
-  Future<String> readLine() => terminal.readLine();
-
-  @override
-  Future<String> promptForCharInput(
-    List<String> acceptedCharacters, {
-    required Logger logger,
-    String? prompt,
-    int? defaultChoiceIndex,
-    bool displayAcceptedCharacters = true,
-  }) => terminal.promptForCharInput(
-    acceptedCharacters,
-    logger: logger,
-    prompt: prompt,
-    defaultChoiceIndex: defaultChoiceIndex,
-    displayAcceptedCharacters: displayAcceptedCharacters,
-  );
-
-  @override
-  bool get singleCharMode => terminal.singleCharMode;
-  @override
-  set singleCharMode(bool value) => terminal.singleCharMode = value;
-
-  @override
-  bool get stdinHasTerminal => terminal.stdinHasTerminal;
-
-  @override
-  String get successMark => terminal.successMark;
-
-  @override
-  bool get supportsColor => terminal.supportsColor;
-
-  @override
-  bool get isCliAnimationEnabled => terminal.isCliAnimationEnabled;
-
-  @override
-  void applyFeatureFlags(FeatureFlags flags) {
-    // ignored
-  }
-
-  @override
-  bool get supportsEmoji => terminal.supportsEmoji;
-
-  @override
-  String get warningMark => terminal.warningMark;
-
-  @override
-  int get preferredStyle => terminal.preferredStyle;
-}
-
-class FakeCommandRunner extends FlutterCommandRunner {
-  FakeCommandRunner({
-    required Platform platform,
-    required FileSystem fileSystem,
-    required Logger logger,
-    UserMessages? userMessages,
-    ToolContext? toolContext,
-    Analytics? analytics,
-  }) : _platform = platform,
-       _fileSystem = fileSystem,
-       _logger = logger,
-       _userMessages = userMessages ?? UserMessages(),
-       super(
-         analytics: analytics ?? const NoOpAnalytics(),
-         toolContext:
-             toolContext ?? FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
-       );
-
-  final Platform _platform;
-  final FileSystem _fileSystem;
-  final Logger _logger;
-  final UserMessages _userMessages;
-
-  @override
-  Future<void> runCommand(ArgResults topLevelResults) async {
-    final Logger logger = (topLevelResults['verbose'] as bool) ? VerboseLogger(_logger) : _logger;
-
-    return context.run<void>(
-      overrides: <Type, Generator>{Logger: () => logger},
-      body: () {
-        Cache.flutterRoot ??= Cache.defaultFlutterRoot(
-          platform: _platform,
-          fileSystem: _fileSystem,
-          userMessages: _userMessages,
-        );
-        // For compatibility with tests that set this to a relative path.
-        Cache.flutterRoot = _fileSystem.path.normalize(
-          _fileSystem.path.absolute(Cache.flutterRoot!),
-        );
-        return super.runCommand(topLevelResults);
-      },
-    );
   }
 }
 
@@ -304,11 +188,12 @@ class FakeCommandRunner extends FlutterCommandRunner {
 /// not explicitly specified.
 CustomDevicesCommand createCustomDevicesCommand({
   CustomDevicesConfig Function(FileSystem, Logger)? config,
-  Terminal Function(Platform)? terminal,
+  AnsiTerminal Function(Platform)? terminal,
   Platform? platform,
   FileSystem? fileSystem,
   ProcessManager? processManager,
   Logger? logger,
+  ToolContext? toolContext,
   bool featureEnabled = false,
 }) {
   platform ??= FakePlatform();
@@ -316,30 +201,43 @@ CustomDevicesCommand createCustomDevicesCommand({
   fileSystem ??= MemoryFileSystem.test();
   logger ??= BufferLogger.test();
 
-  return CustomDevicesCommand.test(
-    customDevicesConfig: config != null
-        ? config(fileSystem, logger)
-        : CustomDevicesConfig.test(
-            platform: platform,
-            fileSystem: fileSystem,
-            directory: fileSystem.directory('/'),
-            logger: logger,
+  final CustomDevicesConfig customDevicesConfig = config != null
+      ? config(fileSystem, logger)
+      : CustomDevicesConfig.test(
+          platform: platform,
+          fileSystem: fileSystem,
+          directory: fileSystem.directory('/'),
+          logger: logger,
+          cache: Cache.test(
+            processManager: processManager,
+            flutterRoot: platform.isWindows ? windowsFlutterRoot : linuxFlutterRoot,
           ),
-    operatingSystemUtils: FakeOperatingSystemUtils(
-      hostPlatform: platform.isLinux
-          ? HostPlatform.linux_x64
-          : platform.isWindows
-          ? HostPlatform.windows_x64
-          : platform.isMacOS
-          ? HostPlatform.darwin_x64
-          : throw UnsupportedError('Unsupported operating system'),
-    ),
-    terminal: terminal != null ? terminal(platform) : FakeTerminal(platform: platform),
-    platform: platform,
+        );
+
+  final operatingSystemUtils = FakeOperatingSystemUtils(
+    hostPlatform: switch (platform) {
+      _ when platform.isLinux => HostPlatform.linux_x64,
+      _ when platform.isWindows => HostPlatform.windows_x64,
+      _ when platform.isMacOS => HostPlatform.darwin_x64,
+      _ => throw UnsupportedError('Unsupported operating system'),
+    },
+  );
+
+  final ToolContext effectiveToolContext =
+      toolContext ??
+      FakeToolContext(
+        customDevicesConfig: customDevicesConfig,
+        fs: fileSystem,
+        logger: logger,
+        os: operatingSystemUtils,
+        platform: platform,
+        processManager: processManager,
+        terminal: terminal != null ? terminal(platform) : FakeTerminal(platform: platform),
+      );
+
+  return CustomDevicesCommand(
     featureFlags: TestFeatureFlags(areCustomDevicesEnabled: featureEnabled),
-    processManager: processManager,
-    fileSystem: fileSystem,
-    logger: logger,
+    toolContext: effectiveToolContext,
   );
 }
 
@@ -347,28 +245,25 @@ CustomDevicesCommand createCustomDevicesCommand({
 /// not explicitly specified.
 CommandRunner<void> createCustomDevicesCommandRunner({
   CustomDevicesConfig Function(FileSystem, Logger)? config,
-  Terminal Function(Platform)? terminal,
+  AnsiTerminal Function(Platform)? terminal,
   Platform? platform,
   FileSystem? fileSystem,
   ProcessManager? processManager,
   Logger? logger,
+  ToolContext? toolContext,
   bool featureEnabled = false,
 }) {
-  platform ??= FakePlatform();
-  fileSystem ??= MemoryFileSystem.test();
-  logger ??= BufferLogger.test();
-
-  return FakeCommandRunner(platform: platform, fileSystem: fileSystem, logger: logger)..addCommand(
-    createCustomDevicesCommand(
-      config: config,
-      terminal: terminal,
-      platform: platform,
-      fileSystem: fileSystem,
-      processManager: processManager,
-      logger: logger,
-      featureEnabled: featureEnabled,
-    ),
+  final CustomDevicesCommand command = createCustomDevicesCommand(
+    config: config,
+    terminal: terminal,
+    platform: platform,
+    fileSystem: fileSystem,
+    processManager: processManager,
+    logger: logger,
+    toolContext: toolContext,
+    featureEnabled: featureEnabled,
   );
+  return createTestCommandRunner(command);
 }
 
 FakeTerminal createFakeTerminalForAddingSshDevice({
@@ -406,28 +301,21 @@ void main() {
   });
 
   group('linux', () {
-    setUp(() {
-      Cache.flutterRoot = linuxFlutterRoot;
+    test('custom-devices command shows config file in help when feature is enabled', () async {
+      final logger = BufferLogger.test();
+
+      final CommandRunner<void> runner = createCustomDevicesCommandRunner(
+        logger: logger,
+        featureEnabled: true,
+      );
+      await expectLater(runner.run(const <String>['custom-devices', '--help']), completes);
+      expect(
+        logger.statusText,
+        contains('Makes changes to the config file at "/.flutter_custom_devices.json".'),
+      );
     });
 
-    testUsingContext(
-      'custom-devices command shows config file in help when feature is enabled',
-      () async {
-        final logger = BufferLogger.test();
-
-        final CommandRunner<void> runner = createCustomDevicesCommandRunner(
-          logger: logger,
-          featureEnabled: true,
-        );
-        await expectLater(runner.run(const <String>['custom-devices', '--help']), completes);
-        expect(
-          logger.statusText,
-          contains('Makes changes to the config file at "/.flutter_custom_devices.json".'),
-        );
-      },
-    );
-
-    testUsingContext('running custom-devices command without arguments prints usage', () async {
+    test('running custom-devices command without arguments prints usage', () async {
       final logger = BufferLogger.test();
 
       final CommandRunner<void> runner = createCustomDevicesCommandRunner(
@@ -443,7 +331,7 @@ void main() {
     });
 
     // test behaviour with disabled feature
-    testUsingContext('custom-devices add command fails when feature is not enabled', () async {
+    test('custom-devices add command fails when feature is not enabled', () async {
       final CommandRunner<void> runner = createCustomDevicesCommandRunner();
       expect(
         runner.run(const <String>['custom-devices', 'add']),
@@ -451,7 +339,7 @@ void main() {
       );
     });
 
-    testUsingContext('custom-devices delete command fails when feature is not enabled', () async {
+    test('custom-devices delete command fails when feature is not enabled', () async {
       final CommandRunner<void> runner = createCustomDevicesCommandRunner();
       expect(
         runner.run(const <String>['custom-devices', 'delete', '-d', 'testid']),
@@ -459,7 +347,7 @@ void main() {
       );
     });
 
-    testUsingContext('custom-devices list command fails when feature is not enabled', () async {
+    test('custom-devices list command fails when feature is not enabled', () async {
       final CommandRunner<void> runner = createCustomDevicesCommandRunner();
       expect(
         runner.run(const <String>['custom-devices', 'list']),
@@ -467,7 +355,7 @@ void main() {
       );
     });
 
-    testUsingContext('custom-devices reset command fails when feature is not enabled', () async {
+    test('custom-devices reset command fails when feature is not enabled', () async {
       final CommandRunner<void> runner = createCustomDevicesCommandRunner();
       expect(
         runner.run(const <String>['custom-devices', 'reset']),
@@ -476,99 +364,97 @@ void main() {
     });
 
     // test add command
-    testUsingContext(
-      'custom-devices add command correctly adds ssh device config on linux',
-      () async {
-        final fs = MemoryFileSystem.test();
+    test('custom-devices add command correctly adds ssh device config on linux', () async {
+      final fs = MemoryFileSystem.test();
 
-        final CommandRunner<void> runner = createCustomDevicesCommandRunner(
-          terminal: (Platform platform) => createFakeTerminalForAddingSshDevice(
-            platform: platform,
+      final CommandRunner<void> runner = createCustomDevicesCommandRunner(
+        terminal: (Platform platform) => createFakeTerminalForAddingSshDevice(
+          platform: platform,
+          id: 'testid',
+          label: 'testlabel',
+          sdkNameAndVersion: 'testsdknameandversion',
+          enabled: 'y',
+          hostname: 'testhostname',
+          username: 'testuser',
+          runDebug: 'testrundebug',
+          usePortForwarding: 'y',
+          screenshot: 'testscreenshot',
+          apply: 'y',
+        ),
+        fileSystem: fs,
+        processManager: FakeProcessManager.any(),
+        featureEnabled: true,
+      );
+
+      await expectLater(
+        runner.run(const <String>['custom-devices', 'add', '--no-check']),
+        completes,
+      );
+
+      final config = CustomDevicesConfig.test(
+        fileSystem: fs,
+        directory: fs.directory('/'),
+        logger: BufferLogger.test(),
+        cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: linuxFlutterRoot),
+      );
+
+      expect(
+        config.devices,
+        contains(
+          CustomDeviceConfig(
             id: 'testid',
             label: 'testlabel',
             sdkNameAndVersion: 'testsdknameandversion',
-            enabled: 'y',
-            hostname: 'testhostname',
-            username: 'testuser',
-            runDebug: 'testrundebug',
-            usePortForwarding: 'y',
-            screenshot: 'testscreenshot',
-            apply: 'y',
+            enabled: true,
+            pingCommand: const <String>['ping', '-c', '1', '-w', '1', 'testhostname'],
+            postBuildCommand: null,
+            installCommand: const <String>[
+              'scp',
+              '-r',
+              '-o',
+              'BatchMode=yes',
+              r'${localPath}',
+              r'testuser@testhostname:/tmp/${appName}',
+            ],
+            uninstallCommand: const <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              r'rm -rf "/tmp/${appName}"',
+            ],
+            runDebugCommand: const <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              'testrundebug',
+            ],
+            forwardPortCommand: const <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              '-o',
+              'ExitOnForwardFailure=yes',
+              '-L',
+              r'127.0.0.1:${hostPort}:127.0.0.1:${devicePort}',
+              'testuser@testhostname',
+              "echo 'Port forwarding success'; read",
+            ],
+            forwardPortSuccessRegex: RegExp('Port forwarding success'),
+            screenshotCommand: const <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              'testscreenshot',
+            ],
           ),
-          fileSystem: fs,
-          processManager: FakeProcessManager.any(),
-          featureEnabled: true,
-        );
+        ),
+      );
+    });
 
-        await expectLater(
-          runner.run(const <String>['custom-devices', 'add', '--no-check']),
-          completes,
-        );
-
-        final config = CustomDevicesConfig.test(
-          fileSystem: fs,
-          directory: fs.directory('/'),
-          logger: BufferLogger.test(),
-        );
-
-        expect(
-          config.devices,
-          contains(
-            CustomDeviceConfig(
-              id: 'testid',
-              label: 'testlabel',
-              sdkNameAndVersion: 'testsdknameandversion',
-              enabled: true,
-              pingCommand: const <String>['ping', '-c', '1', '-w', '1', 'testhostname'],
-              postBuildCommand: null,
-              installCommand: const <String>[
-                'scp',
-                '-r',
-                '-o',
-                'BatchMode=yes',
-                r'${localPath}',
-                r'testuser@testhostname:/tmp/${appName}',
-              ],
-              uninstallCommand: const <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                r'rm -rf "/tmp/${appName}"',
-              ],
-              runDebugCommand: const <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                'testrundebug',
-              ],
-              forwardPortCommand: const <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                '-o',
-                'ExitOnForwardFailure=yes',
-                '-L',
-                r'127.0.0.1:${hostPort}:127.0.0.1:${devicePort}',
-                'testuser@testhostname',
-                "echo 'Port forwarding success'; read",
-              ],
-              forwardPortSuccessRegex: RegExp('Port forwarding success'),
-              screenshotCommand: const <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                'testscreenshot',
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
-    testUsingContext('custom-devices add command correctly adds ipv4 ssh device config', () async {
+    test('custom-devices add command correctly adds ipv4 ssh device config', () async {
       final fs = MemoryFileSystem.test();
 
       final CommandRunner<void> runner = createCustomDevicesCommandRunner(
@@ -599,6 +485,7 @@ void main() {
         fileSystem: fs,
         directory: fs.directory('/'),
         logger: BufferLogger.test(),
+        cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: linuxFlutterRoot),
       );
 
       expect(
@@ -657,7 +544,7 @@ void main() {
       );
     });
 
-    testUsingContext('custom-devices add command correctly adds ipv6 ssh device config', () async {
+    test('custom-devices add command correctly adds ipv6 ssh device config', () async {
       final fs = MemoryFileSystem.test();
 
       final CommandRunner<void> runner = createCustomDevicesCommandRunner(
@@ -687,6 +574,7 @@ void main() {
         fileSystem: fs,
         directory: fs.directory('/'),
         logger: BufferLogger.test(),
+        cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: linuxFlutterRoot),
       );
 
       expect(
@@ -750,86 +638,84 @@ void main() {
       );
     });
 
-    testUsingContext(
-      'custom-devices add command correctly adds non-forwarding ssh device config',
-      () async {
-        final fs = MemoryFileSystem.test();
+    test('custom-devices add command correctly adds non-forwarding ssh device config', () async {
+      final fs = MemoryFileSystem.test();
 
-        final CommandRunner<void> runner = createCustomDevicesCommandRunner(
-          terminal: (Platform platform) => createFakeTerminalForAddingSshDevice(
-            platform: platform,
+      final CommandRunner<void> runner = createCustomDevicesCommandRunner(
+        terminal: (Platform platform) => createFakeTerminalForAddingSshDevice(
+          platform: platform,
+          id: 'testid',
+          label: 'testlabel',
+          sdkNameAndVersion: 'testsdknameandversion',
+          enabled: 'y',
+          hostname: 'testhostname',
+          username: 'testuser',
+          runDebug: 'testrundebug',
+          usePortForwarding: 'n',
+          screenshot: 'testscreenshot',
+          apply: 'y',
+        ),
+        fileSystem: fs,
+        featureEnabled: true,
+      );
+
+      await expectLater(
+        runner.run(const <String>['custom-devices', 'add', '--no-check']),
+        completes,
+      );
+
+      final config = CustomDevicesConfig.test(
+        fileSystem: fs,
+        directory: fs.directory('/'),
+        logger: BufferLogger.test(),
+        cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: linuxFlutterRoot),
+      );
+
+      expect(
+        config.devices,
+        contains(
+          const CustomDeviceConfig(
             id: 'testid',
             label: 'testlabel',
             sdkNameAndVersion: 'testsdknameandversion',
-            enabled: 'y',
-            hostname: 'testhostname',
-            username: 'testuser',
-            runDebug: 'testrundebug',
-            usePortForwarding: 'n',
-            screenshot: 'testscreenshot',
-            apply: 'y',
+            enabled: true,
+            pingCommand: <String>['ping', '-c', '1', '-w', '1', 'testhostname'],
+            postBuildCommand: null,
+            installCommand: <String>[
+              'scp',
+              '-r',
+              '-o',
+              'BatchMode=yes',
+              r'${localPath}',
+              r'testuser@testhostname:/tmp/${appName}',
+            ],
+            uninstallCommand: <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              r'rm -rf "/tmp/${appName}"',
+            ],
+            runDebugCommand: <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              'testrundebug',
+            ],
+            screenshotCommand: <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              'testscreenshot',
+            ],
           ),
-          fileSystem: fs,
-          featureEnabled: true,
-        );
+        ),
+      );
+    });
 
-        await expectLater(
-          runner.run(const <String>['custom-devices', 'add', '--no-check']),
-          completes,
-        );
-
-        final config = CustomDevicesConfig.test(
-          fileSystem: fs,
-          directory: fs.directory('/'),
-          logger: BufferLogger.test(),
-        );
-
-        expect(
-          config.devices,
-          contains(
-            const CustomDeviceConfig(
-              id: 'testid',
-              label: 'testlabel',
-              sdkNameAndVersion: 'testsdknameandversion',
-              enabled: true,
-              pingCommand: <String>['ping', '-c', '1', '-w', '1', 'testhostname'],
-              postBuildCommand: null,
-              installCommand: <String>[
-                'scp',
-                '-r',
-                '-o',
-                'BatchMode=yes',
-                r'${localPath}',
-                r'testuser@testhostname:/tmp/${appName}',
-              ],
-              uninstallCommand: <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                r'rm -rf "/tmp/${appName}"',
-              ],
-              runDebugCommand: <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                'testrundebug',
-              ],
-              screenshotCommand: <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                'testscreenshot',
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
-    testUsingContext(
+    test(
       'custom-devices add command correctly adds non-screenshotting ssh device config',
       () async {
         final fs = MemoryFileSystem.test();
@@ -861,6 +747,10 @@ void main() {
           fileSystem: fs,
           directory: fs.directory('/'),
           logger: BufferLogger.test(),
+          cache: Cache.test(
+            processManager: FakeProcessManager.any(),
+            flutterRoot: linuxFlutterRoot,
+          ),
         );
 
         expect(
@@ -913,13 +803,14 @@ void main() {
       },
     );
 
-    testUsingContext('custom-devices delete command deletes device and creates backup', () async {
+    test('custom-devices delete command deletes device and creates backup', () async {
       final fs = MemoryFileSystem.test();
 
       final config = CustomDevicesConfig.test(
         fileSystem: fs,
         directory: fs.directory('/'),
         logger: BufferLogger.test(),
+        cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: linuxFlutterRoot),
       );
 
       config.add(CustomDeviceConfig.exampleUnix.copyWith(id: 'testid'));
@@ -945,70 +836,62 @@ void main() {
       expect(contentsBefore, equals(backupContents));
     });
 
-    testUsingContext(
-      'custom-devices delete command without device argument throws tool exit',
-      () async {
-        final fs = MemoryFileSystem.test();
+    test('custom-devices delete command without device argument throws tool exit', () async {
+      final fs = MemoryFileSystem.test();
 
-        final config = CustomDevicesConfig.test(
-          fileSystem: fs,
-          directory: fs.directory('/'),
-          logger: BufferLogger.test(),
-        );
-        config.add(CustomDeviceConfig.exampleUnix.copyWith(id: 'testid2'));
-        final Uint8List contentsBefore = fs.file('.flutter_custom_devices.json').readAsBytesSync();
+      final config = CustomDevicesConfig.test(
+        fileSystem: fs,
+        directory: fs.directory('/'),
+        logger: BufferLogger.test(),
+        cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: linuxFlutterRoot),
+      );
+      config.add(CustomDeviceConfig.exampleUnix.copyWith(id: 'testid2'));
+      final Uint8List contentsBefore = fs.file('.flutter_custom_devices.json').readAsBytesSync();
 
-        final CommandRunner<void> runner = createCustomDevicesCommandRunner(featureEnabled: true);
-        await expectLater(runner.run(const <String>['custom-devices', 'delete']), throwsToolExit());
+      final CommandRunner<void> runner = createCustomDevicesCommandRunner(featureEnabled: true);
+      await expectLater(runner.run(const <String>['custom-devices', 'delete']), throwsToolExit());
 
-        final Uint8List contentsAfter = fs.file('.flutter_custom_devices.json').readAsBytesSync();
-        expect(contentsBefore, equals(contentsAfter));
-        expect(fs.file('.flutter_custom_devices.json.bak').existsSync(), isFalse);
-      },
-    );
+      final Uint8List contentsAfter = fs.file('.flutter_custom_devices.json').readAsBytesSync();
+      expect(contentsBefore, equals(contentsAfter));
+      expect(fs.file('.flutter_custom_devices.json.bak').existsSync(), isFalse);
+    });
 
-    testUsingContext(
-      'custom-devices delete command throws tool exit with invalid device id',
-      () async {
-        final CommandRunner<void> runner = createCustomDevicesCommandRunner(featureEnabled: true);
-        await expectLater(
-          runner.run(const <String>['custom-devices', 'delete', '-d', 'testid']),
-          throwsToolExit(
-            message:
-                'Couldn\'t find device with id "testid" in config at "/.flutter_custom_devices.json"',
-          ),
-        );
-      },
-    );
+    test('custom-devices delete command throws tool exit with invalid device id', () async {
+      final CommandRunner<void> runner = createCustomDevicesCommandRunner(featureEnabled: true);
+      await expectLater(
+        runner.run(const <String>['custom-devices', 'delete', '-d', 'testid']),
+        throwsToolExit(
+          message:
+              'Couldn\'t find device with id "testid" in config at "/.flutter_custom_devices.json"',
+        ),
+      );
+    });
 
-    testUsingContext(
-      'custom-devices list command throws tool exit when config contains errors',
-      () async {
-        final fs = MemoryFileSystem.test();
-        final logger = BufferLogger.test();
+    test('custom-devices list command throws tool exit when config contains errors', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
 
-        fs.file('.flutter_custom_devices.json').writeAsStringSync('{"custom-devices": {}}');
+      fs.file('.flutter_custom_devices.json').writeAsStringSync('{"custom-devices": {}}');
 
-        final CommandRunner<void> runner = createCustomDevicesCommandRunner(
-          fileSystem: fs,
-          logger: logger,
-          featureEnabled: true,
-        );
+      final CommandRunner<void> runner = createCustomDevicesCommandRunner(
+        fileSystem: fs,
+        logger: logger,
+        featureEnabled: true,
+      );
 
-        await expectLater(
-          runner.run(const <String>['custom-devices', 'list']),
-          throwsToolExit(message: 'Could not list custom devices.'),
-        );
-        expect(
-          logger.errorText,
-          contains(
-            "Could not load custom devices config. config['custom-devices'] is not a JSON array.",
-          ),
-        );
-      },
-    );
+      await expectLater(
+        runner.run(const <String>['custom-devices', 'list']),
+        throwsToolExit(message: 'Could not list custom devices.'),
+      );
+      expect(
+        logger.errorText,
+        contains(
+          "Could not load custom devices config. config['custom-devices'] is not a JSON array.",
+        ),
+      );
+    });
 
-    testUsingContext('custom-devices list command prints message when no devices found', () async {
+    test('custom-devices list command prints message when no devices found', () async {
       final logger = BufferLogger.test();
 
       final CommandRunner<void> runner = createCustomDevicesCommandRunner(
@@ -1023,11 +906,19 @@ void main() {
       );
     });
 
-    testUsingContext('custom-devices list command lists all devices', () async {
+    test('custom-devices list command lists all devices', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
 
-      CustomDevicesConfig.test(fileSystem: fs, directory: fs.directory('/'), logger: logger)
+      CustomDevicesConfig.test(
+          fileSystem: fs,
+          directory: fs.directory('/'),
+          logger: logger,
+          cache: Cache.test(
+            processManager: FakeProcessManager.any(),
+            flutterRoot: linuxFlutterRoot,
+          ),
+        )
         ..add(
           CustomDeviceConfig.exampleUnix.copyWith(id: 'testid', label: 'testlabel', enabled: true),
         )
@@ -1054,11 +945,19 @@ void main() {
       expect(logger.statusText, contains('id: testid2, label: testlabel2, enabled: false'));
     });
 
-    testUsingContext('custom-devices reset correctly backs up the config file', () async {
+    test('custom-devices reset correctly backs up the config file', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
 
-      CustomDevicesConfig.test(fileSystem: fs, directory: fs.directory('/'), logger: logger)
+      CustomDevicesConfig.test(
+          fileSystem: fs,
+          directory: fs.directory('/'),
+          logger: logger,
+          cache: Cache.test(
+            processManager: FakeProcessManager.any(),
+            flutterRoot: linuxFlutterRoot,
+          ),
+        )
         ..add(
           CustomDeviceConfig.exampleUnix.copyWith(id: 'testid', label: 'testlabel', enabled: true),
         )
@@ -1096,29 +995,26 @@ void main() {
       );
     });
 
-    testUsingContext(
-      "custom-devices reset outputs correct msg when config file didn't exist",
-      () async {
-        final fs = MemoryFileSystem.test();
-        final logger = BufferLogger.test();
+    test("custom-devices reset outputs correct msg when config file didn't exist", () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
 
-        final CommandRunner<void> runner = createCustomDevicesCommandRunner(
-          logger: logger,
-          fileSystem: fs,
-          featureEnabled: true,
-        );
-        await expectLater(runner.run(const <String>['custom-devices', 'reset']), completes);
-        expect(logger.statusText, contains('Successfully reset the custom devices config file.'));
+      final CommandRunner<void> runner = createCustomDevicesCommandRunner(
+        logger: logger,
+        fileSystem: fs,
+        featureEnabled: true,
+      );
+      await expectLater(runner.run(const <String>['custom-devices', 'reset']), completes);
+      expect(logger.statusText, contains('Successfully reset the custom devices config file.'));
 
-        expect(fs.file('.flutter_custom_devices.json.bak'), isNot(exists));
-        expect(
-          fs.file('.flutter_custom_devices.json').readAsStringSync(),
-          anyOf(equals(defaultConfigLinux1), equals(defaultConfigLinux2)),
-        );
-      },
-    );
+      expect(fs.file('.flutter_custom_devices.json.bak'), isNot(exists));
+      expect(
+        fs.file('.flutter_custom_devices.json').readAsStringSync(),
+        anyOf(equals(defaultConfigLinux1), equals(defaultConfigLinux2)),
+      );
+    });
 
-    testUsingContext('custom-device log reader command', () async {
+    test('custom-device log reader command', () async {
       const logLine = 'Hello, from custom device!';
       const logLineCommand = <String>['echo', logLine];
       const expectedLogLines = <String>[logLine];
@@ -1131,8 +1027,11 @@ void main() {
       );
       final customDevice = CustomDevice(
         config: customDeviceConfig,
-        logger: BufferLogger.test(),
-        processManager: processManager,
+        featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
+        analytics: const NoOpAnalytics(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const NoOpBuildTargets(),
+        toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
       );
       final DeviceLogReader logReader = await customDevice.getLogReader();
       expect(logReader.logLines, emitsInOrder(expectedLogLines));
@@ -1140,101 +1039,98 @@ void main() {
   });
 
   group('windows', () {
-    setUp(() {
-      Cache.flutterRoot = windowsFlutterRoot;
-    });
+    test('custom-devices add command correctly adds ssh device config on windows', () async {
+      final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
 
-    testUsingContext(
-      'custom-devices add command correctly adds ssh device config on windows',
-      () async {
-        final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final CommandRunner<void> runner = createCustomDevicesCommandRunner(
+        terminal: (Platform platform) => createFakeTerminalForAddingSshDevice(
+          platform: platform,
+          id: 'testid',
+          label: 'testlabel',
+          sdkNameAndVersion: 'testsdknameandversion',
+          enabled: 'y',
+          hostname: 'testhostname',
+          username: 'testuser',
+          runDebug: 'testrundebug',
+          usePortForwarding: 'y',
+          screenshot: 'testscreenshot',
+          apply: 'y',
+        ),
+        fileSystem: fs,
+        platform: windowsPlatform,
+        featureEnabled: true,
+      );
 
-        final CommandRunner<void> runner = createCustomDevicesCommandRunner(
-          terminal: (Platform platform) => createFakeTerminalForAddingSshDevice(
-            platform: platform,
+      await expectLater(
+        runner.run(const <String>['custom-devices', 'add', '--no-check']),
+        completes,
+      );
+
+      final config = CustomDevicesConfig.test(
+        fileSystem: fs,
+        directory: fs.directory('/'),
+        logger: BufferLogger.test(),
+        cache: Cache.test(
+          processManager: FakeProcessManager.any(),
+          flutterRoot: windowsFlutterRoot,
+        ),
+      );
+
+      expect(
+        config.devices,
+        contains(
+          CustomDeviceConfig(
             id: 'testid',
             label: 'testlabel',
             sdkNameAndVersion: 'testsdknameandversion',
-            enabled: 'y',
-            hostname: 'testhostname',
-            username: 'testuser',
-            runDebug: 'testrundebug',
-            usePortForwarding: 'y',
-            screenshot: 'testscreenshot',
-            apply: 'y',
+            enabled: true,
+            pingCommand: const <String>['ping', '-n', '1', '-w', '500', 'testhostname'],
+            pingSuccessRegex: RegExp(r'[<=]\d+ms'),
+            postBuildCommand: null,
+            installCommand: const <String>[
+              'scp',
+              '-r',
+              '-o',
+              'BatchMode=yes',
+              r'${localPath}',
+              r'testuser@testhostname:/tmp/${appName}',
+            ],
+            uninstallCommand: const <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              r'rm -rf "/tmp/${appName}"',
+            ],
+            runDebugCommand: const <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              'testrundebug',
+            ],
+            forwardPortCommand: const <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              '-o',
+              'ExitOnForwardFailure=yes',
+              '-L',
+              r'127.0.0.1:${hostPort}:127.0.0.1:${devicePort}',
+              'testuser@testhostname',
+              "echo 'Port forwarding success'; read",
+            ],
+            forwardPortSuccessRegex: RegExp('Port forwarding success'),
+            screenshotCommand: const <String>[
+              'ssh',
+              '-o',
+              'BatchMode=yes',
+              'testuser@testhostname',
+              'testscreenshot',
+            ],
           ),
-          fileSystem: fs,
-          platform: windowsPlatform,
-          featureEnabled: true,
-        );
-
-        await expectLater(
-          runner.run(const <String>['custom-devices', 'add', '--no-check']),
-          completes,
-        );
-
-        final config = CustomDevicesConfig.test(
-          fileSystem: fs,
-          directory: fs.directory('/'),
-          logger: BufferLogger.test(),
-        );
-
-        expect(
-          config.devices,
-          contains(
-            CustomDeviceConfig(
-              id: 'testid',
-              label: 'testlabel',
-              sdkNameAndVersion: 'testsdknameandversion',
-              enabled: true,
-              pingCommand: const <String>['ping', '-n', '1', '-w', '500', 'testhostname'],
-              pingSuccessRegex: RegExp(r'[<=]\d+ms'),
-              postBuildCommand: null,
-              installCommand: const <String>[
-                'scp',
-                '-r',
-                '-o',
-                'BatchMode=yes',
-                r'${localPath}',
-                r'testuser@testhostname:/tmp/${appName}',
-              ],
-              uninstallCommand: const <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                r'rm -rf "/tmp/${appName}"',
-              ],
-              runDebugCommand: const <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                'testrundebug',
-              ],
-              forwardPortCommand: const <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                '-o',
-                'ExitOnForwardFailure=yes',
-                '-L',
-                r'127.0.0.1:${hostPort}:127.0.0.1:${devicePort}',
-                'testuser@testhostname',
-                "echo 'Port forwarding success'; read",
-              ],
-              forwardPortSuccessRegex: RegExp('Port forwarding success'),
-              screenshotCommand: const <String>[
-                'ssh',
-                '-o',
-                'BatchMode=yes',
-                'testuser@testhostname',
-                'testscreenshot',
-              ],
-            ),
-          ),
-        );
-      },
-    );
+        ),
+      );
+    });
   });
 }
