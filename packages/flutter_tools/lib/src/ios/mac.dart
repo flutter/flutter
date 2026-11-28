@@ -406,9 +406,9 @@ Future<XcodeBuildResult> buildXcodeProject({
     buildDirectoryPath,
     buildInfo.mode,
     cocoaPods: cocoaPods,
+    context: toolContext,
     featureFlags: featureFlags,
     templateRenderer: templateRenderer,
-    toolContext: toolContext,
   );
   if (configOnly) {
     return XcodeBuildResult(success: true);

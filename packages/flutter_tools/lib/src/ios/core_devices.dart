@@ -15,7 +15,7 @@ import '../base/template.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../macos/xcode.dart';
@@ -23,7 +23,16 @@ import '../project.dart';
 import 'application_package.dart';
 import 'device_support.dart';
 import 'lldb.dart';
+import 'xcode_build_settings.dart';
 import 'xcode_debug.dart';
+
+/// Dependencies required by [IOSCoreDeviceControl].
+abstract interface class IOSCoreDeviceControlContext
+    implements FileSystemProvider, LoggerProvider, ProcessUtilsProvider {}
+
+/// Dependencies required by [IOSCoreDeviceLauncher].
+abstract interface class IOSCoreDeviceLauncherContext
+    implements ProcessUtilsProvider, XcodeBuildSettingsContext {}
 
 /// Provides methods for launching and debugging apps on physical iOS CoreDevices.
 ///
@@ -34,16 +43,15 @@ import 'xcode_debug.dart';
 /// - [launchAppWithoutDebugger]: Uses `devicectl` to install and launch the app without a debugger.
 /// - [launchAppWithLLDBDebugger]: Uses `devicectl` to install and launch the app, then attaches an LLDB debugger.
 /// - [launchAppWithXcodeDebugger]: Uses Xcode automation to install, launch, and debug the app.
-class IOSCoreDeviceLauncher {
+class IOSCoreDeviceLauncher with HasContext<IOSCoreDeviceLauncherContext> {
   IOSCoreDeviceLauncher({
+    required this.context,
     required this._coreDeviceControl,
     required Version? deviceVersion,
-    required this._toolContext,
     required Xcode xcode,
     required this._xcodeDebug,
     @visibleForTesting LLDB? lldb,
   }) {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     _lldb =
         lldb ??
         LLDB(
@@ -54,8 +62,9 @@ class IOSCoreDeviceLauncher {
         );
   }
 
+  @override
+  final IOSCoreDeviceLauncherContext context;
   final IOSCoreDeviceControl _coreDeviceControl;
-  final ToolContext _toolContext;
   final XcodeDebug _xcodeDebug;
   late final LLDB _lldb;
 
@@ -213,7 +222,6 @@ class IOSCoreDeviceLauncher {
     String? mainPath,
     @visibleForTesting Duration? discoveryTimeout,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     XcodeDebugProject? debugProject;
 
     if (package is PrebuiltIOSApp) {
@@ -246,7 +254,7 @@ class IOSCoreDeviceLauncher {
         project: project.parent,
         buildInfo: debuggingOptions.buildInfo,
         configurationBuildDir: bundle.parent.absolute.path,
-        context: _toolContext,
+        context: context,
       );
 
       debugProject = XcodeDebugProject(
@@ -347,10 +355,11 @@ class IOSCoreDeviceLogForwarder {
 ///
 /// `devicectl` (CoreDevice Device Control) is an Xcode CLI tool used for
 /// interacting with CoreDevices.
-class IOSCoreDeviceControl {
-  IOSCoreDeviceControl({required this._toolContext, required this._xcode});
+class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
+  IOSCoreDeviceControl({required this.context, required this._xcode});
 
-  final ToolContext _toolContext;
+  @override
+  final IOSCoreDeviceControlContext context;
   final Xcode _xcode;
 
   /// When the `--timeout` flag is used with `devicectl`, it must be at
@@ -390,7 +399,6 @@ class IOSCoreDeviceControl {
     Duration timeout = const Duration(seconds: _minimumTimeoutInSeconds),
     Completer<void>? cancelCompleter,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return const <Object?>[];
@@ -441,8 +449,8 @@ class IOSCoreDeviceControl {
       final String stderr = await utf8.decodeStream(process.stderr);
 
       var isToolPossiblyShutdown = false;
-      if (fs is ErrorHandlingFileSystem) {
-        final FileSystem delegate = fs.fileSystem;
+      if (fs case final ErrorHandlingFileSystem errorHandlingFs) {
+        final FileSystem delegate = errorHandlingFs.fileSystem;
         if (delegate is LocalFileSystem) {
           isToolPossiblyShutdown = delegate.disposed;
         }
@@ -504,7 +512,6 @@ class IOSCoreDeviceControl {
       cancelCompleter: cancelCompleter,
     );
 
-    final Logger logger = _toolContext.logger;
     return <IOSCoreDevice>[
       for (final Object? deviceObject in coreDeviceObjects)
         if (deviceObject is Map<String, Object?>)
@@ -516,7 +523,6 @@ class IOSCoreDeviceControl {
   /// If [bundleId] is provided, it will only return apps matching the bundle
   /// identifier exactly.
   Future<List<Object?>> _listInstalledApps({required String deviceId, String? bundleId}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printError('devicectl is not installed.');
       return <Object?>[];
@@ -595,7 +601,6 @@ class IOSCoreDeviceControl {
     required String deviceId,
     required String bundlePath,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return (false, null);
@@ -649,7 +654,6 @@ class IOSCoreDeviceControl {
   /// Uninstalls the app from the device. Will succeed even if the app is not
   /// currently installed on the device.
   Future<bool> uninstallApp({required String deviceId, required String bundleId}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printError('devicectl is not installed.');
       return false;
@@ -749,7 +753,6 @@ class IOSCoreDeviceControl {
     List<String> launchArguments = const <String>[],
     bool startStopped = false,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return null;
@@ -804,7 +807,6 @@ class IOSCoreDeviceControl {
     List<String> launchArguments = const <String>[],
     bool startStopped = false,
   }) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return false;
@@ -892,7 +894,6 @@ class IOSCoreDeviceControl {
 
   /// Terminate the [processId] on the device using `devicectl`.
   Future<bool> terminateProcess({required String deviceId, required int processId}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return false;
@@ -945,7 +946,6 @@ class IOSCoreDeviceControl {
   }
 
   Future<List<Object?>> _listRunningProcesses({required String deviceId}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return <Object?>[];
@@ -1008,7 +1008,6 @@ class IOSCoreDeviceControl {
   ///
   /// Returns true if successfully able to take screenshot.
   Future<bool> takeScreenshot({required String deviceId, required String destination}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
       logger.printError('devicectl is not installed.');
       return false;

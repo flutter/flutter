@@ -73,6 +73,7 @@ import '../git.dart';
 import '../hook_runner.dart';
 import '../ios/application_package.dart';
 import '../ios/code_signing.dart';
+import '../ios/core_devices.dart';
 import '../ios/device_support.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/ios_emulators.dart';
@@ -85,6 +86,7 @@ import '../ios/xcodeproj.dart';
 import '../linux/build_linux.dart';
 import '../linux/linux_device.dart';
 import '../macos/application_package.dart';
+import '../macos/cocoapod_utils.dart';
 import '../macos/cocoapods.dart';
 import '../macos/cocoapods_validator.dart';
 import '../macos/macos_ipad_device.dart';
@@ -209,6 +211,8 @@ class ToolDependencies
         GradleErrorHandlerContext,
         GradleUtilsProvider,
         IOSAppContext,
+        IOSCoreDeviceControlContext,
+        IOSCoreDeviceLauncherContext,
         IOSDeployContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
@@ -232,6 +236,7 @@ class ToolDependencies
         PreRunValidatorProvider,
         ProcessInfoProvider,
         ProcessManagerProvider,
+        ProcessPodsContext,
         ProcessUtilsProvider,
         ProjectToolingContext,
         ProjectValidatorContext,

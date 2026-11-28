@@ -87,7 +87,7 @@ class XCDevice {
     );
     _iosDeploy = IOSDeploy(context: _toolContext);
     _coreDeviceControl =
-        coreDeviceControl ?? IOSCoreDeviceControl(toolContext: _toolContext, xcode: _xcode);
+        coreDeviceControl ?? IOSCoreDeviceControl(context: _toolContext, xcode: _xcode);
     _xcodeDebug =
         xcodeDebug ??
         XcodeDebug(
@@ -662,9 +662,9 @@ class XCDevice {
           iMobileDevice: _iMobileDevice,
           coreDeviceControl: _coreDeviceControl,
           coreDeviceLauncher: IOSCoreDeviceLauncher(
+            context: _toolContext,
             coreDeviceControl: _coreDeviceControl,
             xcodeDebug: _xcodeDebug,
-            toolContext: _toolContext,
             xcode: _xcode,
             deviceVersion: Version.parse(sdkVersionString),
           ),

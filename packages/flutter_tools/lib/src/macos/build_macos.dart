@@ -244,9 +244,9 @@ Future<void> buildMacOS({
     buildDirectoryPath,
     buildInfo.mode,
     cocoaPods: cocoaPods,
+    context: toolContext,
     featureFlags: featureFlags,
     templateRenderer: templateRenderer,
-    toolContext: toolContext,
   );
   // If the xcfilelists do not exist, create empty version.
   if (!flutterProject.macos.inputFileList.existsSync()) {

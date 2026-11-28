@@ -45,11 +45,13 @@ import '../flutter_plugins.dart';
 import '../git.dart';
 import '../ios/application_package.dart';
 import '../ios/code_signing.dart';
+import '../ios/core_devices.dart';
 import '../ios/device_support.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/ios_emulators.dart';
 import '../ios/xcode_build_settings.dart';
 import '../macos/application_package.dart';
+import '../macos/cocoapod_utils.dart';
 import '../macos/swift_package_manager.dart';
 import '../migrations/swift_package_manager_integration_migration.dart';
 import '../native_assets.dart';
@@ -129,6 +131,8 @@ class ToolContext
         GitProvider,
         GradleErrorHandlerContext,
         IOSAppContext,
+        IOSCoreDeviceControlContext,
+        IOSCoreDeviceLauncherContext,
         IOSDeployContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
@@ -146,6 +150,7 @@ class ToolContext
         PreRunValidatorProvider,
         ProcessInfoProvider,
         ProcessManagerProvider,
+        ProcessPodsContext,
         ProcessUtilsProvider,
         ProjectToolingContext,
         ShutdownHooksProvider,

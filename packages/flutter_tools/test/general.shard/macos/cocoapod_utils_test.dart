@@ -4,20 +4,28 @@
 
 import 'dart:convert';
 
-import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapod_utils.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../src/common.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 
@@ -26,7 +34,7 @@ void main() {
     late MemoryFileSystem fs;
     late FakeCocoaPods cocoaPods;
     late BufferLogger logger;
-    late FakeToolContext toolContext;
+    late ProcessPodsContext context;
 
     // Adds basic properties to the flutterProject and its subprojects.
     void setUpProject(
@@ -84,7 +92,20 @@ void main() {
       fs = MemoryFileSystem.test();
       cocoaPods = FakeCocoaPods();
       logger = BufferLogger.test();
-      toolContext = FakeToolContext(fs: fs, logger: logger);
+      final platform = FakePlatform();
+      final processManager = FakeProcessManager.any();
+      context = _TestProcessPodsContext(
+        cache: Cache.test(processManager: processManager),
+        config: Config.test(),
+        fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
+        flutterVersion: FakeFlutterVersion(),
+        fs: fs,
+        logger: logger,
+        os: FakeOperatingSystemUtils(),
+        platform: platform,
+        processUtils: ProcessUtils(processManager: processManager, logger: logger),
+        systemClock: const SystemClock(),
+      );
     });
 
     group('for iOS', () {
@@ -100,7 +121,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
         });
@@ -118,7 +139,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
         });
@@ -137,7 +158,7 @@ void main() {
               cocoaPods: cocoaPods,
               featureFlags: TestFeatureFlags(),
               templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: toolContext,
+              context: context,
             );
             expect(cocoaPods.processedPods, isFalse);
           },
@@ -154,7 +175,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isFalse);
         });
@@ -174,7 +195,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
         });
@@ -191,7 +212,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isFalse);
         });
@@ -210,7 +231,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
             forceCocoaPodsOnly: true,
           );
           expect(cocoaPods.processedPods, isTrue);
@@ -236,7 +257,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
             forceSwiftPM: true,
           );
 
@@ -266,7 +287,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
         });
@@ -284,7 +305,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
         });
@@ -303,7 +324,7 @@ void main() {
               cocoaPods: cocoaPods,
               featureFlags: TestFeatureFlags(),
               templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: toolContext,
+              context: context,
             );
             expect(cocoaPods.processedPods, isFalse);
           },
@@ -320,7 +341,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isFalse);
         });
@@ -340,7 +361,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
         });
@@ -357,7 +378,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
           );
           expect(cocoaPods.processedPods, isFalse);
         });
@@ -376,7 +397,7 @@ void main() {
             cocoaPods: cocoaPods,
             featureFlags: TestFeatureFlags(),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
+            context: context,
             forceCocoaPodsOnly: true,
           );
           expect(cocoaPods.processedPods, isTrue);
@@ -599,3 +620,17 @@ class FakeCocoaPods extends Fake implements CocoaPods {
   @override
   void invalidatePodInstallOutput(XcodeBasedProject xcodeProject) {}
 }
+
+/// Concrete test implementation of [ProcessPodsContext].
+class _TestProcessPodsContext({
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+  @override required final SystemClock systemClock,
+}) implements ProcessPodsContext;

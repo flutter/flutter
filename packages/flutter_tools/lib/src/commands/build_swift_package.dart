@@ -1590,9 +1590,9 @@ class CocoaPodPluginDependencies {
       _targetPlatform.buildDirectory(config: config, fileSystem: fileSystem),
       buildInfo.mode,
       cocoaPods: _utils.cocoaPods,
+      context: _utils.toolContext,
       featureFlags: _utils.featureFlags,
       templateRenderer: _utils.templateRenderer,
-      toolContext: _utils.toolContext,
       // Normal module builds (like when running "flutter build ios" with a module), do not support
       // SwiftPM. Since "flutter build swift-package" builds Swift packages and CocoaPods
       // separately, we need to force SwiftPM to be enabled so that CocoaPods will skip processing

@@ -7,15 +7,19 @@ import 'dart:io' as io;
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/core_devices.dart';
@@ -29,7 +33,7 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' show FakeToolContext, FakeXcode;
+import '../../src/fakes.dart' show FakeOperatingSystemUtils, FakeXcode;
 import '../../src/test_xcode.dart';
 
 class LocalFileSystemFake extends Fake implements LocalFileSystem {
@@ -90,7 +94,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -116,7 +124,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
         );
@@ -144,7 +156,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
         );
@@ -168,7 +184,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
         );
@@ -215,7 +235,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -266,7 +290,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -327,7 +355,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -393,7 +425,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -446,7 +482,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -492,7 +532,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -544,7 +588,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -590,7 +638,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -638,7 +690,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -688,7 +744,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -725,7 +785,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: FakeIOSCoreDeviceControl(),
           xcodeDebug: fakeXcodeDebug,
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: FakeLLDB(),
@@ -758,7 +822,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: FakeIOSCoreDeviceControl(),
           xcodeDebug: fakeXcodeDebug,
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: FakeLLDB(),
@@ -791,7 +859,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: FakeIOSCoreDeviceControl(),
           xcodeDebug: fakeXcodeDebug,
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: FakeLLDB(),
@@ -824,7 +896,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: FakeIOSCoreDeviceControl(),
           xcodeDebug: fakeXcodeDebug,
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: FakeLLDB(),
@@ -856,7 +932,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: xcodeDebug,
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -885,7 +965,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: xcodeDebug,
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -913,7 +997,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: xcodeDebug,
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -940,7 +1028,11 @@ void main() {
         final launcher = IOSCoreDeviceLauncher(
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: xcodeDebug,
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
+          context: _createLauncherContext(
+            fs: fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
           xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
@@ -1010,10 +1102,10 @@ void main() {
       fakeProcessManager = FakeProcessManager.empty();
       xcode = FakeXcodeNotInstalled();
       deviceControl = IOSCoreDeviceControl(
-        toolContext: FakeToolContext(
+        context: _TestIOSCoreDeviceControlContext(
           fs: fileSystem,
           logger: logger,
-          processManager: fakeProcessManager,
+          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
         xcode: xcode,
       );
@@ -1082,10 +1174,10 @@ void main() {
       // TODO(fujino): re-use fakeProcessManager
       xcode = createTestXcode(processManager: FakeProcessManager.any());
       deviceControl = IOSCoreDeviceControl(
-        toolContext: FakeToolContext(
+        context: _TestIOSCoreDeviceControlContext(
           fs: fileSystem,
           logger: logger,
-          processManager: fakeProcessManager,
+          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
         xcode: xcode,
       );
@@ -3251,7 +3343,11 @@ invalid JSON
         final LocalFileSystem localFs = LocalFileSystemFake();
         final fs = ErrorHandlingFileSystem(delegate: localFs, platform: FakePlatform());
         deviceControl = IOSCoreDeviceControl(
-          toolContext: FakeToolContext(fs: fs, logger: logger, processManager: fakeProcessManager),
+          context: _TestIOSCoreDeviceControlContext(
+            fs: fs,
+            logger: logger,
+            processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
+          ),
           xcode: xcode,
         );
         final Directory tempDir = localFs.systemTempDirectory.childDirectory('core_devices.rand0');
@@ -4697,8 +4793,11 @@ IOSDeviceSupport createDeviceSupport({
   String deviceId = 'device-id',
 }) {
   final Logger testLogger = logger ?? BufferLogger.test();
+  final FileSystem testFs = MemoryFileSystem.test();
   return IOSDeviceSupport(
-    context: FakeToolContext(
+    context: _TestDeviceSupportContext(
+      fileSystemUtils: FileSystemUtils(fileSystem: testFs, platform: FakePlatform()),
+      fs: testFs,
       logger: testLogger,
       processUtils:
           processUtils ??
@@ -4717,3 +4816,45 @@ class FakeXcodeNotInstalled extends Fake implements Xcode {
   @override
   bool get isDevicectlInstalled => false;
 }
+
+_TestIOSCoreDeviceLauncherContext _createLauncherContext({
+  required FileSystem fs,
+  required Logger logger,
+  required ProcessUtils processUtils,
+}) {
+  return _TestIOSCoreDeviceLauncherContext(
+    artifacts: Artifacts.test(fileSystem: fs),
+    cache: Cache.test(processManager: FakeProcessManager.any()),
+    config: Config.test(),
+    fs: fs,
+    logger: logger,
+    os: FakeOperatingSystemUtils(),
+    processUtils: processUtils,
+  );
+}
+
+/// Concrete test implementation of [DeviceSupportContext].
+class _TestDeviceSupportContext({
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final ProcessUtils processUtils,
+}) implements DeviceSupportContext;
+
+/// Concrete test implementation of [IOSCoreDeviceControlContext].
+class _TestIOSCoreDeviceControlContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final ProcessUtils processUtils,
+}) implements IOSCoreDeviceControlContext;
+
+/// Concrete test implementation of [IOSCoreDeviceLauncherContext].
+class _TestIOSCoreDeviceLauncherContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final ProcessUtils processUtils,
+}) implements IOSCoreDeviceLauncherContext;
