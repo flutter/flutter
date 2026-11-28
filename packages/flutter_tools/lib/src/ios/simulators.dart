@@ -10,10 +10,7 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
-import '../artifacts.dart';
-import '../base/bot_detector.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -21,14 +18,10 @@ import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
-import '../base/terminal.dart';
-import '../base/time.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
-import '../cache.dart';
 import '../context/context_core.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../devfs.dart';
@@ -41,7 +34,6 @@ import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
-import '../version.dart';
 import '../vmservice.dart';
 import 'application_package.dart';
 import 'devices.dart';
@@ -49,6 +41,10 @@ import 'ios_workflow.dart';
 import 'mac.dart';
 import 'plist_parser.dart';
 import 'xcodeproj.dart';
+
+/// Dependencies required by [IOSSimulatorUtils].
+abstract interface class IOSSimulatorUtilsContext
+    implements BuildIOSContext, ProcessManagerProvider {}
 
 const iosSimulatorId = 'apple_ios_simulator';
 
@@ -79,25 +75,25 @@ class IOSSimulators extends PollingDeviceDiscovery {
   List<String> get wellKnownIds => const <String>[];
 }
 
-class IOSSimulatorUtils {
+class IOSSimulatorUtils with HasContext<IOSSimulatorUtilsContext> {
   IOSSimulatorUtils({
     required this._analytics,
     required this._cocoaPods,
+    required this.context,
     required this._featureFlags,
-    required this._plistParser,
     required this._templateRenderer,
-    required this._toolContext,
     required this._xcode,
     required this._xcodeProjectInterpreter,
     MDnsVmServiceDiscovery? mdnsVmServiceDiscovery,
   }) {
-    final ToolContext(:Logger logger, :Platform platform, :ProcessManager processManager) =
-        _toolContext;
     _mdnsVmServiceDiscovery =
         mdnsVmServiceDiscovery ??
         MDnsVmServiceDiscovery(analytics: _analytics, logger: logger, platform: platform);
     _simControl = SimControl(logger: logger, processManager: processManager, xcode: _xcode);
   }
+
+  @override
+  final IOSSimulatorUtilsContext context;
 
   late final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
   late final SimControl _simControl;
@@ -106,16 +102,13 @@ class IOSSimulatorUtils {
   final Analytics _analytics;
   final CocoaPods _cocoaPods;
   final FeatureFlags _featureFlags;
-  final PlistParser _plistParser;
   final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
 
   Future<List<IOSSimulator>> getAttachedDevices() async {
     if (!_xcode.isInstalledAndMeetsVersionCheck || !_xcode.isSimctlInstalled) {
       return <IOSSimulator>[];
     }
 
-    final ToolContext(:Logger logger, :OperatingSystemUtils os) = _toolContext;
     final CpuArch cpuArch = os.hostPlatform.cpuArch;
 
     final List<BootedSimDevice> connected = await _simControl.getConnectedDevices();
@@ -134,15 +127,14 @@ class IOSSimulatorUtils {
             udid,
             analytics: _analytics,
             cocoaPods: _cocoaPods,
+            context: context,
             cpuArch: cpuArch,
             featureFlags: _featureFlags,
             mdnsVmServiceDiscovery: _mdnsVmServiceDiscovery,
             name: name,
-            plistParser: _plistParser,
             simControl: _simControl,
             simulatorCategory: device.category,
             templateRenderer: _templateRenderer,
-            toolContext: _toolContext,
             xcode: _xcode,
             xcodeProjectInterpreter: _xcodeProjectInterpreter,
           );
@@ -403,28 +395,30 @@ class BootedSimDevice {
   String? get udid => data['udid']?.toString();
 }
 
-class IOSSimulator extends Device {
+class IOSSimulator extends Device with HasContext<BuildIOSContext> {
   IOSSimulator(
     super.id, {
     required this._analytics,
     required this._cocoaPods,
+    required this.context,
     required this._cpuArch,
     required this._featureFlags,
     required this._mdnsVmServiceDiscovery,
     required this.name,
-    required this._plistParser,
     required this._simControl,
     required this.simulatorCategory,
     required this._templateRenderer,
-    required ToolContext super.toolContext,
     required this._xcode,
     required this._xcodeProjectInterpreter,
   }) : super(
          category: Category.mobile,
          ephemeral: true,
-         logger: toolContext.logger,
+         logger: context.logger,
          platformType: PlatformType.ios,
        );
+
+  @override
+  final BuildIOSContext context;
 
   @override
   final String name;
@@ -438,14 +432,13 @@ class IOSSimulator extends Device {
   final Analytics _analytics;
   final CocoaPods _cocoaPods;
   final FeatureFlags _featureFlags;
-  final PlistParser _plistParser;
   final TemplateRenderer _templateRenderer;
   final Xcode _xcode;
   final XcodeProjectInterpreter _xcodeProjectInterpreter;
 
   @override
   DevFSWriter createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
-    return LocalDevFSWriter(fileSystem: toolContext.fs);
+    return LocalDevFSWriter(fileSystem: fs);
   }
 
   @override
@@ -505,7 +498,7 @@ class IOSSimulator extends Device {
 
   @override
   Future<bool> isSupported() async {
-    if (!toolContext.platform.isMacOS) {
+    if (!platform.isMacOS) {
       _supportMessage = 'iOS devices require a Mac host machine.';
       return false;
     }
@@ -541,7 +534,6 @@ class IOSSimulator extends Device {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     if (!prebuiltApplication && package is BuildableIOSApp) {
       logger.printTrace('Building ${package.name} for $id.');
 
@@ -594,7 +586,7 @@ class IOSSimulator extends Device {
       // parsing the xcodeproj or configuration files.
       // See https://github.com/flutter/flutter/issues/31037 for more information.
       final String plistPath = fs.path.join(package.simulatorBundlePath, 'Info.plist');
-      final String? bundleIdentifier = _plistParser.getValueFromFile<String>(
+      final String? bundleIdentifier = plistParser.getValueFromFile<String>(
         plistPath,
         PlistParser.kCFBundleIdentifierKey,
       );
@@ -641,7 +633,6 @@ class IOSSimulator extends Device {
     BuildInfo buildInfo,
     String? mainPath,
   ) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = toolContext;
     // Step 1: Build the Xcode project.
     // The build mode for the simulator is always debug.
     assert(buildInfo.isDebug);
@@ -650,7 +641,7 @@ class IOSSimulator extends Device {
       analytics: _analytics,
       app: app,
       buildInfo: buildInfo,
-      context: _LegacyBuildIOSContext(toolContext, _plistParser),
+      context: context,
       featureFlags: _featureFlags,
       templateRenderer: _templateRenderer,
       xcodeProjectInterpreter: _xcodeProjectInterpreter,
@@ -695,8 +686,6 @@ class IOSSimulator extends Device {
   }
 
   String get logFilePath {
-    final ToolContext(:FileSystem fs, :FileSystemUtils fileSystemUtils, :Platform platform) =
-        toolContext;
     final String? logPath = platform.environment['IOS_SIMULATOR_LOG_FILE_PATH'];
     return logPath != null
         ? logPath.replaceAll('%{id}', id)
@@ -726,10 +715,7 @@ class IOSSimulator extends Device {
   @override
   _IOSSimulatorLogReader getLogReader({covariant IOSApp? app, bool includePastLogs = false}) {
     assert(!includePastLogs, 'Past log reading not supported on iOS simulators.');
-    return _logReaders.putIfAbsent(
-      app,
-      () => _IOSSimulatorLogReader(this, app, logger: toolContext.logger),
-    );
+    return _logReaders.putIfAbsent(app, () => _IOSSimulatorLogReader(this, app, logger: logger));
   }
 
   @override
@@ -738,7 +724,7 @@ class IOSSimulator extends Device {
 
   @override
   void clearLogs() {
-    final File logFile = toolContext.fs.file(logFilePath);
+    final File logFile = fs.file(logFilePath);
     if (logFile.existsSync()) {
       final RandomAccessFile randomFile = logFile.openSync(mode: FileMode.write);
       randomFile.truncateSync(0);
@@ -748,7 +734,7 @@ class IOSSimulator extends Device {
 
   Future<void> ensureLogsExists() async {
     if (await sdkMajorVersion < 11) {
-      final File logFile = toolContext.fs.file(logFilePath);
+      final File logFile = fs.file(logFilePath);
       if (!logFile.existsSync()) {
         logFile.writeAsBytesSync(<int>[]);
       }
@@ -812,7 +798,7 @@ class IOSSimulator extends Device {
   }
 
   Future<Process> _launchDeviceSystemLogTool() async {
-    return toolContext.processUtils.start(<String>['tail', '-n', '0', '-F', logFilePath]);
+    return processUtils.start(<String>['tail', '-n', '0', '-F', logFilePath]);
   }
 
   Future<Process> _launchDeviceUnifiedLogging(String? appName) async {
@@ -839,7 +825,7 @@ class IOSSimulator extends Device {
       notP('eventMessage CONTAINS " libxpc.dylib "'),
     ]);
 
-    return toolContext.processUtils.start(<String>[
+    return processUtils.start(<String>[
       ..._xcode.xcrunCommand(),
       'simctl',
       'spawn',
@@ -856,13 +842,7 @@ class IOSSimulator extends Device {
   Future<Process?> _launchSystemLogTool() async {
     // Versions of iOS prior to 11 tail the simulator syslog file.
     if (await sdkMajorVersion < 11) {
-      return toolContext.processUtils.start(<String>[
-        'tail',
-        '-n',
-        '0',
-        '-F',
-        '/private/var/log/system.log',
-      ]);
+      return processUtils.start(<String>['tail', '-n', '0', '-F', '/private/var/log/system.log']);
     }
 
     // For iOS 11 and later, all relevant detail is in the device log.
@@ -1230,53 +1210,4 @@ abstract interface class IOSSimulatorUtilsProvider {
 /// Convenience getter for [IOSSimulatorUtils] on [HasContext] classes.
 extension IOSSimulatorUtilsContextGetter on HasContext<IOSSimulatorUtilsProvider> {
   IOSSimulatorUtils get iosSimulatorUtils => context.iosSimulatorUtils;
-}
-
-/// Transitional adapter bridging [ToolContext] to [BuildIOSContext].
-class _LegacyBuildIOSContext implements BuildIOSContext {
-  _LegacyBuildIOSContext(this._toolContext, this.plistParser);
-
-  final ToolContext _toolContext;
-
-  @override
-  final PlistParser plistParser;
-
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => _toolContext.botDetector;
-
-  @override
-  Cache get cache => _toolContext.cache;
-
-  @override
-  Config get config => _toolContext.config;
-
-  @override
-  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
-
-  @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => _toolContext.os;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
-
-  @override
-  SystemClock get systemClock => _toolContext.systemClock;
-
-  @override
-  AnsiTerminal get terminal => _toolContext.terminal;
 }

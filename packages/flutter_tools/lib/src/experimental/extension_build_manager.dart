@@ -9,6 +9,7 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
 import '../base/logger.dart';
+import '../context/context_core.dart';
 import '../features.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
@@ -302,4 +303,14 @@ base class ExtensionBuildManager {
       return ExtensionBuildResult(success: false, errorMessage: e.toString());
     }
   }
+}
+
+/// Provides access to [ExtensionBuildManager].
+abstract interface class ExtensionBuildManagerProvider {
+  ExtensionBuildManager get extensionBuildManager;
+}
+
+/// Convenience getter for [ExtensionBuildManager] on [HasContext] classes.
+extension ExtensionBuildManagerContextGetter on HasContext<ExtensionBuildManagerProvider> {
+  ExtensionBuildManager get extensionBuildManager => context.extensionBuildManager;
 }

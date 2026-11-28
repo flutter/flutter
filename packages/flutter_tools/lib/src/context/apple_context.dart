@@ -19,6 +19,7 @@ class AppleContext
         IOSSimulatorUtilsProvider,
         IOSWorkflowProvider,
         PlistParserProvider,
+        XCDeviceProvider,
         XcodeProjectInterpreterProvider,
         XcodeProvider {
   AppleContext({
@@ -53,6 +54,7 @@ class AppleContext
   late final PlistParser plistParser = _plistParserBuilder();
 
   /// Discovers and interacts with physical iOS devices attached to the host.
+  @override
   late final XCDevice xcdevice = _xcdeviceBuilder();
 
   /// Inspects and validates the host Xcode installation and SDK version compliance.

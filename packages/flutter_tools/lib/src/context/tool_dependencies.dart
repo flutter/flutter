@@ -202,6 +202,7 @@ class ToolDependencies
         DoctorValidatorsContext,
         EmulatorManagerContext,
         EmulatorManagerProvider,
+        ExtensionBuildManagerProvider,
         ExtensionManagerProvider,
         FeatureFlagsProvider,
         FileSystemProvider,
@@ -210,6 +211,7 @@ class ToolDependencies
         FlutterCommandContext,
         FlutterCommandRunnerContext,
         FlutterDeviceContext,
+        FlutterDeviceManagerContext,
         FlutterPlatformContext,
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,
@@ -230,6 +232,7 @@ class ToolDependencies
         IOSDeviceContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
+        IOSSimulatorUtilsContext,
         IOSSimulatorUtilsProvider,
         IOSWorkflowProvider,
         IntegrationTestTestDeviceContext,
@@ -245,6 +248,7 @@ class ToolDependencies
         MacOSDesignedForIPadDeviceContext,
         MacOSDesignedForIPadDevicesContext,
         MacOSDeviceContext,
+        MacOSWorkflowProvider,
         NativeAssetsBuilderProvider,
         OperatingSystemUtilsProvider,
         OutputPreferencesProvider,
@@ -285,6 +289,8 @@ class ToolDependencies
         WindowsDeviceContext,
         WindowsWorkflowProvider,
         WriteBundleContext,
+        XCDeviceContext,
+        XCDeviceProvider,
         XcodeBuildSettingsContext,
         XcodeContext,
         XcodeProjectInterpreterContext,
@@ -417,6 +423,7 @@ class ToolDependencies
   late final EmulatorManager emulatorManager = _emulatorManagerBuilder();
 
   /// Manager for querying custom build targets and executing builds via tool extensions.
+  @override
   final ExtensionBuildManager extensionBuildManager;
 
   /// Manager for delegating project-specific clean operations to tool extensions.
@@ -434,6 +441,7 @@ class ToolDependencies
   final FlutterHookRunner? flutterHookRunner;
 
   /// Evaluates host readiness and toolchain requirements for macOS workflows.
+  @override
   final MacOSWorkflow macOSWorkflow;
 
   /// mDNS discovery service for locating Dart VM Service instances on local networks.
@@ -575,6 +583,9 @@ class ToolDependencies
 
   @override
   UserMessages get userMessages => toolContext.userMessages;
+
+  @override
+  XCDevice get xcdevice => appleContext.xcdevice;
 
   @override
   Xcode get xcode => appleContext.xcode;
@@ -993,6 +1004,7 @@ class ToolDependencies
         XCDevice(
           analytics: finalAnalytics,
           cocoaPods: finalCocoaPods,
+          context: toolDependencies,
           featureFlags: finalFeatureFlags,
           iproxy: IProxy(
             artifacts: finalArtifacts,
@@ -1001,10 +1013,8 @@ class ToolDependencies
             dyLdLibEntry: finalCache.dyLdLibEntry,
           ),
           mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-          plistParser: finalPlistParser,
           templatePathProvider: finalTemplatePathProvider,
           templateRenderer: templateRenderer,
-          toolContext: finalToolContext,
           xcode: finalXcode,
           xcodeProjectInterpreter: finalXcodeProjectInterpreter,
         );
@@ -1018,11 +1028,10 @@ class ToolDependencies
         IOSSimulatorUtils(
           analytics: finalAnalytics,
           cocoaPods: finalCocoaPods,
+          context: toolDependencies,
           featureFlags: finalFeatureFlags,
           mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-          plistParser: finalPlistParser,
           templateRenderer: templateRenderer,
-          toolContext: finalToolContext,
           xcode: finalXcode,
           xcodeProjectInterpreter: finalXcodeProjectInterpreter,
         );
@@ -1133,27 +1142,6 @@ class ToolDependencies
       logger: finalLogger,
     );
 
-    late final DeviceManager finalDeviceManager =
-        deviceManager ??
-        FlutterDeviceManager(
-          analytics: finalAnalytics,
-          androidBuilder: finalAndroidBuilder,
-          androidSdkBuilder: () => finalAndroidContext.androidSdk,
-          androidWorkflow: finalAndroidWorkflow,
-          appleContext: appleContext,
-          applicationPackageFactory: finalApplicationPackageFactory,
-          buildSystem: finalBuildSystem,
-          buildTargets: finalBuildTargets,
-          extensionBuildManager: extensionBuildManager,
-          extensionManager: extensionManager,
-          featureFlags: finalFeatureFlags,
-          macOSWorkflow: finalMacOSWorkflow,
-          mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-          templateRenderer: templateRenderer,
-          toolContext: finalToolContext,
-          windowsWorkflow: finalWindowsWorkflow,
-        );
-
     // 14. Doctor
     final Doctor finalDoctor =
         doctor ??
@@ -1166,7 +1154,7 @@ class ToolDependencies
               doctorValidatorsProvider ??
               DoctorValidatorsProvider.create(
                 context: toolDependencies,
-                deviceManager: finalDeviceManager,
+                deviceManager: toolDependencies.deviceManager,
                 extensionManager: extensionManager,
                 httpClientFactory: httpClientFactory,
               ),
@@ -1183,7 +1171,7 @@ class ToolDependencies
       buildSystem: finalBuildSystem,
       buildTargets: finalBuildTargets,
       crashReporter: finalCrashReporter,
-      deviceManagerBuilder: () => finalDeviceManager,
+      deviceManagerBuilder: () => deviceManager ?? FlutterDeviceManager(context: toolDependencies),
       devtoolsLauncher: finalDevtoolsLauncher,
       doctor: finalDoctor,
       emulatorManagerBuilder: () => finalEmulatorManager,

@@ -6,26 +6,34 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -38,6 +46,75 @@ final Platform macosPlatform = FakePlatform(
   operatingSystem: 'macos',
   environment: <String, String>{'HOME': '/'},
 );
+
+/// Concrete test implementation of [IOSSimulatorUtilsContext].
+class _TestIOSSimulatorUtilsContext({
+  @override required final Artifacts artifacts,
+  @override required final BotDetector botDetector,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+  @override required final SystemClock systemClock,
+  @override required final AnsiTerminal terminal,
+}) implements IOSSimulatorUtilsContext;
+
+IOSSimulatorUtilsContext _createIOSSimulatorContext({
+  required FileSystem fs,
+  required Logger logger,
+  OperatingSystemUtils? os,
+  Platform? platform,
+  PlistParser? plistParser,
+  ProcessManager? processManager,
+}) {
+  final Platform effectivePlatform = platform ?? FakePlatform();
+  final ProcessManager effectiveProcessManager = processManager ?? FakeProcessManager.any();
+  return _TestIOSSimulatorUtilsContext(
+    artifacts: Artifacts.test(),
+    botDetector: const FakeBotDetector(false),
+    cache: Cache.test(processManager: FakeProcessManager.any()),
+    config: Config.test(),
+    fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: effectivePlatform),
+    flutterVersion: FakeFlutterVersion(),
+    fs: fs,
+    logger: logger,
+    os: os ?? FakeOperatingSystemUtils(),
+    platform: effectivePlatform,
+    plistParser: plistParser ?? FakePlistParser(),
+    processManager: effectiveProcessManager,
+    processUtils: ProcessUtils(logger: logger, processManager: effectiveProcessManager),
+    systemClock: const SystemClock(),
+    terminal: AnsiTerminal(stdio: FakeStdio(), platform: effectivePlatform),
+  );
+}
+
+/// Concrete test implementation of [IOSAppContext].
+class _TestIOSAppContext({
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+}) implements IOSAppContext;
+
+IOSAppContext _createIOSAppContext(FileSystem fs) {
+  return _TestIOSAppContext(
+    cache: Cache.test(processManager: FakeProcessManager.any()),
+    config: Config.test(),
+    fs: fs,
+    logger: BufferLogger.test(),
+    os: FakeOperatingSystemUtils(),
+    platform: macosPlatform,
+  );
+}
 
 void main() {
   const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
@@ -79,9 +156,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
       final DevicePortForwarder portForwarder = simulator.portForwarder;
@@ -113,9 +189,8 @@ void main() {
         platform: osx,
       ),
       xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-      plistParser: FakePlistParser(),
       templateRenderer: FakeTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+      context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
       xcode: FakeXcode(),
     );
 
@@ -149,9 +224,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
         xcode: FakeXcode(),
       );
       expect(simulator.logFilePath, '/foo/bar/Library/Logs/CoreSimulator/123/system.log');
@@ -175,9 +249,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
         xcode: FakeXcode(),
       );
       expect(simulator.logFilePath, '/baz/qux/456/system.log');
@@ -208,9 +281,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
 
@@ -233,9 +305,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
 
@@ -258,9 +329,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
 
@@ -291,9 +361,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
         xcode: FakeXcode(),
       );
       expect(await simulator.isSupported(), false);
@@ -316,9 +385,8 @@ void main() {
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
           xcode: FakeXcode(),
         ).isSupported(),
         false,
@@ -342,9 +410,8 @@ void main() {
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
           xcode: FakeXcode(),
         ).isSupported(),
         true,
@@ -368,9 +435,8 @@ void main() {
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
           xcode: FakeXcode(),
         ).isSupported(),
         true,
@@ -394,9 +460,8 @@ void main() {
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
           xcode: FakeXcode(),
         ).isSupported(),
         true,
@@ -420,9 +485,8 @@ void main() {
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
           xcode: FakeXcode(),
         ).isSupported(),
         true,
@@ -446,9 +510,8 @@ void main() {
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
           xcode: FakeXcode(),
         ).isSupported(),
         true,
@@ -472,9 +535,8 @@ void main() {
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
           xcode: FakeXcode(),
         ).isSupported(),
         true,
@@ -498,9 +560,8 @@ void main() {
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          context: _createIOSSimulatorContext(fs: fileSystem, logger: logger, platform: osx),
           xcode: FakeXcode(),
         ).isSupported(),
         true,
@@ -540,9 +601,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
 
@@ -577,9 +637,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
           platform: macosPlatform,
@@ -612,9 +671,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
           processManager: fakeProcessManager,
@@ -668,9 +726,8 @@ void main() {
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
           processManager: fakeProcessManager,
@@ -758,9 +815,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: _createIOSSimulatorContext(
             fs: fileSystem,
             logger: logger,
             platform: osx,
@@ -773,7 +829,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             mockIosProject,
             null,
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            context: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -816,9 +872,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: _createIOSSimulatorContext(
             fs: fileSystem,
             logger: logger,
             platform: osx,
@@ -831,7 +886,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             mockIosProject,
             null,
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            context: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -887,9 +942,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: _createIOSSimulatorContext(
             fs: fileSystem,
             logger: logger,
             platform: osx,
@@ -902,7 +956,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             mockIosProject,
             null,
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            context: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -985,9 +1039,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: _createIOSSimulatorContext(
             fs: fileSystem,
             logger: logger,
             processManager: fakeProcessManager,
@@ -999,7 +1052,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             mockIosProject,
             null,
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            context: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -1061,9 +1114,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: _createIOSSimulatorContext(
             fs: fileSystem,
             logger: logger,
             platform: osx,
@@ -1076,7 +1128,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             mockIosProject,
             null,
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            context: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -1140,9 +1192,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             platform: osx,
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: _createIOSSimulatorContext(
             fs: fileSystem,
             logger: logger,
             processManager: fakeProcessManager,
@@ -1154,7 +1205,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             mockIosProject,
             null,
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            context: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -1255,9 +1306,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
           os: OperatingSystemUtils(
@@ -1281,9 +1331,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
           os: OperatingSystemUtils(
@@ -1435,9 +1484,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
 
@@ -1517,9 +1565,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
 
@@ -1726,11 +1773,11 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: testPlistParser,
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: FakeProcessManager.any(),
         ),
         xcode: xcode,
@@ -1773,11 +1820,11 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: testPlistParser,
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: FakeProcessManager.any(),
         ),
         xcode: xcode,
@@ -1828,11 +1875,11 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: testPlistParser,
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: FakeProcessManager.any(),
         ),
         xcode: xcode,
@@ -1920,11 +1967,11 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: testPlistParser,
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: FakeProcessManager.any(),
         ),
         xcode: xcode,
@@ -1991,11 +2038,11 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           logger: logger,
           platform: osx,
         ),
-        plistParser: testPlistParser,
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _createIOSSimulatorContext(
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: processManager,
         ),
         xcode: xcode,
@@ -2158,9 +2205,8 @@ flutter:
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
       expect(simulator.isSupportedForProject(flutterProject), true);
@@ -2188,9 +2234,8 @@ flutter:
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
       expect(simulator.isSupportedForProject(flutterProject), true);
@@ -2217,9 +2262,8 @@ flutter:
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
       expect(simulator.isSupportedForProject(flutterProject), false);
@@ -2241,9 +2285,8 @@ flutter:
           platform: osx,
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        context: _createIOSSimulatorContext(fs: fileSystem, logger: logger),
         xcode: FakeXcode(),
       );
 

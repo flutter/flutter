@@ -5,27 +5,19 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
-import '../base/bot_detector.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/os.dart';
-import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
-import '../base/terminal.dart';
-import '../base/time.dart';
-import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../features.dart';
@@ -34,15 +26,21 @@ import '../ios/devices.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/iproxy.dart';
 import '../ios/mac.dart';
-import '../ios/plist_parser.dart';
 import '../ios/xcode_debug.dart';
 import '../ios/xcodeproj.dart';
 import '../mdns_discovery.dart';
-import '../project.dart';
 import '../template.dart';
-import '../version.dart';
 import 'cocoapods.dart';
 import 'xcode.dart';
+
+/// Dependencies required by [XCDevice].
+abstract interface class XCDeviceContext
+    implements
+        IOSCoreDeviceControlContext,
+        IOSCoreDeviceLauncherContext,
+        IOSDeployContext,
+        IOSDeviceContext,
+        ProcessManagerProvider {}
 
 class XCDeviceEventNotification {
   XCDeviceEventNotification(this.eventType, this.eventInterface, this.deviceIdentifier);
@@ -64,39 +62,29 @@ enum XCDeviceEventInterface {
 }
 
 /// A utility class for interacting with Xcode xcdevice command line tools.
-class XCDevice {
+class XCDevice with HasContext<XCDeviceContext> {
   XCDevice({
     required this._analytics,
     required this._cocoaPods,
+    required this.context,
     required this._featureFlags,
     required IProxy iproxy,
     required this._mdnsVmServiceDiscovery,
-    required this._plistParser,
     required TemplatePathProvider templatePathProvider,
     required this._templateRenderer,
-    required this._toolContext,
     required this._xcode,
     required this._xcodeProjectInterpreter,
     @visibleForTesting IOSCoreDeviceControl? coreDeviceControl,
     XcodeDebug? xcodeDebug,
   }) : _iProxy = iproxy {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :FileSystem fs,
-      :Logger logger,
-      :ProcessManager processManager,
-      :ShutdownHooks shutdownHooks,
-    ) = _toolContext;
     _iMobileDevice = IMobileDevice(
       artifacts: artifacts,
       cache: cache,
       logger: logger,
       processManager: processManager,
     );
-    _iosDeploy = IOSDeploy(context: _toolContext);
-    _coreDeviceControl =
-        coreDeviceControl ?? IOSCoreDeviceControl(context: _toolContext, xcode: _xcode);
+    _iosDeploy = IOSDeploy(context: context);
+    _coreDeviceControl = coreDeviceControl ?? IOSCoreDeviceControl(context: context, xcode: _xcode);
     _xcodeDebug =
         xcodeDebug ??
         XcodeDebug(
@@ -110,6 +98,9 @@ class XCDevice {
 
     _setupDeviceIdentifierByEventStream();
   }
+
+  @override
+  final XCDeviceContext context;
 
   Completer<void>? _cancelWirelessDiscoveryCompleter;
 
@@ -137,9 +128,7 @@ class XCDevice {
   final Analytics _analytics;
   final CocoaPods _cocoaPods;
   final FeatureFlags _featureFlags;
-  final PlistParser _plistParser;
   final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
 
   List<Object>? _cachedListResults;
 
@@ -165,7 +154,6 @@ class XCDevice {
   bool get isInstalled => _xcode.isInstalledAndMeetsVersionCheck;
 
   Future<List<Object>?> _getAllDevices({bool useCache = false, required Duration timeout}) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!isInstalled) {
       logger.printTrace("Xcode not found. Run 'flutter doctor' for more information.");
       return null;
@@ -212,7 +200,7 @@ class XCDevice {
   /// the event interface, and the device identifier.
   Stream<XCDeviceEventNotification>? observedDeviceEvents() {
     if (!isInstalled) {
-      _toolContext.logger.printTrace("Xcode not found. Run 'flutter doctor' for more information.");
+      logger.printTrace("Xcode not found. Run 'flutter doctor' for more information.");
       return null;
     }
     return _observeStreamController?.stream;
@@ -224,7 +212,6 @@ class XCDevice {
   final _observationIdentifierPattern = RegExp(r'^(\w*): ([\w-]*)$');
 
   Future<void> _startObservingTetheredIOSDevices() async {
-    final Logger logger = _toolContext.logger;
     try {
       if (_usbDeviceObserveProcess != null || _wifiDeviceObserveProcess != null) {
         throw Exception('xcdevice observe restart failed');
@@ -301,7 +288,6 @@ class XCDevice {
     String prefix = '',
     StringConverter? mapFunction,
   }) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     final Process process = await processUtils.start(cmd);
 
     final StreamSubscription<String> stdoutSubscription = process.stdout
@@ -378,7 +364,6 @@ class XCDevice {
   ///
   /// To cancel this process, call [cancelWaitForDeviceToConnect].
   Future<XCDeviceEventNotification?> waitForDeviceToConnect(String deviceId) async {
-    final Logger logger = _toolContext.logger;
     try {
       if (_usbDeviceWaitProcess != null || _wifiDeviceWaitProcess != null) {
         throw Exception('xcdevice wait restart failed');
@@ -580,7 +565,7 @@ class XCDevice {
                 Event.appleUsageEvent(workflow: 'device', parameter: 'ios-trust-failure'),
               );
             }
-            _toolContext.logger.printTrace(errorMessage);
+            logger.printTrace(errorMessage);
           }
 
           final int? code = _errorCode(errorProperties);
@@ -661,7 +646,7 @@ class XCDevice {
           modelCode: modelCode,
           operatingSystemVersion: operatingSystemVersion,
           iProxy: _iProxy,
-          context: _LegacyIOSDeviceContext(_toolContext, _plistParser),
+          context: context,
           analytics: _analytics,
           cocoaPods: _cocoaPods,
           featureFlags: _featureFlags,
@@ -670,7 +655,7 @@ class XCDevice {
           iMobileDevice: _iMobileDevice,
           coreDeviceControl: _coreDeviceControl,
           coreDeviceLauncher: IOSCoreDeviceLauncher(
-            context: _toolContext,
+            context: context,
             coreDeviceControl: _coreDeviceControl,
             xcodeDebug: _xcodeDebug,
             xcode: _xcode,
@@ -767,7 +752,7 @@ class XCDevice {
         } else {
           cpuArchitecture = CpuArch.arm64;
         }
-        _toolContext.logger.printWarning(
+        logger.printWarning(
           'Unknown architecture $architecture, defaulting to '
           '${cpuArchitecture.name}',
         );
@@ -889,60 +874,12 @@ class XCDevice {
   }
 }
 
-/// Transitional adapter bridging [ToolContext] to [IOSDeviceContext].
-class _LegacyIOSDeviceContext implements IOSDeviceContext {
-  _LegacyIOSDeviceContext(this._toolContext, this.plistParser);
+/// Provides access to [XCDevice].
+abstract interface class XCDeviceProvider {
+  XCDevice get xcdevice;
+}
 
-  final ToolContext _toolContext;
-
-  @override
-  final PlistParser plistParser;
-
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => _toolContext.botDetector;
-
-  @override
-  Cache get cache => _toolContext.cache;
-
-  @override
-  Config get config => _toolContext.config;
-
-  @override
-  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
-
-  @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => _toolContext.os;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
-
-  @override
-  ShutdownHooks get shutdownHooks => _toolContext.shutdownHooks;
-
-  @override
-  SystemClock get systemClock => _toolContext.systemClock;
-
-  @override
-  AnsiTerminal get terminal => _toolContext.terminal;
-
-  @override
-  UserMessages get userMessages => _toolContext.userMessages;
+/// Convenience getter for [XCDevice] on [HasContext] classes.
+extension XCDeviceContextGetter on HasContext<XCDeviceProvider> {
+  XCDevice get xcdevice => context.xcdevice;
 }

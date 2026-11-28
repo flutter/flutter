@@ -1538,6 +1538,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   UserMessages get userMessages => toolContext.userMessages;
 
   @override
+  XCDevice get xcdevice => appleContext.xcdevice;
+
+  @override
   Xcode get xcode => appleContext.xcode;
 
   @override
@@ -1859,6 +1862,9 @@ class FakeAndroidLicenseValidator extends Fake implements AndroidLicenseValidato
 
 class NoopIOSSimulatorUtils implements IOSSimulatorUtils {
   const NoopIOSSimulatorUtils();
+
+  @override
+  IOSSimulatorUtilsContext get context => throw UnimplementedError();
 
   @override
   Future<List<IOSSimulator>> getAttachedDevices() async => <IOSSimulator>[];
