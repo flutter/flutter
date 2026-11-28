@@ -11,11 +11,15 @@ import 'android/android_sdk.dart';
 import 'android/android_workflow.dart';
 import 'application_package.dart';
 import 'artifacts.dart';
+import 'base/bot_detector.dart';
 import 'base/config.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
+import 'base/os.dart';
 import 'base/platform.dart';
+import 'base/process.dart';
 import 'base/template.dart';
+import 'base/terminal.dart';
 import 'base/user_messages.dart';
 import 'build_system/build_system.dart';
 import 'build_system/build_targets.dart';
@@ -23,6 +27,7 @@ import 'cache.dart';
 import 'context/apple_context.dart';
 import 'context/tool_context.dart';
 import 'custom_devices/custom_device.dart';
+import 'custom_devices/custom_devices_config.dart';
 import 'device.dart';
 import 'experimental/extension_build_manager.dart';
 import 'experimental/extension_device_manager.dart';
@@ -35,8 +40,12 @@ import 'macos/macos_device.dart';
 import 'macos/macos_ipad_device.dart';
 import 'macos/macos_workflow.dart';
 import 'mdns_discovery.dart';
+import 'native_assets.dart';
+import 'project.dart';
 import 'tester/flutter_tester.dart';
+import 'version.dart';
 import 'web/web_device.dart';
+import 'windows/visual_studio.dart';
 import 'windows/windows_device.dart';
 import 'windows/windows_workflow.dart';
 
@@ -92,6 +101,14 @@ class FlutterDeviceManager extends DeviceManager {
       :ProcessManager processManager,
       :UserMessages userMessages,
     ) = _toolContext;
+    final deviceContext = _LegacyDeviceManagerContext(
+      analytics: _analytics,
+      buildSystem: _buildSystem,
+      buildTargets: _buildTargets,
+      featureFlags: _featureFlags,
+      mdnsVmServiceDiscovery: _mdnsVmServiceDiscovery,
+      toolContext: _toolContext,
+    );
     return <DeviceDiscovery>[
       AndroidDevices(
         androidBuilder: _androidBuilder,
@@ -115,13 +132,7 @@ class FlutterDeviceManager extends DeviceManager {
         iosWorkflow: _appleContext.iosWorkflow,
         platform: platform,
       ),
-      FlutterTesterDevices(
-        analytics: _analytics,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
-        featureFlags: _featureFlags,
-        toolContext: _toolContext,
-      ),
+      FlutterTesterDevices(context: deviceContext),
       MacOSDevices(
         analytics: _analytics,
         appleContext: _appleContext,
@@ -130,18 +141,9 @@ class FlutterDeviceManager extends DeviceManager {
         templateRenderer: _templateRenderer,
         toolContext: _toolContext,
       ),
-      MacOSDesignedForIPadDevices(
-        iosWorkflow: _appleContext.iosWorkflow,
-        mdnsVmServiceDiscovery: _mdnsVmServiceDiscovery,
-        toolContext: _toolContext,
-      ),
-      LinuxDevices(analytics: _analytics, featureFlags: _featureFlags, toolContext: _toolContext),
-      WindowsDevices(
-        analytics: _analytics,
-        featureFlags: _featureFlags,
-        toolContext: _toolContext,
-        windowsWorkflow: _windowsWorkflow,
-      ),
+      MacOSDesignedForIPadDevices(context: deviceContext, iosWorkflow: _appleContext.iosWorkflow),
+      LinuxDevices(context: deviceContext),
+      WindowsDevices(context: deviceContext, windowsWorkflow: _windowsWorkflow),
       WebDevices(
         featureFlags: _featureFlags,
         fileSystem: fs,
@@ -149,13 +151,7 @@ class FlutterDeviceManager extends DeviceManager {
         processManager: processManager,
         logger: logger,
       ),
-      CustomDevices(
-        featureFlags: _featureFlags,
-        analytics: _analytics,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
-        toolContext: _toolContext,
-      ),
+      CustomDevices(context: deviceContext),
       ExtensionDevices(
         extensionBuildManager: _extensionBuildManager,
         extensionManager: _extensionManager,
@@ -167,4 +163,88 @@ class FlutterDeviceManager extends DeviceManager {
       ),
     ];
   }
+}
+
+/// Transitional bridge adapting [ToolContext] to desktop, custom, and tester device contexts.
+class _LegacyDeviceManagerContext
+    implements
+        CustomDevicesContext,
+        FlutterTesterDeviceContext,
+        LinuxDeviceContext,
+        MacOSDesignedForIPadDevicesContext,
+        WindowsDeviceContext {
+  _LegacyDeviceManagerContext({
+    required this.analytics,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.featureFlags,
+    required this.mdnsVmServiceDiscovery,
+    required this._toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final BuildSystem buildSystem;
+  @override
+  final BuildTargets buildTargets;
+  @override
+  final FeatureFlags featureFlags;
+  @override
+  final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
+  final ToolContext _toolContext;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  Config get config => _toolContext.config;
+
+  @override
+  CustomDevicesConfig get customDevicesConfig => _toolContext.customDevicesConfig;
+
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => _toolContext.nativeAssetsBuilder;
+
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
+
+  @override
+  AnsiTerminal get terminal => _toolContext.terminal;
+
+  @override
+  UserMessages get userMessages => _toolContext.userMessages;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(context: _toolContext);
 }

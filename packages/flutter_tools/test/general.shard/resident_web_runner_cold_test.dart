@@ -59,7 +59,7 @@ name: my_app
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
         fileSystem: fileSystem,
@@ -98,7 +98,7 @@ name: my_app
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
         fileSystem: fileSystem,
@@ -134,7 +134,7 @@ name: my_app
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
         fileSystem: fileSystem,
@@ -169,7 +169,7 @@ name: my_app
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
         fileSystem: fileSystem,
@@ -207,7 +207,7 @@ name: my_app
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
         fileSystem: fileSystem,

@@ -79,7 +79,7 @@ HotRunner createHotRunner(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-          toolContext: toolContext,
+          context: toolContext,
         ),
     assetBundleFactory:
         assetBundleFactory ??
@@ -143,7 +143,7 @@ ColdRunner createColdRunner(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-          toolContext: toolContext,
+          context: toolContext,
         ),
     assetBundleFactory:
         assetBundleFactory ??

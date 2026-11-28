@@ -57,7 +57,7 @@ void main() {
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -88,7 +88,7 @@ void main() {
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -119,7 +119,7 @@ void main() {
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -162,7 +162,7 @@ void main() {
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: FakeToolContext(fs: fileSystem),
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         assetBundleFactory: AssetBundleFactory.defaultInstance(

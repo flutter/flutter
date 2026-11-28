@@ -6,6 +6,7 @@ import 'asset.dart';
 import 'base/config.dart';
 import 'base/file_system.dart';
 import 'build_info.dart';
+import 'context/context_core.dart';
 import 'context/tool_context.dart';
 import 'features.dart';
 import 'project.dart';
@@ -51,4 +52,14 @@ abstract class TestCompilerNativeAssetsBuilder {
     FlutterProject project, {
     required WindowsBuildDirectoryContext context,
   });
+}
+
+/// Provides access to [TestCompilerNativeAssetsBuilder].
+abstract interface class NativeAssetsBuilderProvider {
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder;
+}
+
+/// Convenience getter for [TestCompilerNativeAssetsBuilder] on [HasContext] classes.
+extension NativeAssetsBuilderContextGetter on HasContext<NativeAssetsBuilderProvider> {
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => context.nativeAssetsBuilder;
 }

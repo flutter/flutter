@@ -123,7 +123,7 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
             androidSdkBuilder: () => null,
             plistParserBuilder: () => resolvedPlistParser,
             templatePathProvider: resolvedTemplatePathProvider,
-            toolContext: resolvedToolContext,
+            context: resolvedToolContext,
           ),
       cocoaPods: cocoaPods ?? FakeCocoaPods(),
       deviceManager: deviceManager ?? FakeDeviceManager(),

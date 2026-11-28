@@ -40,6 +40,7 @@ import '../dart/package_map.dart';
 import '../desktop_device.dart';
 import '../devfs.dart';
 import '../emulator.dart';
+import '../flutter_application_package.dart';
 import '../flutter_plugins.dart';
 import '../git.dart';
 import '../ios/application_package.dart';
@@ -104,6 +105,7 @@ class ToolContext
         CodeSigningContext,
         ConfigProvider,
         CoverageCollectorContext,
+        CustomDevicesConfigProvider,
         DeferredComponentsPrebuildValidatorContext,
         DesktopDeviceContext,
         DevFSContext,
@@ -111,6 +113,7 @@ class ToolContext
         EmulatorManagerContext,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterApplicationPackageFactoryContext,
         FlutterDeviceContext,
         FlutterPlatformContext,
         FlutterPluginsContext,
@@ -132,6 +135,7 @@ class ToolContext
         LocalEngineArtifactsContext,
         LoggerProvider,
         MacOSAppContext,
+        NativeAssetsBuilderProvider,
         OperatingSystemUtilsProvider,
         PackageConfigContext,
         PlatformProvider,
@@ -202,6 +206,7 @@ class ToolContext
   final Config config;
 
   /// Manages user-configured custom device definitions stored on disk.
+  @override
   final CustomDevicesConfig customDevicesConfig;
 
   /// Provides version and git channel info for the current Flutter SDK.
@@ -224,6 +229,7 @@ class ToolContext
   final Logger logger;
 
   /// Builds and packages native C/C++ or Rust assets for compilation and tests.
+  @override
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
   /// Operating system utilities and environment queries.

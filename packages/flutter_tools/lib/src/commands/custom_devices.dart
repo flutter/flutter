@@ -7,17 +7,22 @@ import 'dart:async';
 import 'package:async/async.dart';
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
+import '../artifacts.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/terminal.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
+import '../cache.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../custom_devices/custom_device.dart';
@@ -25,8 +30,11 @@ import '../custom_devices/custom_device_config.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../device_port_forwarder.dart';
 import '../features.dart';
+import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
+import '../version.dart';
+import '../windows/visual_studio.dart';
 
 class CustomDevicesCommand extends FlutterCommand {
   CustomDevicesCommand({required FeatureFlags featureFlags, required ToolContext toolContext})
@@ -265,15 +273,17 @@ class CustomDevicesAddCommand extends CustomDevicesCommandBase {
   Future<bool> _checkConfigWithLogging(CustomDeviceConfig config) async {
     final device = CustomDevice(
       config: config,
-      analytics: analytics,
-      buildSystem: FlutterBuildSystem(
-        fileSystem: fileSystem,
-        logger: logger,
-        platform: toolContext.platform,
+      context: _CommandCustomDeviceContext(
+        analytics: analytics,
+        buildSystem: FlutterBuildSystem(
+          fileSystem: fileSystem,
+          logger: logger,
+          platform: toolContext.platform,
+        ),
+        buildTargets: const NoOpBuildTargets(),
+        featureFlags: featureFlags,
+        toolContext: toolContext,
       ),
-      buildTargets: const NoOpBuildTargets(),
-      featureFlags: featureFlags,
-      toolContext: toolContext,
     );
 
     var result = true;
@@ -693,4 +703,58 @@ Delete a device from the config file.
     logger.printStatus('Successfully removed device with id "$id" from config at "$configPath"');
     return FlutterCommandResult.success();
   }
+}
+
+/// Transitional bridge adapting [ToolContext] to [CustomDeviceContext].
+class _CommandCustomDeviceContext implements CustomDeviceContext {
+  _CommandCustomDeviceContext({
+    required this.analytics,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.featureFlags,
+    required this._toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  final BuildSystem buildSystem;
+  @override
+  final BuildTargets buildTargets;
+  @override
+  final FeatureFlags featureFlags;
+  final ToolContext _toolContext;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  Config get config => _toolContext.config;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(context: _toolContext);
 }

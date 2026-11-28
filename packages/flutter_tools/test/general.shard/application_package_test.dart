@@ -84,7 +84,11 @@ void main() {
         androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+        context: _applicationPackageFactoryContext(
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
+        ),
       ).getPackageForPlatform(TargetPlatform.android_arm, applicationBinary: apkFile);
       final logger = BufferLogger.test();
       final FlutterProject project = await aModuleProject(fs: fs, logger: logger);
@@ -157,7 +161,11 @@ void main() {
         androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+        context: _applicationPackageFactoryContext(
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
+        ),
       ).getPackageForPlatform(TargetPlatform.android_arm, applicationBinary: apkFile);
       final logger = BufferLogger.test();
       final FlutterProject project = await aModuleProject(fs: fs, logger: logger);
@@ -325,7 +333,11 @@ void main() {
         androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+        context: _applicationPackageFactoryContext(
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
+        ),
       ).getPackageForPlatform(TargetPlatform.android_arm, applicationBinary: apkFile))!;
       expect(applicationPackage.name, 'app-debug.apk');
       expect(applicationPackage, isA<PrebuiltApplicationPackage>());
@@ -355,7 +367,11 @@ void main() {
         androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+        context: _applicationPackageFactoryContext(
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
+        ),
       ).getPackageForPlatform(
         TargetPlatform.android_arm,
         applicationBinary: fs.file('app-debug.apk'),
@@ -371,7 +387,11 @@ void main() {
         androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+        context: _applicationPackageFactoryContext(
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
+        ),
       ).getPackageForPlatform(TargetPlatform.android_arm);
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
@@ -1369,6 +1389,39 @@ flutter:
     androidPackage: com.example
 ''');
   return FlutterProject.fromDirectory(directory, logger: logger);
+}
+
+/// Concrete test implementation of [FlutterApplicationPackageFactoryContext].
+class _TestFlutterApplicationPackageFactoryContext({
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+  @override required final FlutterProjectFactory projectFactory,
+}) implements FlutterApplicationPackageFactoryContext;
+
+FlutterApplicationPackageFactoryContext _applicationPackageFactoryContext({
+  required Cache cache,
+  required FileSystem fs,
+  required ProcessManager processManager,
+}) {
+  final Logger logger = BufferLogger.test();
+  final config = Config.test();
+  return _TestFlutterApplicationPackageFactoryContext(
+    cache: cache,
+    config: config,
+    fs: fs,
+    logger: logger,
+    os: FakeOperatingSystemUtils(),
+    platform: FakePlatform(),
+    processManager: processManager,
+    processUtils: ProcessUtils(processManager: processManager, logger: logger),
+    projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: config),
+  );
 }
 
 const String _aaptDataWithActivityAlias = '''

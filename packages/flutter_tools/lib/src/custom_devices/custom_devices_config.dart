@@ -9,6 +9,7 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../cache.dart';
+import '../context/context_core.dart';
 import 'custom_device_config.dart';
 
 /// Represents the custom devices config file on disk which in turn
@@ -220,4 +221,14 @@ class CustomDevicesConfig {
   }
 
   String get configPath => _config.configPath;
+}
+
+/// Provides access to [CustomDevicesConfig].
+abstract interface class CustomDevicesConfigProvider {
+  CustomDevicesConfig get customDevicesConfig;
+}
+
+/// Convenience getter for [CustomDevicesConfig] on [HasContext] classes.
+extension CustomDevicesConfigContextGetter on HasContext<CustomDevicesConfigProvider> {
+  CustomDevicesConfig get customDevicesConfig => context.customDevicesConfig;
 }

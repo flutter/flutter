@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
@@ -15,26 +14,29 @@ import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../bundle_builder.dart';
-import '../cache.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
-import '../features.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
 import '../version.dart';
 import '../vmservice.dart';
-import '../windows/visual_studio.dart';
 import 'custom_device_config.dart';
 import 'custom_device_workflow.dart';
+import 'custom_devices_config.dart';
+
+/// Dependencies required by [CustomDevice].
+abstract interface class CustomDeviceContext
+    implements BundleBuilderContext, ProcessUtilsProvider {}
+
+/// Dependencies required by [CustomDevices].
+abstract interface class CustomDevicesContext
+    implements CustomDeviceContext, CustomDevicesConfigProvider {}
 
 /// Replace all occurrences of `${someName}` with the value found for that
 /// name inside replacementValues or additionalReplacementValues.
@@ -428,28 +430,20 @@ class CustomDeviceAppSession {
 /// A device that uses user-configured actions for the common device methods.
 /// The exact actions are defined by the contents of the [CustomDeviceConfig]
 /// used to construct it.
-class CustomDevice extends Device {
-  CustomDevice({
-    required this._config,
-    required this._analytics,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._featureFlags,
-    required ToolContext super.toolContext,
-  }) : _globalLogReader = CustomDeviceLogReader(_config.label),
-       super(
-         _config.id,
-         category: Category.mobile,
-         ephemeral: true,
-         logger: toolContext.logger,
-         platformType: PlatformType.custom,
-       );
+class CustomDevice extends Device with HasContext<CustomDeviceContext> {
+  CustomDevice({required this._config, required this.context})
+    : _globalLogReader = CustomDeviceLogReader(_config.label),
+      super(
+        _config.id,
+        category: Category.mobile,
+        ephemeral: true,
+        logger: context.logger,
+        platformType: PlatformType.custom,
+      );
 
   final CustomDeviceConfig _config;
-  final Analytics _analytics;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
+  @override
+  final CustomDeviceContext context;
   final _sessions = <ApplicationPackage, CustomDeviceAppSession>{};
   final CustomDeviceLogReader _globalLogReader;
   Process? _globalLogReaderProcess;
@@ -461,7 +455,6 @@ class CustomDevice extends Device {
     if (!_config.usesPortForwarding) {
       return const NoOpDevicePortForwarder();
     }
-    final ToolContext(:Logger logger, :ProcessManager processManager) = toolContext;
     return CustomDevicePortForwarder(
       deviceName: _config.label,
       forwardPortCommand: _config.forwardPortCommand!,
@@ -473,8 +466,6 @@ class CustomDevice extends Device {
 
   CustomDeviceAppSession _getOrCreateAppSession(ApplicationPackage app) {
     return _sessions.putIfAbsent(app, () {
-      final ToolContext(:Logger logger, :ProcessManager processManager) = toolContext;
-
       /// create a new session and add its logging to the global log reader.
       /// (needed bc it's possible the infra requests a global log in [getLogReader]
       final session = CustomDeviceAppSession(
@@ -508,7 +499,6 @@ class CustomDevice extends Device {
     Map<String, String> replacementValues = const <String, String>{},
   }) async {
     final List<String> interpolated = interpolateCommand(_config.pingCommand, replacementValues);
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
 
     final RunResult result;
     try {
@@ -556,7 +546,6 @@ class CustomDevice extends Device {
       <String, String>{'appName': appName, 'localPath': localPath},
       additionalReplacementValues: additionalReplacementValues,
     );
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
 
     try {
       await processUtils.run(interpolated, throwOnError: true, timeout: timeout);
@@ -583,7 +572,6 @@ class CustomDevice extends Device {
     final List<String> interpolated = interpolateCommand(_config.uninstallCommand, <String, String>{
       'appName': appName,
     }, additionalReplacementValues: additionalReplacementValues);
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
 
     try {
       await processUtils.run(interpolated, throwOnError: true, timeout: timeout);
@@ -612,7 +600,6 @@ class CustomDevice extends Device {
       'localPath': localPath,
       'appName': appName,
     }, additionalReplacementValues: additionalReplacementValues);
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
 
     try {
       await processUtils.run(interpolated, throwOnError: true, timeout: timeout);
@@ -651,7 +638,7 @@ class CustomDevice extends Device {
 
     if (_config.supportsReadingLogs && _globalLogReaderProcess == null) {
       // launch the readLogs command
-      _globalLogReaderProcess = await toolContext.processUtils.start(_config.readLogsCommand!);
+      _globalLogReaderProcess = await processUtils.start(_config.readLogsCommand!);
       _globalLogReader.listenToProcessOutput(_globalLogReaderProcess!);
     }
 
@@ -665,7 +652,6 @@ class CustomDevice extends Device {
       return false;
     }
 
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
     final bool result = await tryInstall(
       localPath: getAssetBuildDirectory(config, fs),
       appName: appName,
@@ -701,7 +687,7 @@ class CustomDevice extends Device {
       <String, String>{},
     );
 
-    final RunResult result = await toolContext.processUtils.run(interpolated, throwOnError: true);
+    final RunResult result = await processUtils.run(interpolated, throwOnError: true);
     await outputFile.writeAsBytes(base64Decode(result.stdout));
   }
 
@@ -739,12 +725,6 @@ class CustomDevice extends Device {
     BundleBuilder? bundleBuilder,
   }) async {
     final TargetPlatform platform = await targetPlatform;
-    final ToolContext(
-      :Artifacts artifacts,
-      :Config config,
-      :FlutterVersion flutterVersion,
-      :FileSystem fs,
-    ) = toolContext;
 
     final additionalReplacementValues = <String, String>{
       'buildMode': debuggingOptions.buildInfo.modeName,
@@ -755,16 +735,7 @@ class CustomDevice extends Device {
     if (!prebuiltApplication) {
       final String assetBundleDir = getAssetBuildDirectory(config, fs);
 
-      bundleBuilder ??= BundleBuilder(
-        context: _LegacyBundleBuilderContext(
-          analytics: _analytics,
-          buildSystem: _buildSystem,
-          buildTargets: _buildTargets,
-          featureFlags: _featureFlags,
-          toolContext: toolContext,
-          visualStudio: VisualStudio(context: toolContext),
-        ),
-      );
+      bundleBuilder ??= BundleBuilder(context: context);
 
       // this just builds the asset bundle, it's the same as `flutter build bundle`
       await bundleBuilder.build(
@@ -836,26 +807,17 @@ class CustomDevice extends Device {
 }
 
 /// A [PollingDeviceDiscovery] that'll try to ping all enabled devices in the
-/// [ToolContext.customDevicesConfig] and report the ones that were actually
-/// reachable.
-class CustomDevices extends PollingDeviceDiscovery {
+/// [CustomDevicesConfig] and report the ones that were actually reachable.
+class CustomDevices extends PollingDeviceDiscovery with HasContext<CustomDevicesContext> {
   /// Create a custom device discovery that pings all enabled devices in the
-  /// given [ToolContext.customDevicesConfig].
-  CustomDevices({
-    required FeatureFlags featureFlags,
-    required this._analytics,
-    required this._buildSystem,
-    required this._buildTargets,
-    required ToolContext super.toolContext,
-  }) : _featureFlags = featureFlags,
-       _customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: featureFlags),
-       super('custom devices');
+  /// given [CustomDevicesConfig].
+  CustomDevices({required this.context})
+    : _customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: context.featureFlags),
+      super('custom devices');
 
+  @override
+  final CustomDevicesContext context;
   final CustomDeviceWorkflow _customDeviceWorkflow;
-  final Analytics _analytics;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
 
   @override
   bool get supportsPlatform => true;
@@ -864,19 +826,10 @@ class CustomDevices extends PollingDeviceDiscovery {
   bool get canListAnything => _customDeviceWorkflow.canListDevices;
 
   List<CustomDevice> get _enabledCustomDevices {
-    return toolContext.customDevicesConfig
+    return customDevicesConfig
         .tryGetDevices()
         .where((CustomDeviceConfig element) => element.enabled)
-        .map(
-          (CustomDeviceConfig config) => CustomDevice(
-            config: config,
-            analytics: _analytics,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            featureFlags: _featureFlags,
-            toolContext: toolContext,
-          ),
-        )
+        .map((CustomDeviceConfig config) => CustomDevice(config: config, context: context))
         .toList();
   }
 
@@ -909,47 +862,4 @@ class CustomDevices extends PollingDeviceDiscovery {
 
   @override
   List<String> get wellKnownIds => const <String>[];
-}
-
-/// Transitional bridge adapting [ToolContext] to [BundleBuilderContext].
-class _LegacyBundleBuilderContext implements BundleBuilderContext {
-  _LegacyBundleBuilderContext({
-    required this.analytics,
-    required this.buildSystem,
-    required this.buildTargets,
-    required this.featureFlags,
-    required this._toolContext,
-    required this.visualStudio,
-  });
-
-  @override
-  final Analytics analytics;
-  @override
-  final BuildSystem buildSystem;
-  @override
-  final BuildTargets buildTargets;
-  @override
-  final FeatureFlags featureFlags;
-  final ToolContext _toolContext;
-  @override
-  final VisualStudio visualStudio;
-
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-  @override
-  Cache get cache => _toolContext.cache;
-  @override
-  Config get config => _toolContext.config;
-  @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
-  @override
-  FileSystem get fs => _toolContext.fs;
-  @override
-  Logger get logger => _toolContext.logger;
-  @override
-  Platform get platform => _toolContext.platform;
-  @override
-  ProcessManager get processManager => _toolContext.processManager;
-  @override
-  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
 }

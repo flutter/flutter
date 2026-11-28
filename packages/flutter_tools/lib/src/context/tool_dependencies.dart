@@ -45,6 +45,7 @@ import '../bundle_builder.dart';
 import '../cache.dart';
 import '../commands/analyze_base.dart';
 import '../commands/validate_project.dart';
+import '../custom_devices/custom_device.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../dart/analysis.dart';
 import '../dart/package_map.dart';
@@ -81,9 +82,11 @@ import '../ios/simulators.dart';
 import '../ios/xcode_build_settings.dart';
 import '../ios/xcodeproj.dart';
 import '../linux/build_linux.dart';
+import '../linux/linux_device.dart';
 import '../macos/application_package.dart';
 import '../macos/cocoapods.dart';
 import '../macos/cocoapods_validator.dart';
+import '../macos/macos_ipad_device.dart';
 import '../macos/macos_workflow.dart';
 import '../macos/swift_package_manager.dart';
 import '../macos/xcdevice.dart';
@@ -112,12 +115,14 @@ import '../test/runner.dart';
 import '../test/test_compiler.dart';
 import '../test/test_golden_comparator.dart';
 import '../test/web_test_compiler.dart';
+import '../tester/flutter_tester.dart';
 import '../version.dart';
 import '../web/compile.dart';
 import '../web/web_runner.dart';
 import '../windows/application_package.dart';
 import '../windows/build_windows.dart';
 import '../windows/visual_studio.dart';
+import '../windows/windows_device.dart';
 import '../windows/windows_workflow.dart';
 import 'android_context.dart';
 import 'apple_context.dart';
@@ -215,6 +220,9 @@ class ToolDependencies
         CodeSigningContext,
         ConfigProvider,
         CoverageCollectorContext,
+        CustomDeviceContext,
+        CustomDevicesConfigProvider,
+        CustomDevicesContext,
         DeferredComponentsPrebuildValidatorContext,
         DesktopDeviceContext,
         DevFSContext,
@@ -223,11 +231,13 @@ class ToolDependencies
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterApplicationPackageFactoryContext,
         FlutterDeviceContext,
         FlutterPlatformContext,
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,
         FlutterTestRunnerContext,
+        FlutterTesterDeviceContext,
         FlutterTesterTestDeviceContext,
         FlutterVersionProvider,
         FlutterWebPlatformContext,
@@ -243,9 +253,14 @@ class ToolDependencies
         IntegrationTestTestDeviceContext,
         IosProjectToolingContext,
         JavaProvider,
+        LinuxDeviceContext,
         LocalEngineArtifactsContext,
         LoggerProvider,
+        MDnsVmServiceDiscoveryProvider,
         MacOSAppContext,
+        MacOSDesignedForIPadDeviceContext,
+        MacOSDesignedForIPadDevicesContext,
+        NativeAssetsBuilderProvider,
         OperatingSystemUtilsProvider,
         PackageConfigContext,
         PlatformProvider,
@@ -271,6 +286,7 @@ class ToolDependencies
         WebTestCompilerContext,
         WindowsAppContext,
         WindowsBuildDirectoryContext,
+        WindowsDeviceContext,
         WriteBundleContext,
         XcodeBuildSettingsContext,
         XcodeContext,
@@ -374,6 +390,7 @@ class ToolDependencies
   final MacOSWorkflow macOSWorkflow;
 
   /// mDNS discovery service for locating Dart VM Service instances on local networks.
+  @override
   final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
 
   /// Interface for interacting with the `pub` package manager.
@@ -420,6 +437,9 @@ class ToolDependencies
   Config get config => toolContext.config;
 
   @override
+  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
+
+  @override
   FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
 
   @override
@@ -439,6 +459,9 @@ class ToolDependencies
 
   @override
   Logger get logger => toolContext.logger;
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
 
   @override
   OperatingSystemUtils get os => toolContext.os;
@@ -1014,9 +1037,9 @@ class ToolDependencies
         applicationPackageFactory ??
         FlutterApplicationPackageFactory(
           androidSdkBuilder: () => finalAndroidContext.androidSdk,
+          context: finalToolContext,
           plistParserBuilder: () => appleContext.plistParser,
           templatePathProvider: finalTemplatePathProvider,
-          toolContext: finalToolContext,
         );
 
     final extensionBuildManager = ExtensionBuildManager(

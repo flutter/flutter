@@ -55,7 +55,7 @@ void main() {
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: toolContext,
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
         fileSystem: fileSystem,
