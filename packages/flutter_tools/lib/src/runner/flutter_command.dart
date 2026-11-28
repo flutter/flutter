@@ -503,7 +503,7 @@ abstract class FlutterCommand extends Command<void> {
   late final _targetDevices = TargetDevices(
     deviceManager: _deviceManager!,
     doctor: _doctor!,
-    toolContext: toolContext,
+    context: toolContext,
     deviceConnectionInterface: deviceConnectionInterface,
   );
 

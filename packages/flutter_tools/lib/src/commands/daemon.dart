@@ -1933,7 +1933,7 @@ class EmulatorDomain extends Domain {
           androidWorkflow: androidWorkflow,
           iosWorkflow: iosWorkflow,
           javaBuilder: () => java,
-          toolContext: toolContext,
+          context: toolContext,
           xcode: xcode,
           androidSdkBuilder: () => androidSdk,
         );

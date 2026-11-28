@@ -4,6 +4,7 @@
 
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../context/context_core.dart';
 import 'platform.dart';
 
 class BotDetector {
@@ -24,4 +25,14 @@ class BotDetector {
 
     return Analytics.isBot(environment);
   }
+}
+
+/// Provides access to [BotDetector].
+abstract interface class BotDetectorProvider {
+  BotDetector get botDetector;
+}
+
+/// Convenience getter for [BotDetector] on [HasContext] classes.
+extension BotDetectorContextGetter on HasContext<BotDetectorProvider> {
+  BotDetector get botDetector => context.botDetector;
 }

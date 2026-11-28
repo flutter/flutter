@@ -383,7 +383,7 @@ class AnalyzeCommand extends FlutterCommand {
       }
       return ValidateProject(
         allProjectValidators: _allProjectValidators,
-        toolContext: toolContext,
+        context: toolContext,
         userPath: directoryPath,
         machine: outputMachineFormat,
       ).run();

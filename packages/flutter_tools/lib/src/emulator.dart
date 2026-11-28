@@ -5,7 +5,6 @@
 import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 
 import 'android/android_emulator.dart';
 import 'android/android_sdk.dart';
@@ -14,24 +13,26 @@ import 'android/java.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/process.dart';
-import 'context/tool_context.dart';
+import 'context/context_core.dart';
 import 'device.dart';
 import 'ios/ios_emulators.dart';
 import 'ios/ios_workflow.dart';
 import 'macos/xcode.dart';
 
+/// Dependencies required by [EmulatorManager].
+abstract interface class EmulatorManagerContext
+    implements FileSystemProvider, IOSEmulatorsContext, ProcessManagerProvider {}
+
 /// A class to get all available emulators.
-class EmulatorManager {
+class EmulatorManager with HasContext<EmulatorManagerContext> {
   EmulatorManager({
     required AndroidWorkflow androidWorkflow,
     required IOSWorkflow? iosWorkflow,
     required this._javaBuilder,
-    required this._toolContext,
+    required this.context,
     required Xcode? xcode,
     this._androidSdkBuilder,
   }) {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessManager processManager) =
-        _toolContext;
     _androidEmulators = AndroidEmulators(
       androidSdkBuilder: _androidSdkBuilder,
       androidWorkflow: androidWorkflow,
@@ -40,7 +41,7 @@ class EmulatorManager {
       processManager: processManager,
     );
     _emulatorDiscoverers.add(
-      IOSEmulators(iosWorkflow: iosWorkflow, toolContext: _toolContext, xcode: xcode),
+      IOSEmulators(iosWorkflow: iosWorkflow, context: context, xcode: xcode),
     );
     _emulatorDiscoverers.add(_androidEmulators);
   }
@@ -50,7 +51,8 @@ class EmulatorManager {
   final Java? Function() _javaBuilder;
   late final Java? _java = _javaBuilder();
   late final AndroidEmulators _androidEmulators;
-  final ToolContext _toolContext;
+  @override
+  final EmulatorManagerContext context;
 
   // Constructing EmulatorManager is cheap; they only do expensive work if some
   // of their methods are called.
@@ -162,7 +164,7 @@ class EmulatorManager {
           .trim();
     }
 
-    final RunResult runResult = await _toolContext.processUtils.run(<String>[
+    final RunResult runResult = await processUtils.run(<String>[
       avdManagerPath,
       'create',
       'avd',
@@ -185,10 +187,7 @@ class EmulatorManager {
 
   Future<String?> _getPreferredAvailableDevice(String avdManagerPath) async {
     final args = <String>[avdManagerPath, 'list', 'device', '-c'];
-    final RunResult runResult = await _toolContext.processUtils.run(
-      args,
-      environment: _java?.environment,
-    );
+    final RunResult runResult = await processUtils.run(args, environment: _java?.environment);
     if (runResult.exitCode != 0) {
       return null;
     }
@@ -212,10 +211,7 @@ class EmulatorManager {
     // It seems that to get the available list of images, we need to send a
     // request to create without the image and it'll provide us a list :-(
     final args = <String>[avdManagerPath, 'create', 'avd', '-n', 'temp'];
-    final RunResult runResult = await _toolContext.processUtils.run(
-      args,
-      environment: _java?.environment,
-    );
+    final RunResult runResult = await processUtils.run(args, environment: _java?.environment);
 
     // Get the list of IDs that match our criteria
     final List<String> availableIDs = runResult.stderr

@@ -30,6 +30,7 @@ import 'build_info.dart';
 import 'bundle.dart' as bundle;
 import 'cache.dart';
 import 'cmake_project.dart';
+import 'context/context_core.dart';
 import 'context/tool_context.dart';
 import 'convert.dart';
 import 'dart/package_map.dart';
@@ -1685,4 +1686,14 @@ String? versionToParsableString(Version? version) {
   }
 
   return '${version.major}.${version.minor}.${version.patch}';
+}
+
+/// Provides access to [FlutterProjectFactory].
+abstract interface class FlutterProjectFactoryProvider {
+  FlutterProjectFactory get projectFactory;
+}
+
+/// Convenience getter for [FlutterProjectFactory] on [HasContext] classes.
+extension FlutterProjectFactoryContextGetter on HasContext<FlutterProjectFactoryProvider> {
+  FlutterProjectFactory get projectFactory => context.projectFactory;
 }

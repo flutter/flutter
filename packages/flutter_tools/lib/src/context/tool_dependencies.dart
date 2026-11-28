@@ -38,7 +38,10 @@ import '../base/user_messages.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../cache.dart';
+import '../commands/analyze_base.dart';
+import '../commands/validate_project.dart';
 import '../custom_devices/custom_devices_config.dart';
+import '../dart/analysis.dart';
 import '../dart/pub.dart';
 import '../device.dart';
 import '../devtools_launcher.dart';
@@ -61,6 +64,7 @@ import '../ios/application_package.dart';
 import '../ios/code_signing.dart';
 import '../ios/device_support.dart';
 import '../ios/ios_deploy.dart';
+import '../ios/ios_emulators.dart';
 import '../ios/ios_workflow.dart';
 import '../ios/iproxy.dart';
 import '../ios/plist_parser.dart';
@@ -85,6 +89,7 @@ import '../reporting/crash_reporting.dart';
 import '../reporting/unified_analytics.dart';
 import '../resident_runner.dart';
 import '../runner/local_engine.dart';
+import '../runner/target_devices.dart';
 import '../template.dart';
 import '../version.dart';
 import '../web/web_runner.dart';
@@ -112,18 +117,25 @@ import 'tool_context.dart';
 /// graph to every component and turn it into a service locator.
 class ToolDependencies
     implements
+        AnalysisServerContext,
+        AnalyzeBaseContext,
         AnalyticsProvider,
         ArtifactsProvider,
+        BotDetectorProvider,
         CacheProvider,
         CocoaPodsContext,
         CodeSigningContext,
         ConfigProvider,
         DeviceSupportContext,
+        EmulatorManagerContext,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterProjectFactoryProvider,
         FlutterVersionProvider,
         IOSAppContext,
         IOSDeployContext,
+        IOSEmulatorContext,
+        IOSEmulatorsContext,
         LoggerProvider,
         MacOSAppContext,
         OperatingSystemUtilsProvider,
@@ -132,7 +144,10 @@ class ToolDependencies
         ProcessUtilsProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
+        TargetDevicesContext,
         TerminalProvider,
+        UserMessagesProvider,
+        ValidateProjectContext,
         WindowsAppContext,
         XcodeBuildSettingsContext,
         XcodeProjectInterpreterProvider {
@@ -150,7 +165,7 @@ class ToolDependencies
     required this.deviceManager,
     required this.devtoolsLauncher,
     required this.doctor,
-    required this.emulatorManager,
+    required this._emulatorManagerBuilder,
     required this.extensionBuildManager,
     required this.extensionCleanManager,
     required this.extensionManager,
@@ -206,8 +221,10 @@ class ToolDependencies
   /// System health diagnostics and toolchain validator.
   final Doctor doctor;
 
+  final EmulatorManager Function() _emulatorManagerBuilder;
+
   /// Manager for discovering, launching, and creating emulators.
-  final EmulatorManager emulatorManager;
+  late final EmulatorManager emulatorManager = _emulatorManagerBuilder();
 
   /// Manager for querying custom build targets and executing builds via tool extensions.
   final ExtensionBuildManager extensionBuildManager;
@@ -252,6 +269,9 @@ class ToolDependencies
   Artifacts get artifacts => toolContext.artifacts;
 
   @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
   Cache get cache => toolContext.cache;
 
   @override
@@ -282,7 +302,13 @@ class ToolDependencies
   ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
   AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
 
   @override
   XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
@@ -781,11 +807,11 @@ class ToolDependencies
       featureFlags: finalFeatureFlags,
     );
 
-    final finalEmulatorManager = EmulatorManager(
+    late final finalEmulatorManager = EmulatorManager(
       androidWorkflow: finalAndroidWorkflow,
       iosWorkflow: finalIOSWorkflow,
       javaBuilder: () => finalAndroidContext.java,
-      toolContext: finalToolContext,
+      context: toolDependencies,
       xcode: finalXcode,
       androidSdkBuilder: () => finalAndroidContext.androidSdk,
     );
@@ -906,7 +932,7 @@ class ToolDependencies
       deviceManager: finalDeviceManager,
       devtoolsLauncher: finalDevtoolsLauncher,
       doctor: finalDoctor,
-      emulatorManager: finalEmulatorManager,
+      emulatorManagerBuilder: () => finalEmulatorManager,
       extensionBuildManager: extensionBuildManager,
       extensionCleanManager: extensionCleanManager,
       extensionManager: extensionManager,

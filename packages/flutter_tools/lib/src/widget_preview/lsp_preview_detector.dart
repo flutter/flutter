@@ -134,7 +134,7 @@ class LspPreviewDetector {
       artifacts.getArtifactPath(Artifact.engineDartSdkPath),
       [projectRoot.path],
       suppressAnalytics: suppressAnalytics,
-      toolContext: toolContext,
+      context: toolContext,
       protocolTrafficLog: protocolTrafficLog,
     );
     return analysisServer;

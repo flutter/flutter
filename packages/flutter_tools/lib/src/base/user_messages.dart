@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import '../android/gradle_utils.dart' as gradle_utils;
+import '../context/context_core.dart';
 import 'platform.dart';
 
 /// Class containing some message strings that can be produced by Flutter tools.
@@ -215,4 +216,14 @@ class UserMessages {
   /// Overridable message to be shown when detected from device logs that UIScene migration is
   /// still required.
   String? uiSceneMigrationWarning;
+}
+
+/// Provides access to [UserMessages].
+abstract interface class UserMessagesProvider {
+  UserMessages get userMessages;
+}
+
+/// Convenience getter for [UserMessages] on [HasContext] classes.
+extension UserMessagesContextGetter on HasContext<UserMessagesProvider> {
+  UserMessages get userMessages => context.userMessages;
 }

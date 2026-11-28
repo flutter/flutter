@@ -24,6 +24,15 @@ import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 import 'analysis_server_mock.dart';
 
+/// Concrete test implementation of [AnalysisServerContext].
+class _TestAnalysisServerContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final AnsiTerminal terminal,
+}) implements AnalysisServerContext;
+
 void main() {
   setUpAll(() {
     Cache.disableLocking();
@@ -97,7 +106,7 @@ void main() {
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
@@ -147,7 +156,7 @@ void main() {
         'Artifact.engineDartSdkPath',
         <String>[tempDir.path],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalysisServerContext(
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(),
@@ -219,7 +228,7 @@ void main() {
         'Artifact.engineDartSdkPath',
         <String>[tempDir.path],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalysisServerContext(
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(),
@@ -271,7 +280,7 @@ void main() {
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
@@ -319,7 +328,7 @@ void main() {
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
@@ -367,7 +376,7 @@ void main() {
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),

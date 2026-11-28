@@ -7,32 +7,33 @@ import 'dart:async';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../context/tool_context.dart';
 import '../dart/analysis.dart';
 import 'analyze_base.dart';
 
-class AnalyzeOnce extends AnalyzeBase {
+class AnalyzeOnce extends AnalyzeBase<ToolContext> {
   AnalyzeOnce(
     super.argResults,
     List<Directory> repoPackages, {
     required super.suppressAnalytics,
-    required super.toolContext,
+    required ToolContext toolContext,
     this.workingDirectory,
-  }) : super(repoPackages: repoPackages);
+  }) : super(context: toolContext, repoPackages: repoPackages);
 
   /// The working directory for testing analysis using dartanalyzer.
   final Directory? workingDirectory;
 
   @override
   Future<void> analyze() async {
-    final String currentDirectory = (workingDirectory ?? fileSystem.currentDirectory).path;
-    final Set<String> items = findDirectories(argResults, fileSystem);
+    final String currentDirectory = (workingDirectory ?? fs.currentDirectory).path;
+    final Set<String> items = findDirectories(argResults, fs);
 
     if (isFlutterRepo) {
       // check for conflicting dependencies
       final dependencies = PackageDependencyTracker();
       dependencies.checkForConflictingDependencies(
         repoPackages,
-        fileSystem: fileSystem,
+        fileSystem: fs,
         flutterRoot: flutterRoot,
       );
       items.add(flutterRoot);
@@ -55,7 +56,7 @@ class AnalyzeOnce extends AnalyzeBase {
       sdkPath,
       items.toList(),
       suppressAnalytics: suppressAnalytics,
-      toolContext: toolContext,
+      context: context,
       protocolTrafficLog: protocolTrafficLog,
       usePlugins: usePlugins,
       trustPlugins: trustPlugins,
@@ -94,7 +95,7 @@ class AnalyzeOnce extends AnalyzeBase {
       timer = Stopwatch()..start();
       final String message = items.length > 1
           ? '${items.length} ${items.length == 1 ? 'item' : 'items'}'
-          : fileSystem.path.basename(items.first);
+          : fs.path.basename(items.first);
       progress = argResults['preamble'] == true
           ? logger.startProgress('Analyzing $message...')
           : null;

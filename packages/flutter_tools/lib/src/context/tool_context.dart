@@ -25,12 +25,17 @@ import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
 import '../cache.dart';
+import '../commands/analyze_base.dart';
+import '../commands/validate_project.dart';
 import '../custom_devices/custom_devices_config.dart';
+import '../dart/analysis.dart';
+import '../emulator.dart';
 import '../git.dart';
 import '../ios/application_package.dart';
 import '../ios/code_signing.dart';
 import '../ios/device_support.dart';
 import '../ios/ios_deploy.dart';
+import '../ios/ios_emulators.dart';
 import '../ios/xcode_build_settings.dart';
 import '../macos/application_package.dart';
 import '../macos/swift_package_manager.dart';
@@ -40,6 +45,7 @@ import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
 import '../runner/local_engine.dart';
+import '../runner/target_devices.dart';
 import '../version.dart';
 import '../windows/application_package.dart';
 
@@ -59,16 +65,23 @@ import '../windows/application_package.dart';
 /// lightweight fake without constructing the full object graph.
 class ToolContext
     implements
+        AnalysisServerContext,
+        AnalyzeBaseContext,
         ArtifactsProvider,
+        BotDetectorProvider,
         CacheProvider,
         CodeSigningContext,
         ConfigProvider,
         DeviceSupportContext,
+        EmulatorManagerContext,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterProjectFactoryProvider,
         FlutterVersionProvider,
         IOSAppContext,
         IOSDeployContext,
+        IOSEmulatorContext,
+        IOSEmulatorsContext,
         LoggerProvider,
         MacOSAppContext,
         OperatingSystemUtilsProvider,
@@ -77,7 +90,10 @@ class ToolContext
         ProcessUtilsProvider,
         SwiftPackageManagerContext,
         SwiftPackageManagerIntegrationMigrationContext,
+        TargetDevicesContext,
         TerminalProvider,
+        UserMessagesProvider,
+        ValidateProjectContext,
         WindowsAppContext,
         XcodeBuildSettingsContext {
   ToolContext({
@@ -114,6 +130,7 @@ class ToolContext
   final Artifacts artifacts;
 
   /// Detects whether the tool is running in a CI or automated bot environment.
+  @override
   final BotDetector botDetector;
 
   /// Manages cached SDK artifacts, binary downloads, and directory structures.
@@ -177,6 +194,7 @@ class ToolContext
   final ProcessUtils processUtils;
 
   /// Instantiates and caches [FlutterProject] instances for project directories.
+  @override
   final FlutterProjectFactory projectFactory;
 
   /// Manages lifecycle callbacks executed upon tool termination or interrupt signals.
@@ -196,6 +214,7 @@ class ToolContext
   final AnsiTerminal terminal;
 
   /// Centralized templates for user-facing status strings and error messages.
+  @override
   final UserMessages userMessages;
 
   /// Common file system utilities.

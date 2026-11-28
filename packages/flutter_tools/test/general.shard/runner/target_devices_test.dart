@@ -8,6 +8,7 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -20,7 +21,27 @@ import 'package:flutter_tools/src/runner/target_devices.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart' show FakeToolContext;
+
+/// Concrete test implementation of [TargetDevicesContext].
+class _TestTargetDevicesContext({
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final AnsiTerminal terminal,
+  @override required final UserMessages userMessages,
+}) implements TargetDevicesContext;
+
+TargetDevicesContext _targetDevicesContext({
+  required Logger logger,
+  Platform? platform,
+  AnsiTerminal? terminal,
+}) {
+  return _TestTargetDevicesContext(
+    logger: logger,
+    platform: platform ?? FakePlatform(),
+    terminal: terminal ?? FakeTerminal(stdinHasTerminal: false),
+    userMessages: UserMessages(),
+  );
+}
 
 void main() {
   test(
@@ -32,7 +53,7 @@ void main() {
 
       final targetDevices = TargetDevices(
         deviceManager: deviceManager,
-        toolContext: FakeToolContext(logger: logger, platform: platform),
+        context: _targetDevicesContext(logger: logger, platform: platform),
         doctor: FakeDoctor(),
       );
 
@@ -47,7 +68,7 @@ void main() {
 
     final targetDevices = TargetDevices(
       deviceManager: deviceManager,
-      toolContext: FakeToolContext(logger: logger, platform: platform),
+      context: _targetDevicesContext(logger: logger, platform: platform),
       doctor: FakeDoctor(),
     );
 
@@ -112,7 +133,7 @@ void main() {
 
         final targetDevices = TargetDevices(
           deviceManager: deviceManager,
-          toolContext: FakeToolContext(logger: logger, platform: platform),
+          context: _targetDevicesContext(logger: logger, platform: platform),
           doctor: doctor,
         );
         final List<Device>? devices = await targetDevices.findAllTargetDevices();
@@ -141,7 +162,7 @@ Unable to locate a development device; please run 'flutter doctor' for informati
 
       final targetDevices = TargetDevices(
         deviceManager: deviceManager,
-        toolContext: FakeToolContext(logger: logger, platform: platform),
+        context: _targetDevicesContext(logger: logger, platform: platform),
         doctor: FakeDoctor(),
       );
       final List<Device>? devices = await targetDevices.findAllTargetDevices(
@@ -165,7 +186,7 @@ Unable to locate a development device; please run 'flutter doctor' for informati
 
       final targetDevices = TargetDevices(
         deviceManager: deviceManager,
-        toolContext: FakeToolContext(logger: logger, platform: platform),
+        context: _targetDevicesContext(logger: logger, platform: platform),
         doctor: FakeDoctor(),
       );
       final List<Device>? devices = await targetDevices.findAllTargetDevices(
@@ -189,7 +210,7 @@ Unable to locate a development device; please run 'flutter doctor' for informati
         deviceManager = TestDeviceManager(logger: logger, platform: platform);
         targetDevices = TargetDevices(
           deviceManager: deviceManager,
-          toolContext: FakeToolContext(logger: logger, platform: platform),
+          context: _targetDevicesContext(logger: logger, platform: platform),
           doctor: FakeDoctor(),
         );
       });
@@ -241,7 +262,7 @@ If you would like your app to run on android, consider running `flutter create .
 
             final targetDevices = TargetDevices(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: _targetDevicesContext(logger: logger, platform: platform),
               doctor: FakeDoctor(),
               deviceConnectionInterface: DeviceConnectionInterface.wireless,
             );
@@ -264,7 +285,7 @@ No supported devices connected.
 
             final targetDevices = TargetDevices(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: _targetDevicesContext(logger: logger, platform: platform),
               doctor: FakeDoctor(),
               deviceConnectionInterface: DeviceConnectionInterface.attached,
             );
@@ -361,7 +382,7 @@ target-device (mobile) • xxx • android • Android 10 (unsupported)
 
             final targetDevices = TargetDevices(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: _targetDevicesContext(logger: logger, platform: platform),
               doctor: FakeDoctor(),
               deviceConnectionInterface: DeviceConnectionInterface.wireless,
             );
@@ -393,7 +414,7 @@ not-a-match-2 (wireless) (mobile) • xxx • android • Android 10
 
             final targetDevices = TargetDevices(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: _targetDevicesContext(logger: logger, platform: platform),
               doctor: FakeDoctor(),
               deviceConnectionInterface: DeviceConnectionInterface.attached,
             );
@@ -475,7 +496,7 @@ If you would like your app to run on android or fuchsia, consider running `flutt
         deviceManager = TestDeviceManager(logger: logger, platform: platform);
         targetDevices = TargetDevices(
           deviceManager: deviceManager,
-          toolContext: FakeToolContext(logger: logger, platform: platform),
+          context: _targetDevicesContext(logger: logger, platform: platform),
           doctor: FakeDoctor(),
         );
       });
@@ -627,7 +648,7 @@ If you would like your app to run on android or fuchsia, consider running `flutt
         deviceManager = TestDeviceManager(logger: logger, platform: platform);
         targetDevices = TargetDevices(
           deviceManager: deviceManager,
-          toolContext: FakeToolContext(logger: logger, platform: platform),
+          context: _targetDevicesContext(logger: logger, platform: platform),
           doctor: FakeDoctor(),
         );
       });
@@ -640,7 +661,11 @@ If you would like your app to run on android or fuchsia, consider running `flutt
             terminal = FakeTerminal();
             targetDevices = TargetDevices(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, platform: platform, terminal: terminal),
+              context: _targetDevicesContext(
+                logger: logger,
+                platform: platform,
+                terminal: terminal,
+              ),
               doctor: FakeDoctor(),
             );
           });
@@ -794,7 +819,11 @@ To skip this prompt in the future, pass the device id to the "-d" flag, e.g. "-d
             terminal = FakeTerminal(stdinHasTerminal: false);
             targetDevices = TargetDevices(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, platform: platform, terminal: terminal),
+              context: _targetDevicesContext(
+                logger: logger,
+                platform: platform,
+                terminal: terminal,
+              ),
               doctor: FakeDoctor(),
             );
           });
@@ -891,7 +920,11 @@ target-device-6 (wireless) (mobile) • xxx • android • Android 10
             terminal = FakeTerminal();
             targetDevices = TargetDevices(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, platform: platform, terminal: terminal),
+              context: _targetDevicesContext(
+                logger: logger,
+                platform: platform,
+                terminal: terminal,
+              ),
               doctor: FakeDoctor(),
             );
           });
@@ -996,7 +1029,11 @@ To skip this prompt in the future, pass the device id to the "-d" flag, e.g. "-d
             terminal = FakeTerminal(stdinHasTerminal: false);
             targetDevices = TargetDevices(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, platform: platform, terminal: terminal),
+              context: _targetDevicesContext(
+                logger: logger,
+                platform: platform,
+                terminal: terminal,
+              ),
               doctor: FakeDoctor(),
             );
           });
@@ -1204,7 +1241,7 @@ target-device-6 (wireless) (mobile) • xxx • android • Android 10
 
         final targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
           deviceManager: deviceManager,
-          toolContext: FakeToolContext(logger: logger),
+          context: _targetDevicesContext(logger: logger),
           doctor: doctor,
         );
         final List<Device>? devices = await targetDevices.findAllTargetDevices();
@@ -1229,7 +1266,7 @@ Unable to locate a development device; please run 'flutter doctor' for informati
 
       final targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
         deviceManager: deviceManager,
-        toolContext: FakeToolContext(logger: logger),
+        context: _targetDevicesContext(logger: logger),
         doctor: FakeDoctor(),
       );
       final List<Device>? devices = await targetDevices.findAllTargetDevices(
@@ -1250,7 +1287,7 @@ Unable to locate a development device; please run 'flutter doctor' for informati
 
       final targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
         deviceManager: deviceManager,
-        toolContext: FakeToolContext(logger: logger),
+        context: _targetDevicesContext(logger: logger),
         doctor: FakeDoctor(),
         deviceConnectionInterface: DeviceConnectionInterface.attached,
       );
@@ -1273,7 +1310,7 @@ Unable to locate a development device; please run 'flutter doctor' for informati
 
       final targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
         deviceManager: deviceManager,
-        toolContext: FakeToolContext(logger: logger),
+        context: _targetDevicesContext(logger: logger),
         doctor: FakeDoctor(),
       );
       final List<Device>? devices = await targetDevices.findAllTargetDevices(
@@ -1296,7 +1333,7 @@ Unable to locate a development device; please run 'flutter doctor' for informati
         deviceManager = TestDeviceManager(logger: logger, platform: platform);
         targetDevices = TargetDevices(
           deviceManager: deviceManager,
-          toolContext: FakeToolContext(logger: logger, platform: platform),
+          context: _targetDevicesContext(logger: logger, platform: platform),
           doctor: FakeDoctor(),
         );
       });
@@ -1389,7 +1426,7 @@ No supported devices connected.
 
             final targetDevices = TestTargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger),
+              context: _targetDevicesContext(logger: logger),
               doctor: FakeDoctor(),
               deviceConnectionInterface: DeviceConnectionInterface.wireless,
             );
@@ -1605,7 +1642,7 @@ No supported devices found with name or id matching 'target-device'.
 
             final targetDevices = TestTargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger),
+              context: _targetDevicesContext(logger: logger),
               doctor: FakeDoctor(),
               deviceConnectionInterface: DeviceConnectionInterface.wireless,
             );
@@ -1703,7 +1740,7 @@ If you would like your app to run on fuchsia or ios, consider running `flutter c
         deviceManager = TestDeviceManager(logger: logger, platform: platform);
         targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
           deviceManager: deviceManager,
-          toolContext: FakeToolContext(logger: logger),
+          context: _targetDevicesContext(logger: logger),
           doctor: FakeDoctor(),
         );
       });
@@ -1766,7 +1803,7 @@ No devices found yet. Checking for wireless devices...
 
             final targetDevices = TestTargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, terminal: terminal),
+              context: _targetDevicesContext(logger: logger, terminal: terminal),
               doctor: FakeDoctor(),
             );
             targetDevices.waitForWirelessBeforeInput = true;
@@ -1805,7 +1842,7 @@ Please choose one (or "q" to quit): To skip this prompt in the future, pass the 
 
             final targetDevices = TestTargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, terminal: terminal),
+              context: _targetDevicesContext(logger: logger, terminal: terminal),
               doctor: FakeDoctor(),
             );
             targetDevices.waitForWirelessBeforeInput = true;
@@ -1853,7 +1890,7 @@ Please choose one (or "q" to quit): To skip this prompt in the future, pass the 
             terminal = FakeTerminal(stdinHasTerminal: false);
             targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, terminal: terminal),
+              context: _targetDevicesContext(logger: logger, terminal: terminal),
               doctor: FakeDoctor(),
             );
           });
@@ -2132,7 +2169,7 @@ Checking for wireless devices...
             logger = TestBufferLogger.test(terminal: terminal);
             targetDevices = TestTargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, terminal: terminal),
+              context: _targetDevicesContext(logger: logger, terminal: terminal),
               doctor: FakeDoctor(),
             );
           });
@@ -2279,7 +2316,7 @@ To skip this prompt in the future, pass the device id to the "-d" flag, e.g. "-d
               logger = TestBufferLogger.test(terminal: terminal);
               targetDevices = TestTargetDevicesWithExtendedWirelessDeviceDiscovery(
                 deviceManager: deviceManager,
-                toolContext: FakeToolContext(logger: logger, terminal: terminal),
+                context: _targetDevicesContext(logger: logger, terminal: terminal),
                 doctor: FakeDoctor(),
               );
             });
@@ -2329,7 +2366,7 @@ To skip this prompt in the future, pass the device id to the "-d" flag, e.g. "-d
               logger = TestBufferLogger.test(terminal: terminal, verbose: true);
               targetDevices = TestTargetDevicesWithExtendedWirelessDeviceDiscovery(
                 deviceManager: deviceManager,
-                toolContext: FakeToolContext(logger: logger, terminal: terminal),
+                context: _targetDevicesContext(logger: logger, terminal: terminal),
                 doctor: FakeDoctor(),
               );
             });
@@ -2450,7 +2487,7 @@ Please choose one (or "q" to quit): To skip this prompt in the future, pass the 
             terminal = FakeTerminal(stdinHasTerminal: false);
             targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, terminal: terminal),
+              context: _targetDevicesContext(logger: logger, terminal: terminal),
               doctor: FakeDoctor(),
             );
           });
@@ -2570,7 +2607,7 @@ target-device-6 (wireless) (mobile) • xxx • ios • iOS 16
             logger = TestBufferLogger.test(terminal: terminal);
             targetDevices = TestTargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, terminal: terminal),
+              context: _targetDevicesContext(logger: logger, terminal: terminal),
               doctor: FakeDoctor(),
             );
           });
@@ -2718,7 +2755,7 @@ To skip this prompt in the future, pass the device id to the "-d" flag, e.g. "-d
             terminal = FakeTerminal(stdinHasTerminal: false);
             targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
               deviceManager: deviceManager,
-              toolContext: FakeToolContext(logger: logger, terminal: terminal),
+              context: _targetDevicesContext(logger: logger, terminal: terminal),
               doctor: FakeDoctor(),
             );
           });
@@ -2853,7 +2890,7 @@ target-device-6 (wireless) (mobile) • xxx • ios • iOS 16
           deviceManager.hasSpecifiedAllDevices = true;
           targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
             deviceManager: deviceManager,
-            toolContext: FakeToolContext(logger: logger),
+            context: _targetDevicesContext(logger: logger),
             doctor: FakeDoctor(),
           );
         });
@@ -2941,12 +2978,9 @@ class TestTargetDevicesWithExtendedWirelessDeviceDiscovery
   TestTargetDevicesWithExtendedWirelessDeviceDiscovery({
     required super.deviceManager,
     required super.doctor,
-    required super.toolContext,
+    required super.context,
     super.deviceConnectionInterface,
-  }) : deviceSelection = TestTargetDeviceSelection(
-         toolContext.logger,
-         terminal: toolContext.terminal,
-       );
+  }) : deviceSelection = TestTargetDeviceSelection(context.logger, terminal: context.terminal);
 
   @override
   final TestTargetDeviceSelection deviceSelection;

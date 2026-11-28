@@ -8,6 +8,7 @@ import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/emulator.dart';
 import 'package:flutter_tools/src/ios/ios_emulators.dart';
@@ -38,6 +39,36 @@ const kListEmulatorsCommand = FakeCommand(
   exitCode: 1,
 );
 
+/// Concrete test implementation of [EmulatorManagerContext].
+class _TestEmulatorManagerContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+}) implements EmulatorManagerContext;
+
+/// Concrete test implementation of [IOSEmulatorContext].
+class _TestIOSEmulatorContext({
+  @override required final Logger logger,
+  @override required final ProcessUtils processUtils,
+}) implements IOSEmulatorContext;
+
+EmulatorManagerContext _emulatorManagerContext({
+  required FileSystem fs,
+  required Logger logger,
+  required Platform platform,
+  required ProcessManager processManager,
+}) {
+  return _TestEmulatorManagerContext(
+    fs: fs,
+    logger: logger,
+    platform: platform,
+    processManager: processManager,
+    processUtils: ProcessUtils(logger: logger, processManager: processManager),
+  );
+}
+
 void main() {
   late FakeProcessManager fakeProcessManager;
   late FakeAndroidSdk sdk;
@@ -64,7 +95,7 @@ void main() {
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -90,7 +121,7 @@ void main() {
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -137,7 +168,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -167,7 +198,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
           featureFlags: TestFeatureFlags(),
         ),
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: fileSystem,
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -196,7 +227,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -224,7 +255,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -269,7 +300,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -311,7 +342,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -358,7 +389,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
         iosWorkflow: FakeIOSWorkflow(),
-        toolContext: FakeToolContext(
+        context: _emulatorManagerContext(
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -433,7 +464,10 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final Emulator emulator = IOSEmulator(
         'ios',
         xcode: xcode,
-        toolContext: FakeToolContext(logger: logger, processManager: fakeProcessManager),
+        context: _TestIOSEmulatorContext(
+          logger: logger,
+          processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
+        ),
       );
       await emulator.launch();
       expect(fakeProcessManager, hasNoRemainingExpectations);
@@ -447,7 +481,7 @@ class TestEmulatorManager extends EmulatorManager {
     required super.androidWorkflow,
     required super.iosWorkflow,
     required super.javaBuilder,
-    required super.toolContext,
+    required super.context,
     required super.xcode,
   });
 

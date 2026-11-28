@@ -1436,6 +1436,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   Artifacts get artifacts => toolContext.artifacts;
 
   @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
   Cache get cache => toolContext.cache;
 
   @override
@@ -1466,7 +1469,13 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
   AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
 
   @override
   XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;

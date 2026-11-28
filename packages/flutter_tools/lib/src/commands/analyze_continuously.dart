@@ -8,17 +8,19 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
+import '../base/terminal.dart';
+import '../context/tool_context.dart';
 import '../dart/analysis.dart';
 import 'analyze_base.dart';
 
-class AnalyzeContinuously extends AnalyzeBase {
+class AnalyzeContinuously extends AnalyzeBase<ToolContext> {
   AnalyzeContinuously(
     super.argResults,
     List<Directory> repoPackages, {
     required this._analytics,
     required super.suppressAnalytics,
-    required super.toolContext,
-  }) : super(repoPackages: repoPackages);
+    required ToolContext toolContext,
+  }) : super(context: toolContext, repoPackages: repoPackages);
 
   final Analytics _analytics;
 
@@ -38,7 +40,7 @@ class AnalyzeContinuously extends AnalyzeBase {
       final dependencies = PackageDependencyTracker();
       dependencies.checkForConflictingDependencies(
         repoPackages,
-        fileSystem: fileSystem,
+        fileSystem: fs,
         flutterRoot: flutterRoot,
       );
 
@@ -47,15 +49,15 @@ class AnalyzeContinuously extends AnalyzeBase {
 
       logger.printTrace('Analyzing Flutter repository:');
     } else {
-      directories = <String>[fileSystem.currentDirectory.path];
-      analysisTarget = fileSystem.currentDirectory.path;
+      directories = <String>[fs.currentDirectory.path];
+      analysisTarget = fs.currentDirectory.path;
     }
 
     final server = AnalysisServer(
       sdkPath,
       directories,
       suppressAnalytics: suppressAnalytics,
-      toolContext: toolContext,
+      context: context,
       protocolTrafficLog: protocolTrafficLog,
       usePlugins: usePlugins,
       trustPlugins: trustPlugins,
@@ -100,7 +102,7 @@ class AnalyzeContinuously extends AnalyzeBase {
       final sortedErrors = <AnalysisError>[];
       final pathsToRemove = <String>[];
       analysisErrors.forEach((String path, List<AnalysisError> errors) {
-        if (fileSystem.isFileSync(path)) {
+        if (fs.isFileSync(path)) {
           sortedErrors.addAll(errors);
         } else {
           pathsToRemove.add(path);
@@ -137,7 +139,7 @@ class AnalyzeContinuously extends AnalyzeBase {
             issueCount > 0 ? 1 : 0,
             analytics: _analytics,
             logger: logger,
-            shutdownHooks: toolContext.shutdownHooks,
+            shutdownHooks: context.shutdownHooks,
           );
         });
       }
