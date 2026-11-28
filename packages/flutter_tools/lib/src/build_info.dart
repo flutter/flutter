@@ -320,6 +320,7 @@ class BuildInfo {
       kFileSystemScheme: ?fileSystemScheme,
       kBuildName: ?buildName,
       kBuildNumber: ?buildNumber,
+      kFlavorBuildKey: ?flavor,
       if (useLocalCanvasKit) kUseLocalCanvasKitFlag: useLocalCanvasKit.toString(),
     };
   }
