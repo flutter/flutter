@@ -6,7 +6,6 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:process/process.dart';
 
 import 'runner.dart' as runner;
-import 'src/base/context.dart';
 import 'src/base/file_system.dart';
 import 'src/base/io.dart';
 import 'src/base/logger.dart';
@@ -130,9 +129,8 @@ Future<void> main(List<String> args) async {
     enablePreRunValidator: true,
     extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
     flutterHookRunner: FlutterHookRunnerNative(),
-    // FlutterCommand currently scopes --linux-dir through AppContext. Read
-    // it lazily so the project factory can be built before the command runs.
-    linuxProjectDirectoryBuilder: () => context.get<LinuxProjectDirectory>(),
+    // Project factories can be built before FlutterCommand scopes --linux-dir.
+    linuxProjectDirectoryBuilder: () => LinuxProjectDirectory.current,
     logger: logger,
     nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
     outputPreferences: outputPreferences,

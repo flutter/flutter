@@ -87,13 +87,15 @@ class UnpackLinux extends Target {
     );
     // Determine which artifact(s) to unpack based on the project's GTK variant.
     final String? linuxGtkVariant = environment.defines['FLUTTER_LINUX_GTK'];
-    final linuxArtifacts = <String>[_linuxArtifactForGtkVariant(linuxGtkVariant)];
 
     final Depfile depfile = unpackDesktopArtifacts(
       fileSystem: environment.fileSystem,
       engineSourcePath: engineSourcePath,
       outputDirectory: outputDirectory,
-      artifacts: linuxArtifacts,
+      artifacts: <String>[
+        _linuxArtifactForGtkVariant(linuxGtkVariant),
+        if (buildMode == BuildMode.profile) 'libvmservice_snapshot.so',
+      ],
       clientSourcePaths: <String>[headersPath],
       icuDataPath: environment.artifacts.getArtifactPath(
         Artifact.icuData,
@@ -141,11 +143,19 @@ abstract class BundleLinuxAssets extends Target {
       outputDirectory.createSync();
     }
 
-    // Only copy the kernel blob in debug mode.
+    // Only copy the kernel blob and vmservice in debug mode.
     if (buildMode == BuildMode.debug) {
       environment.buildDir
           .childFile('app.dill')
           .copySync(outputDirectory.childFile('kernel_blob.bin').path);
+
+      final String vmserviceDill = environment.artifacts.getArtifactPath(
+        Artifact.vmserviceKernelDill,
+        mode: BuildMode.debug,
+      );
+      environment.fileSystem
+          .file(vmserviceDill)
+          .copySync(outputDirectory.childFile('vmservice_snapshot.dill').path);
     }
     final String versionInfo = getVersionInfo(
       environment.defines,
@@ -233,11 +243,15 @@ class DebugBundleLinuxAssets extends BundleLinuxAssets {
   String get name => 'debug_bundle_${targetPlatform.getName()}_assets';
 
   @override
-  List<Source> get inputs => <Source>[const Source.pattern('{BUILD_DIR}/app.dill')];
+  List<Source> get inputs => <Source>[
+    const Source.pattern('{BUILD_DIR}/app.dill'),
+    const Source.artifact(Artifact.vmserviceKernelDill, mode: BuildMode.debug),
+  ];
 
   @override
   List<Source> get outputs => <Source>[
     const Source.pattern('{OUTPUT_DIR}/flutter_assets/kernel_blob.bin'),
+    const Source.pattern('{OUTPUT_DIR}/flutter_assets/vmservice_snapshot.dill'),
   ];
 }
 

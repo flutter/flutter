@@ -11,7 +11,6 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../application_package.dart';
 import '../base/common.dart';
 import '../base/config.dart';
-import '../base/context.dart';
 import '../base/file_system.dart';
 import '../base/io.dart' as io;
 import '../base/io.dart';
@@ -922,13 +921,7 @@ abstract class FlutterCommand extends Command<void> {
       return _run();
     }
     // Existing project factories resolve --linux-dir when looking up the project.
-    return context.run<void>(
-      name: 'linux project directory',
-      overrides: <Type, Generator>{
-        LinuxProjectDirectory: () => LinuxProjectDirectory(linuxDirOverride),
-      },
-      body: _run,
-    );
+    return LinuxProjectDirectory(linuxDirOverride).run(_run);
   }
 
   Future<void> _run() async {

@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
@@ -65,7 +66,16 @@ enum SupportedPlatform {
 class LinuxProjectDirectory {
   LinuxProjectDirectory(this.path);
 
+  static final _zoneKey = Object();
+
+  /// The override for the command currently running in this zone.
+  static LinuxProjectDirectory? get current => Zone.current[_zoneKey] as LinuxProjectDirectory?;
+
   final String path;
+
+  T run<T>(T Function() body) {
+    return runZoned(body, zoneValues: <Object, Object>{_zoneKey: this});
+  }
 }
 
 class FlutterProjectFactory {
