@@ -187,6 +187,8 @@ class _RadioGroupState<T> extends State<RadioGroup<T>> implements RadioGroupRegi
 
   void _selectRightRadio() => _selectRadioInDirection(true, horizontal: true);
 
+  // Reads the text direction without creating a dependency: this runs in a key
+  // handler, not during a build, as in the focus traversal policies.
   static bool _isRightToLeft(FocusNode node) {
     return node.context?.getInheritedWidgetOfExactType<Directionality>()?.textDirection ==
         TextDirection.rtl;
