@@ -13,11 +13,11 @@ import '../doctor.dart';
 import '../runner/flutter_command.dart';
 
 /// The `flutter devices` command, which lists all connected devices.
-class DevicesCommand extends FlutterCommand {
+class DevicesCommand extends FlutterCommand<FlutterCommandContext> {
   DevicesCommand({
     required this._deviceManager,
     required this._doctor,
-    required super.toolContext,
+    required super.context,
     super.verboseHelp,
   }) {
     CommonOptions.machine.addTo(argParser, verboseHelp: verboseHelp);
@@ -57,8 +57,6 @@ class DevicesCommand extends FlutterCommand {
   @override
   Future<void> validateCommand() {
     if (argResults?['timeout'] != null) {
-      final Logger logger = toolContext.logger;
-      final Terminal terminal = toolContext.terminal;
       logger.printWarning(
         '${terminal.warningMark} The "--timeout" argument is deprecated; use "--${FlutterOptions.kDeviceTimeout}" instead.',
       );
@@ -77,8 +75,8 @@ class DevicesCommand extends FlutterCommand {
     }
 
     final output = DevicesCommandOutput(
-      platform: toolContext.platform,
-      logger: toolContext.logger,
+      platform: platform,
+      logger: logger,
       deviceManager: _deviceManager,
       deviceDiscoveryTimeout: deviceDiscoveryTimeout,
       deviceConnectionInterface: deviceConnectionInterface,

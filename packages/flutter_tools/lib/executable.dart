@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
-import 'package:process/process.dart';
 
 import 'runner.dart' as runner;
 import 'src/base/file_system.dart';
@@ -176,13 +175,7 @@ List<FlutterCommand> generateCommands({
   ExtensionTemplateManager? extensionTemplateManager,
 }) {
   final ToolDependencies(:FeatureFlags featureFlags, :ToolContext toolContext) = toolDependencies;
-  final ToolContext(
-    :Cache cache,
-    :Logger logger,
-    :TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
-    :Platform platform,
-    :ProcessManager processManager,
-  ) = toolContext;
+  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder = toolContext.nativeAssetsBuilder;
   return <FlutterCommand>[
     AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[
@@ -268,11 +261,11 @@ List<FlutterCommand> generateCommands({
       webRunnerFactory: toolDependencies.webRunnerFactory,
       xcode: toolDependencies.appleContext.xcode,
     ),
-    DebugAdapterCommand(toolContext: toolContext, verboseHelp: verboseHelp),
+    DebugAdapterCommand(context: toolDependencies, verboseHelp: verboseHelp),
     DevicesCommand(
       deviceManager: toolDependencies.deviceManager,
       doctor: toolDependencies.doctor,
-      toolContext: toolContext,
+      context: toolDependencies,
       verboseHelp: verboseHelp,
     ),
     DoctorCommand(
@@ -300,16 +293,16 @@ List<FlutterCommand> generateCommands({
       toolContext: toolContext,
       verboseHelp: verboseHelp,
     ),
-    GenerateCommand(toolContext: toolContext),
+    GenerateCommand(context: toolDependencies),
     GenerateLocalizationsCommand(toolContext: toolContext),
     InstallCommand(
       applicationPackages: toolDependencies.applicationPackageFactory,
-      toolContext: toolContext,
+      context: toolDependencies,
       verboseHelp: verboseHelp,
     ),
     LogsCommand(
       applicationPackageFactory: toolDependencies.applicationPackageFactory,
-      toolContext: toolContext,
+      context: toolDependencies,
     ),
     PackagesCommand(
       buildSystem: toolDependencies.buildSystem,
@@ -318,11 +311,8 @@ List<FlutterCommand> generateCommands({
     ),
     PrecacheCommand(
       verboseHelp: verboseHelp,
-      cache: cache,
-      logger: logger,
-      platform: platform,
       featureFlags: featureFlags,
-      toolContext: toolContext,
+      context: toolDependencies,
     ),
     RunCommand(
       appleContext: toolDependencies.appleContext,
@@ -339,8 +329,8 @@ List<FlutterCommand> generateCommands({
       verboseHelp: verboseHelp,
       webRunnerFactory: toolDependencies.webRunnerFactory,
     ),
-    ScreenshotCommand(toolContext: toolContext),
-    ShellCompletionCommand(toolContext: toolContext),
+    ScreenshotCommand(context: toolDependencies),
+    ShellCompletionCommand(context: toolDependencies),
     TestCommand(
       applicationPackages: toolDependencies.applicationPackageFactory,
       assetBundleFactory: toolDependencies.assetBundleFactory,
@@ -363,9 +353,9 @@ List<FlutterCommand> generateCommands({
       verboseHelp: verboseHelp,
     ),
     UpgradeCommand(featureFlags: featureFlags, toolContext: toolContext, verboseHelp: verboseHelp),
-    SymbolizeCommand(toolContext: toolContext),
+    SymbolizeCommand(context: toolDependencies),
     // Development-only commands. These are always hidden,
-    IdeConfigCommand(toolContext: toolContext),
+    IdeConfigCommand(context: toolDependencies),
     UpdatePackagesCommand(toolContext: toolContext, verboseHelp: verboseHelp),
   ];
 }

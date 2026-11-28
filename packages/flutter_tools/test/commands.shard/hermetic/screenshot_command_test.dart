@@ -20,8 +20,8 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fake_devices.dart';
-import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -30,16 +30,16 @@ void main() {
   });
 
   group('Validate screenshot options', () {
-    test('has non-nullable toolContext', () {
-      final toolContext = FakeToolContext();
-      final command = ScreenshotCommand(toolContext: toolContext);
-      expect(command.toolContext, same(toolContext));
+    test('has non-nullable context', () {
+      final context = TestFlutterCommandContext();
+      final command = ScreenshotCommand(context: context);
+      expect(command.context, same(context));
     });
 
     test('rasterizer and skia screenshots do not require a device', () async {
-      final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+      final context = TestFlutterCommandContext(fs: MemoryFileSystem.test());
       final command = ScreenshotCommand(
-        toolContext: toolContext,
+        context: context,
         vmServiceConnector:
             (
               Uri uri, {
@@ -72,30 +72,30 @@ void main() {
     });
 
     test('rasterizer and skia screenshots require VM Service uri', () async {
-      final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+      final context = TestFlutterCommandContext(fs: MemoryFileSystem.test());
       await expectLater(
         () =>
-            createTestCommandRunner(ScreenshotCommand(toolContext: toolContext))
+            createTestCommandRunner(ScreenshotCommand(context: context))
                 .run(<String>['screenshot', '--type=skia']),
         throwsToolExit(message: 'VM Service URI must be specified for screenshot type skia'),
       );
     });
 
     test('device screenshots require device', () async {
-      final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+      final context = TestFlutterCommandContext(fs: MemoryFileSystem.test());
       await expectLater(
         () =>
-            createTestCommandRunner(ScreenshotCommand(toolContext: toolContext))
+            createTestCommandRunner(ScreenshotCommand(context: context))
                 .run(<String>['screenshot']),
         throwsToolExit(message: 'Must have a connected device for screenshot type device'),
       );
     });
 
     test('device screenshots cannot provide VM Service', () async {
-      final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+      final context = TestFlutterCommandContext(fs: MemoryFileSystem.test());
       await expectLater(
         () =>
-            createTestCommandRunner(ScreenshotCommand(toolContext: toolContext))
+            createTestCommandRunner(ScreenshotCommand(context: context))
                 .run(<String>['screenshot', '--vm-service-url=http://localhost:8181']),
         throwsToolExit(message: 'VM Service URI cannot be provided for screenshot type device'),
       );
@@ -178,16 +178,16 @@ void main() {
   group('Screenshot for devices unsupported for project', () {
     late _TestDeviceManager testDeviceManager;
     late BufferLogger logger;
-    late FakeToolContext toolContext;
+    late TestFlutterCommandContext context;
 
     setUp(() {
       logger = BufferLogger.test();
       testDeviceManager = _TestDeviceManager(logger: logger);
-      toolContext = FakeToolContext(fs: MemoryFileSystem.test(), logger: logger);
+      context = TestFlutterCommandContext(fs: MemoryFileSystem.test(), logger: logger);
     });
 
     test('should not throw for a single device', () async {
-      final command = ScreenshotCommand(toolContext: toolContext);
+      final command = ScreenshotCommand(context: context);
 
       final deviceUnsupportedForProject = _ScreenshotDevice(
         id: '123',
@@ -199,13 +199,13 @@ void main() {
 
       final runner = TestFlutterCommandRunner(
         deviceManager: testDeviceManager,
-        toolContext: toolContext,
+        commandContext: context,
       )..addCommand(command);
       await runner.run(<String>['screenshot']);
     });
 
     test('should tool exit for multiple devices', () async {
-      final command = ScreenshotCommand(toolContext: toolContext);
+      final command = ScreenshotCommand(context: context);
 
       final devicesUnsupportedForProject = <_ScreenshotDevice>[
         _ScreenshotDevice(id: '123', name: 'Device 1', isSupportedForProject: false),
@@ -216,7 +216,7 @@ void main() {
 
       final runner = TestFlutterCommandRunner(
         deviceManager: testDeviceManager,
-        toolContext: toolContext,
+        commandContext: context,
       )..addCommand(command);
       await expectLater(
         () => runner.run(<String>['screenshot']),
@@ -239,7 +239,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
     test('successful Skia screenshot with custom out', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
-      final toolContext = FakeToolContext(fs: fs, logger: logger);
+      final context = TestFlutterCommandContext(fs: fs, logger: logger);
 
       final fakeVmService = _FakeFlutterVmService(
         response: vm_service.Response.parse(<String, Object?>{
@@ -249,7 +249,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
       );
 
       final command = ScreenshotCommand(
-        toolContext: toolContext,
+        context: context,
         vmServiceConnector:
             (
               Uri uri, {
@@ -264,7 +264,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
               required Logger logger,
             }) async {
               expect(uri.toString(), 'http://localhost:8181');
-              expect(flutterVersion, same(toolContext.flutterVersion));
+              expect(flutterVersion, same(context.flutterVersion));
               return fakeVmService;
             },
       );
@@ -285,12 +285,12 @@ Device 2 (mobile) • 456 • android • 1.2.3
     test('failed Skia screenshot when disconnected', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
-      final toolContext = FakeToolContext(fs: fs, logger: logger);
+      final context = TestFlutterCommandContext(fs: fs, logger: logger);
 
       final fakeVmService = _FakeFlutterVmService();
 
       final command = ScreenshotCommand(
-        toolContext: toolContext,
+        context: context,
         vmServiceConnector:
             (
               Uri uri, {
@@ -320,7 +320,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
     test('throws ToolExit when screenshotSkp fails with RPCError', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
-      final toolContext = FakeToolContext(fs: fs, logger: logger);
+      final context = TestFlutterCommandContext(fs: fs, logger: logger);
 
       final fakeVmService = _FakeFlutterVmService(
         rpcError: vm_service.RPCError(
@@ -331,7 +331,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
       );
 
       final command = ScreenshotCommand(
-        toolContext: toolContext,
+        context: context,
         vmServiceConnector:
             (
               Uri uri, {

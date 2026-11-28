@@ -821,7 +821,7 @@ void main() {
           DevicesCommand(
             deviceManager: toolDependencies.deviceManager,
             doctor: toolDependencies.doctor,
-            toolContext: toolDependencies.toolContext,
+            context: toolDependencies,
           ),
         ],
         // This flutterVersion disables crash reporting.

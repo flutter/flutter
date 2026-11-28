@@ -14,7 +14,7 @@ import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -34,7 +34,7 @@ void main() {
     final command = DevicesCommand(
       deviceManager: deviceManager,
       doctor: _FakeDoctor(),
-      toolContext: FakeToolContext(logger: logger),
+      context: TestFlutterCommandContext(logger: logger),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['devices', '--machine']);
@@ -47,7 +47,7 @@ void main() {
     final command = DevicesCommand(
       deviceManager: deviceManager,
       doctor: _FakeDoctor(),
-      toolContext: FakeToolContext(logger: logger),
+      context: TestFlutterCommandContext(logger: logger),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['devices', '--machine']);

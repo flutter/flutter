@@ -12,14 +12,11 @@ import '../runner/flutter_command.dart';
 
 /// The flutter precache command allows downloading of cache artifacts without
 /// the use of device/artifact autodetection.
-class PrecacheCommand extends FlutterCommand {
+class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
   PrecacheCommand({
     super.verboseHelp = false,
-    required this._cache,
-    required this._platform,
-    required this._logger,
     required this._featureFlags,
-    required super.toolContext,
+    required super.context,
   }) {
     argParser.addFlag(
       'all-platforms',
@@ -90,9 +87,6 @@ class PrecacheCommand extends FlutterCommand {
     );
   }
 
-  final Cache _cache;
-  final Logger _logger;
-  final Platform _platform;
   final FeatureFlags _featureFlags;
 
   @override
@@ -162,35 +156,35 @@ class PrecacheCommand extends FlutterCommand {
   @override
   Future<FlutterCommandResult> runCommand() async {
     // Re-lock the cache.
-    if (_platform.environment['FLUTTER_ALREADY_LOCKED'] != 'true') {
-      await _cache.lock();
+    if (platform.environment['FLUTTER_ALREADY_LOCKED'] != 'true') {
+      await cache.lock();
     }
     if (boolArg('force')) {
-      _cache.clearStampFiles();
+      cache.clearStampFiles();
     }
 
     final bool includeAllPlatforms = boolArg('all-platforms');
     if (includeAllPlatforms) {
-      _cache.includeAllPlatforms = true;
+      cache.includeAllPlatforms = true;
     }
     if (boolArg('use-unsigned-mac-binaries')) {
-      _cache.useUnsignedMacBinaries = true;
+      cache.useUnsignedMacBinaries = true;
     }
     final String? hostArch = stringArg('host-arch');
     if (hostArch != null) {
       final HostPlatform? overridePlatform = HostPlatform.fromOsAndArch(
-        _platform.operatingSystem,
+        platform.operatingSystem,
         hostArch,
       );
       if (overridePlatform == null) {
         throwToolExit(
-          'Unsupported host architecture "$hostArch" for OS "${_platform.operatingSystem}"',
+          'Unsupported host architecture "$hostArch" for OS "${platform.operatingSystem}"',
         );
       }
-      _cache.osUtils.hostPlatformOverride = overridePlatform;
+      cache.osUtils.hostPlatformOverride = overridePlatform;
     }
     final Set<String> explicitlyEnabled = _explicitArtifactSelections();
-    _cache.platformOverrideArtifacts = explicitlyEnabled;
+    cache.platformOverrideArtifacts = explicitlyEnabled;
 
     // If the user did not provide any artifact flags, then download
     // all artifacts that correspond to an enabled platform.
@@ -207,10 +201,10 @@ class PrecacheCommand extends FlutterCommand {
         requiredArtifacts.add(artifact);
       }
     }
-    if (!await _cache.isUpToDate()) {
-      await _cache.updateAll(requiredArtifacts);
+    if (!await cache.isUpToDate()) {
+      await cache.updateAll(requiredArtifacts);
     } else {
-      _logger.printStatus('Already up-to-date.');
+      logger.printStatus('Already up-to-date.');
     }
     return FlutterCommandResult.success();
   }

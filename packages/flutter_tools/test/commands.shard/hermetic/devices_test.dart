@@ -15,8 +15,8 @@ import 'package:flutter_tools/src/doctor.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fake_devices.dart';
-import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -72,7 +72,7 @@ void main() {
         final command = DevicesCommand(
           deviceManager: _FakeDeviceManager(),
           doctor: _FakeDoctor(),
-          toolContext: FakeToolContext(platform: platform),
+          context: TestFlutterCommandContext(platform: platform),
         );
         await createTestCommandRunner(command).run(<String>['devices']);
       });
@@ -81,7 +81,7 @@ void main() {
         final command = DevicesCommand(
           deviceManager: _FakeDeviceManager(),
           doctor: _FakeDoctor(canListAnything: false),
-          toolContext: FakeToolContext(platform: platform),
+          context: TestFlutterCommandContext(platform: platform),
         );
         await expectLater(
           () => createTestCommandRunner(command).run(<String>['devices']),
@@ -96,7 +96,7 @@ void main() {
         final command = DevicesCommand(
           deviceManager: NoDevicesManager(),
           doctor: _FakeDoctor(),
-          toolContext: FakeToolContext(logger: logger, platform: platform),
+          context: TestFlutterCommandContext(logger: logger, platform: platform),
         );
         await createTestCommandRunner(command).run(<String>['devices']);
         expect(
@@ -131,7 +131,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestFlutterCommandContext(logger: logger, platform: platform),
             );
             await createTestCommandRunner(command).run(<String>['devices', '--machine']);
             expect(json.decode(logger.statusText), <Map<String, Object>>[
@@ -147,7 +147,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
               final command = DevicesCommand(
                 deviceManager: _FakeDeviceManager(devices: deviceList),
                 doctor: _FakeDoctor(),
-                toolContext: FakeToolContext(logger: logger, platform: platform),
+                context: TestFlutterCommandContext(logger: logger, platform: platform),
               );
               await createTestCommandRunner(command)
                   .run(<String>['devices', '--machine', '--device-connection', 'attached']);
@@ -162,7 +162,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
               final command = DevicesCommand(
                 deviceManager: _FakeDeviceManager(devices: deviceList),
                 doctor: _FakeDoctor(),
-                toolContext: FakeToolContext(logger: logger, platform: platform),
+                context: TestFlutterCommandContext(logger: logger, platform: platform),
               );
               await createTestCommandRunner(command)
                   .run(<String>['devices', '--machine', '--device-connection', 'wireless']);
@@ -176,7 +176,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
           final command = DevicesCommand(
             deviceManager: _FakeDeviceManager(devices: deviceList),
             doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestFlutterCommandContext(logger: logger, platform: platform),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -201,7 +201,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestFlutterCommandContext(logger: logger, platform: platform),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'attached']);
@@ -223,7 +223,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestFlutterCommandContext(logger: logger, platform: platform),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'wireless']);
@@ -252,7 +252,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
           final command = DevicesCommand(
             deviceManager: _FakeDeviceManager(devices: deviceList),
             doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestFlutterCommandContext(logger: logger, platform: platform),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -280,7 +280,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
           final command = DevicesCommand(
             deviceManager: _FakeDeviceManager(devices: deviceList),
             doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestFlutterCommandContext(logger: logger, platform: platform),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -306,7 +306,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
         final command = DevicesCommand(
           deviceManager: _FakeDeviceManager(),
           doctor: _FakeDoctor(),
-          toolContext: FakeToolContext(platform: platform),
+          context: TestFlutterCommandContext(platform: platform),
         );
         await createTestCommandRunner(command).run(<String>['devices']);
       });
@@ -317,7 +317,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
           final command = DevicesCommand(
             deviceManager: NoDevicesManager(),
             doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestFlutterCommandContext(logger: logger, platform: platform),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(
@@ -340,7 +340,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
             final command = DevicesCommand(
               deviceManager: NoDevicesManager(),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestFlutterCommandContext(logger: logger, platform: platform),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'attached']);
@@ -358,7 +358,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
             final command = DevicesCommand(
               deviceManager: NoDevicesManager(),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestFlutterCommandContext(logger: logger, platform: platform),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'wireless']);
@@ -400,7 +400,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestFlutterCommandContext(logger: logger, platform: platform),
             );
             await createTestCommandRunner(command).run(<String>['devices', '--machine']);
             expect(json.decode(logger.statusText), <Map<String, Object>>[
@@ -417,7 +417,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
               final command = DevicesCommand(
                 deviceManager: _FakeDeviceManager(devices: deviceList),
                 doctor: _FakeDoctor(),
-                toolContext: FakeToolContext(logger: logger, platform: platform),
+                context: TestFlutterCommandContext(logger: logger, platform: platform),
               );
               await createTestCommandRunner(command)
                   .run(<String>['devices', '--machine', '--device-connection', 'attached']);
@@ -432,7 +432,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
               final command = DevicesCommand(
                 deviceManager: _FakeDeviceManager(devices: deviceList),
                 doctor: _FakeDoctor(),
-                toolContext: FakeToolContext(logger: logger, platform: platform),
+                context: TestFlutterCommandContext(logger: logger, platform: platform),
               );
               await createTestCommandRunner(command)
                   .run(<String>['devices', '--machine', '--device-connection', 'wireless']);
@@ -449,7 +449,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
           final command = DevicesCommand(
             deviceManager: _FakeDeviceManager(devices: deviceList),
             doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestFlutterCommandContext(logger: logger, platform: platform),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -491,7 +491,7 @@ Checking for wireless devices...
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(
+              context: TestFlutterCommandContext(
                 logger: fakeLogger,
                 platform: platform,
                 terminal: terminal,
@@ -528,7 +528,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: fakeLogger, platform: platform),
+              context: TestFlutterCommandContext(logger: fakeLogger, platform: platform),
             );
             await createTestCommandRunner(command).run(<String>['devices']);
 
@@ -559,7 +559,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: fakeLogger, platform: platform),
+              context: TestFlutterCommandContext(logger: fakeLogger, platform: platform),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'wireless']);
@@ -591,7 +591,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
           final command = DevicesCommand(
             deviceManager: _FakeDeviceManager(devices: deviceList),
             doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestFlutterCommandContext(logger: logger, platform: platform),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -631,7 +631,7 @@ Checking for wireless devices...
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(
+              context: TestFlutterCommandContext(
                 logger: fakeLogger,
                 platform: platform,
                 terminal: terminal,
@@ -666,7 +666,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: fakeLogger, platform: platform),
+              context: TestFlutterCommandContext(logger: fakeLogger, platform: platform),
             );
             await createTestCommandRunner(command).run(<String>['devices']);
 
@@ -704,7 +704,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
           final command = DevicesCommand(
             deviceManager: _FakeDeviceManager(devices: deviceList),
             doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestFlutterCommandContext(logger: logger, platform: platform),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -738,7 +738,7 @@ No devices found yet. Checking for wireless devices...
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(
+              context: TestFlutterCommandContext(
                 logger: fakeLogger,
                 platform: platform,
                 terminal: terminal,
@@ -771,7 +771,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
             final command = DevicesCommand(
               deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
               doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: fakeLogger, platform: platform),
+              context: TestFlutterCommandContext(logger: fakeLogger, platform: platform),
             );
             await createTestCommandRunner(command).run(<String>['devices']);
 
