@@ -11,6 +11,11 @@ library;
 
 import 'package:process/process.dart';
 
+import '../android/android_sdk.dart';
+import '../android/android_studio.dart';
+import '../android/application_package.dart';
+import '../android/deferred_components_prebuild_validator.dart';
+import '../android/gradle_errors.dart';
 import '../artifacts.dart';
 import '../base/bot_detector.dart';
 import '../base/config.dart';
@@ -69,12 +74,16 @@ class ToolContext
     implements
         AnalysisServerContext,
         AnalyzeBaseContext,
+        AndroidApkContext,
+        AndroidSdkContext,
+        AndroidStudioContext,
         ArtifactsProvider,
         BotDetectorProvider,
         BuildDirectoryContext,
         CacheProvider,
         CodeSigningContext,
         ConfigProvider,
+        DeferredComponentsPrebuildValidatorContext,
         DevFSContext,
         DeviceSupportContext,
         EmulatorManagerContext,
@@ -83,6 +92,7 @@ class ToolContext
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
         GitProvider,
+        GradleErrorHandlerContext,
         IOSAppContext,
         IOSDeployContext,
         IOSEmulatorContext,

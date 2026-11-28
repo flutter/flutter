@@ -170,7 +170,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
         project.directory,
         templatePathProvider: _templatePathProvider,
         templateRenderer: _templateRenderer,
-        toolContext: toolContext,
+        context: toolContext,
         title: 'Deferred components prebuild validation',
         outputDir: project.buildDirectory.childDirectory(
           DeferredComponentsValidator.kDeferredComponentsTempDirectory,

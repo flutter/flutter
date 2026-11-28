@@ -6,9 +6,11 @@ import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/android/gradle_errors.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
@@ -17,17 +19,42 @@ import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
+/// Concrete test implementation of [GradleErrorHandlerContext].
+class _TestGradleErrorHandlerContext({
+  @override required final BotDetector botDetector,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements GradleErrorHandlerContext;
+
+GradleErrorHandlerContext _createGradleErrorHandlerContext({
+  BotDetector? botDetector,
+  required FileSystem fs,
+  required Logger logger,
+  required Platform platform,
+  required ProcessManager processManager,
+}) {
+  return _TestGradleErrorHandlerContext(
+    botDetector: botDetector ?? const FakeBotDetector(false),
+    fs: fs,
+    logger: logger,
+    platform: platform,
+    processUtils: ProcessUtils(processManager: processManager, logger: logger),
+  );
+}
+
 void main() {
   late FileSystem fileSystem;
   late FakeProcessManager processManager;
   late BufferLogger testLogger;
-  late FakeToolContext toolContext;
+  late GradleErrorHandlerContext handlerContext;
 
   setUp(() {
     fileSystem = MemoryFileSystem.test();
     processManager = FakeProcessManager.empty();
     testLogger = BufferLogger.test();
-    toolContext = FakeToolContext(
+    handlerContext = _createGradleErrorHandlerContext(
       fs: fileSystem,
       logger: testLogger,
       platform: FakePlatform(),
@@ -92,7 +119,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -140,7 +167,7 @@ Caused by: java.io.EOFException: SSL peer shut down incorrectly
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -175,7 +202,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -208,7 +235,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -234,7 +261,7 @@ Exception in thread "main" java.lang.RuntimeException: Timeout of 120000 reached
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -276,7 +303,7 @@ Exception in thread "main" javax.net.ssl.SSLHandshakeException: Remote host clos
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -310,7 +337,7 @@ Exception in thread "main" java.io.FileNotFoundException: https://downloads.grad
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -355,7 +382,7 @@ Exception in thread "main" java.net.SocketException: Connection reset
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -387,7 +414,7 @@ A problem occurred configuring root project 'android'.
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -423,7 +450,7 @@ A problem occurred configuring root project 'android'.
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -458,7 +485,7 @@ java.base/sun.nio.ch.Net.connect0(Native Method)
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.retry),
@@ -483,7 +510,7 @@ Command: /home/android/gradlew assembleRelease
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.exit),
@@ -517,7 +544,7 @@ Command: /home/android/gradlew assembleRelease
           gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
-          toolContext: toolContext,
+          context: handlerContext,
           usesAndroidX: true,
         ),
         equals(GradleBuildStatus.exit),
@@ -553,7 +580,7 @@ Command: /home/android/gradlew assembleRelease
         gradleUtils: FakeGradleUtils(),
         line: 'You have not accepted the license agreements of the following SDK components: [foo, bar]',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -613,7 +640,7 @@ assembleFooTest
         java: FakeJava(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -656,7 +683,7 @@ assembleProfile
         java: FakeJava(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -689,7 +716,7 @@ assembleProfile
         gradleUtils: FakeGradleUtils(),
         line: stdoutLine,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -730,7 +757,7 @@ assembleProfile
         gradleUtils: FakeGradleUtils(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -763,7 +790,7 @@ assembleProfile
         gradleUtils: FakeGradleUtils(),
         line: '> Java heap space',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -798,7 +825,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
         gradleUtils: FakeGradleUtils(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: FakeToolContext(
+        context: _createGradleErrorHandlerContext(
           fs: fileSystem,
           logger: testLogger,
           platform: fakePlatform('android'),
@@ -826,7 +853,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
       gradleUtils: FakeGradleUtils(),
       line: '',
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-      toolContext: FakeToolContext(
+      context: _createGradleErrorHandlerContext(
         fs: fileSystem,
         logger: testLogger,
         platform: fakePlatform('linux'),
@@ -854,7 +881,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
       gradleUtils: FakeGradleUtils(),
       line: '',
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-      toolContext: FakeToolContext(
+      context: _createGradleErrorHandlerContext(
         fs: fileSystem,
         logger: testLogger,
         platform: fakePlatform('windows'),
@@ -897,7 +924,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
         gradleUtils: FakeGradleUtils(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -937,7 +964,7 @@ A problem occurred evaluating project ':app'.
         gradleUtils: FakeGradleUtils(),
         line: errorMessage,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -989,7 +1016,7 @@ Execution failed for task ':app:checkDebugAarMetadata'.
         gradleUtils: FakeGradleUtils(),
         line: errorMessage,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -1030,7 +1057,7 @@ An exception occurred applying plugin request [id: 'com.android.application']
         gradleUtils: FakeGradleUtils(),
         line: errorMessage,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -1100,7 +1127,7 @@ at java.base/sun.security.ssl.SSLTransport.decode(SSLTransport.java:108)'''),
         gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -1140,7 +1167,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
         gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
-        toolContext: FakeToolContext(
+        context: _createGradleErrorHandlerContext(
           botDetector: const FakeBotDetector(false),
           fs: fileSystem,
           logger: testLogger,
@@ -1166,7 +1193,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
         gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
-        toolContext: FakeToolContext(
+        context: _createGradleErrorHandlerContext(
           botDetector: const FakeBotDetector(true),
           fs: fileSystem,
           logger: testLogger,
@@ -1194,7 +1221,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
         gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
-        toolContext: FakeToolContext(
+        context: _createGradleErrorHandlerContext(
           botDetector: const FakeBotDetector(false),
           fs: fileSystem,
           logger: promptLogger,
@@ -1221,7 +1248,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
         gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
-        toolContext: FakeToolContext(
+        context: _createGradleErrorHandlerContext(
           botDetector: const FakeBotDetector(false),
           fs: fileSystem,
           logger: promptLogger,
@@ -1258,7 +1285,7 @@ Could not compile build file '…/example/android/build.gradle'.
         gradleUtils: FakeGradleUtils(),
         line: errorMessage,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        toolContext: toolContext,
+        context: handlerContext,
         usesAndroidX: true,
       );
 
@@ -1291,7 +1318,7 @@ A problem occurred evaluating script.
    > Could not open cache directory 41rl0ui7kgmsyfwn97o2jypl6 (/Volumes/Work/s/w/ir/cache/gradle/caches/6.7/gradle-kotlin-dsl/41rl0ui7kgmsyfwn97o2jypl6).
       > Failed to create Jar file /Volumes/Work/s/w/ir/cache/gradle/caches/6.7/generated-gradle-jars/gradle-api-6.7.jar.''',
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
     expect(testLogger.errorText, contains('Gradle threw an error while resolving dependencies'));
@@ -1312,7 +1339,7 @@ Execution failed for task ':app:bundleReleaseResources'.
       gradleUtils: FakeGradleUtils(),
       line: errorExample,
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
 
@@ -1349,7 +1376,7 @@ ERROR:/Users/mackall/.gradle/caches/transforms-3/bd2c84591857c6d4c308221ffece862
       gradleUtils: FakeGradleUtils(),
       line: errorExample,
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
 
@@ -1392,7 +1419,7 @@ FAILURE: Build failed with an exception.
       gradleUtils: FakeGradleUtils(),
       line: errorExample,
       project: project,
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
 
@@ -1427,7 +1454,7 @@ Execution failed for task ':shared_preferences_android:compileReleaseJavaWithJav
       gradleUtils: FakeGradleUtils(),
       line: errorExample,
       project: project,
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
 
@@ -1456,7 +1483,7 @@ A problem occurred configuring project ':app'.
       gradleUtils: FakeGradleUtils(),
       line: unixErrorExample,
       project: project,
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
 
@@ -1472,7 +1499,7 @@ A problem occurred configuring project ':app'.
       gradleUtils: FakeGradleUtils(),
       line: windowsErrorExample,
       project: project,
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
 
@@ -1505,7 +1532,7 @@ An exception occurred applying plugin request [id: 'kotlin-android']
       gradleUtils: FakeGradleUtils(),
       line: applyingKotlinAndroidPluginErrorExample,
       project: project,
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
 
@@ -1592,7 +1619,7 @@ An exception occurred applying plugin request [id: 'dev.flutter.flutter-gradle-p
       gradleUtils: FakeGradleUtils(),
       line: useNewAgpDslErrorHandlerExample,
       project: project,
-      toolContext: toolContext,
+      context: handlerContext,
       usesAndroidX: true,
     );
 

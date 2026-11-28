@@ -22,7 +22,6 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -120,7 +119,7 @@ void main() {
                   AndroidSdk(
                     resolvedToolContext.fs.directory(missingSdkPath()),
                     java: FakeJava(),
-                    toolContext: resolvedToolContext,
+                    context: resolvedToolContext,
                   ),
             ),
         analytics: analytics ?? fakeAnalytics,
@@ -143,7 +142,7 @@ void main() {
           final sdk = AndroidSdk(
             fileSystem.directory(sdkPath()),
             java: FakeJava(),
-            toolContext: FakeToolContext(
+            context: FakeToolContext(
               fs: fileSystem,
               logger: logger,
               platform: platform,
@@ -231,11 +230,7 @@ void main() {
       final sdk = AndroidSdk(
         fileSystem.directory(sdkPath()),
         java: FakeJava(),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
+        context: FakeToolContext(fs: fileSystem, logger: logger, processManager: processManager),
       );
       final AndroidGradleBuilder builder = createBuilder(
         java: FakeJava(),
@@ -317,11 +312,7 @@ void main() {
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: processManager,
-          ),
+          context: FakeToolContext(fs: fileSystem, logger: logger, processManager: processManager),
         );
         final AndroidGradleBuilder builder = createBuilder(
           java: FakeJava(),
@@ -404,11 +395,7 @@ void main() {
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: processManager,
-          ),
+          context: FakeToolContext(fs: fileSystem, logger: logger, processManager: processManager),
         );
         final AndroidGradleBuilder builder = createBuilder(
           java: FakeJava(),
@@ -548,7 +535,7 @@ void main() {
                     required GradleUtils gradleUtils,
                     required String line,
                     required FlutterProject project,
-                    required ToolContext toolContext,
+                    required GradleErrorHandlerContext context,
                     required bool usesAndroidX,
                     Java? java,
                   }) async {
@@ -735,7 +722,7 @@ void main() {
                     required GradleUtils gradleUtils,
                     required String line,
                     required FlutterProject project,
-                    required ToolContext toolContext,
+                    required GradleErrorHandlerContext context,
                     required bool usesAndroidX,
                     Java? java,
                   }) async {
@@ -833,7 +820,7 @@ void main() {
                       required GradleUtils gradleUtils,
                       required String line,
                       required FlutterProject project,
-                      required ToolContext toolContext,
+                      required GradleErrorHandlerContext context,
                       required bool usesAndroidX,
                       Java? java,
                     }) async {
@@ -939,7 +926,7 @@ void main() {
                     required GradleUtils gradleUtils,
                     required String line,
                     required FlutterProject project,
-                    required ToolContext toolContext,
+                    required GradleErrorHandlerContext context,
                     required bool usesAndroidX,
                     Java? java,
                   }) async {
@@ -1119,7 +1106,7 @@ void main() {
                   required GradleUtils gradleUtils,
                   required String line,
                   required FlutterProject project,
-                  required ToolContext toolContext,
+                  required GradleErrorHandlerContext context,
                   required bool usesAndroidX,
                   Java? java,
                 }) async {
@@ -1426,7 +1413,7 @@ void main() {
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(),
-          toolContext: FakeToolContext(
+          context: FakeToolContext(
             fs: fileSystem,
             logger: logger,
             platform: platform,
@@ -1495,7 +1482,7 @@ void main() {
           final sdk = AndroidSdk(
             fileSystem.directory(sdkPath()),
             java: FakeJava(),
-            toolContext: FakeToolContext(
+            context: FakeToolContext(
               fs: fileSystem,
               logger: logger,
               platform: platform,
@@ -1563,7 +1550,7 @@ void main() {
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(),
-          toolContext: FakeToolContext(
+          context: FakeToolContext(
             fs: fileSystem,
             logger: logger,
             platform: platform,
@@ -1623,7 +1610,7 @@ void main() {
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(),
-          toolContext: FakeToolContext(
+          context: FakeToolContext(
             fs: fileSystem,
             logger: logger,
             platform: platform,
@@ -1698,7 +1685,7 @@ void main() {
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(),
-          toolContext: FakeToolContext(
+          context: FakeToolContext(
             fs: fileSystem,
             logger: logger,
             platform: platform,
@@ -1890,13 +1877,12 @@ android {
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),
-        toolContext: FakeToolContext(
+        context: _TestAndroidApkContext(
           config: Config.test(),
           fs: fileSystem,
           logger: logger,
           processManager: processManager,
           processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          userMessages: UserMessages(),
         ),
       );
 
@@ -2105,11 +2091,7 @@ Gradle Crashed
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: processManager,
-          ),
+          context: FakeToolContext(fs: fileSystem, logger: logger, processManager: processManager),
         );
         final AndroidGradleBuilder builder = createBuilder(
           java: FakeJava(),
@@ -3133,11 +3115,7 @@ Gradle Crashed
       final sdk = AndroidSdk(
         fileSystem.directory(sdkPath()),
         java: FakeJava(version: const Version.withText(21, 0, 0, '21.0.0')),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
+        context: FakeToolContext(fs: fileSystem, logger: logger, processManager: processManager),
       );
       final AndroidGradleBuilder builder = createBuilder(
         java: FakeJava(version: const Version.withText(21, 0, 0, '21.0.0')),
@@ -3232,11 +3210,7 @@ Gradle Crashed
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(version: const Version.withText(21, 0, 0, '21.0.0')),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: processManager,
-          ),
+          context: FakeToolContext(fs: fileSystem, logger: logger, processManager: processManager),
         );
         final AndroidGradleBuilder builder = createBuilder(
           java: FakeJava(version: const Version.withText(21, 0, 0, '21.0.0')),
@@ -3331,11 +3305,7 @@ Gradle Crashed
         final sdk = AndroidSdk(
           fileSystem.directory(sdkPath()),
           java: FakeJava(version: const Version.withText(21, 0, 0, '21.0.0')),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: processManager,
-          ),
+          context: FakeToolContext(fs: fileSystem, logger: logger, processManager: processManager),
         );
         final AndroidGradleBuilder builder = createBuilder(
           java: FakeJava(version: const Version.withText(21, 0, 0, '21.0.0')),
@@ -3432,3 +3402,12 @@ class FakeAndroidStudio extends Fake implements AndroidStudio {
   @override
   String get javaPath => '/android-studio/jbr';
 }
+
+/// Concrete test implementation of [AndroidApkContext].
+class _TestAndroidApkContext({
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+}) implements AndroidApkContext;

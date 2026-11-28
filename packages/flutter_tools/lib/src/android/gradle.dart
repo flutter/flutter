@@ -376,7 +376,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
         java: _java,
         line: detectedGradleErrorLine!,
         project: project,
-        toolContext: _toolContext,
+        context: _toolContext,
         usesAndroidX: usesAndroidX,
       );
 

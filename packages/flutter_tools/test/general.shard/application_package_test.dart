@@ -104,7 +104,7 @@ void main() {
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
         androidSdk: sdk,
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -184,7 +184,7 @@ void main() {
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -237,7 +237,7 @@ void main() {
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -291,7 +291,7 @@ void main() {
             treeShakeIcons: false,
             packageConfigPath: '.dart_tool/package_config.json',
           ),
-          toolContext: FakeToolContext(
+          context: FakeToolContext(
             config: Config.test(),
             fs: fs,
             logger: logger,
@@ -381,7 +381,7 @@ void main() {
       final AndroidApk? androidApk = AndroidApk.fromApk(
         fs.file(''),
         androidSdk: sdk,
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           logger: logger,
           processManager: fakeProcessManager,
           processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
@@ -448,7 +448,7 @@ void main() {
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
         androidSdk: sdk,
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -523,7 +523,7 @@ void main() {
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
         androidSdk: sdk,
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           config: Config.test(),
           fs: fs,
           logger: logger,

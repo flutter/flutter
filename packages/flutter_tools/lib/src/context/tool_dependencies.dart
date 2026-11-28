@@ -14,7 +14,10 @@ import '../android/android_builder.dart';
 import '../android/android_sdk.dart';
 import '../android/android_studio.dart';
 import '../android/android_workflow.dart';
+import '../android/application_package.dart';
+import '../android/deferred_components_prebuild_validator.dart';
 import '../android/gradle.dart';
+import '../android/gradle_errors.dart';
 import '../android/gradle_utils.dart';
 import '../android/java.dart';
 import '../application_package.dart';
@@ -123,6 +126,9 @@ class ToolDependencies
         AnalysisServerContext,
         AnalyzeBaseContext,
         AnalyticsProvider,
+        AndroidApkContext,
+        AndroidSdkContext,
+        AndroidStudioContext,
         ArtifactsProvider,
         BotDetectorProvider,
         BuildDirectoryContext,
@@ -130,6 +136,7 @@ class ToolDependencies
         CocoaPodsContext,
         CodeSigningContext,
         ConfigProvider,
+        DeferredComponentsPrebuildValidatorContext,
         DevFSContext,
         DeviceSupportContext,
         EmulatorManagerContext,
@@ -139,6 +146,7 @@ class ToolDependencies
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
         GitProvider,
+        GradleErrorHandlerContext,
         IOSAppContext,
         IOSDeployContext,
         IOSEmulatorContext,
@@ -780,14 +788,11 @@ class ToolDependencies
     // 12. AndroidContext Dependencies
     final AndroidSdk? Function() finalAndroidSdkBuilder = androidSdk != null
         ? () => androidSdk
-        : () => AndroidSdk.locateAndroidSdk(toolContext: finalToolContext);
+        : () => AndroidSdk.locateAndroidSdk(context: toolDependencies);
 
     final AndroidStudio? Function() finalAndroidStudioBuilder = androidStudio != null
         ? () => androidStudio
-        : () => AndroidStudio.latestValid(
-            plistParser: finalPlistParser,
-            toolContext: finalToolContext,
-          );
+        : () => AndroidStudio.latestValid(plistParser: finalPlistParser, context: toolDependencies);
 
     late final AndroidContext finalAndroidContext;
 

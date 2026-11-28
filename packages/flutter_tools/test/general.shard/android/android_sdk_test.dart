@@ -7,11 +7,47 @@ import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+
+/// Concrete test implementation of [AndroidSdkContext].
+class _TestAndroidSdkContext({
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+}) implements AndroidSdkContext;
+
+AndroidSdkContext _createAndroidSdkContext({
+  required Config config,
+  required FileSystem fs,
+  Logger? logger,
+  Platform? platform,
+  ProcessManager? processManager,
+}) {
+  final Logger resolvedLogger = logger ?? BufferLogger.test();
+  final Platform resolvedPlatform = platform ?? FakePlatform();
+  final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
+  return _TestAndroidSdkContext(
+    config: config,
+    fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: resolvedPlatform),
+    fs: fs,
+    logger: resolvedLogger,
+    os: FakeOperatingSystemUtils(),
+    platform: resolvedPlatform,
+    processManager: resolvedProcessManager,
+    processUtils: ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger),
+  );
+}
 
 void main() {
   late MemoryFileSystem fileSystem;
@@ -38,7 +74,7 @@ void main() {
 
       try {
         final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-          toolContext: FakeToolContext(
+          context: _createAndroidSdkContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -56,7 +92,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -72,7 +108,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -89,7 +125,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -125,7 +161,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -164,7 +200,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -189,7 +225,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -213,7 +249,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -238,7 +274,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -284,7 +320,7 @@ void main() {
         ),
       );
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -309,7 +345,7 @@ void main() {
       );
       config.setValue('android-sdk', sdkDir.path);
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -347,7 +383,7 @@ void main() {
 
       final validationIssues = <String>[
         ...AndroidSdk.locateAndroidSdk(
-          toolContext: FakeToolContext(
+          context: _createAndroidSdkContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -376,7 +412,7 @@ void main() {
       );
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -400,7 +436,7 @@ void main() {
         '/.tmp_rand0/flutter_mock_android_sdk.rand0/cmdline-tools/latest/bin/sdkmanager',
       );
       final AndroidSdk? sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -418,7 +454,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -450,7 +486,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -488,7 +524,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -512,7 +548,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -534,7 +570,7 @@ void main() {
       final Directory sdkDir = createSdkDirectory(fileSystem: fileSystem);
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -560,7 +596,7 @@ void main() {
       // Accessing latestVersion triggers initialization.
       final sdk1 = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -574,7 +610,7 @@ void main() {
       // Accessing sdkVersions triggers initialization independently.
       final sdk2 = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -590,7 +626,7 @@ void main() {
       final Directory sdkDir = createSdkDirectory(fileSystem: fileSystem);
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(
+        context: _createAndroidSdkContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -635,7 +671,7 @@ void main() {
 
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(config: config, fs: fileSystem, platform: platform),
+        context: _createAndroidSdkContext(config: config, fs: fileSystem, platform: platform),
       );
       late File clang;
       late File ar;
@@ -689,7 +725,7 @@ void main() {
 
         final sdk = AndroidSdk(
           sdkDir,
-          toolContext: FakeToolContext(config: config, fs: fileSystem, platform: platform),
+          context: _createAndroidSdkContext(config: config, fs: fileSystem, platform: platform),
         );
         expect(sdk.getNdkClangPath(), clang.path);
         expect(sdk.getNdkArPath(), ar.path);
@@ -720,7 +756,7 @@ void main() {
 
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(config: config, fs: fileSystem, platform: platform),
+        context: _createAndroidSdkContext(config: config, fs: fileSystem, platform: platform),
       );
       expect(sdk.getNdkClangPath(), clang.path);
       expect(sdk.getNdkArPath(), ar.path);
@@ -752,7 +788,7 @@ void main() {
 
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(config: config, fs: fileSystem, platform: platform),
+        context: _createAndroidSdkContext(config: config, fs: fileSystem, platform: platform),
       );
       expect(sdk.getNdkClangPath(), clang.path);
       expect(sdk.getNdkArPath(), ar.path);

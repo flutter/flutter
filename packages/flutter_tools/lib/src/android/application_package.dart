@@ -16,10 +16,18 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import 'android_sdk.dart';
 import 'gradle.dart';
+
+/// Dependencies required by [AndroidApk].
+abstract interface class AndroidApkContext
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider {}
 
 /// An application package created from an already built Android APK.
 class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackage {
@@ -39,10 +47,13 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
   static AndroidApk? fromApk(
     File apk, {
     required AndroidSdk androidSdk,
-    required ToolContext toolContext,
+    required AndroidApkContext context,
   }) {
-    final ToolContext(:Logger logger, :ProcessManager processManager, :ProcessUtils processUtils) =
-        toolContext;
+    final AndroidApkContext(
+      :Logger logger,
+      :ProcessManager processManager,
+      :ProcessUtils processUtils,
+    ) = context;
     final String? aaptPath = androidSdk.latestVersion?.aaptPath;
     if (aaptPath == null || !processManager.canRun(aaptPath)) {
       logger.printError(_aaptNotFound);
@@ -107,10 +118,10 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
   static Future<AndroidApk?> fromAndroidProject(
     AndroidProject androidProject, {
     required AndroidSdk? androidSdk,
-    required ToolContext toolContext,
+    required AndroidApkContext context,
     BuildInfo? buildInfo,
   }) async {
-    final ToolContext(:Config config, fs: FileSystem fileSystem, :Logger logger) = toolContext;
+    final AndroidApkContext(:Config config, fs: FileSystem fileSystem, :Logger logger) = context;
     final File apkFile;
     final String filename;
     if (buildInfo == null) {
@@ -135,7 +146,7 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
         final AndroidApk? builtApk = AndroidApk.fromApk(
           apkFile,
           androidSdk: androidSdk!,
-          toolContext: toolContext,
+          context: context,
         );
         if (builtApk != null) {
           return builtApk;
