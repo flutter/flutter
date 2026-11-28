@@ -4,14 +4,22 @@
 
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode;
 import 'package:meta/meta.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_builder.dart';
+import '../android/android_sdk.dart';
+import '../android/android_studio.dart';
 import '../android/gradle.dart';
+import '../android/gradle_utils.dart';
+import '../android/java.dart';
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart' show throwToolExit;
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/template.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
@@ -66,10 +74,12 @@ class BuildCommand extends FlutterCommand {
     );
     final AndroidBuilder resolvedAndroidBuilder =
         androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: analytics,
-          androidContext: androidContext,
-          toolContext: toolContext,
+        AndroidGradleBuilder(
+          context: _BuildCommandAndroidGradleBuilderContext(
+            analytics: analytics,
+            androidContext: androidContext,
+            toolContext: toolContext,
+          ),
         );
     _addSubcommand(
       BuildAarCommand(
@@ -336,4 +346,54 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
       );
     }
   }
+}
+
+/// Transitional bridge adapting [ToolContext] and [AndroidContext] to [AndroidGradleBuilderContext].
+class _BuildCommandAndroidGradleBuilderContext implements AndroidGradleBuilderContext {
+  _BuildCommandAndroidGradleBuilderContext({
+    required this.analytics,
+    required this._androidContext,
+    required this._toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  final AndroidContext _androidContext;
+  final ToolContext _toolContext;
+
+  @override
+  AndroidSdk? get androidSdk => _androidContext.androidSdk;
+
+  @override
+  AndroidStudio? get androidStudio => _androidContext.androidStudio;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  GradleUtils get gradleUtils => _androidContext.gradleUtils;
+
+  @override
+  Java? get java => _androidContext.java;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
 }

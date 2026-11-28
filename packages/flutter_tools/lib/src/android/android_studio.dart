@@ -725,3 +725,13 @@ the configured path by running this command: flutter config --android-studio-dir
 bool _pathsAreEqual(String path, String other, {required FileSystem fileSystem}) {
   return fileSystem.path.canonicalize(path) == fileSystem.path.canonicalize(other);
 }
+
+/// Provides access to [AndroidStudio].
+abstract interface class AndroidStudioProvider {
+  AndroidStudio? get androidStudio;
+}
+
+/// Convenience getter for [AndroidStudio] on [HasContext] classes.
+extension AndroidStudioContextGetter on HasContext<AndroidStudioProvider> {
+  AndroidStudio? get androidStudio => context.androidStudio;
+}

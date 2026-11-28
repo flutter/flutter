@@ -5,16 +5,43 @@
 import 'dart:io' hide Platform;
 
 import 'package:flutter_tools/src/android/android_builder.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
+import 'package:flutter_tools/src/android/android_studio.dart';
+import 'package:flutter_tools/src/android/gradle.dart';
+import 'package:flutter_tools/src/android/gradle_utils.dart';
+import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart' as file_system;
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../integration.shard/test_utils.dart';
 import 'common.dart';
+
+/// Concrete test implementation of [AndroidGradleBuilderContext].
+class TestAndroidGradleBuilderContext({
+  @override required final Analytics analytics,
+  @override required final AndroidSdk? androidSdk,
+  @override required final AndroidStudio? androidStudio,
+  @override required final Artifacts artifacts,
+  @override required final BotDetector botDetector,
+  @override required final Cache cache,
+  @override required final file_system.FileSystemUtils fileSystemUtils,
+  @override required final file_system.FileSystem fs,
+  @override required final GradleUtils gradleUtils,
+  @override required final Java? java,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements AndroidGradleBuilderContext;
 
 /// A fake implementation of [AndroidBuilder].
 class FakeAndroidBuilder implements AndroidBuilder {

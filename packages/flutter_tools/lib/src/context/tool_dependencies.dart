@@ -123,6 +123,56 @@ import 'android_context.dart';
 import 'apple_context.dart';
 import 'tool_context.dart';
 
+/// Transitional bootstrap adapter supplying [AndroidGradleBuilderContext] before [ToolDependencies] finishes constructing.
+class _BootstrapAndroidGradleBuilderContext implements AndroidGradleBuilderContext {
+  _BootstrapAndroidGradleBuilderContext({
+    required this.analytics,
+    required this._androidContext,
+    required this._toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+  final AndroidContext _androidContext;
+  final ToolContext _toolContext;
+
+  @override
+  AndroidSdk? get androidSdk => _androidContext.androidSdk;
+
+  @override
+  AndroidStudio? get androidStudio => _androidContext.androidStudio;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  GradleUtils get gradleUtils => _androidContext.gradleUtils;
+
+  @override
+  Java? get java => _androidContext.java;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+}
+
 /// The root of the Flutter tool's dependency graph.
 ///
 /// [ToolDependencies.bootstrap] is called once per tool invocation, before any
@@ -145,9 +195,12 @@ class ToolDependencies
         AnalyzeBaseContext,
         AnalyticsProvider,
         AndroidApkContext,
+        AndroidGradleBuilderContext,
         AndroidProjectToolingContext,
         AndroidSdkContext,
+        AndroidSdkProvider,
         AndroidStudioContext,
+        AndroidStudioProvider,
         ArtifactsProvider,
         BotDetectorProvider,
         BuildAssetsContext,
@@ -182,6 +235,7 @@ class ToolDependencies
         FuchsiaTesterContext,
         GitProvider,
         GradleErrorHandlerContext,
+        GradleUtilsProvider,
         IOSAppContext,
         IOSDeployContext,
         IOSEmulatorContext,
@@ -348,6 +402,12 @@ class ToolDependencies
   final WindowsWorkflow windowsWorkflow;
 
   @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  AndroidStudio? get androidStudio => androidContext.androidStudio;
+
+  @override
   Artifacts get artifacts => toolContext.artifacts;
 
   @override
@@ -370,6 +430,9 @@ class ToolDependencies
 
   @override
   Git get git => toolContext.git;
+
+  @override
+  GradleUtils get gradleUtils => androidContext.gradleUtils;
 
   @override
   Java? get java => androidContext.java;
@@ -939,10 +1002,12 @@ class ToolDependencies
 
     final AndroidBuilder finalAndroidBuilder =
         androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: finalAnalytics,
-          androidContext: finalAndroidContext,
-          toolContext: finalToolContext,
+        AndroidGradleBuilder(
+          context: _BootstrapAndroidGradleBuilderContext(
+            analytics: finalAnalytics,
+            androidContext: finalAndroidContext,
+            toolContext: finalToolContext,
+          ),
         );
 
     final ApplicationPackageFactory finalApplicationPackageFactory =

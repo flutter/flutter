@@ -20,7 +20,6 @@ import '../base/platform.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/android_context.dart' show AndroidSdkProvider;
 import '../context/context_core.dart';
 import '../convert.dart';
 import '../features.dart';

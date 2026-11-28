@@ -1433,6 +1433,12 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
       _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: _platform);
 
   @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  AndroidStudio? get androidStudio => androidContext.androidStudio;
+
+  @override
   Artifacts get artifacts => toolContext.artifacts;
 
   @override
@@ -1455,6 +1461,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
 
   @override
   Git get git => toolContext.git;
+
+  @override
+  GradleUtils get gradleUtils => androidContext.gradleUtils;
 
   @override
   Java? get java => androidContext.java;

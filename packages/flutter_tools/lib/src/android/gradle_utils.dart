@@ -17,6 +17,7 @@ import '../base/version.dart';
 import '../base/version_range.dart';
 import '../build_info.dart';
 import '../cache.dart';
+import '../context/context_core.dart';
 import '../project.dart';
 import 'android_sdk.dart';
 
@@ -1434,3 +1435,13 @@ var _javaAgpCompatList = const <JavaAgpCompat>[
     agpMax: '4.2',
   ),
 ];
+
+/// Provides access to [GradleUtils].
+abstract interface class GradleUtilsProvider {
+  GradleUtils get gradleUtils;
+}
+
+/// Convenience getter for [GradleUtils] on [HasContext] classes.
+extension GradleUtilsContextGetter on HasContext<GradleUtilsProvider> {
+  GradleUtils get gradleUtils => context.gradleUtils;
+}

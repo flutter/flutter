@@ -656,3 +656,14 @@ class AndroidSdkVersion implements Comparable<AndroidSdkVersion> {
     return null;
   }
 }
+
+/// Provides lazy access to the configured [AndroidSdk].
+abstract interface class AndroidSdkProvider {
+  /// The configured [AndroidSdk], or `null` if no Android SDK is available.
+  AndroidSdk? get androidSdk;
+}
+
+/// Convenience getter for [AndroidSdk] on [HasContext] classes.
+extension AndroidSdkContextGetter on HasContext<AndroidSdkProvider> {
+  AndroidSdk? get androidSdk => context.androidSdk;
+}

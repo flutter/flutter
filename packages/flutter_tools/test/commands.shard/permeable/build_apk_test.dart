@@ -1135,10 +1135,22 @@ Future<BuildApkCommand> runBuildApkCommand(
   final command = BuildApkCommand(
     androidBuilder:
         androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: resolvedAnalytics,
-          androidContext: androidContext,
-          toolContext: toolContext,
+        AndroidGradleBuilder(
+          context: TestAndroidGradleBuilderContext(
+            analytics: resolvedAnalytics,
+            androidSdk: androidContext.androidSdk,
+            androidStudio: androidContext.androidStudio,
+            artifacts: toolContext.artifacts,
+            botDetector: toolContext.botDetector,
+            cache: toolContext.cache,
+            fileSystemUtils: toolContext.fileSystemUtils,
+            fs: toolContext.fs,
+            gradleUtils: androidContext.gradleUtils,
+            java: androidContext.java,
+            logger: toolContext.logger,
+            platform: toolContext.platform,
+            processUtils: toolContext.processUtils,
+          ),
         ),
     androidContext: androidContext,
     buildSystem: TestBuildSystem.all(BuildResult(success: true)),

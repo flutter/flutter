@@ -7,6 +7,7 @@ import 'package:data_assets/data_assets.dart';
 import 'package:file/file.dart' show Directory, FileSystem;
 import 'package:hooks/hooks.dart';
 
+import '../../android/android_sdk.dart' show AndroidSdkProvider;
 import '../../base/common.dart' show throwToolExit;
 import '../../base/process.dart' show ProcessUtils;
 import '../../build_info.dart'
@@ -21,7 +22,6 @@ import '../../build_info.dart'
         kIosArchs,
         kSdkRoot;
 import '../../build_system/exceptions.dart' show MissingDefineException;
-import '../../context/android_context.dart' show AndroidSdkProvider;
 import '../../macos/xcode.dart' as xcode show environmentTypeFromSdkroot;
 import '../../windows/visual_studio.dart';
 import 'android/native_assets.dart'
