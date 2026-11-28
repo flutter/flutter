@@ -12,6 +12,7 @@ import 'base/process.dart';
 import 'base/time.dart';
 import 'base/utils.dart';
 import 'cache.dart';
+import 'context/context_core.dart';
 import 'convert.dart';
 import 'git.dart';
 
@@ -1535,4 +1536,14 @@ bool _isStandardRemote(String remote, {required Platform platform}) {
     }
   }
   return false;
+}
+
+/// Provides access to [FlutterVersion].
+abstract interface class FlutterVersionProvider {
+  FlutterVersion get flutterVersion;
+}
+
+/// Convenience getter for [FlutterVersion] on [HasContext] classes.
+extension FlutterVersionContextGetter on HasContext<FlutterVersionProvider> {
+  FlutterVersion get flutterVersion => context.flutterVersion;
 }

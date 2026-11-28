@@ -1654,7 +1654,7 @@ Future<void> injectPlugins(
           cocoapods: cocoaPods,
           swiftPackageManager: SwiftPackageManager(
             templateRenderer: templateRenderer,
-            toolContext: toolContext,
+            context: toolContext,
           ),
           fileSystem: fs,
           featureFlags: featureFlags,

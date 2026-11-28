@@ -2465,9 +2465,11 @@ Future<void> regeneratePlatformSpecificTooling(
     toolContext: toolContext,
     analytics: analytics,
     cocoaPods: CocoaPods(
-      analytics: analytics,
-      toolContext: toolContext,
-      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      context: FakeToolDependencies(
+        analytics: analytics,
+        appleContext: FakeAppleContext(xcodeProjectInterpreter: FakeXcodeProjectInterpreter()),
+        toolContext: toolContext,
+      ),
     ),
     featureFlags: featureFlagsOverride ?? TestFeatureFlags(),
     gradleUtils: gradle_utils.GradleUtils(

@@ -1432,6 +1432,42 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   late final WindowsWorkflow windowsWorkflow =
       _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: _platform);
 
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystemUtils get fileSystemUtils => FileSystemUtils(fileSystem: fs, platform: platform);
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+
   Cache get _cache => toolContext.cache;
   Logger get _logger => toolContext.logger;
   Platform get _platform => toolContext.platform;

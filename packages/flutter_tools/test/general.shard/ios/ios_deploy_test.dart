@@ -616,6 +616,15 @@ class _ClosedStdinController extends Fake implements StreamSink<List<int>> {
   Future<void> close() async {}
 }
 
+/// Concrete test implementation of [IOSDeployContext].
+class _TestIOSDeployContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements IOSDeployContext;
+
 IOSDeploy setUpIOSDeploy(ProcessManager processManager, {Artifacts? artifacts}) {
   final macPlatform = FakePlatform(
     operatingSystem: 'macos',
@@ -627,13 +636,14 @@ IOSDeploy setUpIOSDeploy(ProcessManager processManager, {Artifacts? artifacts}) 
     processManager: FakeProcessManager.any(),
   );
 
+  final logger = BufferLogger.test();
   return IOSDeploy(
-    toolContext: FakeToolContext(
+    context: _TestIOSDeployContext(
       artifacts: artifacts ?? Artifacts.test(),
       cache: cache,
-      logger: BufferLogger.test(),
+      logger: logger,
       platform: macPlatform,
-      processManager: processManager,
+      processUtils: ProcessUtils(processManager: processManager, logger: logger),
     ),
   );
 }

@@ -7,6 +7,7 @@ import 'dart:math';
 
 import 'package:meta/meta.dart';
 
+import '../context/context_core.dart';
 import '../convert.dart';
 import 'common.dart';
 import 'io.dart';
@@ -1493,4 +1494,14 @@ class SpinnerStatus extends AnonymousSpinnerStatus {
     assert(_totalMessageLength > 0);
     _writeToStdOut('\n');
   }
+}
+
+/// Provides access to [Logger].
+abstract interface class LoggerProvider {
+  Logger get logger;
+}
+
+/// Convenience getter for [Logger] on [HasContext] classes.
+extension LoggerContextGetter on HasContext<LoggerProvider> {
+  Logger get logger => context.logger;
 }

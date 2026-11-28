@@ -14,6 +14,7 @@ import 'base/user_messages.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
 import 'cache.dart';
+import 'context/context_core.dart';
 import 'context/tool_context.dart';
 
 //////////////////////////////////////////////////////////////////////
@@ -1575,4 +1576,14 @@ String _getPrebuiltTarget(Platform platform, OperatingSystemUtils operatingSyste
     case TargetPlatform.unsupported:
       TargetPlatform.throwUnsupportedTarget();
   }
+}
+
+/// Provides access to [Artifacts].
+abstract interface class ArtifactsProvider {
+  Artifacts get artifacts;
+}
+
+/// Convenience getter for [Artifacts] on [HasContext] classes.
+extension ArtifactsContextGetter on HasContext<ArtifactsProvider> {
+  Artifacts get artifacts => context.artifacts;
 }

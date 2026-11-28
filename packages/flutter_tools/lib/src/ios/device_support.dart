@@ -11,14 +11,18 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/version.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../macos/xcode.dart';
 
+/// Dependencies required by [IOSDeviceSupport].
+abstract interface class DeviceSupportContext
+    implements FileSystemProvider, FileSystemUtilsProvider, LoggerProvider, ProcessUtilsProvider {}
+
 /// A class to handle preparing the device support for an iOS/iPad device.
-class IOSDeviceSupport {
+class IOSDeviceSupport with HasContext<DeviceSupportContext> {
   IOSDeviceSupport({
-    required this._toolContext,
+    required this.context,
     required this._xcode,
     required this._deviceId,
     required this._modelCode,
@@ -27,7 +31,8 @@ class IOSDeviceSupport {
     @visibleForTesting this._homeDirectory,
   });
 
-  final ToolContext _toolContext;
+  @override
+  final DeviceSupportContext context;
   final Xcode _xcode;
 
   final String _deviceId;
@@ -40,7 +45,6 @@ class IOSDeviceSupport {
   ///
   /// Return null if the $HOME directory cannot be found.
   late final Directory? _deviceSupportDirectory = () {
-    final ToolContext(:FileSystem fs, :FileSystemUtils fileSystemUtils) = _toolContext;
     final String? homeDirPath = fileSystemUtils.homeDirPath;
     final Directory? homeDirectory =
         _homeDirectory ?? (homeDirPath == null ? null : fs.directory(homeDirPath));
@@ -92,7 +96,6 @@ class IOSDeviceSupport {
       return;
     }
 
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     try {
       final Process process = await processUtils.start(_prepareDeviceSupportCommand);
 

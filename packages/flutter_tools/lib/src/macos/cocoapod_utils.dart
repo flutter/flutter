@@ -74,7 +74,7 @@ Future<void> processPodsIfNeeded(
     // Generate an empty Swift Package Manager manifest to invalidate fingerprinter
     final swiftPackageManager = SwiftPackageManager(
       templateRenderer: templateRenderer,
-      toolContext: toolContext,
+      context: toolContext,
     );
     final FlutterDarwinPlatform platform = xcodeProject is IosProject
         ? FlutterDarwinPlatform.ios

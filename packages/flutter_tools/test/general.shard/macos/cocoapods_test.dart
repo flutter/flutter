@@ -30,6 +30,17 @@ import '../../src/package_config.dart';
 
 enum _StdioStream { stdout, stderr }
 
+/// Concrete test implementation of [CocoaPodsContext].
+class _TestCocoaPodsContext({
+  @override required final Analytics analytics,
+  @override required final Cache cache,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
+}) implements CocoaPodsContext;
+
 void main() {
   const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
 
@@ -106,15 +117,15 @@ environement:
       fakeFlutterVersion: FakeFlutterVersion(),
     );
     cocoaPodsUnderTest = CocoaPods(
-      analytics: fakeAnalytics,
-      toolContext: FakeToolContext(
+      context: _TestCocoaPodsContext(
+        analytics: fakeAnalytics,
         cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: flutterRoot),
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(operatingSystem: 'macos'),
         processManager: fakeProcessManager,
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
-      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     );
     fileSystem.file(
         fileSystem.path.join(
@@ -258,15 +269,15 @@ environement:
     test('does not create Podfile when we cannot interpret Xcode projects', () async {
       final FlutterProject projectUnderTest = setupProjectUnderTest();
       final cocoaPodsUnderTest = CocoaPods(
-        analytics: fakeAnalytics,
-        toolContext: FakeToolContext(
+        context: _TestCocoaPodsContext(
+          analytics: fakeAnalytics,
           cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: 'flutter'),
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
           processManager: fakeProcessManager,
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(isInstalled: false),
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(isInstalled: false),
       );
 
       final FlutterProject project = FlutterProject.fromDirectoryTest(
@@ -1207,17 +1218,17 @@ end''');
             ..writeAsStringSync('Existing Podfile');
 
           cocoaPodsUnderTest = CocoaPods(
-            analytics: fakeAnalytics,
             currentAbi: Abi.macosArm64,
-            toolContext: FakeToolContext(
+            context: _TestCocoaPodsContext(
+              analytics: fakeAnalytics,
               cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: 'flutter'),
               fs: fileSystem,
               logger: logger,
               platform: FakePlatform(operatingSystem: 'macos'),
               processManager: fakeProcessManager,
-            ),
-            xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-              toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+              xcodeProjectInterpreter: XcodeProjectInterpreter.test(
+                toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+              ),
             ),
           );
 
@@ -1266,17 +1277,17 @@ end''');
         ..writeAsStringSync('Existing Podfile');
 
       cocoaPodsUnderTest = CocoaPods(
-        analytics: fakeAnalytics,
         currentAbi: Abi.macosX64,
-        toolContext: FakeToolContext(
+        context: _TestCocoaPodsContext(
+          analytics: fakeAnalytics,
           cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: 'flutter'),
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
           processManager: fakeProcessManager,
-        ),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          xcodeProjectInterpreter: XcodeProjectInterpreter.test(
+            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          ),
         ),
       );
 
@@ -1474,16 +1485,16 @@ end''');
       ]);
 
       final cocoaPods = CocoaPods(
-        analytics: fakeAnalytics,
-        toolContext: FakeToolContext(
+        context: _TestCocoaPodsContext(
+          analytics: fakeAnalytics,
           cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: 'flutter'),
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
           processManager: fakeProcessManager,
-        ),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          xcodeProjectInterpreter: XcodeProjectInterpreter.test(
+            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          ),
         ),
       );
 

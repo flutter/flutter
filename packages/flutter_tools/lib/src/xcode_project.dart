@@ -1095,7 +1095,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
         project: parent,
         buildInfo: BuildInfo.dummy,
         targetOverride: bundle.defaultMainPath(parent.directory.fileSystem),
-        toolContext: toolContext,
+        context: toolContext,
       );
     }
   }
@@ -1344,7 +1344,7 @@ class MacOSProject extends XcodeBasedProject {
         project: parent,
         buildInfo: BuildInfo.dummy,
         useMacOSConfig: true,
-        toolContext: toolContext,
+        context: toolContext,
       );
     }
   }

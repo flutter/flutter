@@ -161,7 +161,7 @@ Future<void> buildMacOS({
               analytics: analytics,
             ),
       plistParser: plistParser,
-      toolContext: toolContext,
+      context: toolContext,
       xcodeProjectInterpreter: xcodeProjectInterpreter,
     ),
     SwiftPackageManagerGitignoreMigration(flutterProject, logger),
@@ -223,7 +223,7 @@ Future<void> buildMacOS({
   await updateGeneratedXcodeProperties(
     project: flutterProject,
     buildInfo: buildInfo,
-    toolContext: toolContext,
+    context: toolContext,
     targetOverride: targetOverride,
     useMacOSConfig: true,
     macOSDeploymentTarget: macOSDeploymentTarget,

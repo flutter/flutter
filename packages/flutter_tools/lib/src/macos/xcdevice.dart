@@ -85,7 +85,7 @@ class XCDevice {
       logger: logger,
       processManager: processManager,
     );
-    _iosDeploy = IOSDeploy(toolContext: _toolContext);
+    _iosDeploy = IOSDeploy(context: _toolContext);
     _coreDeviceControl =
         coreDeviceControl ?? IOSCoreDeviceControl(toolContext: _toolContext, xcode: _xcode);
     _xcodeDebug =

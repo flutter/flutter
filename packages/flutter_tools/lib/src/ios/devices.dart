@@ -376,7 +376,7 @@ class IOSDevice extends Device {
   }
 
   late final IOSDeviceSupport deviceSupport = IOSDeviceSupport(
-    toolContext: toolContext,
+    context: toolContext,
     xcode: _xcode,
     modelCode: _modelCode,
     operatingSystemVersion: _operatingSystemVersion,
@@ -861,7 +861,7 @@ class IOSDevice extends Device {
           project: projectFactory.fromDirectory(fs.currentDirectory),
           buildInfo: debuggingOptions.buildInfo,
           targetOverride: mainPath,
-          toolContext: toolContext,
+          context: toolContext,
         );
       }
     }
@@ -1243,7 +1243,7 @@ class IOSDevice extends Device {
         buildInfo: debuggingOptions.buildInfo,
         targetOverride: mainPath,
         configurationBuildDir: bundle.parent.absolute.path,
-        toolContext: toolContext,
+        context: toolContext,
       );
 
       final IosProject project = package.project;

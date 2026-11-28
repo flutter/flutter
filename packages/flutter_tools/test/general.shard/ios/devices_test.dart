@@ -57,7 +57,7 @@ void main() {
       logger = BufferLogger.test();
       fileSystem = MemoryFileSystem.test();
       iosDeploy = IOSDeploy(
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,
@@ -739,7 +739,7 @@ void main() {
         fileSystem = MemoryFileSystem.test();
         logger = BufferLogger.test();
         iosDeploy = IOSDeploy(
-          toolContext: FakeToolContext(
+          context: FakeToolContext(
             artifacts: Artifacts.test(),
             cache: cache,
             logger: logger,
@@ -1027,7 +1027,7 @@ void main() {
       iosWorkflow = FakeIOSWorkflow();
       fakeProcessManager = FakeProcessManager.any();
       iosDeploy = IOSDeploy(
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,
@@ -1412,7 +1412,7 @@ void main() {
       iosWorkflow = FakeIOSWorkflow();
       fakeProcessManager = FakeProcessManager.any();
       iosDeploy = IOSDeploy(
-        toolContext: FakeToolContext(
+        context: FakeToolContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,

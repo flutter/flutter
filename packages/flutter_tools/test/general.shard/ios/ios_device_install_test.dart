@@ -384,7 +384,7 @@ IOSDevice setUpIOSDevice({
       artifacts: artifacts,
       cache: cache,
     ),
-    iosDeploy: IOSDeploy(toolContext: toolContext),
+    iosDeploy: IOSDeploy(context: toolContext),
     analytics: FakeAnalytics(),
     cocoaPods: FakeCocoaPods(),
     coreDeviceControl: FakeIOSCoreDeviceControl(),

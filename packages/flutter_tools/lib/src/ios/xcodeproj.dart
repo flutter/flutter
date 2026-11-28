@@ -19,6 +19,7 @@ import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
+import '../context/context_core.dart';
 import '../context/tool_context.dart';
 import '../macos/swift_package_manager.dart';
 import '../plugins.dart';
@@ -810,4 +811,14 @@ class XcodeProjectInfo {
   String toString() {
     return 'XcodeProjectInfo($targets, $buildConfigurations, $schemes)';
   }
+}
+
+/// Provides access to [XcodeProjectInterpreter].
+abstract interface class XcodeProjectInterpreterProvider {
+  XcodeProjectInterpreter get xcodeProjectInterpreter;
+}
+
+/// Convenience getter for [XcodeProjectInterpreter] on [HasContext] classes.
+extension XcodeProjectInterpreterContextGetter on HasContext<XcodeProjectInterpreterProvider> {
+  XcodeProjectInterpreter get xcodeProjectInterpreter => context.xcodeProjectInterpreter;
 }

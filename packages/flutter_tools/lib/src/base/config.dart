@@ -5,6 +5,7 @@
 import 'package:file/memory.dart';
 import 'package:meta/meta.dart';
 
+import '../context/context_core.dart';
 import '../convert.dart';
 import 'error_handling_io.dart';
 import 'file_system.dart';
@@ -208,4 +209,14 @@ class Config {
     }
     return homeDirFile;
   }
+}
+
+/// Provides access to [Config].
+abstract interface class ConfigProvider {
+  Config get config;
+}
+
+/// Convenience getter for [Config] on [HasContext] classes.
+extension ConfigContextGetter on HasContext<ConfigProvider> {
+  Config get config => context.config;
 }
