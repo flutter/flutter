@@ -24,6 +24,7 @@ import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart' show TestFlutterCommandContext;
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 import '../src/package_config.dart';
@@ -108,7 +109,7 @@ void main() {
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
         androidSdk: sdk,
-        context: FakeToolContext(
+        context: TestFlutterCommandContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -192,7 +193,7 @@ void main() {
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),
-        context: FakeToolContext(
+        context: TestFlutterCommandContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -245,7 +246,7 @@ void main() {
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),
-        context: FakeToolContext(
+        context: TestFlutterCommandContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -299,7 +300,7 @@ void main() {
             treeShakeIcons: false,
             packageConfigPath: '.dart_tool/package_config.json',
           ),
-          context: FakeToolContext(
+          context: TestFlutterCommandContext(
             config: Config.test(),
             fs: fs,
             logger: logger,
@@ -401,7 +402,7 @@ void main() {
       final AndroidApk? androidApk = AndroidApk.fromApk(
         fs.file(''),
         androidSdk: sdk,
-        context: FakeToolContext(
+        context: TestFlutterCommandContext(
           logger: logger,
           processManager: fakeProcessManager,
           processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
@@ -468,7 +469,7 @@ void main() {
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
         androidSdk: sdk,
-        context: FakeToolContext(
+        context: TestFlutterCommandContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -543,7 +544,7 @@ void main() {
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
         androidSdk: sdk,
-        context: FakeToolContext(
+        context: TestFlutterCommandContext(
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -677,14 +678,14 @@ void main() {
     late BufferLogger logger;
     late FakeOperatingSystemUtils os;
     late FakePlistParser testPlistParser;
-    late FakeToolContext toolContext;
+    late TestFlutterCommandContext toolContext;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
       logger = BufferLogger.test();
       os = FakeOperatingSystemUtils();
       testPlistParser = FakePlistParser();
-      toolContext = FakeToolContext(
+      toolContext = TestFlutterCommandContext(
         config: Config.test(),
         fs: fileSystem,
         logger: logger,

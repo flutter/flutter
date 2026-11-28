@@ -11,8 +11,6 @@ import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/commands/create.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
@@ -62,17 +60,16 @@ Future<String> createProject(
   Directory temp, {
   String name = 'flutter_project',
   List<String>? arguments,
-  ToolContext? toolContext,
   FlutterCommandContext? commandContext,
 }) async {
   arguments ??= <String>['--no-pub'];
   final String projectPath = temp.fileSystem.path.join(temp.path, name);
   final FlutterCommandContext resolvedContext =
-      commandContext ?? toolContext ?? TestFlutterCommandContext(fs: temp.fileSystem);
+      commandContext ?? TestFlutterCommandContext(fs: temp.fileSystem);
   final FeatureFlags resolvedFeatureFlags = TestFeatureFlags();
   final resolvedPub = Pub(
     context: TestPubServiceContext(
-      botDetector: toolContext?.botDetector ?? const FakeBotDetector(false),
+      botDetector: const FakeBotDetector(false),
       cache: resolvedContext.cache,
       featureFlags: resolvedFeatureFlags,
       fs: resolvedContext.fs,
@@ -109,7 +106,6 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     FlutterCommandRunnerContext? context,
     FlutterCommandContext? commandContext,
     Analytics? analytics,
-    AndroidContext? androidContext,
     ApplicationPackageFactory? applicationPackageFactory,
     CocoaPods? cocoaPods,
     DeviceManager? deviceManager,
@@ -122,13 +118,12 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     Pub? pub,
     TemplatePathProvider? templatePathProvider,
     TemplateRenderer? templateRenderer,
-    ToolContext? toolContext,
     bool verboseHelp = false,
   }) {
     final FlutterCommandRunnerContext resolvedContext =
         context ??
         TestFlutterCommandRunnerContext(
-          base: commandContext ?? toolContext,
+          base: commandContext,
           analytics: analytics,
           applicationPackageFactory: applicationPackageFactory,
           cocoaPods: cocoaPods,
@@ -137,7 +132,7 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
           doctor: doctor,
           extensionManager: extensionManager,
           featureFlags: featureFlags,
-          gradleUtils: gradleUtils ?? androidContext?.gradleUtils,
+          gradleUtils: gradleUtils,
           plistParser: plistParser,
           pub: pub,
           templatePathProvider: templatePathProvider,

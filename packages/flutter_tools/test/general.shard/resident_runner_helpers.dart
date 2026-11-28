@@ -23,7 +23,6 @@ import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
@@ -36,6 +35,7 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_cold.dart';
 import 'package:flutter_tools/src/run_hot.dart';
+import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
@@ -46,6 +46,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
+import '../src/contexts.dart' show TestFlutterCommandContext, TestFlutterDeviceContext;
 import '../src/fake_process_manager.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
@@ -104,17 +105,17 @@ WebRunnerContext createWebRunnerContext({
   SystemClock? systemClock,
   AnsiTerminal? terminal,
   VisualStudio? visualStudio,
-  ToolContext? toolContext,
+  FlutterCommandContext? commandContext,
 }) {
-  final FileSystem resolvedFs = fs ?? toolContext?.fs ?? MemoryFileSystem.test();
-  final Logger resolvedLogger = logger ?? toolContext?.logger ?? BufferLogger.test();
-  final Platform resolvedPlatform = platform ?? toolContext?.platform ?? FakePlatform();
-  final Config resolvedConfig = config ?? toolContext?.config ?? Config.test();
+  final FileSystem resolvedFs = fs ?? commandContext?.fs ?? MemoryFileSystem.test();
+  final Logger resolvedLogger = logger ?? commandContext?.logger ?? BufferLogger.test();
+  final Platform resolvedPlatform = platform ?? commandContext?.platform ?? FakePlatform();
+  final Config resolvedConfig = config ?? commandContext?.config ?? Config.test();
   final Cache resolvedCache =
-      cache ?? toolContext?.cache ?? Cache.test(processManager: FakeProcessManager.any());
-  final OperatingSystemUtils resolvedOs = os ?? toolContext?.os ?? FakeOperatingSystemUtils();
+      cache ?? commandContext?.cache ?? Cache.test(processManager: FakeProcessManager.any());
+  final OperatingSystemUtils resolvedOs = os ?? commandContext?.os ?? FakeOperatingSystemUtils();
   final ProcessManager resolvedProcessManager =
-      processManager ?? toolContext?.processManager ?? FakeProcessManager.any();
+      processManager ?? commandContext?.processManager ?? FakeProcessManager.any();
   return _TestWebRunnerContext(
     analytics: analytics ?? const NoOpAnalytics(),
     applicationPackageFactory:
@@ -123,19 +124,18 @@ WebRunnerContext createWebRunnerContext({
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: TemplatePathProvider(flutterRoot: resolvedCache.flutterRoot),
-          context:
-              toolContext ??
-              FakeToolContext(
-                cache: resolvedCache,
-                config: resolvedConfig,
-                fs: resolvedFs,
-                logger: resolvedLogger,
-                os: resolvedOs,
-                platform: resolvedPlatform,
-                processManager: resolvedProcessManager,
-              ),
+          context: TestFlutterCommandContext(
+            base: commandContext,
+            cache: resolvedCache,
+            config: resolvedConfig,
+            fs: resolvedFs,
+            logger: resolvedLogger,
+            os: resolvedOs,
+            platform: resolvedPlatform,
+            processManager: resolvedProcessManager,
+          ),
         ),
-    artifacts: artifacts ?? toolContext?.artifacts ?? Artifacts.test(),
+    artifacts: artifacts ?? commandContext?.artifacts ?? Artifacts.test(),
     assetBundleFactory:
         assetBundleFactory ??
         AssetBundleFactory.defaultInstance(
@@ -158,23 +158,23 @@ WebRunnerContext createWebRunnerContext({
     fs: resolvedFs,
     projectFactory:
         projectFactory ??
-        toolContext?.projectFactory ??
+        commandContext?.projectFactory ??
         FlutterProjectFactory(
           config: resolvedConfig,
           fileSystem: resolvedFs,
           logger: resolvedLogger,
         ),
-    flutterVersion: flutterVersion ?? toolContext?.flutterVersion ?? FakeFlutterVersion(),
+    flutterVersion: flutterVersion ?? commandContext?.flutterVersion ?? FakeFlutterVersion(),
     logger: resolvedLogger,
     os: resolvedOs,
     outputPreferences:
-        outputPreferences ?? toolContext?.outputPreferences ?? OutputPreferences.test(),
+        outputPreferences ?? commandContext?.outputPreferences ?? OutputPreferences.test(),
     platform: resolvedPlatform,
     processManager: resolvedProcessManager,
-    systemClock: systemClock ?? toolContext?.systemClock ?? const SystemClock(),
+    systemClock: systemClock ?? commandContext?.systemClock ?? const SystemClock(),
     terminal:
         terminal ??
-        toolContext?.terminal ??
+        commandContext?.terminal ??
         AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
     visualStudio:
         visualStudio ??
@@ -217,7 +217,7 @@ HotRunner createHotRunner(
   ReloadSourcesHelper reloadSourcesHelper = defaultReloadSourcesHelper,
   bool stayResident = true,
   StopwatchFactory stopwatchFactory = const StopwatchFactory(),
-  ToolContext? toolContext,
+  FlutterCommandContext? commandContext,
   Xcode? xcode,
 }) {
   return HotRunner(
@@ -229,7 +229,7 @@ HotRunner createHotRunner(
       buildSystem: buildSystem,
       buildTargets: buildTargets,
       featureFlags: featureFlags,
-      toolContext: toolContext,
+      commandContext: commandContext,
     ),
     debuggingOptions: debuggingOptions,
     target: target,
@@ -266,7 +266,7 @@ ColdRunner createColdRunner(
   FeatureFlags? featureFlags,
   bool machine = false,
   bool stayResident = true,
-  ToolContext? toolContext,
+  FlutterCommandContext? commandContext,
   bool traceStartup = false,
   Xcode? xcode,
 }) {
@@ -279,7 +279,7 @@ ColdRunner createColdRunner(
       buildSystem: buildSystem,
       buildTargets: buildTargets,
       featureFlags: featureFlags,
-      toolContext: toolContext,
+      commandContext: commandContext,
     ),
     debuggingOptions: debuggingOptions,
     target: target,
@@ -443,7 +443,7 @@ class FakeDartDevelopmentServiceException implements DartDevelopmentServiceExcep
 class TestFlutterDevice extends FlutterDevice {
   TestFlutterDevice(super.device, {Future<Uri>? vmServiceUri})
     : super(
-        context: FakeToolContext(artifacts: Artifacts.test()),
+        context: TestFlutterDeviceContext(artifacts: Artifacts.test()),
         generator: FakeResidentCompiler(),
         targetPlatform: .unsupported,
         buildInfo: BuildInfo.debug,
@@ -574,7 +574,7 @@ class FakeDelegateFlutterDevice extends FlutterDevice {
     this.fakeDevFS, {
     Future<Uri>? vmServiceUri,
   }) : super(
-         context: FakeToolContext(artifacts: Artifacts.test()),
+         context: TestFlutterDeviceContext(artifacts: Artifacts.test()),
          targetPlatform: .unsupported,
          buildInfo: buildInfo,
          generator: residentCompiler,

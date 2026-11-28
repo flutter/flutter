@@ -1063,7 +1063,7 @@ class ToolDependencies
           platform: finalPlatform,
         );
 
-    // 10. Remaining ToolContext Dependencies
+    // 10. Remaining Core Dependencies
     final BuildSystem finalBuildSystem =
         buildSystem ??
         FlutterBuildSystem(fileSystem: finalFS, logger: finalLogger, platform: finalPlatform);
@@ -1147,7 +1147,7 @@ class ToolDependencies
           platform: finalPlatform,
         );
 
-    // 11. AppleContext Dependencies
+    // 11. Apple Dependencies
     late final CocoaPods finalCocoaPods = cocoaPods ?? CocoaPods(context: toolDependencies);
 
     late final CocoaPodsValidator finalCocoapodsValidator =

@@ -21,7 +21,7 @@ import 'package:flutter_tools/src/test/test_golden_comparator.dart';
 import 'package:process/process.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
+import '../src/contexts.dart' show TestFlutterDeviceContext;
 import 'test_data/integration_tests_project.dart';
 import 'test_utils.dart';
 
@@ -88,7 +88,8 @@ void main() {
       platform: platform,
       operatingSystemUtils: cache.osUtils,
     );
-    final toolContext = FakeToolContext(
+    final shutdownHooks = ShutdownHooks();
+    final testContext = _TestGoldenComparatorContext(
       artifacts: artifacts,
       cache: cache,
       config: Config.test(logger: logger),
@@ -96,7 +97,7 @@ void main() {
       logger: logger,
       platform: platform,
       processManager: testProcessManager,
-      shutdownHooks: ShutdownHooks(),
+      shutdownHooks: shutdownHooks,
     );
     final compiler = TestCompiler(
       BuildInfo(
@@ -107,15 +108,15 @@ void main() {
       ),
       project,
       templateRenderer: const MustacheTemplateRenderer(),
-      context: toolContext,
+      context: testContext,
     );
     final comparator = TestGoldenComparator(
       compilerFactory: () => compiler,
       flutterTesterBinPath: artifacts.getArtifactPath(.flutterTester),
-      context: toolContext,
+      context: testContext,
     );
     addTearDown(() async {
-      await toolContext.shutdownHooks.runShutdownHooks(logger);
+      await shutdownHooks.runShutdownHooks(logger);
       await compiler.dispose();
       for (final Process process in testProcessManager.startedProcesses) {
         process.kill();
@@ -178,4 +179,19 @@ class _TestProcessManager extends LocalProcessManager {
     startedProcesses.add(process);
     return process;
   }
+}
+
+/// Concrete test implementation of [TestCompilerContext] and [TestGoldenComparatorContext].
+class _TestGoldenComparatorContext extends TestFlutterDeviceContext
+    implements TestCompilerContext, TestGoldenComparatorContext {
+  _TestGoldenComparatorContext({
+    super.artifacts,
+    super.cache,
+    super.config,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.processManager,
+    super.shutdownHooks,
+  });
 }

@@ -28,6 +28,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/contexts/build_non_apple_command_contexts.dart' show TestBuildAarCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeFlutterProjectFactory;
@@ -44,7 +45,7 @@ void main() {
     await localFs.dispose();
   });
 
-  FakeToolContext createLocalToolContext({
+  TestFlutterCommandContext createLocalCommandContext({
     Logger? logger,
     OperatingSystemUtils? os,
     ProcessManager? processManager,
@@ -61,7 +62,7 @@ void main() {
       platform: localPlatform,
       processManager: resolvedProcessManager,
     );
-    return FakeToolContext(
+    return TestFlutterCommandContext(
       cache: cache,
       fs: localFs,
       logger: resolvedLogger,
@@ -76,7 +77,7 @@ void main() {
     return createProject(
       tempDir,
       arguments: <String>['--no-pub', '--template=module'],
-      toolContext: createLocalToolContext(),
+      commandContext: createLocalCommandContext(),
     );
   }
 
@@ -104,45 +105,41 @@ void main() {
     final Analytics resolvedAnalytics = analytics ?? const NoOpAnalytics();
     final Logger resolvedLogger = logger ?? BufferLogger.test();
     final os = FakeOperatingSystemUtils();
-    final FakeToolContext toolContext = createLocalToolContext(
+    final TestFlutterCommandContext commandContext = createLocalCommandContext(
       logger: resolvedLogger,
       os: os,
       processManager: processManager,
       projectFactory: projectFactory,
     );
-    final androidContext = FakeAndroidContext(
-      androidSdk: androidSdk,
-      androidStudio: androidStudio,
-      gradleUtils: GradleUtils(
-        cache: toolContext.cache,
-        logger: resolvedLogger,
-        operatingSystemUtils: os,
-        platform: localPlatform,
-      ),
+    final gradleUtils = GradleUtils(
+      cache: commandContext.cache,
+      logger: resolvedLogger,
+      operatingSystemUtils: os,
+      platform: localPlatform,
     );
     final command = BuildAarCommand(
       context: TestBuildAarCommandContext(
-        base: toolContext,
+        base: commandContext,
         androidBuilder:
             androidBuilder ??
             AndroidGradleBuilder(
               context: TestAndroidGradleBuilderContext(
                 analytics: resolvedAnalytics,
-                androidSdk: androidContext.androidSdk,
-                androidStudio: androidContext.androidStudio,
-                artifacts: toolContext.artifacts,
-                botDetector: toolContext.botDetector,
-                cache: toolContext.cache,
-                fileSystemUtils: toolContext.fileSystemUtils,
-                fs: toolContext.fs,
-                gradleUtils: androidContext.gradleUtils,
-                java: androidContext.java,
-                logger: toolContext.logger,
-                platform: toolContext.platform,
-                processUtils: toolContext.processUtils,
+                androidSdk: androidSdk,
+                androidStudio: androidStudio,
+                artifacts: commandContext.artifacts,
+                botDetector: const FakeBotDetector(false),
+                cache: commandContext.cache,
+                fileSystemUtils: commandContext.fileSystemUtils,
+                fs: commandContext.fs,
+                gradleUtils: gradleUtils,
+                java: null,
+                logger: commandContext.logger,
+                platform: commandContext.platform,
+                processUtils: commandContext.processUtils,
               ),
             ),
-        androidSdk: androidContext.androidSdk,
+        androidSdk: androidSdk,
       ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(
@@ -599,7 +596,7 @@ void main() {
         final logger = BufferLogger.test();
         final os = FakeOperatingSystemUtils();
         final projectFactory = FakeFlutterProjectFactory(tempDir);
-        final FakeToolContext toolContext = createLocalToolContext(
+        final TestFlutterCommandContext commandContext = createLocalCommandContext(
           logger: logger,
           os: os,
           processManager: processManager,
@@ -611,9 +608,9 @@ void main() {
           logger: logger,
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
-          context: toolContext,
+          context: commandContext,
           gradleUtils: GradleUtils(
-            cache: toolContext.cache,
+            cache: commandContext.cache,
             logger: logger,
             operatingSystemUtils: os,
             platform: localPlatform,
@@ -650,7 +647,7 @@ void main() {
         final logger = BufferLogger.test();
         final os = FakeOperatingSystemUtils();
         final projectFactory = FakeFlutterProjectFactory(tempDir);
-        final FakeToolContext toolContext = createLocalToolContext(
+        final TestFlutterCommandContext commandContext = createLocalCommandContext(
           logger: logger,
           os: os,
           processManager: processManager,
@@ -662,9 +659,9 @@ void main() {
           logger: logger,
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
-          context: toolContext,
+          context: commandContext,
           gradleUtils: GradleUtils(
-            cache: toolContext.cache,
+            cache: commandContext.cache,
             logger: logger,
             operatingSystemUtils: os,
             platform: localPlatform,

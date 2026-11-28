@@ -16,6 +16,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../src/common.dart';
+import '../src/contexts.dart' show TestFlutterCommandContext, TestFlutterDeviceContext;
 import '../src/fakes.dart';
 import '../src/package_config.dart';
 import 'hot_shared.dart';
@@ -146,7 +147,7 @@ void main() {
     final residentCompiler = FakeResidentCompiler();
     late MemoryFileSystem fileSystem;
     late FakeAnalytics fakeAnalytics;
-    late FakeToolContext toolContext;
+    late TestFlutterCommandContext commandContext;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
@@ -154,7 +155,7 @@ void main() {
         fs: fileSystem,
         fakeFlutterVersion: FakeFlutterVersion(),
       );
-      toolContext = FakeToolContext(
+      commandContext = TestFlutterCommandContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         platform: FakePlatform(),
@@ -181,7 +182,7 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          commandContext: commandContext,
           analytics: fakeAnalytics,
           hotRunnerConfig: failingTestingConfig,
         ).restart(fullRestart: true);
@@ -202,7 +203,7 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          commandContext: commandContext,
           reassembleHelper: (
             List<FlutterDevice?> flutterDevices,
             Map<FlutterDevice?, List<FlutterView>> viewCache,
@@ -231,7 +232,7 @@ name: my_app
         final devices = <FlutterDevice>[
           FlutterDevice(
             device,
-            context: FakeToolContext(artifacts: Artifacts.test()),
+            context: TestFlutterDeviceContext(artifacts: Artifacts.test()),
             targetPlatform: .unsupported,
             generator: residentCompiler,
             buildInfo: BuildInfo.debug,
@@ -242,7 +243,7 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          commandContext: commandContext,
           analytics: fakeAnalytics,
           hotRunnerConfig: shutdownTestingConfig,
         ).cleanupAfterSignal();
@@ -255,7 +256,7 @@ name: my_app
         final devices = <FlutterDevice>[
           FlutterDevice(
             device,
-            context: FakeToolContext(artifacts: Artifacts.test()),
+            context: TestFlutterDeviceContext(artifacts: Artifacts.test()),
             targetPlatform: .unsupported,
             generator: residentCompiler,
             buildInfo: BuildInfo.debug,
@@ -266,7 +267,7 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          commandContext: commandContext,
           analytics: fakeAnalytics,
           hotRunnerConfig: shutdownTestingConfig,
         ).preExit();
@@ -306,7 +307,7 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          commandContext: commandContext,
           stopwatchFactory: fakeStopwatchFactory,
           analytics: fakeAnalytics,
           hotRunnerConfig: testingConfig,
@@ -371,7 +372,7 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          commandContext: commandContext,
           stopwatchFactory: fakeStopwatchFactory,
           analytics: fakeAnalytics,
           hotRunnerConfig: testingConfig,
@@ -447,7 +448,7 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          commandContext: commandContext,
           analytics: fakeAnalytics,
           hotRunnerConfig: testingConfig,
         );
@@ -482,7 +483,7 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          commandContext: commandContext,
           analytics: fakeAnalytics,
           hotRunnerConfig: testingConfig,
         );
@@ -535,7 +536,7 @@ name: my_app
         devices,
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(
+        commandContext: TestFlutterCommandContext(
           artifacts: Artifacts.test(),
           fs: fileSystem,
           platform: FakePlatform(),
@@ -571,7 +572,7 @@ name: my_app
         devices,
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(fs: fileSystem),
+        commandContext: TestFlutterCommandContext(fs: fileSystem),
         analytics: fakeAnalytics,
       ).cleanupAtFinish();
 

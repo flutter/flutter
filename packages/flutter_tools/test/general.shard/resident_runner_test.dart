@@ -35,6 +35,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../src/common.dart';
+import '../src/contexts.dart' show TestFlutterCommandContext;
 import '../src/fake_process_manager.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
@@ -44,7 +45,7 @@ import 'resident_runner_helpers.dart';
 
 void main() {
   late BufferLogger logger;
-  late FakeToolContext toolContext;
+  late TestFlutterCommandContext commandContext;
   late Config config;
   late FileSystem fs;
   late FakeFlutterDevice flutterDevice;
@@ -58,7 +59,7 @@ void main() {
     config = Config.test();
     fs = MemoryFileSystem.test();
     logger = BufferLogger.test();
-    toolContext = FakeToolContext(config: config, fs: fs, logger: logger);
+    commandContext = TestFlutterCommandContext(config: config, fs: fs, logger: logger);
     fakeAnalytics = getInitializedFakeAnalyticsInstance(
       fakeFlutterVersion: FakeFlutterVersion(),
       fs: MemoryFileSystem.test(),
@@ -79,7 +80,7 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
   });
 
@@ -117,7 +118,7 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     flutterDevice.generator = residentCompiler;
 
@@ -138,7 +139,7 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     flutterDevice.generator = residentCompiler;
 
@@ -156,7 +157,7 @@ void main() {
       stayResident: false,
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.release),
       target: 'main.dart',
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     flutterDevice.runColdCode = 1;
 
@@ -174,7 +175,7 @@ void main() {
       stayResident: false,
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.release),
       target: 'main.dart',
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     flutterDevice.runColdError = Exception('BAD STUFF');
 
@@ -195,7 +196,7 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     flutterDevice.generator = residentCompiler;
 
@@ -318,7 +319,7 @@ void main() {
         enableDevTools: false,
       ),
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     final futureConnectionInfo = Completer<DebugConnectionInfo>.sync();
     final futureAppStart = Completer<void>.sync();
@@ -373,7 +374,7 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     final futureConnectionInfo = Completer<DebugConnectionInfo>.sync();
     final futureAppStart = Completer<void>.sync();
@@ -594,7 +595,7 @@ void main() {
       target: 'main.dart',
       analytics: fakeAnalytics,
       projectFileInvalidator: FakeProjectFileInvalidator(),
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     devFS.nextUpdateReport = UpdateFSReport(success: true, invalidatedSourcesCount: 1);
 
@@ -915,7 +916,7 @@ void main() {
       dillOutputPath: fs.path.join('foobar', 'app.dill'),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     expect(otherRunner.artifactDirectory.path, contains('foobar'));
   });
@@ -1014,7 +1015,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'custom_main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     await residentRunner.runSourceGenerators();
 
@@ -1072,7 +1073,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     flutterDevice.generator = residentCompiler;
 
@@ -1173,7 +1174,7 @@ flutter:
       stayResident: false,
       debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
       target: 'main.dart',
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     residentRunner.printHelp(details: true);
 
@@ -1206,7 +1207,7 @@ flutter:
       stayResident: false,
       debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
       target: 'main.dart',
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     residentRunner.printHelp(details: false);
 
@@ -1244,7 +1245,7 @@ flutter:
       debuggingOptions: DebuggingOptions.disabled(BuildInfo.profile),
       target: 'lib/main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     residentRunner.printHelp(details: true);
@@ -1268,7 +1269,7 @@ flutter:
           enableDevTools: false,
         ),
         target: 'main.dart',
-        toolContext: toolContext,
+        commandContext: commandContext,
       );
 
       final Future<int?> result = residentRunner.attach();
@@ -1308,7 +1309,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, vmserviceOutFile: 'foo'),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     await residentRunner.run();
@@ -1336,7 +1337,7 @@ flutter:
       ),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     residentRunner.artifactDirectory.childFile('app.dill').writeAsStringSync('ABC');
 
@@ -1373,7 +1374,7 @@ flutter:
       ),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     residentRunner.artifactDirectory.childFile('app.dill').writeAsStringSync('ABC');
 
@@ -1410,7 +1411,7 @@ flutter:
       ),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     residentRunner.artifactDirectory.childFile('app.dill').writeAsStringSync('ABC');
 
@@ -1441,7 +1442,7 @@ flutter:
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        commandContext: commandContext,
       );
       residentRunner.artifactDirectory.childFile('app.dill').writeAsStringSync('ABC');
 
@@ -1472,7 +1473,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
     residentRunner.artifactDirectory.childFile('app.dill').writeAsStringSync('ABC');
 
@@ -1503,7 +1504,7 @@ flutter:
         ),
         target: 'main.dart',
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        commandContext: commandContext,
       );
       residentRunner.artifactDirectory.childFile('app.dill').writeAsStringSync('ABC');
 
@@ -1533,7 +1534,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     await residentRunner.run();
@@ -1549,7 +1550,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, vmserviceOutFile: 'foo'),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: FakeToolContext(
+      commandContext: TestFlutterCommandContext(
         config: config,
         fs: ThrowingForwardingFileSystem(fs),
         logger: logger,
@@ -1573,7 +1574,7 @@ flutter:
       stayResident: false,
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile, vmserviceOutFile: 'foo'),
       target: 'main.dart',
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     await residentRunner.run();
@@ -1873,7 +1874,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     (flutterDevice.devFS! as FakeDevFS).assetPathsToEvict = <String>{'asset'};
@@ -1894,7 +1895,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     (flutterDevice.devFS! as FakeDevFS).shaderPathsToEvict = <String>{'foo.frag'};
@@ -1917,7 +1918,7 @@ flutter:
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        commandContext: commandContext,
       );
 
       // A `.shaderbundle` asset reloads the compiled Flutter GPU ShaderLibrary
@@ -1950,7 +1951,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     // The Flutter GPU reload extension is unavailable on web, so the bundle
@@ -1969,7 +1970,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     expect(flutterDevice.devFS!.hasSetAssetDirectory, false);
@@ -1986,7 +1987,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     (flutterDevice.devFS! as FakeDevFS).assetPathsToEvict = <String>{'asset'};
@@ -2026,7 +2027,7 @@ flutter:
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       target: 'main.dart',
       analytics: fakeAnalytics,
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     (flutterDevice.devFS! as FakeDevFS).assetPathsToEvict = <String>{'asset'};
@@ -2065,7 +2066,7 @@ flutter:
       target: 'main.dart',
       analytics: fakeAnalytics,
       nativeAssetsYamlFile: 'foo.yaml',
-      toolContext: toolContext,
+      commandContext: commandContext,
     );
 
     final int result = await residentRunner.run();
@@ -2115,7 +2116,7 @@ flutter:
             androidSdkBuilder: () => null,
             plistParserBuilder: FakePlistParser.new,
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            context: FakeToolContext(config: localConfig, fs: localFs),
+            context: TestFlutterCommandContext(config: localConfig, fs: localFs),
           ),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
             fileSystem: localFs,

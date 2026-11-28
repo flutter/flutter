@@ -25,6 +25,7 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../src/common.dart';
+import '../src/contexts.dart' show TestFlutterCommandContext;
 import '../src/fake_devices.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
@@ -142,13 +143,13 @@ void main() {
   });
 
   test('will not start when package missing', () async {
-    final toolContext = FakeToolContext(artifacts: Artifacts.test());
+    final commandContext = TestFlutterCommandContext(artifacts: Artifacts.test());
     final missingPackageDevice = IntegrationTestTestDevice(
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        context: toolContext,
+        context: commandContext,
       ),
       id: 1,
       device: FakeDevice(

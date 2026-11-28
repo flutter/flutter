@@ -70,7 +70,7 @@ void main() {
 
   test('Missing dir error caught for FontConfigManger.dispose', () async {
     final fontConfigManager = FontConfigManager(
-      context: FakeToolContext(
+      context: _TestFontConfigManagerContext(
         cache: Cache.test(processManager: processManager),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -150,7 +150,10 @@ void main() {
           'APP_NAME': '',
           'FLUTTER_TEST_IMPELLER': 'true',
           'PATH':
-              '${device.nativeAssetsBuilder!.windowsBuildDirectory(project, context: FakeToolContext(fs: fileSystem))};${platform.environment['PATH']}',
+              '${device.nativeAssetsBuilder!.windowsBuildDirectory(
+                project,
+                context: _TestWindowsBuildDirectoryContext(config: FakeConfig(), fs: fileSystem),
+              )};${platform.environment['PATH']}',
         },
       ),
     );
@@ -455,7 +458,7 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
          fontConfigManager:
              fontConfigManager ??
              FontConfigManager(
-               context: FakeToolContext(
+               context: _TestFontConfigManagerContext(
                  cache: Cache.test(processManager: FakeProcessManager.any()),
                  fs: fileSystem,
                  logger: BufferLogger.test(),
@@ -515,3 +518,16 @@ class _TestFlutterTesterTestDeviceContext({
   @override required final Platform platform,
   @override required final ProcessManager processManager,
 }) implements FlutterTesterTestDeviceContext;
+
+/// Concrete test implementation of [FontConfigManagerContext].
+class _TestFontConfigManagerContext({
+  @override required final Cache cache,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+}) implements FontConfigManagerContext;
+
+/// Concrete test implementation of [WindowsBuildDirectoryContext].
+class _TestWindowsBuildDirectoryContext({
+  @override required final Config config,
+  @override required final FileSystem fs,
+}) implements WindowsBuildDirectoryContext;

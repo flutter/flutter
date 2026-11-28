@@ -24,6 +24,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -424,7 +425,7 @@ environement:
         featureFlags: TestFeatureFlags(),
         releaseMode: false,
         templateRenderer: const MustacheTemplateRenderer(),
-        context: FakeToolContext(
+        context: TestFlutterCommandContext(
           config: Config.test(),
           fs: fileSystem,
           logger: logger,

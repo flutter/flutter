@@ -18,7 +18,7 @@ import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
-import '../src/fakes.dart';
+import '../src/contexts.dart' show TestFlutterDeviceContext;
 
 class FakeDevFs extends Fake implements DevFS {
   @override
@@ -150,7 +150,7 @@ class TestFlutterDevice extends FlutterDevice {
     Future<Uri>? vmServiceUri,
   }) : super(
          device,
-         context: FakeToolContext(artifacts: Artifacts.test()),
+         context: TestFlutterDeviceContext(artifacts: Artifacts.test()),
          targetPlatform: .unsupported,
          buildInfo: BuildInfo.debug,
          generator: generator,

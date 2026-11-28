@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/template.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -36,7 +37,7 @@ void main() {
 
   test('use the nativeAssetsYamlFile when provided', () async {
     final logger = BufferLogger.test();
-    final toolContext = FakeToolContext(fs: fileSystem, logger: logger);
+    final commandContext = TestFlutterCommandContext(fs: fileSystem, logger: logger);
     final device = FakeDevice(targetPlatform: TargetPlatform.darwin, sdkNameAndVersion: 'Macos');
     final residentCompiler = FakeResidentCompiler();
     final flutterDevice = FakeFlutterDevice()
@@ -60,7 +61,7 @@ void main() {
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          context: toolContext,
+          context: commandContext,
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -71,7 +72,7 @@ void main() {
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         buildTargets: const BuildTargetsImpl(),
         featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true, isMacOSEnabled: true),
-        toolContext: toolContext,
+        commandContext: commandContext,
       ),
       stayResident: false,
       debuggingOptions: DebuggingOptions.enabled(

@@ -554,49 +554,52 @@ void main() {
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
 
-    test('resolves dependencies from the injected ToolContext rather than the Zone', () async {
-      final contextLogger = BufferLogger.test();
-      final localFs = MemoryFileSystem.test();
-      final localFakeProcessManager = FakeProcessManager.list(<FakeCommand>[
-        const FakeCommand(
-          command: <String>['git', 'branch', '-r'],
-          stdout:
-              'origin/beta\n'
-              'origin/master\n'
-              'origin/main\n'
-              'origin/stable\n',
-        ),
-      ]);
-      final processUtils = ProcessUtils(
-        processManager: localFakeProcessManager,
-        logger: contextLogger,
-      );
-      final fakePlatform = FakePlatform();
-      final git = Git(currentPlatform: fakePlatform, runProcessWith: processUtils);
+    test(
+      'resolves dependencies from the injected ChannelCommandContext rather than the Zone',
+      () async {
+        final contextLogger = BufferLogger.test();
+        final localFs = MemoryFileSystem.test();
+        final localFakeProcessManager = FakeProcessManager.list(<FakeCommand>[
+          const FakeCommand(
+            command: <String>['git', 'branch', '-r'],
+            stdout:
+                'origin/beta\n'
+                'origin/master\n'
+                'origin/main\n'
+                'origin/stable\n',
+          ),
+        ]);
+        final processUtils = ProcessUtils(
+          processManager: localFakeProcessManager,
+          logger: contextLogger,
+        );
+        final fakePlatform = FakePlatform();
+        final git = Git(currentPlatform: fakePlatform, runProcessWith: processUtils);
 
-      final commandContext = TestChannelCommandContext(
-        base: TestFlutterCommandContext(
-          flutterVersion: FakeFlutterVersion(),
-          processUtils: processUtils,
-        ),
-        fs: localFs,
-        git: git,
-        logger: contextLogger,
-        platform: fakePlatform,
-        processManager: localFakeProcessManager,
-      );
+        final commandContext = TestChannelCommandContext(
+          base: TestFlutterCommandContext(
+            flutterVersion: FakeFlutterVersion(),
+            processUtils: processUtils,
+          ),
+          fs: localFs,
+          git: git,
+          logger: contextLogger,
+          platform: fakePlatform,
+          processManager: localFakeProcessManager,
+        );
 
-      final command = ChannelCommand(context: commandContext);
-      expect(command.context, same(commandContext));
-      final CommandRunner<void> runner = createTestCommandRunner(command);
+        final command = ChannelCommand(context: commandContext);
+        expect(command.context, same(commandContext));
+        final CommandRunner<void> runner = createTestCommandRunner(command);
 
-      await runner.run(<String>['channel']);
+        await runner.run(<String>['channel']);
 
-      // Verify that the output went to the injected logger
-      expect(contextLogger.statusText, contains('Flutter channels:'));
-      expect(contextLogger.statusText, contains('* master'));
-      expect(localFakeProcessManager, hasNoRemainingExpectations);
-    });
+        // Verify that the output went to the injected logger
+        expect(contextLogger.statusText, contains('Flutter channels:'));
+        expect(contextLogger.statusText, contains('* master'));
+        expect(localFakeProcessManager, hasNoRemainingExpectations);
+      },
+    );
   });
 }
 

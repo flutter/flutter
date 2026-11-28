@@ -22,7 +22,7 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
+import '../src/contexts.dart' show TestFlutterCommandContext, TestFlutterDeviceContext;
 import 'resident_runner_helpers.dart' show createColdRunner;
 
 void main() {
@@ -109,7 +109,7 @@ void main() {
         applicationBinary: applicationBinary,
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(fs: memoryFileSystem, platform: fakePlatform),
+        commandContext: TestFlutterCommandContext(fs: memoryFileSystem, platform: fakePlatform),
         traceStartup: true,
       ).run();
 
@@ -135,7 +135,7 @@ void main() {
         applicationBinary: applicationBinary,
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(fs: memoryFileSystem, platform: fakePlatform),
+        commandContext: TestFlutterCommandContext(fs: memoryFileSystem, platform: fakePlatform),
         traceStartup: true,
       ).run();
 
@@ -248,7 +248,7 @@ class TestFlutterDevice extends FlutterDevice {
     Future<Uri>? vmServiceUri,
   }) : super(
          device,
-         context: FakeToolContext(artifacts: Artifacts.test()),
+         context: TestFlutterDeviceContext(artifacts: Artifacts.test()),
          targetPlatform: .unsupported,
          buildInfo: BuildInfo.debug,
          generator: generator,
