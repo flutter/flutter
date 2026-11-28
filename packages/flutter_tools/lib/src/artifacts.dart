@@ -1330,6 +1330,8 @@ class CachedLocalEngineArtifacts implements Artifacts {
       case Artifact.iosFrameworkArchiveChecksum:
       case Artifact.flutterMacOSXcframework:
       case Artifact.macOSFrameworkArchiveChecksum:
+      case Artifact.vmserviceKernelDill:
+      case Artifact.vmserviceFramework:
         return _target.resolve(<String>[artifactFileName!]);
       case Artifact.platformKernelDill:
         if (platform?.os == .fuchsia) {
