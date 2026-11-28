@@ -22,7 +22,6 @@ import 'build_info.dart';
 import 'build_system/build_system.dart';
 import 'bundle.dart' as bundle;
 import 'cache.dart';
-import 'context/tool_context.dart';
 import 'convert.dart';
 import 'darwin/darwin.dart';
 import 'features.dart';
@@ -37,6 +36,10 @@ import 'platform_plugins.dart';
 import 'plugins.dart';
 import 'project.dart';
 import 'template.dart';
+
+/// Dependencies required by [IosProject.ensureReadyForPlatformSpecificTooling].
+abstract interface class IosProjectToolingContext
+    implements CodeSigningContext, ProcessManagerProvider, xcode.XcodeBuildSettingsContext {}
 
 /// Represents an Xcode-based sub-project.
 ///
@@ -982,20 +985,20 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     required PlistParser plistParser,
     required TemplatePathProvider templatePathProvider,
     required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
+    required IosProjectToolingContext context,
   }) async {
-    final Cache cache = toolContext.cache;
+    final Cache cache = context.cache;
     await _regenerateModuleFromTemplateIfNeeded(
       plistParser: plistParser,
       templatePathProvider: templatePathProvider,
       templateRenderer: templateRenderer,
-      toolContext: toolContext,
+      context: context,
     );
     await _updateLLDBIfNeeded(cache: cache, templateRenderer: templateRenderer);
     if (!_flutterLibRoot.existsSync()) {
       return;
     }
-    await _updateGeneratedXcodeConfigIfNeeded(toolContext: toolContext);
+    await _updateGeneratedXcodeConfigIfNeeded(context: context);
   }
 
   /// Check if one the [XcodeProjectInfo.targets] of the project is
@@ -1085,13 +1088,15 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     return false;
   }
 
-  Future<void> _updateGeneratedXcodeConfigIfNeeded({required ToolContext toolContext}) async {
-    if (toolContext.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
+  Future<void> _updateGeneratedXcodeConfigIfNeeded({
+    required xcode.XcodeBuildSettingsContext context,
+  }) async {
+    if (context.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
       await xcode.updateGeneratedXcodeProperties(
         project: parent,
         buildInfo: BuildInfo.dummy,
         targetOverride: bundle.defaultMainPath(parent.directory.fileSystem),
-        context: toolContext,
+        context: context,
       );
     }
   }
@@ -1127,12 +1132,12 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     required PlistParser plistParser,
     required TemplatePathProvider templatePathProvider,
     required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
+    required IosProjectToolingContext context,
   }) async {
     if (!isModule) {
       return;
     }
-    final ToolContext(:Cache cache, :FileSystemUtils fileSystemUtils) = toolContext;
+    final IosProjectToolingContext(:Cache cache, :FileSystemUtils fileSystemUtils) = context;
     final bool pubspecChanged = fileSystemUtils.isOlderThanReference(
       entity: ephemeralModuleDirectory,
       referenceFile: parent.pubspecFile,
@@ -1149,7 +1154,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
       plistParser: plistParser,
       templatePathProvider: templatePathProvider,
       templateRenderer: templateRenderer,
-      toolContext: toolContext,
+      context: context,
     );
     // Add ephemeral host app, if a editable host app does not already exist.
     if (!_editableDirectory.existsSync()) {
@@ -1159,7 +1164,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
         plistParser: plistParser,
         templatePathProvider: templatePathProvider,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
       );
       if (hasPlugins(parent)) {
         await _overwriteFromTemplate(
@@ -1168,7 +1173,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
           plistParser: plistParser,
           templatePathProvider: templatePathProvider,
           templateRenderer: templateRenderer,
-          toolContext: toolContext,
+          context: context,
         );
       }
     }
@@ -1227,7 +1232,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     required PlistParser plistParser,
     required TemplatePathProvider templatePathProvider,
     required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
+    required CodeSigningContext context,
   }) async {
     final Template template = await Template.fromName(
       path,
@@ -1241,7 +1246,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
         parent.manifest.iosBundleIdentifier ?? 'com.example.${parent.manifest.appName}';
 
     final String? iosDevelopmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-      context: toolContext,
+      context: context,
       plistParser: plistParser,
     );
 
@@ -1316,18 +1321,22 @@ class MacOSProject extends XcodeBasedProject {
   /// scheme's target.
   File get nameFile => ephemeralDirectory.childFile('.app_filename');
 
-  Future<void> ensureReadyForPlatformSpecificTooling({required ToolContext toolContext}) async {
+  Future<void> ensureReadyForPlatformSpecificTooling({
+    required xcode.XcodeBuildSettingsContext context,
+  }) async {
     // TODO(stuartmorgan): Add create-from-template logic here.
-    await _updateGeneratedXcodeConfigIfNeeded(toolContext: toolContext);
+    await _updateGeneratedXcodeConfigIfNeeded(context: context);
   }
 
-  Future<void> _updateGeneratedXcodeConfigIfNeeded({required ToolContext toolContext}) async {
-    if (toolContext.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
+  Future<void> _updateGeneratedXcodeConfigIfNeeded({
+    required xcode.XcodeBuildSettingsContext context,
+  }) async {
+    if (context.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
       await xcode.updateGeneratedXcodeProperties(
         project: parent,
         buildInfo: BuildInfo.dummy,
         useMacOSConfig: true,
-        context: toolContext,
+        context: context,
       );
     }
   }

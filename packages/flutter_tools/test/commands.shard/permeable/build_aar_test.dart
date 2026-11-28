@@ -602,7 +602,7 @@ void main() {
           logger: logger,
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
-          toolContext: toolContext,
+          context: toolContext,
           gradleUtils: GradleUtils(
             cache: toolContext.cache,
             logger: logger,
@@ -653,7 +653,7 @@ void main() {
           logger: logger,
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
-          toolContext: toolContext,
+          context: toolContext,
           gradleUtils: GradleUtils(
             cache: toolContext.cache,
             logger: logger,

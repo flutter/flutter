@@ -10,8 +10,10 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
@@ -379,17 +381,25 @@ void main() {
           expect(project.lldbInitFile, isNot(exists));
           expect(project.lldbHelperPythonFile, isNot(exists));
 
+          final Platform platform = FakePlatform();
+          final Logger logger = BufferLogger.test();
+          final ProcessManager processManager = FakeProcessManager.empty();
           await project.ensureReadyForPlatformSpecificTooling(
             plistParser: FakePlistParser(),
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: FakeToolContext(
+            context: _TestIosProjectToolingContext(
+              artifacts: Artifacts.test(),
               cache: FakeCache(olderThanToolsStamp: true)
                 ..filesOlderThanToolsStamp['Generated.xcconfig'] = false,
               config: Config.test(),
+              fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
               fs: fs,
-              platform: FakePlatform(),
-              processManager: FakeProcessManager.empty(),
+              logger: logger,
+              os: FakeOperatingSystemUtils(),
+              platform: platform,
+              processManager: processManager,
+              processUtils: ProcessUtils(processManager: processManager, logger: logger),
               terminal: FakeTerminal(),
             ),
           );
@@ -410,17 +420,25 @@ void main() {
           project.lldbHelperPythonFile.createSync(recursive: true);
           project.lldbHelperPythonFile.writeAsStringSync('old');
 
+          final Platform platform = FakePlatform();
+          final Logger logger = BufferLogger.test();
+          final ProcessManager processManager = FakeProcessManager.empty();
           await project.ensureReadyForPlatformSpecificTooling(
             plistParser: FakePlistParser(),
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: FakeToolContext(
+            context: _TestIosProjectToolingContext(
+              artifacts: Artifacts.test(),
               cache: FakeCache(olderThanToolsStamp: true)
                 ..filesOlderThanToolsStamp['Generated.xcconfig'] = false,
               config: Config.test(),
+              fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
               fs: fs,
-              platform: FakePlatform(),
-              processManager: FakeProcessManager.empty(),
+              logger: logger,
+              os: FakeOperatingSystemUtils(),
+              platform: platform,
+              processManager: processManager,
+              processUtils: ProcessUtils(processManager: processManager, logger: logger),
               terminal: FakeTerminal(),
             ),
           );
@@ -917,3 +935,18 @@ class FakeIosProjectWithCustomFlags extends IosProject {
   @override
   final bool flutterPluginSwiftPackageInProjectSettings;
 }
+
+/// Concrete test implementation of [IosProjectToolingContext].
+class _TestIosProjectToolingContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+  @override required final AnsiTerminal terminal,
+}) implements IosProjectToolingContext;

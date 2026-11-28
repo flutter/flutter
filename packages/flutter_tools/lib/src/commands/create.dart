@@ -788,7 +788,7 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
       // It won't be if they do `flutter build --no-pub`, though.
       const ignoreReleaseModeSinceItsNotABuildAndHopeItWorks = false;
       await project.ensureReadyForPlatformSpecificTooling(
-        toolContext: toolContext,
+        context: toolContext,
         releaseMode: ignoreReleaseModeSinceItsNotABuildAndHopeItWorks,
         analytics: analytics,
         androidPlatform: includeAndroid,

@@ -1272,7 +1272,7 @@ abstract class FlutterCommand extends Command<void> {
   }) {
     final FlutterCommandRunner commandRunner = runner!;
     return project.regeneratePlatformSpecificTooling(
-      toolContext: toolContext,
+      context: toolContext,
       analytics: commandRunner.analytics,
       cocoaPods: commandRunner.cocoaPods,
       deprecationBehavior: deprecationBehavior,
