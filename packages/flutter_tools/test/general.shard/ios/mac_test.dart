@@ -1180,7 +1180,7 @@ duplicate symbol '_$s29plugin_1_name23PluginNamePluginC9setDouble3key5valueySS_S
 
         await removeExtendedAttributesForProject(
           xcodeProject: xcodeProject,
-          toolContext: FakeToolContext(
+          context: _TestRemoveExtendedAttributesContext(
             config: config,
             fs: fs,
             logger: logger,
@@ -1467,3 +1467,11 @@ class FakeFlutterProjectWithAbsoluteDirectory extends FakeFlutterProject {
   @override
   Directory get directory => fileSystem.directory('/app_name');
 }
+
+/// Concrete test implementation of [RemoveExtendedAttributesContext].
+class _TestRemoveExtendedAttributesContext({
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final ProcessUtils processUtils,
+}) implements RemoveExtendedAttributesContext;

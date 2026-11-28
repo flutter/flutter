@@ -9,11 +9,18 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
+import '../base/terminal.dart';
+import '../base/time.dart';
+import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
@@ -31,7 +38,9 @@ import '../ios/plist_parser.dart';
 import '../ios/xcode_debug.dart';
 import '../ios/xcodeproj.dart';
 import '../mdns_discovery.dart';
+import '../project.dart';
 import '../template.dart';
+import '../version.dart';
 import 'cocoapods.dart';
 import 'xcode.dart';
 
@@ -652,12 +661,11 @@ class XCDevice {
           modelCode: modelCode,
           operatingSystemVersion: operatingSystemVersion,
           iProxy: _iProxy,
-          toolContext: _toolContext,
+          context: _LegacyIOSDeviceContext(_toolContext, _plistParser),
           analytics: _analytics,
           cocoaPods: _cocoaPods,
           featureFlags: _featureFlags,
           mdnsVmServiceDiscovery: _mdnsVmServiceDiscovery,
-          plistParser: _plistParser,
           iosDeploy: _iosDeploy,
           iMobileDevice: _iMobileDevice,
           coreDeviceControl: _coreDeviceControl,
@@ -879,4 +887,62 @@ class XCDevice {
     }
     return diagnostics;
   }
+}
+
+/// Transitional adapter bridging [ToolContext] to [IOSDeviceContext].
+class _LegacyIOSDeviceContext implements IOSDeviceContext {
+  _LegacyIOSDeviceContext(this._toolContext, this.plistParser);
+
+  final ToolContext _toolContext;
+
+  @override
+  final PlistParser plistParser;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  Config get config => _toolContext.config;
+
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
+
+  @override
+  ShutdownHooks get shutdownHooks => _toolContext.shutdownHooks;
+
+  @override
+  SystemClock get systemClock => _toolContext.systemClock;
+
+  @override
+  AnsiTerminal get terminal => _toolContext.terminal;
+
+  @override
+  UserMessages get userMessages => _toolContext.userMessages;
 }

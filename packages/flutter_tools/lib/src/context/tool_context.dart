@@ -51,6 +51,7 @@ import '../ios/core_devices.dart';
 import '../ios/device_support.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/ios_emulators.dart';
+import '../ios/mac.dart';
 import '../ios/xcode_build_settings.dart';
 import '../macos/application_package.dart';
 import '../macos/cocoapod_utils.dart';
@@ -159,6 +160,7 @@ class ToolContext
         ProcessPodsContext,
         ProcessUtilsProvider,
         ProjectToolingContext,
+        RemoveExtendedAttributesContext,
         ShutdownHooksProvider,
         SignalsProvider,
         StdioProvider,

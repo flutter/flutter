@@ -7,11 +7,17 @@ import 'dart:io' as io;
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -24,10 +30,13 @@ import 'package:flutter_tools/src/ios/ios_deploy.dart';
 import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/ios/iproxy.dart';
 import 'package:flutter_tools/src/ios/mac.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
 import 'package:flutter_tools/src/macos/xcdevice.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
+import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -57,7 +66,7 @@ void main() {
       logger = BufferLogger.test();
       fileSystem = MemoryFileSystem.test();
       iosDeploy = IOSDeploy(
-        context: FakeToolContext(
+        context: _createIOSDeployContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,
@@ -81,11 +90,10 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         iosDeploy: iosDeploy,
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -116,11 +124,10 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           iosDeploy: iosDeploy,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: coreDeviceControl,
@@ -172,10 +179,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -206,10 +212,9 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
@@ -239,10 +244,9 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
@@ -272,10 +276,9 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
@@ -305,10 +308,9 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
@@ -338,10 +340,9 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
@@ -373,10 +374,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -408,10 +408,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -443,10 +442,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -478,10 +476,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -513,10 +510,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -544,10 +540,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -578,10 +573,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -613,10 +607,9 @@ void main() {
         'device-123',
         featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
@@ -653,10 +646,9 @@ void main() {
             'device-123',
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+            context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: platform),
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
-            plistParser: FakePlistParser(),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             iosDeploy: iosDeploy,
             iMobileDevice: iMobileDevice,
@@ -739,7 +731,7 @@ void main() {
         fileSystem = MemoryFileSystem.test();
         logger = BufferLogger.test();
         iosDeploy = IOSDeploy(
-          context: FakeToolContext(
+          context: _createIOSDeployContext(
             artifacts: Artifacts.test(),
             cache: cache,
             logger: logger,
@@ -754,10 +746,9 @@ void main() {
           '123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
@@ -810,11 +801,10 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           iosDeploy: iosDeploy,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: fakeCoreDeviceControl,
@@ -848,11 +838,10 @@ void main() {
             'device-123',
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
             iosDeploy: iosDeploy,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
-            plistParser: FakePlistParser(),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             iMobileDevice: iMobileDevice,
             coreDeviceControl: fakeCoreDeviceControl,
@@ -888,11 +877,10 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           iosDeploy: iosDeploy,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: fakeCoreDeviceControl,
@@ -927,11 +915,10 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           iosDeploy: iosDeploy,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: fakeCoreDeviceControl,
@@ -970,11 +957,10 @@ void main() {
           'device-123',
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
           iosDeploy: iosDeploy,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: fakeCoreDeviceControl,
@@ -1027,7 +1013,7 @@ void main() {
       iosWorkflow = FakeIOSWorkflow();
       fakeProcessManager = FakeProcessManager.any();
       iosDeploy = IOSDeploy(
-        context: FakeToolContext(
+        context: _createIOSDeployContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,
@@ -1057,13 +1043,12 @@ void main() {
         iosDeploy: iosDeploy,
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
         coreDeviceLauncher: coreDeviceLauncher,
         xcodeDebug: xcodeDebug,
-        toolContext: FakeToolContext(
+        context: _createIOSDeviceContext(
           fs: testFileSystem,
           logger: logger,
           platform: macPlatform,
@@ -1093,13 +1078,12 @@ void main() {
         iosDeploy: iosDeploy,
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
         coreDeviceLauncher: coreDeviceLauncher,
         xcodeDebug: xcodeDebug,
-        toolContext: FakeToolContext(
+        context: _createIOSDeviceContext(
           fs: testFileSystem,
           logger: logger,
           platform: macPlatform,
@@ -1412,7 +1396,7 @@ void main() {
       iosWorkflow = FakeIOSWorkflow();
       fakeProcessManager = FakeProcessManager.any();
       iosDeploy = IOSDeploy(
-        context: FakeToolContext(
+        context: _createIOSDeployContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,
@@ -1440,13 +1424,12 @@ void main() {
         iosDeploy: iosDeploy,
         analytics: FakeAnalytics(),
         cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
         coreDeviceLauncher: coreDeviceLauncher,
         xcodeDebug: xcodeDebug,
-        toolContext: FakeToolContext(
+        context: _createIOSDeviceContext(
           fs: testFileSystem,
           logger: logger,
           platform: macPlatform,
@@ -1657,3 +1640,78 @@ class FakeXcode extends Fake implements Xcode {
   @override
   bool isDevicectlInstalled;
 }
+
+IOSDeployContext _createIOSDeployContext({
+  required Artifacts artifacts,
+  required Cache cache,
+  required Logger logger,
+  required Platform platform,
+  required ProcessManager processManager,
+}) {
+  return _TestIOSDeployContext(
+    artifacts: artifacts,
+    cache: cache,
+    logger: logger,
+    platform: platform,
+    processUtils: ProcessUtils(logger: logger, processManager: processManager),
+  );
+}
+
+IOSDeviceContext _createIOSDeviceContext({
+  required FileSystem fs,
+  required Logger logger,
+  required Platform platform,
+  ProcessManager? processManager,
+}) {
+  final ProcessManager effectiveProcessManager = processManager ?? FakeProcessManager.any();
+  final config = Config.test();
+  return _TestIOSDeviceContext(
+    artifacts: Artifacts.test(),
+    botDetector: const FakeBotDetector(false),
+    cache: Cache.test(processManager: FakeProcessManager.any()),
+    config: config,
+    fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
+    flutterVersion: FakeFlutterVersion(),
+    fs: fs,
+    logger: logger,
+    os: FakeOperatingSystemUtils(),
+    platform: platform,
+    plistParser: FakePlistParser(),
+    processUtils: ProcessUtils(logger: logger, processManager: effectiveProcessManager),
+    projectFactory: FlutterProjectFactory(config: config, fileSystem: fs, logger: logger),
+    shutdownHooks: ShutdownHooks(),
+    systemClock: const SystemClock(),
+    terminal: AnsiTerminal(stdio: FakeStdio(), platform: platform),
+    userMessages: UserMessages(),
+  );
+}
+
+/// Concrete test implementation of [IOSDeployContext].
+class _TestIOSDeployContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements IOSDeployContext;
+
+/// Concrete test implementation of [IOSDeviceContext].
+class _TestIOSDeviceContext({
+  @override required final Artifacts artifacts,
+  @override required final BotDetector botDetector,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final ProcessUtils processUtils,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final ShutdownHooks shutdownHooks,
+  @override required final SystemClock systemClock,
+  @override required final AnsiTerminal terminal,
+  @override required final UserMessages userMessages,
+}) implements IOSDeviceContext;

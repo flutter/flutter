@@ -20,6 +20,7 @@ import 'base/platform.dart';
 import 'base/process.dart';
 import 'base/template.dart';
 import 'base/terminal.dart';
+import 'base/time.dart';
 import 'base/user_messages.dart';
 import 'build_system/build_system.dart';
 import 'build_system/build_targets.dart';
@@ -34,11 +35,15 @@ import 'experimental/extension_device_manager.dart';
 import 'experimental/extension_manager.dart';
 import 'features.dart';
 import 'ios/devices.dart';
+import 'ios/plist_parser.dart';
 import 'ios/simulators.dart';
+import 'ios/xcodeproj.dart';
 import 'linux/linux_device.dart';
+import 'macos/cocoapods.dart';
 import 'macos/macos_device.dart';
 import 'macos/macos_ipad_device.dart';
 import 'macos/macos_workflow.dart';
+import 'macos/xcode.dart';
 import 'mdns_discovery.dart';
 import 'native_assets.dart';
 import 'project.dart';
@@ -103,6 +108,7 @@ class FlutterDeviceManager extends DeviceManager {
     ) = _toolContext;
     final deviceContext = _LegacyDeviceManagerContext(
       analytics: _analytics,
+      appleContext: _appleContext,
       buildSystem: _buildSystem,
       buildTargets: _buildTargets,
       featureFlags: _featureFlags,
@@ -135,11 +141,10 @@ class FlutterDeviceManager extends DeviceManager {
       FlutterTesterDevices(context: deviceContext),
       MacOSDevices(
         analytics: _analytics,
-        appleContext: _appleContext,
+        context: deviceContext,
         featureFlags: _featureFlags,
         macOSWorkflow: _macOSWorkflow,
         templateRenderer: _templateRenderer,
-        toolContext: _toolContext,
       ),
       MacOSDesignedForIPadDevices(context: deviceContext, iosWorkflow: _appleContext.iosWorkflow),
       LinuxDevices(context: deviceContext),
@@ -172,9 +177,11 @@ class _LegacyDeviceManagerContext
         FlutterTesterDeviceContext,
         LinuxDeviceContext,
         MacOSDesignedForIPadDevicesContext,
+        MacOSDeviceContext,
         WindowsDeviceContext {
   _LegacyDeviceManagerContext({
     required this.analytics,
+    required this._appleContext,
     required this.buildSystem,
     required this.buildTargets,
     required this.featureFlags,
@@ -184,6 +191,7 @@ class _LegacyDeviceManagerContext
 
   @override
   final Analytics analytics;
+  final AppleContext _appleContext;
   @override
   final BuildSystem buildSystem;
   @override
@@ -202,6 +210,9 @@ class _LegacyDeviceManagerContext
 
   @override
   Cache get cache => _toolContext.cache;
+
+  @override
+  CocoaPods get cocoaPods => _appleContext.cocoaPods;
 
   @override
   Config get config => _toolContext.config;
@@ -231,6 +242,9 @@ class _LegacyDeviceManagerContext
   Platform get platform => _toolContext.platform;
 
   @override
+  PlistParser get plistParser => _appleContext.plistParser;
+
+  @override
   ProcessManager get processManager => _toolContext.processManager;
 
   @override
@@ -240,6 +254,9 @@ class _LegacyDeviceManagerContext
   FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
 
   @override
+  SystemClock get systemClock => _toolContext.systemClock;
+
+  @override
   AnsiTerminal get terminal => _toolContext.terminal;
 
   @override
@@ -247,4 +264,10 @@ class _LegacyDeviceManagerContext
 
   @override
   late final VisualStudio visualStudio = VisualStudio(context: _toolContext);
+
+  @override
+  Xcode get xcode => _appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => _appleContext.xcodeProjectInterpreter;
 }

@@ -75,10 +75,12 @@ import '../ios/application_package.dart';
 import '../ios/code_signing.dart';
 import '../ios/core_devices.dart';
 import '../ios/device_support.dart';
+import '../ios/devices.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/ios_emulators.dart';
 import '../ios/ios_workflow.dart';
 import '../ios/iproxy.dart';
+import '../ios/mac.dart';
 import '../ios/plist_parser.dart';
 import '../ios/simulators.dart';
 import '../ios/xcode_build_settings.dart';
@@ -86,9 +88,11 @@ import '../ios/xcodeproj.dart';
 import '../linux/build_linux.dart';
 import '../linux/linux_device.dart';
 import '../macos/application_package.dart';
+import '../macos/build_macos.dart';
 import '../macos/cocoapod_utils.dart';
 import '../macos/cocoapods.dart';
 import '../macos/cocoapods_validator.dart';
+import '../macos/macos_device.dart';
 import '../macos/macos_ipad_device.dart';
 import '../macos/macos_workflow.dart';
 import '../macos/swift_package_manager.dart';
@@ -169,7 +173,9 @@ class ToolDependencies
         BotDetectorProvider,
         BuildAssetsContext,
         BuildDirectoryContext,
+        BuildIOSContext,
         BuildLinuxContext,
+        BuildMacosContext,
         BuildSystemProvider,
         BuildTargetsProvider,
         BuildWindowsContext,
@@ -219,6 +225,7 @@ class ToolDependencies
         IOSCoreDeviceControlContext,
         IOSCoreDeviceLauncherContext,
         IOSDeployContext,
+        IOSDeviceContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
         IOSSimulatorUtilsProvider,
@@ -235,6 +242,7 @@ class ToolDependencies
         MacOSAppContext,
         MacOSDesignedForIPadDeviceContext,
         MacOSDesignedForIPadDevicesContext,
+        MacOSDeviceContext,
         NativeAssetsBuilderProvider,
         OperatingSystemUtilsProvider,
         OutputPreferencesProvider,
@@ -249,6 +257,7 @@ class ToolDependencies
         ProjectToolingContext,
         ProjectValidatorContext,
         PubProvider,
+        RemoveExtendedAttributesContext,
         RunToolContext,
         ShutdownHooksProvider,
         SignalsProvider,

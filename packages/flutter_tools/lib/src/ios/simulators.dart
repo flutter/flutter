@@ -10,7 +10,10 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
+import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -18,9 +21,12 @@ import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
+import '../base/terminal.dart';
+import '../base/time.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
+import '../cache.dart';
 import '../context/context_core.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
@@ -35,6 +41,7 @@ import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
+import '../version.dart';
 import '../vmservice.dart';
 import 'application_package.dart';
 import 'devices.dart';
@@ -643,10 +650,9 @@ class IOSSimulator extends Device {
       analytics: _analytics,
       app: app,
       buildInfo: buildInfo,
+      context: _LegacyBuildIOSContext(toolContext, _plistParser),
       featureFlags: _featureFlags,
-      plistParser: _plistParser,
       templateRenderer: _templateRenderer,
-      toolContext: toolContext,
       xcodeProjectInterpreter: _xcodeProjectInterpreter,
       targetOverride: mainPath,
       environmentType: EnvironmentType.simulator,
@@ -1224,4 +1230,53 @@ abstract interface class IOSSimulatorUtilsProvider {
 /// Convenience getter for [IOSSimulatorUtils] on [HasContext] classes.
 extension IOSSimulatorUtilsContextGetter on HasContext<IOSSimulatorUtilsProvider> {
   IOSSimulatorUtils get iosSimulatorUtils => context.iosSimulatorUtils;
+}
+
+/// Transitional adapter bridging [ToolContext] to [BuildIOSContext].
+class _LegacyBuildIOSContext implements BuildIOSContext {
+  _LegacyBuildIOSContext(this._toolContext, this.plistParser);
+
+  final ToolContext _toolContext;
+
+  @override
+  final PlistParser plistParser;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  Config get config => _toolContext.config;
+
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  SystemClock get systemClock => _toolContext.systemClock;
+
+  @override
+  AnsiTerminal get terminal => _toolContext.terminal;
 }

@@ -11,7 +11,9 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
 import '../base/analyze_size.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
@@ -20,10 +22,12 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
 import '../base/terminal.dart';
+import '../base/time.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
+import '../cache.dart';
 import '../context/apple_context.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
@@ -38,6 +42,7 @@ import '../macos/cocoapods.dart';
 import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
+import '../version.dart';
 import 'build_subcommand.dart';
 
 /// Builds an .app for an iOS app to be used for local testing on an iOS device
@@ -1025,10 +1030,9 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
       analytics: analytics,
       app: app,
       buildInfo: buildInfo,
+      context: _LegacyBuildIOSContext(toolContext, plistParser),
       featureFlags: runner!.featureFlags,
-      plistParser: plistParser,
       templateRenderer: _templateRenderer,
-      toolContext: toolContext,
       xcodeProjectInterpreter: xcodeProjectInterpreter,
       targetOverride: targetFile,
       environmentType: environmentType,
@@ -1154,4 +1158,53 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
 
     return FlutterCommandResult.fail();
   }
+}
+
+/// Transitional adapter bridging [ToolContext] to [BuildIOSContext].
+class _LegacyBuildIOSContext implements BuildIOSContext {
+  _LegacyBuildIOSContext(this._toolContext, this.plistParser);
+
+  final ToolContext _toolContext;
+
+  @override
+  final PlistParser plistParser;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  Config get config => _toolContext.config;
+
+  @override
+  FileSystemUtils get fileSystemUtils => _toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  SystemClock get systemClock => _toolContext.systemClock;
+
+  @override
+  AnsiTerminal get terminal => _toolContext.terminal;
 }

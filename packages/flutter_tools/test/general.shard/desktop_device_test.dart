@@ -8,18 +8,31 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/desktop_device.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/macos_device.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -399,13 +412,32 @@ void main() {
 
   test('macOS devices print warning if Dart VM not found within timeframe in CI', () async {
     final logger = BufferLogger.test();
+    final fs = MemoryFileSystem.test();
+    final platform = FakePlatform(operatingSystem: 'macos');
+    final config = Config.test();
+    final processManager = FakeProcessManager.any();
     final device = FakeMacOSDevice(
-      toolContext: FakeToolContext(
+      context: _TestMacOSDeviceContext(
+        artifacts: Artifacts.test(),
         botDetector: const FakeBotDetector(true),
-        fs: MemoryFileSystem.test(),
+        cache: Cache.test(processManager: FakeProcessManager.any()),
+        cocoaPods: FakeCocoaPods(),
+        config: config,
+        fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
+        flutterVersion: FakeFlutterVersion(),
+        fs: fs,
         logger: logger,
         os: FakeOperatingSystemUtils(),
-        processManager: FakeProcessManager.any(),
+        platform: platform,
+        plistParser: FakePlistParser(),
+        processManager: processManager,
+        processUtils: ProcessUtils(logger: logger, processManager: processManager),
+        projectFactory: FlutterProjectFactory(config: config, fileSystem: fs, logger: logger),
+        systemClock: const SystemClock(),
+        terminal: AnsiTerminal(stdio: FakeStdio(), platform: platform),
+        userMessages: UserMessages(),
+        xcode: FakeXcode(),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
     );
 
@@ -810,10 +842,9 @@ class FakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {
 }
 
 class FakeMacOSDevice extends MacOSDevice {
-  FakeMacOSDevice({required super.toolContext})
+  FakeMacOSDevice({required super.context})
     : super(
         analytics: const NoOpAnalytics(),
-        appleContext: FakeAppleContext(),
         featureFlags: TestFeatureFlags(),
         templateRenderer: FakeTemplateRenderer(),
       );
@@ -843,3 +874,27 @@ class FakeMacOSDevice extends MacOSDevice {
     return buildInfo.mode.cliName;
   }
 }
+
+/// Concrete test implementation of [MacOSDeviceContext].
+class _TestMacOSDeviceContext({
+  @override required final Artifacts artifacts,
+  @override required final BotDetector botDetector,
+  @override required final Cache cache,
+  @override required final CocoaPods cocoaPods,
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final SystemClock systemClock,
+  @override required final AnsiTerminal terminal,
+  @override required final UserMessages userMessages,
+  @override required final Xcode xcode,
+  @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
+}) implements MacOSDeviceContext;

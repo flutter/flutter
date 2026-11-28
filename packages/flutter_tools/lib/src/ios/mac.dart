@@ -25,7 +25,6 @@ import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../device.dart';
@@ -61,6 +60,21 @@ import 'plist_parser.dart';
 import 'xcode_build_settings.dart';
 import 'xcodeproj.dart';
 import 'xcresult.dart';
+
+/// Dependencies required by [removeExtendedAttributesForProject].
+abstract interface class RemoveExtendedAttributesContext
+    implements ConfigProvider, FileSystemProvider, LoggerProvider, ProcessUtilsProvider {}
+
+/// Dependencies required by [buildXcodeProject].
+abstract interface class BuildIOSContext
+    implements
+        BotDetectorProvider,
+        CodeSigningContext,
+        PlistParserProvider,
+        ProcessPodsContext,
+        RemoveExtendedAttributesContext,
+        SwiftPackageManagerIntegrationMigrationContext,
+        XcodeBuildSettingsContext {}
 
 const kConcurrentRunFailureMessage1 = 'database is locked';
 const kConcurrentRunFailureMessage2 = 'there are two concurrent builds running';
@@ -123,10 +137,9 @@ Future<XcodeBuildResult> buildXcodeProject({
   required BuildableIOSApp app,
   required BuildInfo buildInfo,
   required CocoaPods cocoaPods,
+  required BuildIOSContext context,
   required FeatureFlags featureFlags,
-  required PlistParser plistParser,
   required TemplateRenderer templateRenderer,
-  required ToolContext toolContext,
   required Xcode xcode,
   required XcodeProjectInterpreter xcodeProjectInterpreter,
   String? targetOverride,
@@ -139,7 +152,7 @@ Future<XcodeBuildResult> buildXcodeProject({
   bool disablePortPublication = false,
   bool verboseLogging = false,
 }) async {
-  final ToolContext(
+  final BuildIOSContext(
     :Artifacts artifacts,
     :BotDetector botDetector,
     :Config config,
@@ -147,8 +160,9 @@ Future<XcodeBuildResult> buildXcodeProject({
     :Logger logger,
     :OperatingSystemUtils os,
     :Platform platform,
+    :PlistParser plistParser,
     :ProcessUtils processUtils,
-  ) = toolContext;
+  ) = context;
   final bool isVerbose = verboseLogging || logger.isVerbose;
 
   if (!upgradePbxProjWithFlutterAssets(app.project, logger)) {
@@ -183,7 +197,7 @@ Future<XcodeBuildResult> buildXcodeProject({
               analytics: analytics,
             ),
       plistParser: plistParser,
-      context: toolContext,
+      context: context,
       xcodeProjectInterpreter: xcodeProjectInterpreter,
     ),
     SwiftPackageManagerGitignoreMigration(project, logger),
@@ -229,7 +243,7 @@ Future<XcodeBuildResult> buildXcodeProject({
 
   await removeExtendedAttributesForProject(
     xcodeProject: app.project,
-    toolContext: toolContext,
+    context: context,
     xcodeProjectInterpreter: xcodeProjectInterpreter,
   );
 
@@ -380,7 +394,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     autoSigningConfigs = await getCodeSigningIdentityDevelopmentTeamBuildSetting(
       buildSettings: buildSettings,
       plistParser: plistParser,
-      context: toolContext,
+      context: context,
     );
   }
 
@@ -388,7 +402,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     project: project,
     targetOverride: targetOverride,
     buildInfo: buildInfo,
-    context: toolContext,
+    context: context,
     printWarnings: true,
   );
   if (app.project.usesSwiftPackageManager) {
@@ -406,7 +420,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     buildDirectoryPath,
     buildInfo.mode,
     cocoaPods: cocoaPods,
-    context: toolContext,
+    context: context,
     featureFlags: featureFlags,
     templateRenderer: templateRenderer,
   );
@@ -836,15 +850,15 @@ bool publicHeadersChanged({
 /// See https://github.com/flutter/flutter/pull/81435.
 Future<void> removeExtendedAttributesForProject({
   required XcodeBasedProject xcodeProject,
-  required ToolContext toolContext,
+  required RemoveExtendedAttributesContext context,
   required XcodeProjectInterpreter xcodeProjectInterpreter,
 }) async {
-  final ToolContext(
+  final RemoveExtendedAttributesContext(
     :Config config,
     fs: FileSystem fileSystem,
     :Logger logger,
     :ProcessUtils processUtils,
-  ) = toolContext;
+  ) = context;
   final Directory projectDirectory = xcodeProject.parent.directory;
   final futures = <Future<void>>[];
 
