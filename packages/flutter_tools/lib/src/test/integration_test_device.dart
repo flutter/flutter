@@ -20,7 +20,11 @@ import 'test_device.dart';
 
 /// Dependencies required by [IntegrationTestTestDevice].
 abstract interface class IntegrationTestTestDeviceContext
-    implements ArtifactsProvider, FlutterVersionProvider, LoggerProvider {}
+    implements
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        FlutterVersionProvider,
+        LoggerProvider {}
 
 const kIntegrationTestExtension = 'Flutter.IntegrationTest';
 const kIntegrationTestData = 'data';
@@ -29,7 +33,6 @@ const kIntegrationTestMethod = 'ext.flutter.integrationTest';
 class IntegrationTestTestDevice extends TestDevice
     with HasContext<IntegrationTestTestDeviceContext> {
   IntegrationTestTestDevice({
-    required this.applicationPackageFactory,
     required this.compileExpression,
     required this.context,
     required this.debuggingOptions,
@@ -40,7 +43,6 @@ class IntegrationTestTestDevice extends TestDevice
     this._vmServiceConnector = connectToVmService,
   });
 
-  final ApplicationPackageFactory applicationPackageFactory;
   @override
   final IntegrationTestTestDeviceContext context;
   final int id;

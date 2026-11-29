@@ -14,11 +14,13 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_platform.dart';
 import 'package:flutter_tools/src/test/test_compiler.dart';
@@ -56,7 +58,6 @@ void main() {
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, hostVmServicePort: 1234),
         enableVmService: false,
         buildInfo: BuildInfo.debug,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: _TestFlutterPlatformContext(
           artifacts: Artifacts.test(fileSystem: fileSystem),
           cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -82,7 +83,6 @@ void main() {
         precompiledDillPath: 'example.dill',
         enableVmService: false,
         buildInfo: BuildInfo.debug,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: _TestFlutterPlatformContext(
           artifacts: Artifacts.test(fileSystem: fileSystem),
           cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -104,7 +104,6 @@ void main() {
       final testDevice = _UnstartableDevice();
       final logger = BufferLogger.test();
       final flutterPlatform = FlutterPlatform(
-        applicationPackageFactory: _FakeApplicationPackageFactory(),
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         flutterTesterBinPath: '/',
         enableVmService: false,
@@ -113,7 +112,6 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: BuildInfo.debug,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: _TestFlutterPlatformContext(
           artifacts: Artifacts.test(fileSystem: fileSystem),
           cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -147,7 +145,6 @@ void main() {
 
       final shutdownHooks = ShutdownHooks();
       final flutterPlatform = FlutterPlatform(
-        applicationPackageFactory: _FakeApplicationPackageFactory(),
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
         flutterTesterBinPath: '/',
         enableVmService: false,
@@ -156,7 +153,6 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: BuildInfo.debug,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: _TestFlutterPlatformContext(
           artifacts: Artifacts.test(fileSystem: fileSystem),
           cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -185,7 +181,6 @@ void main() {
           flutterTesterBinPath: 'abc',
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
           buildInfo: BuildInfo.debug,
-          templateRenderer: const MustacheTemplateRenderer(),
           context: _TestFlutterPlatformContext(
             artifacts: Artifacts.test(fileSystem: fileSystem),
             cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -210,7 +205,6 @@ void main() {
             hostVmServicePort: 123,
           ),
           buildInfo: BuildInfo.debug,
-          templateRenderer: const MustacheTemplateRenderer(),
           context: _TestFlutterPlatformContext(
             artifacts: Artifacts.test(fileSystem: fileSystem),
             cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -248,7 +242,6 @@ void main() {
           capturedPlatform = platform;
         },
         buildInfo: BuildInfo.debug,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: _TestFlutterPlatformContext(
           artifacts: Artifacts.test(fileSystem: fileSystem),
           cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -426,7 +419,6 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: BuildInfo.debug,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: _TestFlutterPlatformContext(
           artifacts: artifacts,
           cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -481,7 +473,6 @@ void main() {
       addFlutterTesterDeviceExpectation();
 
       final flutterPlatform = FlutterPlatform(
-        applicationPackageFactory: _FakeApplicationPackageFactory(),
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
         flutterTesterBinPath: 'flutter_tester',
         enableVmService: false,
@@ -490,7 +481,6 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: BuildInfo.debug,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: _TestFlutterPlatformContext(
           artifacts: artifacts,
           cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -566,7 +556,6 @@ void main() {
       Platform? platform,
     }) {
       return FlutterPlatform(
-        applicationPackageFactory: _FakeApplicationPackageFactory(),
         debuggingOptions: DebuggingOptions.disabled(.debug),
         flutterTesterBinPath: 'flutter_tester',
         enableVmService: false,
@@ -575,7 +564,6 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: .debug,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: _TestFlutterPlatformContext(
           artifacts: Artifacts.test(fileSystem: fs),
           cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -911,4 +899,13 @@ class _TestFlutterPlatformContext({
   @override required final Platform platform,
   @override required final ProcessManager processManager,
   @override required final ShutdownHooks shutdownHooks,
-}) implements FlutterPlatformContext;
+}) implements FlutterPlatformContext {
+  @override
+  final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => null;
+
+  @override
+  TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
+}

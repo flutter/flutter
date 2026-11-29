@@ -23,6 +23,7 @@ abstract interface class WindowsBuildDirectoryContext
 abstract interface class TestCompilerNativeAssetsContext
     implements
         CacheProvider,
+        FeatureFlagsProvider,
         FlutterProjectFactoryProvider,
         LoggerProvider,
         PlatformProvider,
@@ -38,20 +39,13 @@ typedef TestCompilerNativeAssetsBuildResult = ({
 /// An interface to enable overriding native assets build logic in other
 /// build systems.
 abstract class TestCompilerNativeAssetsBuilder {
-  Future<Uri?> build(
-    BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
-    required TestCompilerNativeAssetsContext context,
-  });
+  Future<Uri?> build(BuildInfo buildInfo, {required TestCompilerNativeAssetsContext context});
 
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
     required TestCompilerNativeAssetsContext context,
-  }) async => (
-    nativeAssetsManifest: await build(buildInfo, featureFlags: featureFlags, context: context),
-    flutterHookResult: null,
-  );
+  }) async =>
+      (nativeAssetsManifest: await build(buildInfo, context: context), flutterHookResult: null);
 
   /// Returns the Windows native assets build directory.
   ///

@@ -16,7 +16,6 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/test.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
@@ -1687,14 +1686,12 @@ class _FakeNativeAssetsBuilderWithDataAssets extends Fake
   @override
   Future<Uri?> build(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
     required TestCompilerNativeAssetsContext context,
   }) async => null;
 
   @override
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
     required TestCompilerNativeAssetsContext context,
   }) async => (nativeAssetsManifest: null, flutterHookResult: hookResult);
 }

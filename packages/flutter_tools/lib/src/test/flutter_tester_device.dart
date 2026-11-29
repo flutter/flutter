@@ -31,6 +31,7 @@ abstract interface class FlutterTesterTestDeviceContext
         ArtifactsProvider,
         FlutterVersionProvider,
         LoggerProvider,
+        NativeAssetsBuilderProvider,
         PlatformProvider,
         ProcessManagerProvider,
         WindowsBuildDirectoryContext {}
@@ -50,7 +51,6 @@ class FlutterTesterTestDevice extends TestDevice with HasContext<FlutterTesterTe
     required this.icudtlPath,
     required this.compileExpression,
     required this.fontConfigManager,
-    required this.nativeAssetsBuilder,
   }) : assert(!debuggingOptions.startPaused || enableVmService),
        _gotProcessVmServiceUri = enableVmService
            ? Completer<Uri?>()
@@ -70,7 +70,6 @@ class FlutterTesterTestDevice extends TestDevice with HasContext<FlutterTesterTe
   final String? icudtlPath;
   final CompileExpression? compileExpression;
   final FontConfigManager fontConfigManager;
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
   late final _ddsLauncher = DartDevelopmentService(logger: logger);
   final Completer<Uri?> _gotProcessVmServiceUri;

@@ -4,7 +4,6 @@
 
 import 'package:package_config/package_config.dart';
 import 'package:package_config/package_config_types.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
 import '../base/common.dart';
@@ -19,6 +18,7 @@ import '../cache.dart';
 import '../compile.dart';
 import '../context/context_core.dart';
 import '../dart/language_version.dart';
+import '../reporting/analytics_provider.dart';
 import '../web/bootstrap.dart';
 import '../web/compile.dart';
 import '../web/memory_fs.dart';
@@ -27,6 +27,7 @@ import 'test_config.dart';
 /// Dependencies required by [WebTestCompiler].
 abstract interface class WebTestCompilerContext
     implements
+        AnalyticsProvider,
         ArtifactsProvider,
         CacheProvider,
         ConfigProvider,
@@ -38,9 +39,7 @@ abstract interface class WebTestCompilerContext
 
 /// A web compiler for the test runner.
 class WebTestCompiler with HasContext<WebTestCompilerContext> {
-  WebTestCompiler({required this._analytics, required this.context});
-
-  final Analytics _analytics;
+  WebTestCompiler({required this.context});
 
   @override
   final WebTestCompilerContext context;
@@ -157,7 +156,7 @@ class WebTestCompiler with HasContext<WebTestCompilerContext> {
     );
     final bool compileFailed = output == null || output.errorCount > 0;
     sendDdcCompileAnalytics(
-      analytics: _analytics,
+      analytics: analytics,
       deprecatedJsInterop: buildInfo.deprecatedJsInterop,
       command: 'test',
       succeeded: !compileFailed,

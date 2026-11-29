@@ -11,7 +11,6 @@ import 'package:stream_channel/stream_channel.dart';
 import 'package:test_core/src/platform.dart'; // ignore: implementation_imports
 import 'package:vm_service/vm_service.dart';
 
-import '../application_package.dart';
 import '../base/async_guard.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
@@ -19,7 +18,6 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../build_info.dart';
 import '../cache.dart';
 import '../compile.dart';
@@ -27,7 +25,6 @@ import '../context/context_core.dart';
 import '../convert.dart';
 import '../dart/language_version.dart';
 import '../device.dart';
-import '../native_assets.dart';
 import '../project.dart';
 import '../version.dart';
 import '../vmservice.dart';
@@ -69,16 +66,13 @@ FlutterPlatform installHook({
   required BuildInfo buildInfo,
   required DebuggingOptions debuggingOptions,
   required String flutterTesterBinPath,
-  required TemplateRenderer templateRenderer,
   required FlutterPlatformContext context,
-  ApplicationPackageFactory? applicationPackageFactory,
   bool enableVmService = false,
   FlutterProject? flutterProject,
   String? icudtlPath,
   Device? integrationTestDevice,
   String? integrationTestUserIdentifier,
   bool machine = false,
-  TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
   PlatformPluginRegistration? platformPluginRegistration,
   Map<String, String>? precompiledDillFiles,
   String? precompiledDillPath,
@@ -105,9 +99,7 @@ FlutterPlatform installHook({
     buildInfo: buildInfo,
     debuggingOptions: debuggingOptions,
     flutterTesterBinPath: flutterTesterBinPath,
-    templateRenderer: templateRenderer,
     context: context,
-    applicationPackageFactory: applicationPackageFactory,
     enableVmService: enableVmService,
     flutterProject: flutterProject,
     host: _kHosts[serverType],
@@ -115,7 +107,6 @@ FlutterPlatform installHook({
     integrationTestDevice: integrationTestDevice,
     integrationTestUserIdentifier: integrationTestUserIdentifier,
     machine: machine,
-    nativeAssetsBuilder: nativeAssetsBuilder,
     precompiledDillFiles: precompiledDillFiles,
     precompiledDillPath: precompiledDillPath,
     projectRootDirectory: projectRootDirectory,
@@ -318,8 +309,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
     required this.context,
     required this.debuggingOptions,
     required this.flutterTesterBinPath,
-    required this._templateRenderer,
-    this._applicationPackageFactory,
     this.enableVmService,
     this.flutterProject,
     this.host,
@@ -327,7 +316,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
     this.integrationTestDevice,
     this.integrationTestUserIdentifier,
     this.machine,
-    this.nativeAssetsBuilder,
     this.precompiledDillFiles,
     this.precompiledDillPath,
     this.projectRootDirectory,
@@ -343,7 +331,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
           TestCompiler(
             buildInfo,
             flutterProject,
-            templateRenderer: _templateRenderer,
             context: context,
             testTimeRecorder: testTimeRecorder,
           ),
@@ -352,8 +339,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
     );
   }
 
-  final ApplicationPackageFactory? _applicationPackageFactory;
-  final TemplateRenderer _templateRenderer;
   @override
   final FlutterPlatformContext context;
   final VMServiceConnector _vmServiceConnector;
@@ -372,7 +357,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
   final FlutterProject? flutterProject;
   final String? icudtlPath;
   final TestTimeRecorder? testTimeRecorder;
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
   final BuildInfo buildInfo;
 
   /// The device to run the test on for Integration Tests.
@@ -502,7 +486,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
   TestDevice _createTestDevice(int ourTestCount) {
     if (_isIntegrationTest) {
       return IntegrationTestTestDevice(
-        applicationPackageFactory: _applicationPackageFactory!,
         id: ourTestCount,
         device: integrationTestDevice!,
         debuggingOptions: debuggingOptions,
@@ -525,7 +508,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
       icudtlPath: icudtlPath,
       compileExpression: _compileExpressionService,
       fontConfigManager: _fontConfigManager,
-      nativeAssetsBuilder: nativeAssetsBuilder,
     );
   }
 
@@ -648,7 +630,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
           compiler ??= TestCompiler(
             debuggingOptions.buildInfo,
             flutterProject,
-            templateRenderer: _templateRenderer,
             context: context,
             precompiledDillPath: precompiledDillPath,
             testTimeRecorder: testTimeRecorder,
@@ -677,7 +658,6 @@ class FlutterPlatform extends PlatformPlugin with HasContext<FlutterPlatformCont
           compiler ??= TestCompiler(
             debuggingOptions.buildInfo,
             flutterProject,
-            templateRenderer: _templateRenderer,
             context: context,
             testTimeRecorder: testTimeRecorder,
           );

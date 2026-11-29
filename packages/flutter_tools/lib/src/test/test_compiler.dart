@@ -34,7 +34,8 @@ abstract interface class TestCompilerContext
         LoggerProvider,
         PlatformProvider,
         ProcessManagerProvider,
-        ShutdownHooksProvider {}
+        ShutdownHooksProvider,
+        TemplateRendererProvider {}
 
 /// A request to the [TestCompiler] for recompilation.
 final class _CompilationRequest {
@@ -125,7 +126,6 @@ class TestCompiler with HasContext<TestCompilerContext> {
   TestCompiler(
     BuildInfo buildInfo,
     this.flutterProject, {
-    required this.templateRenderer,
     required this.context,
     String? precompiledDillPath,
     this.testTimeRecorder,
@@ -182,8 +182,6 @@ class TestCompiler with HasContext<TestCompilerContext> {
   final bool shouldCopyDillFile;
   final TestTimeRecorder? testTimeRecorder;
   final ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory();
-
-  final TemplateRenderer templateRenderer;
 
   @override
   final TestCompilerContext context;

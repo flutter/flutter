@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/test_compiler.dart';
 import 'package:flutter_tools/src/test/test_golden_comparator.dart';
@@ -107,7 +106,6 @@ void main() {
         packageConfigPath: packageConfig.path,
       ),
       project,
-      templateRenderer: const MustacheTemplateRenderer(),
       context: testContext,
     );
     final comparator = TestGoldenComparator(

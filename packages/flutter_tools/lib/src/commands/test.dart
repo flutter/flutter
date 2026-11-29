@@ -402,13 +402,7 @@ class TestCommand extends FlutterCommand<TestCommandContext>
 
   /// Interface for running the tester process.
   late final FlutterTestRunner _testRunner =
-      _customTestRunner ??
-      FlutterTestRunner(
-        analytics: context.analytics,
-        applicationPackageFactory: applicationPackageFactory,
-        templateRenderer: templateRenderer,
-        context: context,
-      );
+      _customTestRunner ?? FlutterTestRunner(context: context);
 
   final bool verbose;
 
@@ -577,11 +571,7 @@ class TestCommand extends FlutterCommand<TestCommandContext>
             nativeAssetsManifest: null,
             flutterHookResult: null,
           ) // Don't build for host when running integration tests.
-        : (await nativeAssetsBuilder?.buildWithHookResult(
-                buildInfo,
-                featureFlags: featureFlags,
-                context: context,
-              ) ??
+        : (await nativeAssetsBuilder?.buildWithHookResult(buildInfo, context: context) ??
               (nativeAssetsManifest: null, flutterHookResult: null));
     String? testAssetPath;
     if (buildTestAssets) {
@@ -749,7 +739,6 @@ class TestCommand extends FlutterCommand<TestCommandContext>
       integrationTestDevice: integrationTestDevice,
       integrationTestUserIdentifier: getValue(CommonOptions.deviceUser),
       testTimeRecorder: testTimeRecorder,
-      nativeAssetsBuilder: nativeAssetsBuilder,
     );
 
     final Stopwatch? testRunnerTimeRecorderStopwatch = testTimeRecorder?.start(

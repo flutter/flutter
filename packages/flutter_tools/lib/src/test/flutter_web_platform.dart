@@ -26,7 +26,6 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
-import '../base/template.dart';
 import '../base/time.dart';
 import '../build_info.dart';
 import '../cache.dart';
@@ -128,7 +127,6 @@ class FlutterWebPlatform extends PlatformPlugin with HasContext<FlutterWebPlatfo
     required this.webRenderer,
     required this.useWasm,
     required this.crossOriginIsolation,
-    required TemplateRenderer templateRenderer,
     required this.context,
     TestTimeRecorder? testTimeRecorder,
   }) {
@@ -157,7 +155,6 @@ class FlutterWebPlatform extends PlatformPlugin with HasContext<FlutterWebPlatfo
       compilerFactory: () => TestCompiler(
         buildInfo,
         flutterProject,
-        templateRenderer: templateRenderer,
         context: context,
         testTimeRecorder: testTimeRecorder,
       ),
@@ -210,7 +207,6 @@ class FlutterWebPlatform extends PlatformPlugin with HasContext<FlutterWebPlatfo
     required bool crossOriginIsolation,
     required FlutterProject flutterProject,
     required String flutterTesterBinPath,
-    required TemplateRenderer templateRenderer,
     required bool useWasm,
     required WebMemoryFS webMemoryFS,
     required WebRendererMode webRenderer,
@@ -244,7 +240,6 @@ class FlutterWebPlatform extends PlatformPlugin with HasContext<FlutterWebPlatfo
       testHostDartJs: testHostDartJs,
       buildDirectory: buildDirectory,
       chromiumLauncher: chromiumLauncher,
-      templateRenderer: templateRenderer,
       context: context,
       webRenderer: webRenderer,
       useWasm: useWasm,

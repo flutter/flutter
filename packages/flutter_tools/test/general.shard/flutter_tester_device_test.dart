@@ -432,6 +432,7 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
            flutterVersion: FakeFlutterVersion(),
            fs: fileSystem,
            logger: BufferLogger.test(),
+           nativeAssetsBuilder: FakeNativeAssetsBuilder(),
            platform: platform,
            processManager: processManager,
          ),
@@ -464,7 +465,6 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
                  logger: BufferLogger.test(),
                ),
              ),
-         nativeAssetsBuilder: FakeNativeAssetsBuilder(),
        );
 
   final FakeVmServiceHost? vmServiceHost;
@@ -515,6 +515,7 @@ class _TestFlutterTesterTestDeviceContext({
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
   @override required final Logger logger,
+  @override required final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
   @override required final Platform platform,
   @override required final ProcessManager processManager,
 }) implements FlutterTesterTestDeviceContext;

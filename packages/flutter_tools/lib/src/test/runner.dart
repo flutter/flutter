@@ -3,9 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
-import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -13,12 +11,10 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
 import '../context/context_core.dart';
 import '../device.dart';
-import '../native_assets.dart';
 import '../project.dart';
 import '../web/chrome.dart';
 import '../web/memory_fs.dart';
@@ -97,7 +93,6 @@ class TestExecutionSpecification {
     this.integrationTestDevice,
     this.integrationTestUserIdentifier,
     this.testTimeRecorder,
-    this.nativeAssetsBuilder,
   });
 
   final DebuggingOptions debuggingOptions;
@@ -124,7 +119,6 @@ class TestExecutionSpecification {
   final Device? integrationTestDevice;
   final String? integrationTestUserIdentifier;
   final TestTimeRecorder? testTimeRecorder;
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
   /// Computes the command-line arguments passed to `package:test`.
   List<String> toPackageTestArgs({required bool supportsColor, bool pauseAfterLoad = false}) {
@@ -156,16 +150,7 @@ class TestExecutionSpecification {
 
 /// Launching the `flutter_tester` process from the test runner.
 interface class FlutterTestRunner with HasContext<FlutterTestRunnerContext> {
-  const FlutterTestRunner({
-    required this._analytics,
-    required this.context,
-    required this._templateRenderer,
-    this._applicationPackageFactory,
-  });
-
-  final Analytics _analytics;
-  final ApplicationPackageFactory? _applicationPackageFactory;
-  final TemplateRenderer _templateRenderer;
+  const FlutterTestRunner({required this.context});
 
   @override
   final FlutterTestRunnerContext context;
@@ -199,15 +184,14 @@ interface class FlutterTestRunner with HasContext<FlutterTestRunnerContext> {
           .absolute
           .uri
           .toFilePath();
-      final WebMemoryFS result = await WebTestCompiler(analytics: _analytics, context: context)
-          .initialize(
-            projectDirectory: flutterProject!.directory,
-            testOutputDir: tempBuildDir,
-            testFiles: testFiles.map((Uri uri) => uri.toFilePath()).toList(),
-            buildInfo: debuggingOptions.buildInfo,
-            webRenderer: debuggingOptions.webConfig.renderer,
-            useWasm: debuggingOptions.webConfig.useWasm,
-          );
+      final WebMemoryFS result = await WebTestCompiler(context: context).initialize(
+        projectDirectory: flutterProject!.directory,
+        testOutputDir: tempBuildDir,
+        testFiles: testFiles.map((Uri uri) => uri.toFilePath()).toList(),
+        buildInfo: debuggingOptions.buildInfo,
+        webRenderer: debuggingOptions.webConfig.renderer,
+        useWasm: debuggingOptions.webConfig.useWasm,
+      );
       testArgs
         ..add('--platform=chrome')
         ..add('--')
@@ -228,7 +212,6 @@ interface class FlutterTestRunner with HasContext<FlutterTestRunnerContext> {
           crossOriginIsolation: debuggingOptions.webConfig.crossOriginIsolation,
           flutterProject: flutterProject,
           flutterTesterBinPath: flutterTesterBinPath,
-          templateRenderer: _templateRenderer,
           context: context,
           useWasm: debuggingOptions.webConfig.useWasm,
           webMemoryFS: result,
@@ -254,16 +237,13 @@ interface class FlutterTestRunner with HasContext<FlutterTestRunnerContext> {
       buildInfo: spec.buildInfo,
       debuggingOptions: debuggingOptions,
       flutterTesterBinPath: flutterTesterBinPath,
-      templateRenderer: _templateRenderer,
       context: context,
-      applicationPackageFactory: _applicationPackageFactory,
       enableVmService: spec.enableVmService,
       flutterProject: flutterProject,
       icudtlPath: spec.icudtlPath,
       integrationTestDevice: spec.integrationTestDevice,
       integrationTestUserIdentifier: spec.integrationTestUserIdentifier,
       machine: spec.machine,
-      nativeAssetsBuilder: spec.nativeAssetsBuilder,
       precompiledDillFiles: spec.precompiledDillFiles,
       precompiledDillPath: spec.precompiledDillPath,
       projectRootDirectory: fs.currentDirectory.uri,

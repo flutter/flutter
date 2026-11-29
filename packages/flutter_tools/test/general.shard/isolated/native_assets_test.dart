@@ -18,6 +18,7 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/dart/package_map.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/native_assets/dart_hook_result.dart';
 import 'package:flutter_tools/src/isolated/native_assets/native_assets.dart';
 import 'package:flutter_tools/src/isolated/native_assets/targets.dart';
@@ -865,10 +866,10 @@ environment:
         flutterHookResult: _,
       ) = await testCompilerBuildNativeAssets(
         buildInfo,
-        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
         context: _TestCompilerNativeAssetsContext(
           cache: FakeCache(fileSystem: hostFileSystem),
           config: Config.test(),
+          featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
           fs: hostFileSystem,
           logger: logger,
           platform: const LocalPlatform(),
@@ -929,10 +930,10 @@ environment:
         flutterHookResult: _,
       ) = await testCompilerBuildNativeAssets(
         buildInfo,
-        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
         context: _TestCompilerNativeAssetsContext(
           cache: FakeCache(fileSystem: hostFileSystem),
           config: Config.test(),
+          featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
           fs: hostFileSystem,
           logger: logger,
           platform: const LocalPlatform(),
@@ -958,6 +959,7 @@ environment:
 class _TestCompilerNativeAssetsContext({
   @override required final Cache cache,
   @override required final Config config,
+  @override required final FeatureFlags featureFlags,
   @override required final FileSystem fs,
   @override required final Logger logger,
   @override required final Platform platform,

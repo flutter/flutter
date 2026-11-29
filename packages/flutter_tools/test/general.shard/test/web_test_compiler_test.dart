@@ -24,6 +24,7 @@ import '../../src/fakes.dart';
 
 /// Concrete test implementation of [WebTestCompilerContext].
 class _TestWebTestCompilerContext({
+  @override required final Analytics analytics,
   @override required final Artifacts artifacts,
   @override required final Cache cache,
   @override required final Config config,
@@ -106,8 +107,8 @@ void main() {
       ),
     ]);
     final compiler = WebTestCompiler(
-      analytics: fakeAnalytics,
       context: _TestWebTestCompilerContext(
+        analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         cache: FakeCache(fileSystem: fileSystem),
         config: config,
@@ -213,8 +214,8 @@ void main() {
           ),
         ]);
         final compiler = WebTestCompiler(
-          analytics: fakeAnalytics,
           context: _TestWebTestCompilerContext(
+            analytics: fakeAnalytics,
             artifacts: Artifacts.test(),
             cache: FakeCache(fileSystem: fileSystem),
             config: config,
@@ -296,8 +297,8 @@ void main() {
       ),
     ]);
     final compiler = WebTestCompiler(
-      analytics: fakeAnalytics,
       context: _TestWebTestCompilerContext(
+        analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         cache: FakeCache(fileSystem: fileSystem),
         config: config,

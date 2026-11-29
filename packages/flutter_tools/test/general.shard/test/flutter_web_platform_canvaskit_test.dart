@@ -11,6 +11,7 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -73,13 +74,13 @@ void main() {
           processManager: processManager,
           shutdownHooks: ShutdownHooks(),
           systemClock: const SystemClock(),
+          templateRenderer: const MustacheTemplateRenderer(),
         ),
         useWasm: false,
         webMemoryFS: WebMemoryFS(),
         webRenderer: WebRendererMode.canvaskit,
         serverFactory: () async => server,
         testPackageUri: Uri.parse('test'),
-        templateRenderer: const MustacheTemplateRenderer(),
       );
       try {
         for (final relativePath in <String>[
@@ -177,4 +178,5 @@ class _TestFlutterWebPlatformContext({
   @override required final ProcessManager processManager,
   @override required final ShutdownHooks shutdownHooks,
   @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
 }) implements FlutterWebPlatformContext;

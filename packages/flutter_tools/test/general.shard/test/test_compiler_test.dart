@@ -10,6 +10,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
@@ -324,6 +325,7 @@ class _TestTestCompilerContext({
   @override required final Platform platform,
   @override required final ProcessManager processManager,
   @override required final ShutdownHooks shutdownHooks,
+  @override required final TemplateRenderer templateRenderer,
 }) implements TestCompilerContext;
 
 class FakeTestCompiler extends TestCompiler {
@@ -339,7 +341,7 @@ class FakeTestCompiler extends TestCompiler {
     super.precompiledDillPath,
     ProcessManager? processManager,
     ShutdownHooks? shutdownHooks,
-    super.templateRenderer = const MustacheTemplateRenderer(),
+    TemplateRenderer templateRenderer = const MustacheTemplateRenderer(),
     super.testTimeRecorder,
     TestCompilerContext? context,
   }) : super(
@@ -358,6 +360,7 @@ class FakeTestCompiler extends TestCompiler {
                platform: platform ?? FakePlatform(),
                processManager: processManager ?? FakeProcessManager.any(),
                shutdownHooks: shutdownHooks ?? FakeShutdownHooks(),
+               templateRenderer: templateRenderer,
              ),
        );
 

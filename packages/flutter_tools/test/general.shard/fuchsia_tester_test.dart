@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
@@ -14,10 +15,12 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
+import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
 import 'package:flutter_tools/src/test/flutter_platform.dart';
@@ -307,6 +310,8 @@ _TestFuchsiaTesterContext _createTestContext({
   final Platform resolvedPlatform = platform ?? FakePlatform();
   final processManager = FakeProcessManager.any();
   return _TestFuchsiaTesterContext(
+    analytics: const NoOpAnalytics(),
+    applicationPackageFactory: _FakeApplicationPackageFactory(),
     artifacts: artifacts,
     botDetector: const FakeBotDetector(false),
     cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -314,6 +319,7 @@ _TestFuchsiaTesterContext _createTestContext({
     flutterVersion: FakeFlutterVersion(),
     fs: fs,
     logger: logger,
+    nativeAssetsBuilder: null,
     os: FakeOperatingSystemUtils(),
     platform: resolvedPlatform,
     processManager: processManager,
@@ -322,12 +328,15 @@ _TestFuchsiaTesterContext _createTestContext({
         projectFactory ?? FlutterProjectFactory(fileSystem: fs, logger: logger, config: config),
     shutdownHooks: ShutdownHooks(),
     systemClock: const SystemClock(),
+    templateRenderer: FakeTemplateRenderer(),
     terminal: AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
   );
 }
 
 /// Concrete test implementation of [FuchsiaTesterContext].
 class _TestFuchsiaTesterContext({
+  @override required final Analytics analytics,
+  @override required final ApplicationPackageFactory applicationPackageFactory,
   @override required final Artifacts artifacts,
   @override required final BotDetector botDetector,
   @override required final Cache cache,
@@ -335,6 +344,7 @@ class _TestFuchsiaTesterContext({
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
   @override required final Logger logger,
+  @override required final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
   @override required final OperatingSystemUtils os,
   @override required final Platform platform,
   @override required final ProcessManager processManager,
@@ -342,8 +352,11 @@ class _TestFuchsiaTesterContext({
   @override required final FlutterProjectFactory projectFactory,
   @override required final ShutdownHooks shutdownHooks,
   @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
 }) implements FuchsiaTesterContext;
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
 
 List<String> _testerArgs({
   required String icudtl,

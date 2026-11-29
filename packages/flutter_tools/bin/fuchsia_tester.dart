@@ -58,6 +58,7 @@ Future<void> main(List<String> args) async {
       analytics: const NoOpAnalytics(),
       flutterRoot: tempDir.path,
       fs: fs,
+      nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
       shutdownHooks: shutdownHooks,
       templateRenderer: const MustacheTemplateRenderer(),
     );
@@ -182,11 +183,7 @@ Future<void> run(
     packageConfigPath: fs.path.normalize(fs.path.absolute(argResults[_kOptionPackages] as String)),
   );
   final debuggingOptions = DebuggingOptions.enabled(buildInfo);
-  final testRunner = FlutterTestRunner(
-    analytics: const NoOpAnalytics(),
-    context: context,
-    templateRenderer: const MustacheTemplateRenderer(),
-  );
+  final testRunner = FlutterTestRunner(context: context);
   exitCode = await testRunner.runTests(
     testWrapper,
     tests.keys.map(Uri.file).toList(),
@@ -199,7 +196,6 @@ Future<void> run(
       concurrency: math.max(1, platform.numberOfProcessors - 2),
       icudtlPath: fs.path.absolute(argResults[_kOptionIcudtl] as String),
       coverageDirectory: coverageDirectory,
-      nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
     ),
   );
 

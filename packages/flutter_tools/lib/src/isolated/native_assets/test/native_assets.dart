@@ -32,20 +32,14 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
   @override
   Future<Uri?> build(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
     required TestCompilerNativeAssetsContext context,
-  }) async => (await buildWithHookResult(
-    buildInfo,
-    featureFlags: featureFlags,
-    context: context,
-  )).nativeAssetsManifest;
+  }) async => (await buildWithHookResult(buildInfo, context: context)).nativeAssetsManifest;
 
   @override
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
     required TestCompilerNativeAssetsContext context,
-  }) => testCompilerBuildNativeAssets(buildInfo, featureFlags: featureFlags, context: context);
+  }) => testCompilerBuildNativeAssets(buildInfo, context: context);
 
   @override
   String windowsBuildDirectory(
@@ -71,7 +65,6 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
 /// package can be resolved.
 Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   BuildInfo buildInfo, {
-  required FeatureFlags featureFlags,
   required TestCompilerNativeAssetsContext context,
 }) async {
   final BuildInfo(
@@ -86,6 +79,7 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   final TestCompilerNativeAssetsContext(
     :Cache cache,
     :Config config,
+    :FeatureFlags featureFlags,
     fs: FileSystem fileSystem,
     :Logger logger,
     :Platform platform,
