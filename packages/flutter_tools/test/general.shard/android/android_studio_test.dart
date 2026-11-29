@@ -24,6 +24,7 @@ class _TestAndroidStudioContext({
   @override required final FileSystem fs,
   @override required final Logger logger,
   @override required final Platform platform,
+  @override required final PlistParser plistParser,
   @override required final ProcessManager processManager,
   @override required final ProcessUtils processUtils,
 }) implements AndroidStudioContext;
@@ -33,6 +34,7 @@ AndroidStudioContext _createAndroidStudioContext({
   required FileSystem fs,
   Logger? logger,
   Platform? platform,
+  PlistParser? plistParser,
   ProcessManager? processManager,
 }) {
   final Logger resolvedLogger = logger ?? BufferLogger.test();
@@ -44,6 +46,9 @@ AndroidStudioContext _createAndroidStudioContext({
     fs: fs,
     logger: resolvedLogger,
     platform: resolvedPlatform,
+    plistParser:
+        plistParser ??
+        PlistParser(fileSystem: fs, logger: resolvedLogger, processManager: resolvedProcessManager),
     processManager: resolvedProcessManager,
     processUtils: ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger),
   );
@@ -169,8 +174,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -227,8 +232,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -286,8 +291,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -352,8 +357,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -410,8 +415,8 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          plistParser: plistUtils,
           context: _createAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -479,8 +484,8 @@ void main() {
       // Results are de-duplicated, only 3 installed.
       expect(
         AndroidStudio.allInstalled(
-          plistParser: plistUtils,
           context: _createAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -500,8 +505,8 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          plistParser: plistUtils,
           context: _createAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -545,8 +550,8 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          plistParser: plistUtils,
           context: _createAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -558,8 +563,8 @@ void main() {
       );
       expect(
         AndroidStudio.latestValid(
-          plistParser: plistUtils,
           context: _createAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -587,8 +592,8 @@ void main() {
       plistUtils.fileContents[plistFilePath] = macStudioInfoPlist3_3;
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -634,8 +639,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -681,8 +686,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -728,8 +733,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -767,8 +772,8 @@ void main() {
 
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -808,8 +813,8 @@ void main() {
       ]);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        plistParser: plistUtils,
         context: _createAndroidStudioContext(
+          plistParser: plistUtils,
           config: config,
           fs: fileSystem,
           logger: logger,

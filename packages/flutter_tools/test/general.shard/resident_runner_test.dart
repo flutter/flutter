@@ -2113,7 +2113,6 @@ flutter:
         context: createWebRunnerContext(
           analytics: localAnalytics,
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
             plistParserBuilder: FakePlistParser.new,
             templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
             context: TestFlutterCommandContext(config: localConfig, fs: localFs),

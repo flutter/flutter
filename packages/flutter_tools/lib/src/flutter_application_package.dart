@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'android/android_sdk.dart';
 import 'android/application_package.dart';
 import 'application_package.dart';
 import 'base/file_system.dart';
@@ -33,19 +32,16 @@ abstract interface class FlutterApplicationPackageFactoryContext
 class FlutterApplicationPackageFactory extends ApplicationPackageFactory
     with HasContext<FlutterApplicationPackageFactoryContext> {
   FlutterApplicationPackageFactory({
-    required this._androidSdkBuilder,
     required this.context,
     required this._plistParserBuilder,
     required this._templatePathProvider,
   });
 
-  final AndroidSdk? Function() _androidSdkBuilder;
   @override
   final FlutterApplicationPackageFactoryContext context;
   final PlistParser Function() _plistParserBuilder;
   final TemplatePathProvider _templatePathProvider;
 
-  late final AndroidSdk? _androidSdk = _androidSdkBuilder();
   late final PlistParser _plistParser = _plistParserBuilder();
 
   FlutterProject _currentProject() {
@@ -63,12 +59,11 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory
         if (applicationBinary == null) {
           return AndroidApk.fromAndroidProject(
             _currentProject().android,
-            androidSdk: _androidSdk,
             buildInfo: buildInfo,
             context: context,
           );
         }
-        return AndroidApk.fromApk(applicationBinary, androidSdk: _androidSdk!, context: context);
+        return AndroidApk.fromApk(applicationBinary, context: context);
       case .ios:
         return applicationBinary == null
             ? await IOSApp.fromIosProject(

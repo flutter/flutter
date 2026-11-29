@@ -21,7 +21,9 @@ abstract interface class DeferredComponentsPrebuildValidatorContext
         FileSystemProvider,
         FlutterProjectFactoryProvider,
         LoggerProvider,
-        PlatformProvider {}
+        PlatformProvider,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider {}
 
 /// A class to configure and run deferred component setup verification checks
 /// and tasks.
@@ -41,8 +43,6 @@ class DeferredComponentsPrebuildValidator extends DeferredComponentsValidator
   /// change. This defaults to true.
   DeferredComponentsPrebuildValidator(
     Directory projectDir, {
-    required this._templatePathProvider,
-    required this._templateRenderer,
     required this.context,
     super.exitOnFail,
     super.outputDir,
@@ -50,9 +50,7 @@ class DeferredComponentsPrebuildValidator extends DeferredComponentsValidator
     super.title,
   }) : super(projectDir, context.logger, context.platform);
 
-  final TemplatePathProvider _templatePathProvider;
   final Directory? _templatesDir;
-  final TemplateRenderer _templateRenderer;
 
   @override
   final DeferredComponentsPrebuildValidatorContext context;
@@ -80,8 +78,6 @@ class DeferredComponentsPrebuildValidator extends DeferredComponentsValidator
       final androidFiles = _DeferredComponentAndroidFiles(
         name: component.name,
         projectDir: projectDir,
-        templatePathProvider: _templatePathProvider,
-        templateRenderer: _templateRenderer,
         templatesDir: _templatesDir,
         context: context,
       );
@@ -231,8 +227,6 @@ class _DeferredComponentAndroidFiles with HasContext<DeferredComponentsPrebuildV
   _DeferredComponentAndroidFiles({
     required this.name,
     required this.projectDir,
-    required this.templatePathProvider,
-    required this.templateRenderer,
     required this.context,
     this._templatesDir,
   });
@@ -240,8 +234,6 @@ class _DeferredComponentAndroidFiles with HasContext<DeferredComponentsPrebuildV
   // The name of the deferred component.
   final String name;
   final Directory projectDir;
-  final TemplatePathProvider templatePathProvider;
-  final TemplateRenderer templateRenderer;
   final Directory? _templatesDir;
 
   @override

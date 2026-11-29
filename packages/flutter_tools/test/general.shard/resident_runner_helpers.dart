@@ -121,7 +121,6 @@ WebRunnerContext createWebRunnerContext({
     applicationPackageFactory:
         applicationPackageFactory ??
         FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: TemplatePathProvider(flutterRoot: resolvedCache.flutterRoot),
           context: TestFlutterCommandContext(

@@ -4,6 +4,7 @@
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/runner.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
@@ -56,6 +57,7 @@ class TestFlutterCommandContext
   TestFlutterCommandContext({
     FlutterCommandContext? base,
     Analytics? analytics,
+    AndroidSdk? androidSdk,
     ApplicationPackageFactory? applicationPackageFactory,
     this._artifacts,
     Cache? cache,
@@ -92,6 +94,7 @@ class TestFlutterCommandContext
        _hasExplicitArtifacts =
            _artifacts != null || (base is TestFlutterCommandContext && base._hasExplicitArtifacts),
        _analytics = analytics ?? (base is TestFlutterCommandContext ? base._analytics : null),
+       _androidSdk = androidSdk ?? (base is TestFlutterCommandContext ? base._androidSdk : null),
        _applicationPackageFactory =
            applicationPackageFactory ??
            (base is TestFlutterCommandContext ? base._applicationPackageFactory : null),
@@ -143,6 +146,7 @@ class TestFlutterCommandContext
   final bool _fsOverridden;
   final bool _hasExplicitArtifacts;
   final Analytics? _analytics;
+  final AndroidSdk? _androidSdk;
   final ApplicationPackageFactory? _applicationPackageFactory;
   final Artifacts? _artifacts;
   final Cache? _cache;
@@ -178,11 +182,13 @@ class TestFlutterCommandContext
   late final Analytics analytics = _analytics ?? _base?.analytics ?? const NoOpAnalytics();
 
   @override
+  AndroidSdk? get androidSdk => _androidSdk;
+
+  @override
   late final ApplicationPackageFactory applicationPackageFactory =
       _applicationPackageFactory ??
       _base?.applicationPackageFactory ??
       FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
         plistParserBuilder: () => plistParser,
         templatePathProvider: templatePathProvider,
         context: this,

@@ -29,6 +29,7 @@ abstract interface class AndroidStudioContext
         FileSystemUtilsProvider,
         LoggerProvider,
         PlatformProvider,
+        PlistParserProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider {}
 
@@ -75,11 +76,14 @@ class AndroidStudio with HasContext<AndroidStudioContext> {
 
   static AndroidStudio? fromMacOSBundle(
     String bundlePath, {
-    required PlistParser plistParser,
     required AndroidStudioContext context,
     String? configuredPath,
   }) {
-    final AndroidStudioContext(:FileSystem fs, :FileSystemUtils fileSystemUtils) = context;
+    final AndroidStudioContext(
+      :FileSystem fs,
+      :FileSystemUtils fileSystemUtils,
+      :PlistParser plistParser,
+    ) = context;
 
     final String studioPath = fs.path.join(bundlePath, 'Contents');
     final String plistFile = fs.path.join(studioPath, 'Info.plist');
@@ -288,15 +292,12 @@ class AndroidStudio with HasContext<AndroidStudioContext> {
   /// In the case that `--android-studio-dir` is configured, the version of
   /// Android Studio found at that location is always returned, even if it is
   /// invalid.
-  static AndroidStudio? latestValid({
-    required AndroidStudioContext context,
-    PlistParser? plistParser,
-  }) {
+  static AndroidStudio? latestValid({required AndroidStudioContext context}) {
     final AndroidStudioContext(:Config config, :FileSystem fs) = context;
     final Directory? configuredStudioDir = _configuredDir(config: config, fileSystem: fs);
 
     // Find all available Studio installations.
-    final List<AndroidStudio> studios = allInstalled(plistParser: plistParser, context: context);
+    final List<AndroidStudio> studios = allInstalled(context: context);
     if (studios.isEmpty) {
       return null;
     }
@@ -341,19 +342,13 @@ class AndroidStudio with HasContext<AndroidStudioContext> {
     return b.directory.compareTo(a.directory);
   }
 
-  static List<AndroidStudio> allInstalled({
-    required AndroidStudioContext context,
-    PlistParser? plistParser,
-  }) {
+  static List<AndroidStudio> allInstalled({required AndroidStudioContext context}) {
     return context.platform.isMacOS
-        ? _allMacOS(plistParser: plistParser, context: context)
+        ? _allMacOS(context: context)
         : _allLinuxOrWindows(context: context);
   }
 
-  static List<AndroidStudio> _allMacOS({
-    required AndroidStudioContext context,
-    PlistParser? plistParser,
-  }) {
+  static List<AndroidStudio> _allMacOS({required AndroidStudioContext context}) {
     final AndroidStudioContext(
       :Config config,
       :FileSystem fs,
@@ -361,8 +356,6 @@ class AndroidStudio with HasContext<AndroidStudioContext> {
       :Logger logger,
       :ProcessManager processManager,
     ) = context;
-    final PlistParser resolvedPlistParser =
-        plistParser ?? PlistParser(fileSystem: fs, logger: logger, processManager: processManager);
     final candidatePaths = <FileSystemEntity>[];
 
     void checkForStudio(String path) {
@@ -437,11 +430,7 @@ class AndroidStudio with HasContext<AndroidStudioContext> {
     return candidatePaths
         .map<AndroidStudio?>((FileSystemEntity e) {
           if (configuredStudioDir == null) {
-            return AndroidStudio.fromMacOSBundle(
-              e.path,
-              plistParser: resolvedPlistParser,
-              context: context,
-            );
+            return AndroidStudio.fromMacOSBundle(e.path, context: context);
           }
 
           return AndroidStudio.fromMacOSBundle(
@@ -449,7 +438,6 @@ class AndroidStudio with HasContext<AndroidStudioContext> {
             configuredPath: _pathsAreEqual(configuredStudioDir.path, e.path, fileSystem: fs)
                 ? configuredStudioDir.path
                 : null,
-            plistParser: resolvedPlistParser,
             context: context,
           );
         })

@@ -585,12 +585,10 @@ void main() {
               },
               handler:
                   ({
-                    required GradleUtils gradleUtils,
                     required String line,
                     required FlutterProject project,
                     required GradleErrorHandlerContext context,
                     required bool usesAndroidX,
-                    Java? java,
                   }) async {
                     handlerCalled = true;
                     return GradleBuildStatus.exit;
@@ -772,12 +770,10 @@ void main() {
               },
               handler:
                   ({
-                    required GradleUtils gradleUtils,
                     required String line,
                     required FlutterProject project,
                     required GradleErrorHandlerContext context,
                     required bool usesAndroidX,
-                    Java? java,
                   }) async {
                     return GradleBuildStatus.retry;
                   },
@@ -870,12 +866,10 @@ void main() {
                 test: (String line) => line.contains('Some gradle message'),
                 handler:
                     ({
-                      required GradleUtils gradleUtils,
                       required String line,
                       required FlutterProject project,
                       required GradleErrorHandlerContext context,
                       required bool usesAndroidX,
-                      Java? java,
                     }) async {
                       return GradleBuildStatus.retry;
                     },
@@ -976,12 +970,10 @@ void main() {
               },
               handler:
                   ({
-                    required GradleUtils gradleUtils,
                     required String line,
                     required FlutterProject project,
                     required GradleErrorHandlerContext context,
                     required bool usesAndroidX,
-                    Java? java,
                   }) async {
                     handlerCalled = true;
                     return GradleBuildStatus.exit;
@@ -1156,12 +1148,10 @@ void main() {
             },
             handler:
                 ({
-                  required GradleUtils gradleUtils,
                   required String line,
                   required FlutterProject project,
                   required GradleErrorHandlerContext context,
                   required bool usesAndroidX,
-                  Java? java,
                 }) async {
                   return GradleBuildStatus.retry;
                 },
@@ -1923,7 +1913,6 @@ android {
 
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
         buildInfo: const BuildInfo(
           BuildMode.debug,
           null,
@@ -1931,6 +1920,7 @@ android {
           packageConfigPath: '.dart_tool/package_config.json',
         ),
         context: _TestAndroidApkContext(
+          androidSdk: sdk,
           config: Config.test(),
           fs: fileSystem,
           logger: logger,
@@ -3474,6 +3464,7 @@ class FakeAndroidStudio extends Fake implements AndroidStudio {
 
 /// Concrete test implementation of [AndroidApkContext].
 class _TestAndroidApkContext({
+  @override required final AndroidSdk? androidSdk,
   @override required final Config config,
   @override required final FileSystem fs,
   @override required final Logger logger,

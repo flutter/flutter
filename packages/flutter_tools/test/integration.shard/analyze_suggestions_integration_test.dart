@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/git.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 import 'package:process/process.dart';
@@ -75,6 +76,7 @@ void main() {
             fs: fileSystem,
             logger: loggerTest,
             platform: platform,
+            plistParser: commandContext.plistParser,
             processManager: processManager,
             processUtils: commandContext.processUtils,
           ),
@@ -217,6 +219,7 @@ class _TestAndroidStudioContext({
   @override required final FileSystem fs,
   @override required final Logger logger,
   @override required final Platform platform,
+  @override required final PlistParser plistParser,
   @override required final ProcessManager processManager,
   @override required final ProcessUtils processUtils,
 }) implements AndroidStudioContext;

@@ -1105,7 +1105,7 @@ class ToolDependencies
 
     final AndroidStudio? Function() finalAndroidStudioBuilder = androidStudio != null
         ? () => androidStudio
-        : () => AndroidStudio.latestValid(plistParser: finalPlistParser, context: toolDependencies);
+        : () => AndroidStudio.latestValid(context: toolDependencies);
 
     final Java? Function() finalJavaBuilder = java != null
         ? () => java
@@ -1178,7 +1178,6 @@ class ToolDependencies
     late final ApplicationPackageFactory finalApplicationPackageFactory =
         applicationPackageFactory ??
         FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => toolDependencies.androidSdk,
           context: toolDependencies,
           plistParserBuilder: () => toolDependencies.plistParser,
           templatePathProvider: finalTemplatePathProvider,

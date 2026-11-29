@@ -6,6 +6,7 @@ import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/android/gradle_errors.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
+import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -23,6 +24,8 @@ import '../../src/fakes.dart';
 class _TestGradleErrorHandlerContext({
   @override required final BotDetector botDetector,
   @override required final FileSystem fs,
+  @override required final GradleUtils gradleUtils,
+  @override required final Java? java,
   @override required final Logger logger,
   @override required final Platform platform,
   @override required final ProcessUtils processUtils,
@@ -31,6 +34,8 @@ class _TestGradleErrorHandlerContext({
 GradleErrorHandlerContext _createGradleErrorHandlerContext({
   BotDetector? botDetector,
   required FileSystem fs,
+  GradleUtils? gradleUtils,
+  Java? java,
   required Logger logger,
   required Platform platform,
   required ProcessManager processManager,
@@ -38,6 +43,8 @@ GradleErrorHandlerContext _createGradleErrorHandlerContext({
   return _TestGradleErrorHandlerContext(
     botDetector: botDetector ?? const FakeBotDetector(false),
     fs: fs,
+    gradleUtils: gradleUtils ?? FakeGradleUtils(),
+    java: java,
     logger: logger,
     platform: platform,
     processUtils: ProcessUtils(processManager: processManager, logger: logger),
@@ -116,7 +123,6 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -164,7 +170,6 @@ Caused by: java.io.EOFException: SSL peer shut down incorrectly
       expect(formatTestErrorMessage(errorMessage, remoteTerminatedHandshakeHandler), isTrue);
       expect(
         await remoteTerminatedHandshakeHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -199,7 +204,6 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -232,7 +236,6 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -258,7 +261,6 @@ Exception in thread "main" java.lang.RuntimeException: Timeout of 120000 reached
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -300,7 +302,6 @@ Exception in thread "main" javax.net.ssl.SSLHandshakeException: Remote host clos
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -334,7 +335,6 @@ Exception in thread "main" java.io.FileNotFoundException: https://downloads.grad
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -379,7 +379,6 @@ Exception in thread "main" java.net.SocketException: Connection reset
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -411,7 +410,6 @@ A problem occurred configuring root project 'android'.
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -447,7 +445,6 @@ A problem occurred configuring root project 'android'.
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -482,7 +479,6 @@ java.base/sun.nio.ch.Net.connect0(Native Method)
       expect(formatTestErrorMessage(errorMessage, networkErrorHandler), isTrue);
       expect(
         await networkErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -507,7 +503,6 @@ Command: /home/android/gradlew assembleRelease
       expect(formatTestErrorMessage(errorMessage, permissionDeniedErrorHandler), isTrue);
       expect(
         await permissionDeniedErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -541,7 +536,6 @@ Command: /home/android/gradlew assembleRelease
     test('handler', () async {
       expect(
         await permissionDeniedErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
           line: '',
           project: FakeFlutterProject(),
           context: handlerContext,
@@ -577,7 +571,6 @@ Command: /home/android/gradlew assembleRelease
 
     test('handler', () async {
       await licenseNotAcceptedHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: 'You have not accepted the license agreements of the following SDK components: [foo, bar]',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -636,11 +629,15 @@ assembleFooTest
       );
 
       await flavorUndefinedHandler.handler(
-        gradleUtils: FakeGradleUtils(),
-        java: FakeJava(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        context: handlerContext,
+        context: _createGradleErrorHandlerContext(
+          fs: fileSystem,
+          java: FakeJava(),
+          logger: testLogger,
+          platform: FakePlatform(),
+          processManager: processManager,
+        ),
         usesAndroidX: true,
       );
 
@@ -679,11 +676,15 @@ assembleProfile
       );
 
       await flavorUndefinedHandler.handler(
-        gradleUtils: FakeGradleUtils(),
-        java: FakeJava(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-        context: handlerContext,
+        context: _createGradleErrorHandlerContext(
+          fs: fileSystem,
+          java: FakeJava(),
+          logger: testLogger,
+          platform: FakePlatform(),
+          processManager: processManager,
+        ),
         usesAndroidX: true,
       );
 
@@ -713,7 +714,6 @@ assembleProfile
 
     test('suggestion', () async {
       await minSdkVersionHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: stdoutLine,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -754,7 +754,6 @@ assembleProfile
 
     test('suggestion', () async {
       await transformInputIssueHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -787,7 +786,6 @@ assembleProfile
 
     test('suggestion', () async {
       final GradleBuildStatus status = await javaHeapSpaceHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '> Java heap space',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -822,7 +820,6 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
 
     test('suggestion', () async {
       await lockFileDepMissingHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: _createGradleErrorHandlerContext(
@@ -850,7 +847,6 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
 
   test('generates correct gradle command for Unix-like environment', () async {
     await lockFileDepMissingHandler.handler(
-      gradleUtils: FakeGradleUtils(),
       line: '',
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       context: _createGradleErrorHandlerContext(
@@ -878,7 +874,6 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
 
   test('generates correct gradle command for windows environment', () async {
     await lockFileDepMissingHandler.handler(
-      gradleUtils: FakeGradleUtils(),
       line: '',
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       context: _createGradleErrorHandlerContext(
@@ -921,7 +916,6 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
 
     test('suggestion', () async {
       await incompatibleKotlinVersionHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '',
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -961,7 +955,6 @@ A problem occurred evaluating project ':app'.
 
     test('suggestion', () async {
       await outdatedGradleHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: errorMessage,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -1013,7 +1006,6 @@ Execution failed for task ':app:checkDebugAarMetadata'.
 
     test('suggestion', () async {
       await minCompileSdkVersionHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: errorMessage,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -1054,7 +1046,6 @@ An exception occurred applying plugin request [id: 'com.android.application']
 
     test('suggestion', () async {
       await incompatibleJavaAndAgpVersionsHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: errorMessage,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -1124,7 +1115,6 @@ at java.base/sun.security.ssl.SSLTransport.decode(SSLTransport.java:108)'''),
 
     test('suggestion', () async {
       final GradleBuildStatus status = await sslExceptionHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
         context: handlerContext,
@@ -1164,7 +1154,6 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
       fileSystem.file('foo/.gradle/fizz.zip').createSync(recursive: true);
 
       final GradleBuildStatus result = await zipExceptionHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
         context: _createGradleErrorHandlerContext(
@@ -1190,7 +1179,6 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
       fileSystem.file('foo/.gradle/fizz.zip').createSync(recursive: true);
 
       final GradleBuildStatus result = await zipExceptionHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
         context: _createGradleErrorHandlerContext(
@@ -1218,7 +1206,6 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
       final promptLogger = BufferLogger.test(terminal: _TestPromptTerminal('y'));
 
       final GradleBuildStatus result = await zipExceptionHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
         context: _createGradleErrorHandlerContext(
@@ -1245,7 +1232,6 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
       final promptLogger = BufferLogger.test(terminal: _TestPromptTerminal('n'));
 
       final GradleBuildStatus result = await zipExceptionHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: '',
         project: FakeFlutterProject(),
         context: _createGradleErrorHandlerContext(
@@ -1282,7 +1268,6 @@ Could not compile build file '…/example/android/build.gradle'.
 
     test('suggestion', () async {
       await incompatibleJavaAndGradleVersionsHandler.handler(
-        gradleUtils: FakeGradleUtils(),
         line: errorMessage,
         project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         context: handlerContext,
@@ -1305,7 +1290,6 @@ Could not compile build file '…/example/android/build.gradle'.
 
   test('couldNotOpenCacheDirectoryHandler', () async {
     final GradleBuildStatus status = await couldNotOpenCacheDirectoryHandler.handler(
-      gradleUtils: FakeGradleUtils(),
       line: '''
 FAILURE: Build failed with an exception.
 
@@ -1336,7 +1320,6 @@ Execution failed for task ':app:bundleReleaseResources'.
     ''';
 
     await incompatibleCompileSdk35AndAgpVersionHandler.handler(
-      gradleUtils: FakeGradleUtils(),
       line: errorExample,
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       context: handlerContext,
@@ -1373,7 +1356,6 @@ ERROR:/Users/mackall/.gradle/caches/transforms-3/bd2c84591857c6d4c308221ffece862
     ''';
 
     await r8DexingBugInAgp73Handler.handler(
-      gradleUtils: FakeGradleUtils(),
       line: errorExample,
       project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       context: handlerContext,
@@ -1416,7 +1398,6 @@ FAILURE: Build failed with an exception.
 
     final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
     await usageOfV1EmbeddingReferencesHandler.handler(
-      gradleUtils: FakeGradleUtils(),
       line: errorExample,
       project: project,
       context: handlerContext,
@@ -1451,7 +1432,6 @@ Execution failed for task ':shared_preferences_android:compileReleaseJavaWithJav
 
     final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
     await jlinkErrorWithJava21AndSourceCompatibility.handler(
-      gradleUtils: FakeGradleUtils(),
       line: errorExample,
       project: project,
       context: handlerContext,
@@ -1480,7 +1460,6 @@ A problem occurred configuring project ':app'.
 
     final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
     await missingNdkSourcePropertiesFile.handler(
-      gradleUtils: FakeGradleUtils(),
       line: unixErrorExample,
       project: project,
       context: handlerContext,
@@ -1496,7 +1475,6 @@ A problem occurred configuring project ':app'.
 > [CXX1101] NDK at C:\Users\mackall\Library\Android\sdk\ndk\26.3.11579264 did not have a source.properties file
     ''';
     await missingNdkSourcePropertiesFile.handler(
-      gradleUtils: FakeGradleUtils(),
       line: windowsErrorExample,
       project: project,
       context: handlerContext,
@@ -1529,7 +1507,6 @@ An exception occurred applying plugin request [id: 'kotlin-android']
 
     final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
     await applyingKotlinAndroidPluginErrorHandler.handler(
-      gradleUtils: FakeGradleUtils(),
       line: applyingKotlinAndroidPluginErrorExample,
       project: project,
       context: handlerContext,
@@ -1616,7 +1593,6 @@ An exception occurred applying plugin request [id: 'dev.flutter.flutter-gradle-p
 
     final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
     await useNewAgpDslErrorHandler.handler(
-      gradleUtils: FakeGradleUtils(),
       line: useNewAgpDslErrorHandlerExample,
       project: project,
       context: handlerContext,

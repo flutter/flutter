@@ -112,7 +112,6 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
   late final ApplicationPackageFactory _applicationPackageFactoryLazy =
       _applicationPackageFactoryOverride ??
       FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidSdk,
         context: this,
         plistParserBuilder: () => plistParser,
         templatePathProvider: templatePathProvider,

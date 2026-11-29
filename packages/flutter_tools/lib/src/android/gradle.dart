@@ -356,8 +356,6 @@ class AndroidGradleBuilder with HasContext<AndroidGradleBuilderContext> implemen
         return exitCode;
       }
       final GradleBuildStatus status = await detectedGradleError!.handler(
-        gradleUtils: gradleUtils,
-        java: java,
         line: detectedGradleErrorLine!,
         project: project,
         context: context,

@@ -23,6 +23,7 @@ import 'gradle.dart';
 /// Dependencies required by [AndroidApk].
 abstract interface class AndroidApkContext
     implements
+        AndroidSdkProvider,
         ConfigProvider,
         FileSystemProvider,
         LoggerProvider,
@@ -44,17 +45,14 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
   /// Creates a new AndroidApk from an existing APK.
   ///
   /// Returns `null` if the APK was invalid or any required tooling was missing.
-  static AndroidApk? fromApk(
-    File apk, {
-    required AndroidSdk androidSdk,
-    required AndroidApkContext context,
-  }) {
+  static AndroidApk? fromApk(File apk, {required AndroidApkContext context}) {
     final AndroidApkContext(
+      :AndroidSdk? androidSdk,
       :Logger logger,
       :ProcessManager processManager,
       :ProcessUtils processUtils,
     ) = context;
-    final String? aaptPath = androidSdk.latestVersion?.aaptPath;
+    final String? aaptPath = androidSdk?.latestVersion?.aaptPath;
     if (aaptPath == null || !processManager.canRun(aaptPath)) {
       logger.printError(_aaptNotFound);
       return null;
@@ -117,7 +115,6 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
   /// Creates a new AndroidApk based on the information in the Android manifest.
   static Future<AndroidApk?> fromAndroidProject(
     AndroidProject androidProject, {
-    required AndroidSdk? androidSdk,
     required AndroidApkContext context,
     BuildInfo? buildInfo,
   }) async {
@@ -143,11 +140,7 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
       if (apkFile.existsSync()) {
         // Grab information from the .apk. The gradle build script might alter
         // the application Id, so we need to look at what was actually built.
-        final AndroidApk? builtApk = AndroidApk.fromApk(
-          apkFile,
-          androidSdk: androidSdk!,
-          context: context,
-        );
+        final AndroidApk? builtApk = AndroidApk.fromApk(apkFile, context: context);
         if (builtApk != null) {
           return builtApk;
         }

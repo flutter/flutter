@@ -82,10 +82,10 @@ void main() {
       );
 
       await FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
+          androidSdk: sdk,
           cache: cache,
           fs: fs,
           processManager: fakeProcessManager,
@@ -108,8 +108,8 @@ void main() {
       apkDebugFile.createSync(recursive: true);
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
         context: TestFlutterCommandContext(
+          androidSdk: sdk,
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -159,10 +159,10 @@ void main() {
       );
 
       await FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
+          androidSdk: sdk,
           cache: cache,
           fs: fs,
           processManager: fakeProcessManager,
@@ -186,7 +186,6 @@ void main() {
       apkDebugFile.createSync(recursive: true);
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
         buildInfo: const BuildInfo(
           BuildMode.debug,
           null,
@@ -194,6 +193,7 @@ void main() {
           packageConfigPath: '.dart_tool/package_config.json',
         ),
         context: TestFlutterCommandContext(
+          androidSdk: sdk,
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -239,7 +239,6 @@ void main() {
 
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
         buildInfo: const BuildInfo(
           BuildMode.debug,
           null,
@@ -247,6 +246,7 @@ void main() {
           packageConfigPath: '.dart_tool/package_config.json',
         ),
         context: TestFlutterCommandContext(
+          androidSdk: sdk,
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -293,7 +293,6 @@ void main() {
 
         final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
           project.android,
-          androidSdk: sdk,
           buildInfo: const BuildInfo(
             BuildMode.debug,
             null,
@@ -301,6 +300,7 @@ void main() {
             packageConfigPath: '.dart_tool/package_config.json',
           ),
           context: TestFlutterCommandContext(
+            androidSdk: sdk,
             config: Config.test(),
             fs: fs,
             logger: logger,
@@ -331,10 +331,10 @@ void main() {
       );
 
       final ApplicationPackage applicationPackage = (await FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
+          androidSdk: sdk,
           cache: cache,
           fs: fs,
           processManager: fakeProcessManager,
@@ -365,10 +365,10 @@ void main() {
       gradleWrapperDir.childFile('gradlew.bat').writeAsStringSync('irrelevant');
 
       await FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
+          androidSdk: sdk,
           cache: cache,
           fs: fs,
           processManager: fakeProcessManager,
@@ -385,10 +385,10 @@ void main() {
       sdk.latestVersion = sdkVersion;
 
       await FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => sdk,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
+          androidSdk: sdk,
           cache: cache,
           fs: fs,
           processManager: fakeProcessManager,
@@ -401,8 +401,8 @@ void main() {
       final Logger logger = BufferLogger.test();
       final AndroidApk? androidApk = AndroidApk.fromApk(
         fs.file(''),
-        androidSdk: sdk,
         context: TestFlutterCommandContext(
+          androidSdk: sdk,
           logger: logger,
           processManager: fakeProcessManager,
           processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
@@ -468,8 +468,8 @@ void main() {
 
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
         context: TestFlutterCommandContext(
+          androidSdk: sdk,
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -543,8 +543,8 @@ void main() {
 
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
         context: TestFlutterCommandContext(
+          androidSdk: sdk,
           config: Config.test(),
           fs: fs,
           logger: logger,
@@ -1394,6 +1394,7 @@ flutter:
 
 /// Concrete test implementation of [FlutterApplicationPackageFactoryContext].
 class _TestFlutterApplicationPackageFactoryContext({
+  @override required final AndroidSdk? androidSdk,
   @override required final Cache cache,
   @override required final Config config,
   @override required final FileSystem fs,
@@ -1406,6 +1407,7 @@ class _TestFlutterApplicationPackageFactoryContext({
 }) implements FlutterApplicationPackageFactoryContext;
 
 FlutterApplicationPackageFactoryContext _applicationPackageFactoryContext({
+  AndroidSdk? androidSdk,
   required Cache cache,
   required FileSystem fs,
   required ProcessManager processManager,
@@ -1413,6 +1415,7 @@ FlutterApplicationPackageFactoryContext _applicationPackageFactoryContext({
   final Logger logger = BufferLogger.test();
   final config = Config.test();
   return _TestFlutterApplicationPackageFactoryContext(
+    androidSdk: androidSdk,
     cache: cache,
     config: config,
     fs: fs,

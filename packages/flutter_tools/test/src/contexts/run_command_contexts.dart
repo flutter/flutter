@@ -173,7 +173,6 @@ class TestDaemonCommandContext extends TestFlutterCommandContext implements Daem
       (androidSdk == null && _daemonBase != null
           ? _daemonBase.applicationPackageFactory
           : FlutterApplicationPackageFactory(
-              androidSdkBuilder: () => androidSdk,
               plistParserBuilder: () => plistParser,
               templatePathProvider: templatePathProvider,
               context: this,

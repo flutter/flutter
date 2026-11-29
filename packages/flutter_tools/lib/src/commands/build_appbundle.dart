@@ -142,8 +142,6 @@ class BuildAppBundleCommand extends BuildSubCommand<BuildAppBundleCommandContext
         !getValue(CommonOptions.debugMode)) {
       final validator = DeferredComponentsPrebuildValidator(
         project.directory,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
         context: context,
         title: 'Deferred components prebuild validation',
         outputDir: project.buildDirectory.childDirectory(

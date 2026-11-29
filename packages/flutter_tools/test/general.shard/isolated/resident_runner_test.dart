@@ -58,7 +58,6 @@ void main() {
           fakeFlutterVersion: FakeFlutterVersion(),
         ),
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           context: commandContext,

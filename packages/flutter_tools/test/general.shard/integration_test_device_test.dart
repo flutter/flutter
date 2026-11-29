@@ -146,7 +146,6 @@ void main() {
     final commandContext = TestFlutterCommandContext(artifacts: Artifacts.test());
     final missingPackageDevice = IntegrationTestTestDevice(
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: commandContext,
