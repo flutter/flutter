@@ -144,10 +144,7 @@ void main() {
   test('will not start when package missing', () async {
     final commandContext = TestFlutterCommandContext(artifacts: Artifacts.test());
     final missingPackageDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        plistParserBuilder: FakePlistParser.new,
-        context: commandContext,
-      ),
+      applicationPackageFactory: FlutterApplicationPackageFactory(context: commandContext),
       id: 1,
       device: FakeDevice(
         'ephemeral',

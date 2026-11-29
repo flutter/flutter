@@ -8,7 +8,6 @@ import 'base/file_system.dart';
 import 'build_info.dart';
 import 'context/context_core.dart';
 import 'ios/application_package.dart';
-import 'ios/plist_parser.dart';
 import 'linux/application_package.dart';
 import 'macos/application_package.dart';
 import 'project.dart';
@@ -30,13 +29,10 @@ abstract interface class FlutterApplicationPackageFactoryContext
 /// A package factory that supports all Flutter target platforms.
 class FlutterApplicationPackageFactory extends ApplicationPackageFactory
     with HasContext<FlutterApplicationPackageFactoryContext> {
-  FlutterApplicationPackageFactory({required this.context, required this._plistParserBuilder});
+  FlutterApplicationPackageFactory({required this.context});
 
   @override
   final FlutterApplicationPackageFactoryContext context;
-  final PlistParser Function() _plistParserBuilder;
-
-  late final PlistParser _plistParser = _plistParserBuilder();
 
   FlutterProject _currentProject() {
     return projectFactory.fromDirectory(fs.currentDirectory);
@@ -66,16 +62,8 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory
         return FlutterTesterApp.fromCurrentDirectory(fs);
       case .macos:
         return applicationBinary == null
-            ? MacOSApp.fromMacOSProject(
-                _currentProject().macos,
-                plistParser: _plistParser,
-                context: context,
-              )
-            : MacOSApp.fromPrebuiltApp(
-                applicationBinary,
-                plistParser: _plistParser,
-                context: context,
-              );
+            ? MacOSApp.fromMacOSProject(_currentProject().macos, context: context)
+            : MacOSApp.fromPrebuiltApp(applicationBinary, context: context);
       case .web:
         final FlutterProject currentProject = _currentProject();
         if (!currentProject.web.existsSync()) {

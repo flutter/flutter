@@ -120,7 +120,6 @@ WebRunnerContext createWebRunnerContext({
     applicationPackageFactory:
         applicationPackageFactory ??
         FlutterApplicationPackageFactory(
-          plistParserBuilder: FakePlistParser.new,
           context: TestFlutterCommandContext(
             base: commandContext,
             cache: resolvedCache,

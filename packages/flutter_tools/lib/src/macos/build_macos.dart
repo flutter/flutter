@@ -14,7 +14,6 @@ import '../base/os.dart' show HostPlatform, OperatingSystemUtils;
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/project_migrator.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/user_messages.dart';
 import '../base/utils.dart';
@@ -102,12 +101,9 @@ final _filteredOutput = RegExp(
 /// Builds the macOS project through xcodebuild.
 // TODO(zanderso): refactor to share code with the existing iOS code.
 Future<void> buildMacOS({
-  required Analytics analytics,
   required BuildInfo buildInfo,
   required BuildMacosContext context,
-  required FeatureFlags featureFlags,
   required FlutterProject flutterProject,
-  required TemplateRenderer templateRenderer,
   required bool verboseLogging,
   bool configOnly = false,
   SizeAnalyzer? sizeAnalyzer,
@@ -124,9 +120,11 @@ Future<void> buildMacOS({
   }
 
   final BuildMacosContext(
+    :Analytics analytics,
     :BotDetector botDetector,
     :CocoaPods cocoaPods,
     :Config config,
+    :FeatureFlags featureFlags,
     :FileSystem fs,
     :Logger logger,
     :OperatingSystemUtils os,
@@ -402,7 +400,6 @@ Future<void> buildMacOS({
   }
   final String? applicationBundle = MacOSApp.fromMacOSProject(
     flutterProject.macos,
-    plistParser: plistParser,
     context: context,
   ).applicationBundle(buildInfo);
   if (applicationBundle != null) {

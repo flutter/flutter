@@ -23,7 +23,7 @@ abstract interface class MacOSDesignedForIPadDeviceContext
 
 /// Dependencies required by [MacOSDesignedForIPadDevices].
 abstract interface class MacOSDesignedForIPadDevicesContext
-    implements MacOSDesignedForIPadDeviceContext, PlatformProvider {}
+    implements IOSWorkflowProvider, MacOSDesignedForIPadDeviceContext, PlatformProvider {}
 
 /// Represents an ARM macOS target that can run iPad apps.
 ///
@@ -121,12 +121,10 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
 
 class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery
     with HasContext<MacOSDesignedForIPadDevicesContext> {
-  MacOSDesignedForIPadDevices({required this.context, required this._iosWorkflow})
-    : super('Mac designed for iPad devices');
+  MacOSDesignedForIPadDevices({required this.context}) : super('Mac designed for iPad devices');
 
   @override
   final MacOSDesignedForIPadDevicesContext context;
-  final IOSWorkflow _iosWorkflow;
 
   @override
   bool get supportsPlatform => platform.isMacOS;
@@ -135,7 +133,7 @@ class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery
   /// and discovery is allowed for this command.
   @override
   bool get canListAnything =>
-      _iosWorkflow.canListDevices && os.hostPlatform == HostPlatform.darwin_arm64 && allowDiscovery;
+      iosWorkflow.canListDevices && os.hostPlatform == HostPlatform.darwin_arm64 && allowDiscovery;
 
   /// Set to show ARM macOS as an iOS device target.
   static bool allowDiscovery = false;

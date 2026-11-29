@@ -227,6 +227,7 @@ class ToolDependencies
         MacOSDesignedForIPadDeviceContext,
         MacOSDesignedForIPadDevicesContext,
         MacOSDeviceContext,
+        MacOSDevicesContext,
         MacOSWorkflowProvider,
         NativeAssetsBuilderProvider,
         OperatingSystemUtilsProvider,
@@ -1065,7 +1066,6 @@ class ToolDependencies
     late final XCDevice finalXCDevice =
         xcdevice ??
         XCDevice(
-          analytics: finalAnalytics,
           context: toolDependencies,
           iproxy: IProxy(
             artifacts: finalArtifacts,
@@ -1073,8 +1073,6 @@ class ToolDependencies
             processManager: finalProcessManager,
             dyLdLibEntry: finalCache.dyLdLibEntry,
           ),
-          templatePathProvider: finalTemplatePathProvider,
-          xcode: finalXcode,
         );
 
     late final IOSWorkflow finalIOSWorkflow =
@@ -1162,11 +1160,7 @@ class ToolDependencies
     );
 
     late final ApplicationPackageFactory finalApplicationPackageFactory =
-        applicationPackageFactory ??
-        FlutterApplicationPackageFactory(
-          context: toolDependencies,
-          plistParserBuilder: () => toolDependencies.plistParser,
-        );
+        applicationPackageFactory ?? FlutterApplicationPackageFactory(context: toolDependencies);
 
     // 14. Doctor
     final Doctor finalDoctor =

@@ -34,9 +34,9 @@ void main() {
       final discoverer = MacOSDesignedForIPadDevices(
         context: _macOSDesignedForIPadDevicesContext(
           hostPlatform: HostPlatform.darwin_arm64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: true),
           platform: FakePlatform(operatingSystem: 'windows'),
         ),
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
       );
 
       expect(discoverer.supportsPlatform, isFalse);
@@ -46,9 +46,9 @@ void main() {
       final discoverer = MacOSDesignedForIPadDevices(
         context: _macOSDesignedForIPadDevicesContext(
           hostPlatform: HostPlatform.darwin_arm64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: true),
           platform: FakePlatform(operatingSystem: 'macos'),
         ),
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
       );
       expect(discoverer.supportsPlatform, isTrue);
 
@@ -61,9 +61,9 @@ void main() {
       final discoverer = MacOSDesignedForIPadDevices(
         context: _macOSDesignedForIPadDevicesContext(
           hostPlatform: HostPlatform.darwin_x64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: true),
           platform: FakePlatform(operatingSystem: 'macos'),
         ),
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
       );
       expect(discoverer.supportsPlatform, isTrue);
 
@@ -76,9 +76,9 @@ void main() {
       final discoverer = MacOSDesignedForIPadDevices(
         context: _macOSDesignedForIPadDevicesContext(
           hostPlatform: HostPlatform.darwin_arm64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: false),
           platform: FakePlatform(operatingSystem: 'macos'),
         ),
-        iosWorkflow: FakeIOSWorkflow(canListDevices: false),
       );
       expect(discoverer.supportsPlatform, isTrue);
 
@@ -91,9 +91,9 @@ void main() {
       final discoverer = MacOSDesignedForIPadDevices(
         context: _macOSDesignedForIPadDevicesContext(
           hostPlatform: HostPlatform.darwin_arm64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: true),
           platform: FakePlatform(operatingSystem: 'macos'),
         ),
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
       );
       expect(discoverer.supportsPlatform, isTrue);
 
@@ -149,6 +149,7 @@ void main() {
 class _TestMacOSDesignedForIPadDevicesContext({
   @override required final BotDetector botDetector,
   @override required final FileSystem fs,
+  @override required final IOSWorkflow iosWorkflow,
   @override required final Logger logger,
   @override required final MDnsVmServiceDiscovery mdnsVmServiceDiscovery,
   @override required final OperatingSystemUtils os,
@@ -158,11 +159,13 @@ class _TestMacOSDesignedForIPadDevicesContext({
 
 MacOSDesignedForIPadDevicesContext _macOSDesignedForIPadDevicesContext({
   required HostPlatform hostPlatform,
+  IOSWorkflow? iosWorkflow,
   Platform? platform,
 }) {
   return _TestMacOSDesignedForIPadDevicesContext(
     botDetector: const FakeBotDetector(false),
     fs: MemoryFileSystem.test(),
+    iosWorkflow: iosWorkflow ?? FakeIOSWorkflow(canListDevices: true),
     logger: BufferLogger.test(),
     mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
       analytics: const NoOpAnalytics(),

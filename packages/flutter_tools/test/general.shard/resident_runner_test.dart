@@ -2112,7 +2112,6 @@ flutter:
         context: createWebRunnerContext(
           analytics: localAnalytics,
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            plistParserBuilder: FakePlistParser.new,
             context: TestFlutterCommandContext(config: localConfig, fs: localFs),
           ),
           assetBundleFactory: AssetBundleFactory.defaultInstance(

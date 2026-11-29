@@ -847,12 +847,7 @@ class FakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {
 }
 
 class FakeMacOSDevice extends MacOSDevice {
-  FakeMacOSDevice({required super.context})
-    : super(
-        analytics: const NoOpAnalytics(),
-        featureFlags: TestFeatureFlags(),
-        templateRenderer: FakeTemplateRenderer(),
-      );
+  FakeMacOSDevice({required super.context});
 
   @override
   String get name => 'dummy';

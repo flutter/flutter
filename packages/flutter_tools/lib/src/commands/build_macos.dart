@@ -5,7 +5,6 @@
 import '../base/analyze_size.dart';
 import '../base/common.dart';
 import '../base/platform.dart';
-import '../base/template.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../features.dart';
@@ -66,11 +65,9 @@ class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
     }
 
     await buildMacOS(
-      analytics: analytics,
       buildInfo: buildInfo,
       configOnly: configOnly,
       context: context,
-      featureFlags: featureFlags,
       flutterProject: project,
       sizeAnalyzer: SizeAnalyzer(
         fileSystem: context.fs,
@@ -79,7 +76,6 @@ class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
         analytics: analytics,
       ),
       targetOverride: targetFile,
-      templateRenderer: templateRenderer,
       usingCISystem: usingCISystem,
       verboseLogging: logger.isVerbose || globalResults?[FlutterGlobalOptions.kVerboseFlag] == true,
     );

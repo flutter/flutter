@@ -56,10 +56,7 @@ void main() {
           fs: MemoryFileSystem.test(),
           fakeFlutterVersion: FakeFlutterVersion(),
         ),
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          plistParserBuilder: FakePlistParser.new,
-          context: commandContext,
-        ),
+        applicationPackageFactory: FlutterApplicationPackageFactory(context: commandContext),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
           flutterRoot: getFlutterRoot(),

@@ -19,7 +19,6 @@ import 'package:test/fake.dart';
 import '../../src/common.dart';
 import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' show FakePlistParser;
 
 const kAdbVersionCommand = FakeCommand(
   command: <String>['adb', 'version'],
@@ -137,7 +136,6 @@ void main() {
       '1234',
       androidBuilder: fakeAndroidBuilder,
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        plistParserBuilder: FakePlistParser.new,
         context: TestFlutterCommandContext(
           androidSdk: androidSdk,
           fs: fileSystem,
@@ -241,7 +239,6 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          plistParserBuilder: FakePlistParser.new,
           context: TestFlutterCommandContext(
             androidSdk: androidSdk,
             fs: fileSystem,
@@ -345,7 +342,6 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          plistParserBuilder: FakePlistParser.new,
           context: TestFlutterCommandContext(
             androidSdk: androidSdk,
             fs: fileSystem,
@@ -446,7 +442,6 @@ void main() {
       '1234',
       androidBuilder: fakeAndroidBuilder,
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        plistParserBuilder: FakePlistParser.new,
         context: TestFlutterCommandContext(
           androidSdk: androidSdk,
           fs: fileSystem,
@@ -838,7 +833,6 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          plistParserBuilder: FakePlistParser.new,
           context: TestFlutterCommandContext(
             androidSdk: androidSdk,
             fs: fileSystem,
@@ -939,7 +933,6 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          plistParserBuilder: FakePlistParser.new,
           context: TestFlutterCommandContext(
             androidSdk: androidSdk,
             fs: fileSystem,

@@ -83,7 +83,6 @@ void main() {
       );
 
       await FlutterApplicationPackageFactory(
-        plistParserBuilder: FakePlistParser.new,
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -159,7 +158,6 @@ void main() {
       );
 
       await FlutterApplicationPackageFactory(
-        plistParserBuilder: FakePlistParser.new,
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -330,7 +328,6 @@ void main() {
       );
 
       final ApplicationPackage applicationPackage = (await FlutterApplicationPackageFactory(
-        plistParserBuilder: FakePlistParser.new,
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -363,7 +360,6 @@ void main() {
       gradleWrapperDir.childFile('gradlew.bat').writeAsStringSync('irrelevant');
 
       await FlutterApplicationPackageFactory(
-        plistParserBuilder: FakePlistParser.new,
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -382,7 +378,6 @@ void main() {
       sdk.latestVersion = sdkVersion;
 
       await FlutterApplicationPackageFactory(
-        plistParserBuilder: FakePlistParser.new,
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,

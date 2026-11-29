@@ -20,7 +20,6 @@ import 'ios/simulators.dart';
 import 'linux/linux_device.dart';
 import 'macos/macos_device.dart';
 import 'macos/macos_ipad_device.dart';
-import 'macos/macos_workflow.dart';
 import 'macos/xcdevice.dart';
 import 'tester/flutter_tester.dart';
 import 'web/web_device.dart';
@@ -42,8 +41,7 @@ abstract interface class FlutterDeviceManagerContext
         IOSWorkflowProvider,
         LinuxDeviceContext,
         MacOSDesignedForIPadDevicesContext,
-        MacOSDeviceContext,
-        MacOSWorkflowProvider,
+        MacOSDevicesContext,
         TemplateRendererProvider,
         WindowsDeviceContext,
         WindowsWorkflowProvider,
@@ -85,14 +83,8 @@ class FlutterDeviceManager extends DeviceManager with HasContext<FlutterDeviceMa
         platform: context.platform,
       ),
       FlutterTesterDevices(context: context),
-      MacOSDevices(
-        analytics: context.analytics,
-        context: context,
-        featureFlags: context.featureFlags,
-        macOSWorkflow: macOSWorkflow,
-        templateRenderer: templateRenderer,
-      ),
-      MacOSDesignedForIPadDevices(context: context, iosWorkflow: iosWorkflow),
+      MacOSDevices(context: context),
+      MacOSDesignedForIPadDevices(context: context),
       LinuxDevices(context: context),
       WindowsDevices(context: context, windowsWorkflow: windowsWorkflow),
       WebDevices(

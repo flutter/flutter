@@ -66,6 +66,7 @@ class _TestXCDeviceContext({
   @override required final FlutterProjectFactory projectFactory,
   @override required final ShutdownHooks shutdownHooks,
   @override required final SystemClock systemClock,
+  @override required final TemplatePathProvider templatePathProvider,
   @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
   @override required final UserMessages userMessages,
@@ -74,6 +75,7 @@ class _TestXCDeviceContext({
 }) implements XCDeviceContext;
 
 XCDeviceContext _createXCDeviceContext({
+  Analytics? analytics,
   CocoaPods? cocoaPods,
   FeatureFlags? featureFlags,
   required FileSystem fs,
@@ -81,6 +83,7 @@ XCDeviceContext _createXCDeviceContext({
   MDnsVmServiceDiscovery? mdnsVmServiceDiscovery,
   required ProcessManager processManager,
   ShutdownHooks? shutdownHooks,
+  TemplatePathProvider? templatePathProvider,
   TemplateRenderer? templateRenderer,
   Xcode? xcode,
   XcodeProjectInterpreter? xcodeProjectInterpreter,
@@ -88,7 +91,7 @@ XCDeviceContext _createXCDeviceContext({
   final platform = FakePlatform(operatingSystem: 'macos');
   final config = Config.test();
   return _TestXCDeviceContext(
-    analytics: const NoOpAnalytics(),
+    analytics: analytics ?? const NoOpAnalytics(),
     artifacts: Artifacts.test(),
     botDetector: const FakeBotDetector(false),
     cache: Cache.test(processManager: FakeProcessManager.any()),
@@ -114,6 +117,7 @@ XCDeviceContext _createXCDeviceContext({
     projectFactory: FlutterProjectFactory(config: config, fileSystem: fs, logger: logger),
     shutdownHooks: shutdownHooks ?? FakeShutdownHooks(),
     systemClock: const SystemClock(),
+    templatePathProvider: templatePathProvider ?? const TemplatePathProvider(flutterRoot: ''),
     templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
     terminal: AnsiTerminal(stdio: FakeStdio(), platform: platform),
     userMessages: UserMessages(),
@@ -768,12 +772,9 @@ void main() {
             logger: logger,
             processManager: fakeProcessManager,
           ),
-          xcode: xcode,
           iproxy: IProxy.test(logger: logger, processManager: fakeProcessManager),
           coreDeviceControl: FakeIOSCoreDeviceControl(),
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           xcodeDebug: FakeXcodeDebug(),
-          analytics: const NoOpAnalytics(),
         );
       });
 
@@ -811,12 +812,9 @@ void main() {
           processManager: FakeProcessManager.any(),
           shutdownHooks: shutdownHooks,
         ),
-        xcode: createTestXcode(processManager: FakeProcessManager.any()),
         iproxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
         coreDeviceControl: FakeIOSCoreDeviceControl(),
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         xcodeDebug: FakeXcodeDebug(),
-        analytics: const NoOpAnalytics(),
       );
 
       expect(shutdownHooks.registeredHooks, hasLength(1));
@@ -850,6 +848,7 @@ void main() {
         );
         xcdevice = XCDevice(
           context: _createXCDeviceContext(
+            analytics: fakeAnalytics,
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             xcode: xcode,
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
@@ -864,12 +863,9 @@ void main() {
             logger: logger,
             processManager: fakeProcessManager,
           ),
-          xcode: xcode,
           iproxy: IProxy.test(logger: logger, processManager: fakeProcessManager),
           coreDeviceControl: coreDeviceControl,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           xcodeDebug: FakeXcodeDebug(),
-          analytics: fakeAnalytics,
         );
       });
 
@@ -1649,6 +1645,7 @@ void main() {
             );
             xcdevice = XCDevice(
               context: _createXCDeviceContext(
+                analytics: fakeAnalytics,
                 featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
                 xcode: xcode,
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
@@ -1663,12 +1660,9 @@ void main() {
                 logger: logger,
                 processManager: fakeProcessManager,
               ),
-              xcode: xcode,
               iproxy: IProxy.test(logger: logger, processManager: fakeProcessManager),
               coreDeviceControl: coreDeviceControl,
-              templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
               xcodeDebug: FakeXcodeDebug(),
-              analytics: fakeAnalytics,
             );
             const devicesOutput = '''
 [

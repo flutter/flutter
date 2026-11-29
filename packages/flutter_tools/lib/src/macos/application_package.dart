@@ -15,7 +15,12 @@ import '../xcode_project.dart';
 
 /// Dependencies required by [MacOSApp].
 abstract interface class MacOSAppContext
-    implements ConfigProvider, FileSystemProvider, LoggerProvider, OperatingSystemUtilsProvider {}
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlistParserProvider {}
 
 /// Tests whether a [FileSystemEntity] is an macOS bundle directory.
 bool _isBundleDirectory(FileSystemEntity entity) =>
@@ -25,18 +30,9 @@ abstract class MacOSApp extends ApplicationPackage {
   MacOSApp({required String projectBundleId}) : super(id: projectBundleId);
 
   /// Creates a new [MacOSApp] from a macOS project directory.
-  factory MacOSApp.fromMacOSProject(
-    MacOSProject project, {
-    required PlistParser plistParser,
-    required MacOSAppContext context,
-  }) {
+  factory MacOSApp.fromMacOSProject(MacOSProject project, {required MacOSAppContext context}) {
     // projectBundleId is unused for macOS apps. Use a placeholder bundle ID.
-    return BuildableMacOSApp(
-      project,
-      'com.example.placeholder',
-      plistParser: plistParser,
-      context: context,
-    );
+    return BuildableMacOSApp(project, 'com.example.placeholder', context: context);
   }
 
   /// Creates a new [MacOSApp] from an existing app bundle.
@@ -48,14 +44,9 @@ abstract class MacOSApp extends ApplicationPackage {
   /// port over stdout.
   static MacOSApp? fromPrebuiltApp(
     FileSystemEntity applicationBinary, {
-    required PlistParser plistParser,
     required MacOSAppContext context,
   }) {
-    final _BundleInfo? bundleInfo = _executableFromBundle(
-      applicationBinary,
-      plistParser: plistParser,
-      context: context,
-    );
+    final _BundleInfo? bundleInfo = _executableFromBundle(applicationBinary, context: context);
     if (bundleInfo == null) {
       return null;
     }
@@ -72,10 +63,14 @@ abstract class MacOSApp extends ApplicationPackage {
   /// Look up the executable name for a macOS application bundle.
   static _BundleInfo? _executableFromBundle(
     FileSystemEntity applicationBundle, {
-    required PlistParser plistParser,
     required MacOSAppContext context,
   }) {
-    final MacOSAppContext(:FileSystem fs, :Logger logger, :OperatingSystemUtils os) = context;
+    final MacOSAppContext(
+      :FileSystem fs,
+      :Logger logger,
+      :OperatingSystemUtils os,
+      :PlistParser plistParser,
+    ) = context;
     final FileSystemEntityType entityType = fs.typeSync(applicationBundle.path);
     if (entityType == FileSystemEntityType.notFound) {
       logger.printError('File "${applicationBundle.path}" does not exist.');
@@ -185,15 +180,10 @@ class PrebuiltMacOSApp extends MacOSApp implements PrebuiltApplicationPackage {
 }
 
 class BuildableMacOSApp extends MacOSApp with HasContext<MacOSAppContext> {
-  BuildableMacOSApp(
-    this.project,
-    String projectBundleId, {
-    required this._plistParser,
-    required this.context,
-  }) : super(projectBundleId: projectBundleId);
+  BuildableMacOSApp(this.project, String projectBundleId, {required this.context})
+    : super(projectBundleId: projectBundleId);
 
   final MacOSProject project;
-  final PlistParser _plistParser;
   @override
   final MacOSAppContext context;
 
@@ -230,7 +220,6 @@ class BuildableMacOSApp extends MacOSApp with HasContext<MacOSAppContext> {
     }
     final _BundleInfo? bundleInfo = MacOSApp._executableFromBundle(
       fs.directory(directory),
-      plistParser: _plistParser,
       context: context,
     );
     return bundleInfo?.executable;

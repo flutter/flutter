@@ -5,37 +5,33 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../build_info.dart';
 import '../context/context_core.dart';
 import '../convert.dart';
 import '../desktop_device.dart';
 import '../device.dart';
-import '../features.dart';
 import '../project.dart';
 import 'application_package.dart';
 import 'build_macos.dart';
 import 'macos_workflow.dart';
 
-/// Dependencies required by [MacOSDevice] and [MacOSDevices].
+/// Dependencies required by [MacOSDevice].
 abstract interface class MacOSDeviceContext
     implements BuildMacosContext, DesktopDeviceContext, FlutterProjectFactoryProvider {}
 
+/// Dependencies required by [MacOSDevices].
+abstract interface class MacOSDevicesContext implements MacOSDeviceContext, MacOSWorkflowProvider {}
+
 /// A device that represents a desktop MacOS target.
 class MacOSDevice extends DesktopDevice<MacOSDeviceContext> {
-  MacOSDevice({
-    required this._analytics,
-    required this._featureFlags,
-    required this._templateRenderer,
-    required super.context,
-  }) : super('macos', platformType: PlatformType.macos, ephemeral: false);
+  MacOSDevice({required super.context})
+    : super('macos', platformType: PlatformType.macos, ephemeral: false);
 
   /// The process exit code when terminated by `SIGABRT` (`-SIGABRT`).
   @visibleForTesting
@@ -63,10 +59,6 @@ class MacOSDevice extends DesktopDevice<MacOSDeviceContext> {
   static const _kLogQueryTimeout = Duration(seconds: 5);
   static const _kEventMessageKey = 'eventMessage';
   static const _kProcessIdKey = 'processID';
-
-  final Analytics _analytics;
-  final FeatureFlags _featureFlags;
-  final TemplateRenderer _templateRenderer;
 
   @override
   Future<bool> isSupported() async => true;
@@ -103,13 +95,10 @@ class MacOSDevice extends DesktopDevice<MacOSDeviceContext> {
     bool usingCISystem = false,
   }) async {
     await buildMacOS(
-      analytics: _analytics,
       buildInfo: buildInfo,
       context: context,
-      featureFlags: _featureFlags,
       flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       targetOverride: mainPath,
-      templateRenderer: _templateRenderer,
       usingCISystem: usingCISystem,
       verboseLogging: logger.isVerbose,
     );
@@ -226,27 +215,17 @@ See https://github.com/flutter/flutter/issues/70374 for more details.
   }
 }
 
-class MacOSDevices extends PollingDeviceDiscovery with HasContext<MacOSDeviceContext> {
-  MacOSDevices({
-    required this._analytics,
-    required this.context,
-    required this._featureFlags,
-    required this._macOSWorkflow,
-    required this._templateRenderer,
-  }) : super('macOS devices');
+class MacOSDevices extends PollingDeviceDiscovery with HasContext<MacOSDevicesContext> {
+  MacOSDevices({required this.context}) : super('macOS devices');
 
-  final Analytics _analytics;
   @override
-  final MacOSDeviceContext context;
-  final FeatureFlags _featureFlags;
-  final MacOSWorkflow _macOSWorkflow;
-  final TemplateRenderer _templateRenderer;
+  final MacOSDevicesContext context;
 
   @override
   bool get supportsPlatform => platform.isMacOS;
 
   @override
-  bool get canListAnything => _macOSWorkflow.canListDevices;
+  bool get canListAnything => macOSWorkflow.canListDevices;
 
   @override
   Future<List<Device>> pollingGetDevices({
@@ -256,14 +235,7 @@ class MacOSDevices extends PollingDeviceDiscovery with HasContext<MacOSDeviceCon
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[
-      MacOSDevice(
-        analytics: _analytics,
-        context: context,
-        featureFlags: _featureFlags,
-        templateRenderer: _templateRenderer,
-      ),
-    ];
+    return <Device>[MacOSDevice(context: context)];
   }
 
   @override
