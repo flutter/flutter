@@ -437,37 +437,6 @@ void main() {
       expect(overrideDeps.visualStudio, same(fakeVisualStudio));
     });
 
-    test('copyWith replaces fs and logger and recomputes fileSystemUtils', () async {
-      final ToolDependencies original = await ToolDependencies.bootstrap(
-        analytics: const NoOpAnalytics(),
-        flutterVersion: _StubFlutterVersion(),
-        fs: fs,
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
-        templateRenderer: FakeTemplateRenderer(),
-      );
-
-      final swappedFs = MemoryFileSystem.test(style: FileSystemStyle.windows);
-      swappedFs.directory(r'C:\dir').createSync(recursive: true);
-      swappedFs.file(r'C:\swapped.txt').writeAsStringSync('new-fs');
-      final swappedLogger = BufferLogger.test();
-
-      final ToolDependencies copy = original.copyWith(fs: swappedFs, logger: swappedLogger);
-
-      expect(copy.fs, same(swappedFs));
-      expect(copy.logger, same(swappedLogger));
-      expect(
-        copy.fileSystemUtils.getUniqueDirectory(swappedFs.directory(r'C:\dir'), 'sub').path,
-        r'C:\dir\sub_01',
-      );
-
-      // Original remains unchanged.
-      expect(original.logger, same(logger));
-      expect(original.fs.file('/swapped.txt').existsSync(), isFalse);
-      expect(copy.fs.file(r'C:\swapped.txt').readAsStringSync(), 'new-fs');
-    });
-
     test('implements composable *Provider interfaces usable via HasContext', () async {
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
         analytics: const NoOpAnalytics(),

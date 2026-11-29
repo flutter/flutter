@@ -42,6 +42,13 @@ const _kRequiredOptions = <String>[
 const _kOptionCoverage = 'coverage';
 const _kOptionCoveragePath = 'coverage-path';
 
+/// Entry-point dependency wrapper exposing [ToolDependencies] as a
+/// [FuchsiaTesterContext] without importing `lib/src/test/` into
+/// `lib/src/context/tool_dependencies.dart`.
+class _FuchsiaTesterDependencies extends ToolDependencies implements FuchsiaTesterContext {
+  _FuchsiaTesterDependencies(super.other) : super.from();
+}
+
 Future<void> main(List<String> args) async {
   final shutdownHooks = ShutdownHooks();
   final fs = LocalFileSystem(LocalSignals.instance, Signals.defaultExitSignals, shutdownHooks);
@@ -54,7 +61,7 @@ Future<void> main(List<String> args) async {
       shutdownHooks: shutdownHooks,
       templateRenderer: const MustacheTemplateRenderer(),
     );
-    await run(args, context: dependencies);
+    await run(args, context: _FuchsiaTesterDependencies(dependencies));
   } finally {
     await fs.dispose();
   }

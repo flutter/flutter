@@ -44,7 +44,7 @@ import '../../src/fakes.dart';
 
 const kCustomBugInstructions = 'These are instructions to report with a custom bug tracker.';
 
-Future<ToolDependencies> _bootstrapForTest({
+Future<ExecutableToolDependencies> _bootstrapForTest({
   required FileSystem fs,
   Analytics? analytics,
   AndroidSdk? androidSdk,
@@ -68,7 +68,7 @@ Future<ToolDependencies> _bootstrapForTest({
   WebRunnerFactory? webRunnerFactory,
   XCDevice? xcdevice,
   Xcode? xcode,
-}) {
+}) async {
   final Platform resolvedPlatform =
       platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'});
   final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
@@ -80,42 +80,44 @@ Future<ToolDependencies> _bootstrapForTest({
       logger ??
       BufferLogger(terminal: resolvedTerminal, outputPreferences: resolvedOutputPreferences);
   final Directory configDir = fs.systemTempDirectory.createTempSync('flutter_config_dir_test.');
-  return ToolDependencies.bootstrap(
-    analytics: analytics ?? const NoOpAnalytics(),
-    androidSdk: androidSdk,
-    artifacts: artifacts,
-    botDetector: botDetector ?? const FakeBotDetector(true),
-    cache: cache,
-    config: Config.test(
-      name: Config.kFlutterSettings,
-      directory: configDir,
+  return ExecutableToolDependencies(
+    await ToolDependencies.bootstrap(
+      analytics: analytics ?? const NoOpAnalytics(),
+      androidSdk: androidSdk,
+      artifacts: artifacts,
+      botDetector: botDetector ?? const FakeBotDetector(true),
+      cache: cache,
+      config: Config.test(
+        name: Config.kFlutterSettings,
+        directory: configDir,
+        logger: resolvedLogger,
+      ),
+      crashReporter: crashReporter ?? const NoopCrashReporter(),
+      deviceManager: deviceManager,
+      enablePreRunValidator: enablePreRunValidator,
+      featureFlags: featureFlags,
+      flutterHookRunner: flutterHookRunner,
+      flutterVersion: FakeFlutterVersion(),
+      fs: fs,
+      httpClientFactory: FakeHttpClient.any,
+      iosSimulatorUtils: const NoopIOSSimulatorUtils(),
       logger: resolvedLogger,
+      outputPreferences: resolvedOutputPreferences,
+      persistentToolState: PersistentToolState.test(directory: configDir, logger: resolvedLogger),
+      platform: resolvedPlatform,
+      plistParser: plistParser ?? FakePlistParser(),
+      processManager: resolvedProcessManager,
+      shutdownHooks: shutdownHooks,
+      signals: FakeSignals(),
+      stdio: resolvedStdio,
+      templateRenderer: FakeTemplateRenderer(),
+      terminal: resolvedTerminal,
+      userMessages: userMessages ?? UserMessages(),
+      webRunnerFactory: webRunnerFactory,
+      xcdevice: xcdevice,
+      xcode: xcode,
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     ),
-    crashReporter: crashReporter ?? const NoopCrashReporter(),
-    deviceManager: deviceManager,
-    enablePreRunValidator: enablePreRunValidator,
-    featureFlags: featureFlags,
-    flutterHookRunner: flutterHookRunner,
-    flutterVersion: FakeFlutterVersion(),
-    fs: fs,
-    httpClientFactory: FakeHttpClient.any,
-    iosSimulatorUtils: const NoopIOSSimulatorUtils(),
-    logger: resolvedLogger,
-    outputPreferences: resolvedOutputPreferences,
-    persistentToolState: PersistentToolState.test(directory: configDir, logger: resolvedLogger),
-    platform: resolvedPlatform,
-    plistParser: plistParser ?? FakePlistParser(),
-    processManager: resolvedProcessManager,
-    shutdownHooks: shutdownHooks,
-    signals: FakeSignals(),
-    stdio: resolvedStdio,
-    templateRenderer: FakeTemplateRenderer(),
-    terminal: resolvedTerminal,
-    userMessages: userMessages ?? UserMessages(),
-    webRunnerFactory: webRunnerFactory,
-    xcdevice: xcdevice,
-    xcode: xcode,
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
   );
 }
 
@@ -159,7 +161,7 @@ void main() {
 
     test('error handling crash report (synchronous crash)', () async {
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         fs: fileSystem,
@@ -211,7 +213,7 @@ void main() {
           .createSync(recursive: true);
 
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         fs: fileSystem,
@@ -269,7 +271,7 @@ void main() {
       // Exiting is faked out to throw, so catch that rather than the runner
       // being able to return.
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fileSystem,
         platform: FakePlatform(
@@ -313,7 +315,7 @@ void main() {
 
     test('error handling crash report (bot)', () async {
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         botDetector: const FakeBotDetector(true),
@@ -370,7 +372,7 @@ void main() {
     final commandCompleter = Completer<void>();
     test('error handling crash report (asynchronous crash)', () async {
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         artifacts: Artifacts.test(),
         crashReporter: WaitingCrashReporter(commandCompleter.future),
         fs: fileSystem,
@@ -419,7 +421,7 @@ void main() {
       final exitCompleter = Completer<void>();
       final crashReportComplete = Completer<void>();
       final crashReporter = WaitingCrashReporter(crashReportComplete.future);
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         crashReporter: crashReporter,
@@ -491,7 +493,7 @@ void main() {
       final completer = Completer<void>();
       final crashReporter = WaitingCrashReporter(Future<void>.value());
       final logger = BufferLogger.test();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         artifacts: Artifacts.test(),
         cache: Cache.test(
           rootOverride: fileSystem.directory('/path/to/flutter'),
@@ -603,7 +605,7 @@ void main() {
         final completer = Completer<void>();
         final crashReporter = WaitingCrashReporter(Future<void>.value());
         final logger = BufferLogger.test();
-        final ToolDependencies toolDependencies = await _bootstrapForTest(
+        final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
           artifacts: Artifacts.test(),
           cache: Cache.test(
             rootOverride: fileSystem.directory('/path/to/flutter'),
@@ -693,7 +695,7 @@ void main() {
 
     test("catches ProcessException calling git because it's not available", () async {
       final logger = BufferLogger.test();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         artifacts: Artifacts.test(),
         fs: fs,
         logger: logger,
@@ -720,7 +722,7 @@ void main() {
 
     test('handles ProcessException calling git when ProcessManager.canRun fails', () async {
       final logger = BufferLogger.test();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         artifacts: Artifacts.test(),
         fs: fs,
         logger: logger,
@@ -747,7 +749,7 @@ void main() {
 
     test('do not print welcome on bots', () async {
       final logger = BufferLogger.test();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         botDetector: const FakeBotDetector(true),
         fs: fs,
         logger: logger,
@@ -786,7 +788,7 @@ void main() {
         widgetPreviews: false,
         windows: platform.isWindows,
       );
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         botDetector: const FakeBotDetector(true),
         cache: FakeCache(fs: fs, logger: logger),
         fs: fs,
@@ -866,7 +868,7 @@ void main() {
 
     test('binds bootstrapped DeviceManager into runner for command execution', () async {
       late final _DeviceManagerRecordingFlutterCommand command;
-      final ToolDependencies toolDependencies = await _bootstrapForTest(fs: fs);
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(fs: fs);
       await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
         () {
@@ -887,7 +889,7 @@ void main() {
       fs.directory('/opt/android-studio/jbr/bin').createSync(recursive: true);
       final strictProcessManager = FakeProcessManager.empty();
       late final _DeviceManagerRecordingFlutterCommand command;
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         fs: fs,
         platform: FakePlatform(
           environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/home/user'},
@@ -899,11 +901,7 @@ void main() {
         () {
           command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
           return <FlutterCommand>[
-            ...generateCommands(
-              context: ExecutableToolDependencies(toolDependencies),
-              verbose: false,
-              verboseHelp: false,
-            ),
+            ...generateCommands(context: toolDependencies, verbose: false, verboseHelp: false),
             command,
           ];
         },
@@ -935,7 +933,7 @@ void main() {
     test('does not eagerly evaluate XCDevice during bootstrap or generateCommands', () async {
       final shutdownHooks = ShutdownHooks();
       late final _DeviceManagerRecordingFlutterCommand command;
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         fs: fs,
         shutdownHooks: shutdownHooks,
       );
@@ -945,11 +943,7 @@ void main() {
         () {
           command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
           return <FlutterCommand>[
-            ...generateCommands(
-              context: ExecutableToolDependencies(toolDependencies),
-              verbose: false,
-              verboseHelp: false,
-            ),
+            ...generateCommands(context: toolDependencies, verbose: false, verboseHelp: false),
             command,
           ];
         },
@@ -968,7 +962,7 @@ void main() {
     });
 
     test('applies FeatureFlags to AnsiTerminal and honors enablePreRunValidator', () async {
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         deviceManager: FakeDeviceManager(),
         enablePreRunValidator: true,
         featureFlags: TestFeatureFlags(),
@@ -1009,7 +1003,7 @@ void main() {
 
       expect(fakeAnalytics.telemetryEnabled, true);
 
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         // Don't inherit DASH__SUPPRESS_ANALYTICS from the test runner's
@@ -1032,7 +1026,7 @@ void main() {
 
       expect(fakeAnalytics.telemetryEnabled, true);
 
-      final ToolDependencies firstDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies firstDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
@@ -1045,7 +1039,7 @@ void main() {
 
       expect(fakeAnalytics.telemetryEnabled, false);
 
-      final ToolDependencies secondDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies secondDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
@@ -1065,7 +1059,7 @@ void main() {
         setExitFunctionForTests((int exitCode) {});
         await fakeAnalytics.setTelemetry(true);
 
-        final ToolDependencies firstDependencies = await _bootstrapForTest(
+        final ExecutableToolDependencies firstDependencies = await _bootstrapForTest(
           analytics: fakeAnalytics,
           fs: fs,
           platform: FakePlatform(
@@ -1082,7 +1076,7 @@ void main() {
 
         fakeAnalytics.sentEvents.clear();
         expect(fakeAnalytics.telemetryEnabled, false);
-        final ToolDependencies secondDependencies = await _bootstrapForTest(
+        final ExecutableToolDependencies secondDependencies = await _bootstrapForTest(
           analytics: fakeAnalytics,
           fs: fs,
           platform: FakePlatform(
@@ -1103,7 +1097,7 @@ void main() {
       setExitFunctionForTests((int exitCode) {});
 
       await fakeAnalytics.setTelemetry(false);
-      final ToolDependencies firstDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies firstDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
@@ -1117,7 +1111,7 @@ void main() {
       expect(fakeAnalytics.sentEvents, isEmpty);
 
       await fakeAnalytics.setTelemetry(true);
-      final ToolDependencies secondDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies secondDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
@@ -1136,7 +1130,7 @@ void main() {
 
       expect(fakeAnalytics.telemetryEnabled, true);
 
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
@@ -1166,7 +1160,7 @@ void main() {
           await fakeAnalytics.setTelemetry(!enable);
 
           final logger = BufferLogger.test();
-          final ToolDependencies toolDependencies = await _bootstrapForTest(
+          final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
             analytics: fakeAnalytics,
             fs: fs,
             logger: logger,

@@ -86,9 +86,11 @@ abstract interface class GenerateCommandsContext
         WidgetPreviewCommandContext {}
 
 /// Composition-root dependencies for the `flutter` CLI, exposing
-/// [ToolDependencies] as a [GenerateCommandsContext] without importing
-/// `commands/` into `lib/src/context/tool_dependencies.dart`.
-class ExecutableToolDependencies extends ToolDependencies implements GenerateCommandsContext {
+/// [ToolDependencies] as a [GenerateCommandsContext] and [runner.RunToolContext]
+/// without importing `commands/` or `runner.dart` into
+/// `lib/src/context/tool_dependencies.dart`.
+class ExecutableToolDependencies extends ToolDependencies
+    implements GenerateCommandsContext, runner.RunToolContext {
   ExecutableToolDependencies(super.other) : super.from();
 }
 

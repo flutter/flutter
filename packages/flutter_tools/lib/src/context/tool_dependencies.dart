@@ -11,7 +11,6 @@ import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import '../../runner.dart';
 import '../android/android_builder.dart';
 import '../android/android_sdk.dart';
 import '../android/android_studio.dart';
@@ -115,16 +114,6 @@ import '../runner/flutter_command_runner.dart';
 import '../runner/local_engine.dart';
 import '../runner/target_devices.dart';
 import '../template.dart';
-import '../test/coverage_collector.dart';
-import '../test/flutter_platform.dart';
-import '../test/flutter_tester_device.dart';
-import '../test/flutter_web_platform.dart';
-import '../test/font_config_manager.dart';
-import '../test/integration_test_device.dart';
-import '../test/runner.dart';
-import '../test/test_compiler.dart';
-import '../test/test_golden_comparator.dart';
-import '../test/web_test_compiler.dart';
 import '../tester/flutter_tester.dart';
 import '../version.dart';
 import '../web/compile.dart';
@@ -180,7 +169,6 @@ class ToolDependencies
         CocoaPodsValidatorProvider,
         CodeSigningContext,
         ConfigProvider,
-        CoverageCollectorContext,
         CrashReporterProvider,
         CustomDeviceContext,
         CustomDevicesConfigProvider,
@@ -209,16 +197,10 @@ class ToolDependencies
         FlutterDeviceManagerContext,
         FlutterDriverServiceContext,
         FlutterHookRunnerProvider,
-        FlutterPlatformContext,
         FlutterPluginsContext,
         FlutterProjectFactoryProvider,
-        FlutterTestRunnerContext,
         FlutterTesterDeviceContext,
-        FlutterTesterTestDeviceContext,
         FlutterVersionProvider,
-        FlutterWebPlatformContext,
-        FontConfigManagerContext,
-        FuchsiaTesterContext,
         GitProvider,
         GradleErrorHandlerContext,
         GradleUtilsProvider,
@@ -232,7 +214,6 @@ class ToolDependencies
         IOSSimulatorUtilsContext,
         IOSSimulatorUtilsProvider,
         IOSWorkflowProvider,
-        IntegrationTestTestDeviceContext,
         IosProjectToolingContext,
         JavaProvider,
         LinuxDeviceContext,
@@ -264,7 +245,6 @@ class ToolDependencies
         PubServiceContext,
         RemoveExtendedAttributesContext,
         ResidentRunnerContext,
-        RunToolContext,
         ShutdownHooksProvider,
         SignalsProvider,
         StdioProvider,
@@ -275,9 +255,7 @@ class ToolDependencies
         TemplatePathProviderProvider,
         TemplateRendererProvider,
         TerminalProvider,
-        TestCompilerContext,
         TestCompilerNativeAssetsContext,
-        TestGoldenComparatorContext,
         UserMessagesProvider,
         VisualStudioContext,
         VisualStudioProvider,
@@ -287,7 +265,6 @@ class ToolDependencies
         WebDriverServiceContext,
         WebRunnerContext,
         WebRunnerFactoryProvider,
-        WebTestCompilerContext,
         WindowsAppContext,
         WindowsBuildDirectoryContext,
         WindowsDeviceContext,
@@ -710,75 +687,6 @@ class ToolDependencies
   /// Inspects Xcode versions and build settings.
   @override
   late final XcodeProjectInterpreter xcodeProjectInterpreter = _xcodeProjectInterpreterBuilder();
-
-  /// Returns a copy of these dependencies with [fs] and/or [logger] replaced.
-  ToolDependencies copyWith({FileSystem? fs, Logger? logger}) {
-    return ToolDependencies(
-      analytics: analytics,
-      androidBuilderBuilder: () => androidBuilder,
-      androidSdkBuilder: () => androidSdk,
-      androidStudioBuilder: () => androidStudio,
-      androidWorkflow: androidWorkflow,
-      applicationPackageFactoryBuilder: () => applicationPackageFactory,
-      artifacts: artifacts,
-      assetBundleFactory: assetBundleFactory,
-      botDetector: botDetector,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      cache: cache,
-      cocoaPodsBuilder: () => cocoaPods,
-      cocoapodsValidatorBuilder: () => cocoapodsValidator,
-      config: config,
-      crashReporter: crashReporter,
-      customDevicesConfig: customDevicesConfig,
-      deviceManagerBuilder: () => deviceManager,
-      devtoolsLauncher: devtoolsLauncher,
-      doctor: doctor,
-      emulatorManagerBuilder: () => emulatorManager,
-      extensionBuildManager: extensionBuildManager,
-      extensionCleanManager: extensionCleanManager,
-      extensionManager: extensionManager,
-      featureFlags: featureFlags,
-      flutterHookRunner: flutterHookRunner,
-      flutterVersion: flutterVersion,
-      fs: fs ?? this.fs,
-      git: git,
-      gradleUtilsBuilder: () => gradleUtils,
-      iosSimulatorUtilsBuilder: () => iosSimulatorUtils,
-      iosWorkflowBuilder: () => iosWorkflow,
-      javaBuilder: () => java,
-      localEngineLocator: localEngineLocator,
-      logger: logger ?? this.logger,
-      macOSWorkflow: macOSWorkflow,
-      mdnsVmServiceDiscovery: mdnsVmServiceDiscovery,
-      nativeAssetsBuilder: nativeAssetsBuilder,
-      os: os,
-      outputPreferences: outputPreferences,
-      persistentToolState: persistentToolState,
-      platform: platform,
-      plistParserBuilder: () => plistParser,
-      preRunValidator: preRunValidator,
-      processInfo: processInfo,
-      processManager: processManager,
-      processUtils: processUtils,
-      projectFactory: projectFactory,
-      pubBuilder: () => pub,
-      shutdownHooks: shutdownHooks,
-      signals: signals,
-      stdio: stdio,
-      systemClock: systemClock,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
-      terminal: terminal,
-      userMessages: userMessages,
-      visualStudioBuilder: _visualStudioBuilder,
-      webRunnerFactory: webRunnerFactory,
-      windowsWorkflow: windowsWorkflow,
-      xcdeviceBuilder: () => xcdevice,
-      xcodeBuilder: () => xcode,
-      xcodeProjectInterpreterBuilder: () => xcodeProjectInterpreter,
-    );
-  }
 
   /// Bootstraps the dependency graph and constructs all tool services.
   ///
