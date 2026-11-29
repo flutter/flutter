@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/test/integration_test_device.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
 import 'package:flutter_tools/src/version.dart';
@@ -147,7 +146,6 @@ void main() {
     final missingPackageDevice = IntegrationTestTestDevice(
       applicationPackageFactory: FlutterApplicationPackageFactory(
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: commandContext,
       ),
       id: 1,

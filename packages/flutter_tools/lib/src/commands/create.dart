@@ -563,10 +563,7 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
 
     String? developmentTeam;
     if (includeIos) {
-      developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-        context: context,
-        plistParser: plistParser,
-      );
+      developmentTeam = await getCodeSigningIdentityDevelopmentTeam(context: context);
     }
 
     // The dart project_name is in snake_case, this variable is the Title Case of the Project Name.

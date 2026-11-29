@@ -12,7 +12,6 @@ import 'ios/plist_parser.dart';
 import 'linux/application_package.dart';
 import 'macos/application_package.dart';
 import 'project.dart';
-import 'template.dart';
 import 'tester/flutter_tester.dart';
 import 'web/web_device.dart';
 import 'windows/application_package.dart';
@@ -31,16 +30,11 @@ abstract interface class FlutterApplicationPackageFactoryContext
 /// A package factory that supports all Flutter target platforms.
 class FlutterApplicationPackageFactory extends ApplicationPackageFactory
     with HasContext<FlutterApplicationPackageFactoryContext> {
-  FlutterApplicationPackageFactory({
-    required this.context,
-    required this._plistParserBuilder,
-    required this._templatePathProvider,
-  });
+  FlutterApplicationPackageFactory({required this.context, required this._plistParserBuilder});
 
   @override
   final FlutterApplicationPackageFactoryContext context;
   final PlistParser Function() _plistParserBuilder;
-  final TemplatePathProvider _templatePathProvider;
 
   late final PlistParser _plistParser = _plistParserBuilder();
 
@@ -66,17 +60,8 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory
         return AndroidApk.fromApk(applicationBinary, context: context);
       case .ios:
         return applicationBinary == null
-            ? await IOSApp.fromIosProject(
-                _currentProject().ios,
-                buildInfo,
-                templatePathProvider: _templatePathProvider,
-                context: context,
-              )
-            : IOSApp.fromPrebuiltApp(
-                applicationBinary,
-                plistParser: _plistParser,
-                context: context,
-              );
+            ? await IOSApp.fromIosProject(_currentProject().ios, buildInfo, context: context)
+            : IOSApp.fromPrebuiltApp(applicationBinary, context: context);
       case .tester:
         return FlutterTesterApp.fromCurrentDirectory(fs);
       case .macos:

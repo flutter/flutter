@@ -28,7 +28,6 @@ import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -2114,7 +2113,6 @@ flutter:
           analytics: localAnalytics,
           applicationPackageFactory: FlutterApplicationPackageFactory(
             plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
             context: TestFlutterCommandContext(config: localConfig, fs: localFs),
           ),
           assetBundleFactory: AssetBundleFactory.defaultInstance(

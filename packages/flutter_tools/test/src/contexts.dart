@@ -188,11 +188,7 @@ class TestFlutterCommandContext
   late final ApplicationPackageFactory applicationPackageFactory =
       _applicationPackageFactory ??
       _base?.applicationPackageFactory ??
-      FlutterApplicationPackageFactory(
-        plistParserBuilder: () => plistParser,
-        templatePathProvider: templatePathProvider,
-        context: this,
-      );
+      FlutterApplicationPackageFactory(plistParserBuilder: () => plistParser, context: this);
 
   @override
   late final Artifacts artifacts = switch (_artifacts) {

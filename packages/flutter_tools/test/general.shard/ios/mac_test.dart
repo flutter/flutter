@@ -1185,8 +1185,8 @@ duplicate symbol '_$s29plugin_1_name23PluginNamePluginC9setDouble3key5valueySS_S
             fs: fs,
             logger: logger,
             processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
 
         expect(processManager, hasNoRemainingExpectations);
@@ -1474,4 +1474,5 @@ class _TestRemoveExtendedAttributesContext({
   @override required final FileSystem fs,
   @override required final Logger logger,
   @override required final ProcessUtils processUtils,
+  @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
 }) implements RemoveExtendedAttributesContext;

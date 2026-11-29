@@ -20,7 +20,6 @@ import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/project_migrator.dart';
-import '../base/template.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
@@ -63,18 +62,23 @@ import 'xcresult.dart';
 
 /// Dependencies required by [removeExtendedAttributesForProject].
 abstract interface class RemoveExtendedAttributesContext
-    implements ConfigProvider, FileSystemProvider, LoggerProvider, ProcessUtilsProvider {}
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        ProcessUtilsProvider,
+        XcodeProjectInterpreterProvider {}
 
 /// Dependencies required by [buildXcodeProject].
 abstract interface class BuildIOSContext
     implements
         BotDetectorProvider,
         CodeSigningContext,
-        PlistParserProvider,
         ProcessPodsContext,
         RemoveExtendedAttributesContext,
         SwiftPackageManagerIntegrationMigrationContext,
-        XcodeBuildSettingsContext {}
+        XcodeBuildSettingsContext,
+        XcodeProvider {}
 
 const kConcurrentRunFailureMessage1 = 'database is locked';
 const kConcurrentRunFailureMessage2 = 'there are two concurrent builds running';
@@ -133,15 +137,9 @@ class IMobileDevice {
 }
 
 Future<XcodeBuildResult> buildXcodeProject({
-  required Analytics analytics,
   required BuildableIOSApp app,
   required BuildInfo buildInfo,
-  required CocoaPods cocoaPods,
   required BuildIOSContext context,
-  required FeatureFlags featureFlags,
-  required TemplateRenderer templateRenderer,
-  required Xcode xcode,
-  required XcodeProjectInterpreter xcodeProjectInterpreter,
   String? targetOverride,
   EnvironmentType environmentType = EnvironmentType.physical,
   CpuArch? activeArch,
@@ -153,15 +151,20 @@ Future<XcodeBuildResult> buildXcodeProject({
   bool verboseLogging = false,
 }) async {
   final BuildIOSContext(
+    :Analytics analytics,
     :Artifacts artifacts,
     :BotDetector botDetector,
+    :CocoaPods cocoaPods,
     :Config config,
+    :FeatureFlags featureFlags,
     :FileSystem fs,
     :Logger logger,
     :OperatingSystemUtils os,
     :Platform platform,
     :PlistParser plistParser,
     :ProcessUtils processUtils,
+    :Xcode xcode,
+    :XcodeProjectInterpreter xcodeProjectInterpreter,
   ) = context;
   final bool isVerbose = verboseLogging || logger.isVerbose;
 
@@ -238,11 +241,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     featureFlags: featureFlags,
   );
 
-  await removeExtendedAttributesForProject(
-    xcodeProject: app.project,
-    context: context,
-    xcodeProjectInterpreter: xcodeProjectInterpreter,
-  );
+  await removeExtendedAttributesForProject(xcodeProject: app.project, context: context);
 
   final XcodeProjectInfo? projectInfo = await app.project.projectInfo();
   if (projectInfo == null) {
@@ -390,7 +389,6 @@ Future<XcodeBuildResult> buildXcodeProject({
   if (codesign && environmentType == EnvironmentType.physical) {
     autoSigningConfigs = await getCodeSigningIdentityDevelopmentTeamBuildSetting(
       buildSettings: buildSettings,
-      plistParser: plistParser,
       context: context,
     );
   }
@@ -840,13 +838,13 @@ bool publicHeadersChanged({
 Future<void> removeExtendedAttributesForProject({
   required XcodeBasedProject xcodeProject,
   required RemoveExtendedAttributesContext context,
-  required XcodeProjectInterpreter xcodeProjectInterpreter,
 }) async {
   final RemoveExtendedAttributesContext(
     :Config config,
     fs: FileSystem fileSystem,
     :Logger logger,
     :ProcessUtils processUtils,
+    :XcodeProjectInterpreter xcodeProjectInterpreter,
   ) = context;
   final Directory projectDirectory = xcodeProject.parent.directory;
   final futures = <Future<void>>[];

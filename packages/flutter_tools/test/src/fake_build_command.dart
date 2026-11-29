@@ -158,6 +158,8 @@ class _TestIOSAppContext({
   @override required final Logger logger,
   @override required final OperatingSystemUtils os,
   @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final TemplatePathProvider templatePathProvider,
 }) implements IOSAppContext;
 
 class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackageFactory {
@@ -185,7 +187,6 @@ class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackag
       project.ios,
       'com.example.test',
       'Runner',
-      templatePathProvider: templatePathProvider,
       context: _TestIOSAppContext(
         cache: context.cache,
         config: context.config,
@@ -193,6 +194,8 @@ class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackag
         logger: context.logger,
         os: context.os,
         platform: context.platform,
+        plistParser: context.plistParser,
+        templatePathProvider: templatePathProvider,
       ),
     );
   }

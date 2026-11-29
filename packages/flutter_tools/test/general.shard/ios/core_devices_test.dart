@@ -95,11 +95,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -125,11 +125,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
         );
 
@@ -157,11 +157,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
         );
 
@@ -185,11 +185,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
         );
 
@@ -236,11 +236,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -291,11 +291,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -356,11 +356,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -426,11 +426,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -483,11 +483,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -533,11 +533,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -589,11 +589,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -639,11 +639,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -691,11 +691,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -745,11 +745,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: FakeXcodeDebug(),
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -786,11 +786,11 @@ void main() {
           coreDeviceControl: FakeIOSCoreDeviceControl(),
           xcodeDebug: fakeXcodeDebug,
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: FakeLLDB(),
         );
@@ -823,11 +823,11 @@ void main() {
           coreDeviceControl: FakeIOSCoreDeviceControl(),
           xcodeDebug: fakeXcodeDebug,
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: FakeLLDB(),
         );
@@ -860,11 +860,11 @@ void main() {
           coreDeviceControl: FakeIOSCoreDeviceControl(),
           xcodeDebug: fakeXcodeDebug,
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: FakeLLDB(),
         );
@@ -897,11 +897,11 @@ void main() {
           coreDeviceControl: FakeIOSCoreDeviceControl(),
           xcodeDebug: fakeXcodeDebug,
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: FakeLLDB(),
         );
@@ -933,11 +933,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: xcodeDebug,
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -966,11 +966,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: xcodeDebug,
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -998,11 +998,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: xcodeDebug,
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -1029,11 +1029,11 @@ void main() {
           coreDeviceControl: fakeCoreDeviceControl,
           xcodeDebug: xcodeDebug,
           context: _createLauncherContext(
+            xcode: createTestXcode(processManager: processManager),
             fs: fileSystem,
             logger: logger,
             processUtils: processUtils,
           ),
-          xcode: createTestXcode(processManager: processManager),
           deviceVersion: Version(16, 0, 0),
           lldb: fakeLLDB,
         );
@@ -1103,11 +1103,11 @@ void main() {
       xcode = FakeXcodeNotInstalled();
       deviceControl = IOSCoreDeviceControl(
         context: _TestIOSCoreDeviceControlContext(
+          xcode: xcode,
           fs: fileSystem,
           logger: logger,
           processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
-        xcode: xcode,
       );
     });
 
@@ -1175,11 +1175,11 @@ void main() {
       xcode = createTestXcode(processManager: FakeProcessManager.any());
       deviceControl = IOSCoreDeviceControl(
         context: _TestIOSCoreDeviceControlContext(
+          xcode: xcode,
           fs: fileSystem,
           logger: logger,
           processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
-        xcode: xcode,
       );
     });
 
@@ -3344,11 +3344,11 @@ invalid JSON
         final fs = ErrorHandlingFileSystem(delegate: localFs, platform: FakePlatform());
         deviceControl = IOSCoreDeviceControl(
           context: _TestIOSCoreDeviceControlContext(
+            xcode: xcode,
             fs: fs,
             logger: logger,
             processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
           ),
-          xcode: xcode,
         );
         final Directory tempDir = localFs.systemTempDirectory.childDirectory('core_devices.rand0');
         final File tempFile = tempDir.childFile('core_device_list.json');
@@ -4796,6 +4796,7 @@ IOSDeviceSupport createDeviceSupport({
   final FileSystem testFs = MemoryFileSystem.test();
   return IOSDeviceSupport(
     context: _TestDeviceSupportContext(
+      xcode: FakeXcode(),
       fileSystemUtils: FileSystemUtils(fileSystem: testFs, platform: FakePlatform()),
       fs: testFs,
       logger: testLogger,
@@ -4803,7 +4804,6 @@ IOSDeviceSupport createDeviceSupport({
           processUtils ??
           ProcessUtils(processManager: FakeProcessManager.empty(), logger: testLogger),
     ),
-    xcode: FakeXcode(),
     homeDirectory: homeDirectory,
     modelCode: modelCode,
     operatingSystemVersion: operatingSystemVersion,
@@ -4821,6 +4821,7 @@ _TestIOSCoreDeviceLauncherContext _createLauncherContext({
   required FileSystem fs,
   required Logger logger,
   required ProcessUtils processUtils,
+  Xcode? xcode,
 }) {
   return _TestIOSCoreDeviceLauncherContext(
     artifacts: Artifacts.test(fileSystem: fs),
@@ -4830,6 +4831,7 @@ _TestIOSCoreDeviceLauncherContext _createLauncherContext({
     logger: logger,
     os: FakeOperatingSystemUtils(),
     processUtils: processUtils,
+    xcode: xcode ?? FakeXcode(),
   );
 }
 
@@ -4839,6 +4841,7 @@ class _TestDeviceSupportContext({
   @override required final FileSystem fs,
   @override required final Logger logger,
   @override required final ProcessUtils processUtils,
+  @override required final Xcode xcode,
 }) implements DeviceSupportContext;
 
 /// Concrete test implementation of [IOSCoreDeviceControlContext].
@@ -4846,6 +4849,7 @@ class _TestIOSCoreDeviceControlContext({
   @override required final FileSystem fs,
   @override required final Logger logger,
   @override required final ProcessUtils processUtils,
+  @override required final Xcode xcode,
 }) implements IOSCoreDeviceControlContext;
 
 /// Concrete test implementation of [IOSCoreDeviceLauncherContext].
@@ -4857,4 +4861,5 @@ class _TestIOSCoreDeviceLauncherContext({
   @override required final Logger logger,
   @override required final OperatingSystemUtils os,
   @override required final ProcessUtils processUtils,
+  @override required final Xcode xcode,
 }) implements IOSCoreDeviceLauncherContext;

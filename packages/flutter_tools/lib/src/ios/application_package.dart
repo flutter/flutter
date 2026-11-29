@@ -24,7 +24,9 @@ abstract interface class IOSAppContext
         FileSystemProvider,
         LoggerProvider,
         OperatingSystemUtilsProvider,
-        PlatformProvider {}
+        PlatformProvider,
+        PlistParserProvider,
+        TemplatePathProviderProvider {}
 
 /// Tests whether a [Directory] is an iOS bundle directory.
 bool _isBundleDirectory(Directory dir) => dir.path.endsWith('.app');
@@ -35,10 +37,14 @@ abstract class IOSApp extends ApplicationPackage {
   /// Creates a new IOSApp from an existing app bundle or IPA.
   static IOSApp? fromPrebuiltApp(
     FileSystemEntity applicationBinary, {
-    required PlistParser plistParser,
     required IOSAppContext context,
   }) {
-    final IOSAppContext(:FileSystem fs, :Logger logger, :OperatingSystemUtils os) = context;
+    final IOSAppContext(
+      :FileSystem fs,
+      :Logger logger,
+      :OperatingSystemUtils os,
+      :PlistParser plistParser,
+    ) = context;
     final FileSystemEntityType entityType = fs.typeSync(applicationBinary.path);
     if (entityType == FileSystemEntityType.notFound) {
       logger.printError(
@@ -97,7 +103,6 @@ abstract class IOSApp extends ApplicationPackage {
   static Future<IOSApp?> fromIosProject(
     IosProject project,
     BuildInfo? buildInfo, {
-    required TemplatePathProvider templatePathProvider,
     required IOSAppContext context,
   }) async {
     final IOSAppContext(:Logger logger, :Platform platform) = context;
@@ -117,12 +122,7 @@ abstract class IOSApp extends ApplicationPackage {
       logger.printError('Expected ios/Runner.xcodeproj/project.pbxproj but this file is missing.');
       return null;
     }
-    return BuildableIOSApp.fromProject(
-      project,
-      buildInfo,
-      templatePathProvider: templatePathProvider,
-      context: context,
-    );
+    return BuildableIOSApp.fromProject(project, buildInfo, context: context);
   }
 
   @override
@@ -142,7 +142,6 @@ class BuildableIOSApp extends IOSApp with HasContext<IOSAppContext> {
     this.project,
     String projectBundleId,
     String? productName, {
-    required this._templatePathProvider,
     required this.context,
   }) : _appProductName = productName,
        super(projectBundleId: projectBundleId);
@@ -150,25 +149,17 @@ class BuildableIOSApp extends IOSApp with HasContext<IOSAppContext> {
   static Future<BuildableIOSApp?> fromProject(
     IosProject project,
     BuildInfo? buildInfo, {
-    required TemplatePathProvider templatePathProvider,
     required IOSAppContext context,
   }) async {
     final String? productName = await project.productName(buildInfo);
     final String? projectBundleId = await project.productBundleIdentifier(buildInfo);
     if (projectBundleId != null) {
-      return BuildableIOSApp(
-        project,
-        projectBundleId,
-        productName,
-        templatePathProvider: templatePathProvider,
-        context: context,
-      );
+      return BuildableIOSApp(project, projectBundleId, productName, context: context);
     }
     return null;
   }
 
   final IosProject project;
-  final TemplatePathProvider _templatePathProvider;
   @override
   final IOSAppContext context;
 
@@ -256,7 +247,7 @@ class BuildableIOSApp extends IOSApp with HasContext<IOSAppContext> {
 
   // Template asset's images are in flutter_template_images package.
   Future<String> _templateImageAssetDirNameForImages(String asset) async {
-    final Directory imageTemplate = await _templatePathProvider.imageDirectory(null, fs, logger);
+    final Directory imageTemplate = await templatePathProvider.imageDirectory(null, fs, logger);
     return fs.path.join(imageTemplate.path, _templateImageAssetDirNameSuffix(asset));
   }
 

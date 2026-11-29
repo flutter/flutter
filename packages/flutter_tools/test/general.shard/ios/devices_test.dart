@@ -92,13 +92,24 @@ void main() {
     test('successfully instantiates on Mac OS', () async {
       final device = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
         coreDeviceLauncher: coreDeviceLauncher,
@@ -111,13 +122,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       );
       expect(await device.isSupported(), isTrue);
     });
@@ -126,13 +130,24 @@ void main() {
       test('returns expected values for different BuildInfo and options', () {
         final device = IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: coreDeviceControl,
           coreDeviceLauncher: coreDeviceLauncher,
@@ -145,13 +160,6 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: false,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(),
         );
 
         expect(device.shouldAttachLLDBDebugger(DebuggingOptions.enabled(BuildInfo.debug)), isTrue);
@@ -181,12 +189,23 @@ void main() {
     test('32-bit devices are unsupported', () async {
       final device = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -199,13 +218,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       );
       expect(await device.isSupported(), isFalse);
     });
@@ -214,12 +226,23 @@ void main() {
       expect(
         IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
           coreDeviceControl: coreDeviceControl,
@@ -233,25 +256,29 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: false,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(),
         ).majorSdkVersion,
         1,
       );
       expect(
         IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
           coreDeviceControl: coreDeviceControl,
@@ -265,25 +292,29 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: false,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(),
         ).majorSdkVersion,
         13,
       );
       expect(
         IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
           coreDeviceControl: coreDeviceControl,
@@ -297,25 +328,29 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: false,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(),
         ).majorSdkVersion,
         10,
       );
       expect(
         IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
           coreDeviceControl: coreDeviceControl,
@@ -329,25 +364,29 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: false,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(),
         ).majorSdkVersion,
         0,
       );
       expect(
         IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
           coreDeviceControl: coreDeviceControl,
@@ -361,13 +400,6 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: false,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(),
         ).majorSdkVersion,
         0,
       );
@@ -376,12 +408,23 @@ void main() {
     test('parses sdk version', () {
       Version? sdkVersion = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -395,13 +438,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       ).sdkVersion;
       var expectedVersion = Version(13, 3, 1, text: '13.3.1');
       expect(sdkVersion, isNotNull);
@@ -410,12 +446,23 @@ void main() {
 
       sdkVersion = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -429,13 +476,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       ).sdkVersion;
       expectedVersion = Version(13, 3, 1, text: '13.3.1 (20ADBC)');
       expect(sdkVersion, isNotNull);
@@ -444,12 +484,23 @@ void main() {
 
       sdkVersion = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -463,13 +514,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       ).sdkVersion;
       expectedVersion = Version(16, 4, 1, text: '16.4.1(a) (20ADBC)');
       expect(sdkVersion, isNotNull);
@@ -478,12 +522,23 @@ void main() {
 
       sdkVersion = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -497,13 +552,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       ).sdkVersion;
       expectedVersion = Version(0, 0, 0, text: '0');
       expect(sdkVersion, isNotNull);
@@ -512,12 +560,23 @@ void main() {
 
       sdkVersion = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -530,24 +589,28 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       ).sdkVersion;
       expect(sdkVersion, isNull);
 
       sdkVersion = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -561,13 +624,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       ).sdkVersion;
       expect(sdkVersion, isNull);
     });
@@ -575,12 +631,23 @@ void main() {
     test('has build number in sdkNameAndVersion', () async {
       final device = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -594,13 +661,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       );
 
       expect(await device.sdkNameAndVersion, 'iOS 13.3 17C54');
@@ -609,12 +669,23 @@ void main() {
     test('Supports debug, profile, and release modes', () {
       final device = IOSDevice(
         'device-123',
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-        context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
+        ),
         iosDeploy: iosDeploy,
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
@@ -628,13 +699,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       );
 
       expect(device.supportsRuntimeMode(BuildMode.debug), true);
@@ -648,12 +712,23 @@ void main() {
         expect(() {
           IOSDevice(
             'device-123',
-            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-            context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: platform),
-            analytics: FakeAnalytics(),
-            cocoaPods: FakeCocoaPods(),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            context: _createIOSDeviceContext(
+              featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+              analytics: FakeAnalytics(),
+              cocoaPods: FakeCocoaPods(),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+                analytics: const NoOpAnalytics(),
+                logger: logger,
+                platform: macPlatform,
+              ),
+              templateRenderer: FakeTemplateRenderer(),
+              xcode: FakeXcode(),
+              fs: fileSystem,
+              logger: logger,
+              platform: platform,
+            ),
             iosDeploy: iosDeploy,
             iMobileDevice: iMobileDevice,
             coreDeviceControl: coreDeviceControl,
@@ -667,13 +742,6 @@ void main() {
             isPaired: true,
             devModeEnabled: true,
             isCoreDevice: false,
-            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-              analytics: const NoOpAnalytics(),
-              logger: logger,
-              platform: macPlatform,
-            ),
-            templateRenderer: FakeTemplateRenderer(),
-            xcode: FakeXcode(),
           );
         }, throwsAssertionError);
       });
@@ -748,12 +816,23 @@ void main() {
       test('kills all log readers & port forwarders', () async {
         device = IOSDevice(
           '123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
           iMobileDevice: iMobileDevice,
           coreDeviceControl: coreDeviceControl,
@@ -767,13 +846,6 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: false,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(),
         );
         logReader1 = createLogReader(device, appPackage1, process1);
         logReader2 = createLogReader(device, appPackage2, process2);
@@ -803,13 +875,24 @@ void main() {
       test('supportsScreenshot is false on CoreDevice with Xcode < 27', () async {
         device = IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(currentVersion: Version(15, 0, 0)),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: fakeCoreDeviceControl,
           coreDeviceLauncher: coreDeviceLauncher,
@@ -822,13 +905,6 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: true,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(currentVersion: Version(15, 0, 0)),
         );
 
         expect(device.supportsScreenshot, isFalse);
@@ -840,13 +916,24 @@ void main() {
           final fakeXcode = FakeXcode(currentVersion: Version(27, 0, 0));
           device = IOSDevice(
             'device-123',
-            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-            context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            context: _createIOSDeviceContext(
+              featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+              analytics: FakeAnalytics(),
+              cocoaPods: FakeCocoaPods(),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+                analytics: const NoOpAnalytics(),
+                logger: logger,
+                platform: macPlatform,
+              ),
+              templateRenderer: FakeTemplateRenderer(),
+              xcode: fakeXcode,
+              fs: fileSystem,
+              logger: logger,
+              platform: macPlatform,
+            ),
             iosDeploy: iosDeploy,
-            analytics: FakeAnalytics(),
-            cocoaPods: FakeCocoaPods(),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             iMobileDevice: iMobileDevice,
             coreDeviceControl: fakeCoreDeviceControl,
             coreDeviceLauncher: coreDeviceLauncher,
@@ -859,13 +946,6 @@ void main() {
             isPaired: true,
             devModeEnabled: true,
             isCoreDevice: true,
-            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-              analytics: const NoOpAnalytics(),
-              logger: logger,
-              platform: macPlatform,
-            ),
-            templateRenderer: FakeTemplateRenderer(),
-            xcode: fakeXcode,
           );
 
           fakeXcode.isDevicectlInstalled = true;
@@ -879,13 +959,24 @@ void main() {
       test('takeScreenshot uses devicectl on CoreDevice with Xcode 27+', () async {
         device = IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(currentVersion: Version(27, 0, 0)),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: fakeCoreDeviceControl,
           coreDeviceLauncher: coreDeviceLauncher,
@@ -898,13 +989,6 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: true,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(currentVersion: Version(27, 0, 0)),
         );
 
         fakeCoreDeviceControl.takeScreenshotSuccess = true;
@@ -917,13 +1001,24 @@ void main() {
       test('takeScreenshot throws a ToolExit with actionable message when CoreDevice is locked/unreachable', () async {
         device = IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(currentVersion: Version(27, 0, 0)),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: fakeCoreDeviceControl,
           coreDeviceLauncher: coreDeviceLauncher,
@@ -936,13 +1031,6 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: true,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(currentVersion: Version(27, 0, 0)),
         );
 
         fakeCoreDeviceControl.takeScreenshotException = Exception(
@@ -959,13 +1047,24 @@ void main() {
       test('takeScreenshot throws ToolExit on CoreDevice with Xcode < 27', () async {
         device = IOSDevice(
           'device-123',
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
-          context: _createIOSDeviceContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          context: _createIOSDeviceContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            analytics: FakeAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: macPlatform,
+            ),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
+          ),
           iosDeploy: iosDeploy,
-          analytics: FakeAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iMobileDevice: iMobileDevice,
           coreDeviceControl: fakeCoreDeviceControl,
           coreDeviceLauncher: coreDeviceLauncher,
@@ -978,13 +1077,6 @@ void main() {
           isPaired: true,
           devModeEnabled: true,
           isCoreDevice: true,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: macPlatform,
-          ),
-          templateRenderer: FakeTemplateRenderer(),
-          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
         );
 
         expect(
@@ -1042,17 +1134,24 @@ void main() {
         name: 'Paired iPhone',
         sdkVersion: '13.3',
         cpuArch: .arm64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
         iosDeploy: iosDeploy,
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
         coreDeviceLauncher: coreDeviceLauncher,
         xcodeDebug: xcodeDebug,
         context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
           fs: testFileSystem,
           logger: logger,
           platform: macPlatform,
@@ -1063,13 +1162,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       );
 
       device2 = IOSDevice(
@@ -1077,17 +1169,24 @@ void main() {
         name: 'iPad Pro',
         sdkVersion: '13.3',
         cpuArch: .arm64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
         iosDeploy: iosDeploy,
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
         coreDeviceLauncher: coreDeviceLauncher,
         xcodeDebug: xcodeDebug,
         context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
           fs: testFileSystem,
           logger: logger,
           platform: macPlatform,
@@ -1098,13 +1197,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       );
     });
 
@@ -1423,17 +1515,24 @@ void main() {
         name: 'iPad',
         sdkVersion: '13.3',
         cpuArch: .arm64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         iProxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
         iosDeploy: iosDeploy,
-        analytics: FakeAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iMobileDevice: iMobileDevice,
         coreDeviceControl: coreDeviceControl,
         coreDeviceLauncher: coreDeviceLauncher,
         xcodeDebug: xcodeDebug,
         context: _createIOSDeviceContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          analytics: FakeAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
           fs: testFileSystem,
           logger: logger,
           platform: macPlatform,
@@ -1444,13 +1543,6 @@ void main() {
         isPaired: true,
         devModeEnabled: true,
         isCoreDevice: false,
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
       );
     });
 
@@ -1662,25 +1754,39 @@ IOSDeployContext _createIOSDeployContext({
 }
 
 IOSDeviceContext _createIOSDeviceContext({
+  Analytics? analytics,
+  CocoaPods? cocoaPods,
+  FeatureFlags? featureFlags,
   required FileSystem fs,
   required Logger logger,
+  MDnsVmServiceDiscovery? mdnsVmServiceDiscovery,
   required Platform platform,
   ProcessManager? processManager,
+  TemplateRenderer? templateRenderer,
+  Xcode? xcode,
+  XcodeProjectInterpreter? xcodeProjectInterpreter,
 }) {
   final ProcessManager effectiveProcessManager = processManager ?? FakeProcessManager.any();
   final config = Config.test();
   return _TestIOSDeviceContext(
-    analytics: const NoOpAnalytics(),
+    analytics: analytics ?? const NoOpAnalytics(),
     artifacts: Artifacts.test(),
     botDetector: const FakeBotDetector(false),
     cache: Cache.test(processManager: FakeProcessManager.any()),
-    cocoaPods: FakeCocoaPods(),
+    cocoaPods: cocoaPods ?? FakeCocoaPods(),
     config: config,
-    featureFlags: TestFeatureFlags(),
+    featureFlags: featureFlags ?? TestFeatureFlags(),
     fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
     flutterVersion: FakeFlutterVersion(),
     fs: fs,
     logger: logger,
+    mdnsVmServiceDiscovery:
+        mdnsVmServiceDiscovery ??
+        MDnsVmServiceDiscovery(
+          analytics: analytics ?? const NoOpAnalytics(),
+          logger: logger,
+          platform: platform,
+        ),
     os: FakeOperatingSystemUtils(),
     platform: platform,
     plistParser: FakePlistParser(),
@@ -1688,10 +1794,11 @@ IOSDeviceContext _createIOSDeviceContext({
     projectFactory: FlutterProjectFactory(config: config, fileSystem: fs, logger: logger),
     shutdownHooks: ShutdownHooks(),
     systemClock: const SystemClock(),
-    templateRenderer: FakeTemplateRenderer(),
+    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
     terminal: AnsiTerminal(stdio: FakeStdio(), platform: platform),
     userMessages: UserMessages(),
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+    xcode: xcode ?? FakeXcode(),
+    xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
   );
 }
 
@@ -1717,6 +1824,7 @@ class _TestIOSDeviceContext({
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
   @override required final Logger logger,
+  @override required final MDnsVmServiceDiscovery mdnsVmServiceDiscovery,
   @override required final OperatingSystemUtils os,
   @override required final Platform platform,
   @override required final PlistParser plistParser,
@@ -1727,5 +1835,6 @@ class _TestIOSDeviceContext({
   @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
   @override required final UserMessages userMessages,
+  @override required final Xcode xcode,
   @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
 }) implements IOSDeviceContext;

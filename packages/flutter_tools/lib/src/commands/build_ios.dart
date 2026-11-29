@@ -18,7 +18,6 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
@@ -543,10 +542,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand<BuildIOSCommandContext>
           buildInfo,
         );
         // Create XcodeCodeSigningSettings for dependency injection into createExportPlist
-        final codeSigningSettings = XcodeCodeSigningSettings(
-          context: context,
-          plistParser: plistParser,
-        );
+        final codeSigningSettings = XcodeCodeSigningSettings(context: context);
         generatedExportPlist = await createExportPlist(
           exportMethod: exportMethod,
           app: app,
@@ -834,7 +830,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand<BuildIOSCommandContext>
 
     // Use provided or create new XcodeCodeSigningSettings instance
     final XcodeCodeSigningSettings settings =
-        codeSigningSettings ?? XcodeCodeSigningSettings(context: context, plistParser: plistParser);
+        codeSigningSettings ?? XcodeCodeSigningSettings(context: context);
 
     // Search for profiles matching the specifier (could be name or UUID)
     await for (final FileSystemEntity entity in profileDirectory.list()) {
@@ -971,13 +967,9 @@ abstract class _BuildIOSSubCommand<C extends BuildIOSCommandContext> extends Bui
         globalResults?[FlutterGlobalOptions.kDeviceIdOption] as String? ??
         platform.environment['FLUTTER_DEVICE_ID'];
     final XcodeBuildResult result = await buildXcodeProject(
-      analytics: analytics,
       app: app,
       buildInfo: buildInfo,
       context: context,
-      featureFlags: context.featureFlags,
-      templateRenderer: templateRenderer,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
       targetOverride: targetFile,
       environmentType: environmentType,
       codesign: shouldCodesign,
@@ -990,8 +982,6 @@ abstract class _BuildIOSSubCommand<C extends BuildIOSCommandContext> extends Bui
           await disablePortPublication,
       verboseLogging:
           logger.isVerbose || (globalResults?[FlutterGlobalOptions.kVerboseFlag] == true),
-      cocoaPods: cocoaPods,
-      xcode: xcode,
     );
     xcodeBuildResult = result;
 

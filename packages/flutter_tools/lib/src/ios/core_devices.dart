@@ -28,11 +28,11 @@ import 'xcode_debug.dart';
 
 /// Dependencies required by [IOSCoreDeviceControl].
 abstract interface class IOSCoreDeviceControlContext
-    implements FileSystemProvider, LoggerProvider, ProcessUtilsProvider {}
+    implements FileSystemProvider, LoggerProvider, ProcessUtilsProvider, XcodeProvider {}
 
 /// Dependencies required by [IOSCoreDeviceLauncher].
 abstract interface class IOSCoreDeviceLauncherContext
-    implements ProcessUtilsProvider, XcodeBuildSettingsContext {}
+    implements ProcessUtilsProvider, XcodeBuildSettingsContext, XcodeProvider {}
 
 /// Provides methods for launching and debugging apps on physical iOS CoreDevices.
 ///
@@ -47,26 +47,20 @@ class IOSCoreDeviceLauncher with HasContext<IOSCoreDeviceLauncherContext> {
   IOSCoreDeviceLauncher({
     required this.context,
     required this._coreDeviceControl,
-    required Version? deviceVersion,
-    required Xcode xcode,
+    required this._deviceVersion,
     required this._xcodeDebug,
     @visibleForTesting LLDB? lldb,
-  }) {
-    _lldb =
-        lldb ??
-        LLDB(
-          logger: logger,
-          processUtils: processUtils,
-          xcode: xcode,
-          deviceVersion: deviceVersion,
-        );
-  }
+  }) : _explicitLldb = lldb;
 
   @override
   final IOSCoreDeviceLauncherContext context;
   final IOSCoreDeviceControl _coreDeviceControl;
+  final Version? _deviceVersion;
+  final LLDB? _explicitLldb;
   final XcodeDebug _xcodeDebug;
-  late final LLDB _lldb;
+  late final LLDB _lldb =
+      _explicitLldb ??
+      LLDB(logger: logger, processUtils: processUtils, xcode: xcode, deviceVersion: _deviceVersion);
 
   /// Contains a stream that devicectl sends logs to.
   final coreDeviceLogForwarder = IOSCoreDeviceLogForwarder();
@@ -356,11 +350,10 @@ class IOSCoreDeviceLogForwarder {
 /// `devicectl` (CoreDevice Device Control) is an Xcode CLI tool used for
 /// interacting with CoreDevices.
 class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
-  IOSCoreDeviceControl({required this.context, required this._xcode});
+  IOSCoreDeviceControl({required this.context});
 
   @override
   final IOSCoreDeviceControlContext context;
-  final Xcode _xcode;
 
   /// When the `--timeout` flag is used with `devicectl`, it must be at
   /// least 5 seconds. If lower than 5 seconds, `devicectl` will error and not
@@ -399,7 +392,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     Duration timeout = const Duration(seconds: _minimumTimeoutInSeconds),
     Completer<void>? cancelCompleter,
   }) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return const <Object?>[];
     }
@@ -418,7 +411,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ...xcode.xcrunCommand(),
       'devicectl',
       'list',
       'devices',
@@ -523,7 +516,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
   /// If [bundleId] is provided, it will only return apps matching the bundle
   /// identifier exactly.
   Future<List<Object?>> _listInstalledApps({required String deviceId, String? bundleId}) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printError('devicectl is not installed.');
       return <Object?>[];
     }
@@ -533,7 +526,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ...xcode.xcrunCommand(),
       'devicectl',
       'device',
       'info',
@@ -601,7 +594,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     required String deviceId,
     required String bundlePath,
   }) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return (false, null);
     }
@@ -611,7 +604,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ...xcode.xcrunCommand(),
       'devicectl',
       'device',
       'install',
@@ -654,7 +647,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
   /// Uninstalls the app from the device. Will succeed even if the app is not
   /// currently installed on the device.
   Future<bool> uninstallApp({required String deviceId, required String bundleId}) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printError('devicectl is not installed.');
       return false;
     }
@@ -664,7 +657,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ...xcode.xcrunCommand(),
       'devicectl',
       'device',
       'uninstall',
@@ -721,7 +714,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
   }) {
     return <String>[
       if (interactiveMode) ...<String>['script', '-t', '0', '/dev/null'],
-      ..._xcode.xcrunCommand(),
+      ...xcode.xcrunCommand(),
       'devicectl',
       'device',
       'process',
@@ -753,7 +746,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     List<String> launchArguments = const <String>[],
     bool startStopped = false,
   }) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return null;
     }
@@ -807,7 +800,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     List<String> launchArguments = const <String>[],
     bool startStopped = false,
   }) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return false;
     }
@@ -894,7 +887,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
 
   /// Terminate the [processId] on the device using `devicectl`.
   Future<bool> terminateProcess({required String deviceId, required int processId}) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return false;
     }
@@ -904,7 +897,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ...xcode.xcrunCommand(),
       'devicectl',
       'device',
       'process',
@@ -946,7 +939,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
   }
 
   Future<List<Object?>> _listRunningProcesses({required String deviceId}) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printTrace('devicectl is not installed.');
       return <Object?>[];
     }
@@ -955,7 +948,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     final File output = tempDirectory.childFile('core_device_process_list.json')..createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ...xcode.xcrunCommand(),
       'devicectl',
       'device',
       'info',
@@ -1008,7 +1001,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
   ///
   /// Returns true if successfully able to take screenshot.
   Future<bool> takeScreenshot({required String deviceId, required String destination}) async {
-    if (!_xcode.isDevicectlInstalled) {
+    if (!xcode.isDevicectlInstalled) {
       logger.printError('devicectl is not installed.');
       return false;
     }
@@ -1018,7 +1011,7 @@ class IOSCoreDeviceControl with HasContext<IOSCoreDeviceControlContext> {
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ...xcode.xcrunCommand(),
       'devicectl',
       'device',
       'capture',

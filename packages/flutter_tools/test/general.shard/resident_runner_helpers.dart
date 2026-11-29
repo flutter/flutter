@@ -36,7 +36,6 @@ import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_cold.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
@@ -122,7 +121,6 @@ WebRunnerContext createWebRunnerContext({
         applicationPackageFactory ??
         FlutterApplicationPackageFactory(
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: TemplatePathProvider(flutterRoot: resolvedCache.flutterRoot),
           context: TestFlutterCommandContext(
             base: commandContext,
             cache: resolvedCache,

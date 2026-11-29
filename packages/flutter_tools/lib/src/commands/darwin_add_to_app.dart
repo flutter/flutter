@@ -32,10 +32,7 @@ class DarwinAddToAppCodesigning {
   DarwinAddToAppCodesigning.fromContext({required DarwinAddToAppCodesigningContext context})
     : this(
         logger: context.logger,
-        xcodeCodeSigningSettings: XcodeCodeSigningSettings(
-          context: context,
-          plistParser: context.plistParser,
-        ),
+        xcodeCodeSigningSettings: XcodeCodeSigningSettings(context: context),
       );
 
   final XcodeCodeSigningSettings _xcodeCodeSigningSettings;

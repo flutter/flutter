@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
@@ -83,7 +84,6 @@ void main() {
 
       await FlutterApplicationPackageFactory(
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -160,7 +160,6 @@ void main() {
 
       await FlutterApplicationPackageFactory(
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -332,7 +331,6 @@ void main() {
 
       final ApplicationPackage applicationPackage = (await FlutterApplicationPackageFactory(
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -366,7 +364,6 @@ void main() {
 
       await FlutterApplicationPackageFactory(
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -386,7 +383,6 @@ void main() {
 
       await FlutterApplicationPackageFactory(
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: _applicationPackageFactoryContext(
           androidSdk: sdk,
           cache: cache,
@@ -691,13 +687,14 @@ void main() {
         logger: logger,
         os: os,
         platform: FakePlatform(operatingSystem: 'macos'),
+        plistParser: testPlistParser,
+        templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
       );
     });
 
     test('Error on non-existing file', () {
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('not_existing.ipa'),
-        plistParser: testPlistParser,
         context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
@@ -711,7 +708,6 @@ void main() {
       fileSystem.directory('regular_folder').createSync();
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('regular_folder'),
-        plistParser: testPlistParser,
         context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
@@ -722,7 +718,6 @@ void main() {
       fileSystem.directory('bundle.app').createSync();
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        plistParser: testPlistParser,
         context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
@@ -734,7 +729,6 @@ void main() {
       fileSystem.file('bundle.app/Info.plist').createSync();
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        plistParser: testPlistParser,
         context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
@@ -749,11 +743,7 @@ void main() {
       fileSystem.file('bundle.app/Info.plist').createSync();
       testPlistParser.setProperty('CFBundleIdentifier', 'fooBundleId');
       final iosApp =
-          IOSApp.fromPrebuiltApp(
-                fileSystem.file('bundle.app'),
-                plistParser: testPlistParser,
-                context: toolContext,
-              )!
+          IOSApp.fromPrebuiltApp(fileSystem.file('bundle.app'), context: toolContext)!
               as PrebuiltIOSApp;
       expect(logger.errorText, isEmpty);
       expect(iosApp.uncompressedBundle.path, 'bundle.app');
@@ -766,7 +756,6 @@ void main() {
       fileSystem.file('app.ipa').createSync();
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('app.ipa'),
-        plistParser: testPlistParser,
         context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
@@ -797,7 +786,6 @@ void main() {
       };
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('app.ipa'),
-        plistParser: testPlistParser,
         context: toolContext,
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
@@ -818,11 +806,7 @@ void main() {
         fileSystem.file(fileSystem.path.join(bundleAppDir.path, 'Info.plist')).createSync();
       };
       final iosApp =
-          IOSApp.fromPrebuiltApp(
-                fileSystem.file('app.ipa'),
-                plistParser: testPlistParser,
-                context: toolContext,
-              )!
+          IOSApp.fromPrebuiltApp(fileSystem.file('app.ipa'), context: toolContext)!
               as PrebuiltIOSApp;
       expect(logger.errorText, isEmpty);
       expect(iosApp.uncompressedBundle.path, endsWith('bundle.app'));
@@ -836,7 +820,6 @@ void main() {
       final iosApp = await IOSApp.fromIosProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: toolContext,
       ) as BuildableIOSApp?;
 
@@ -849,7 +832,6 @@ void main() {
       final iosApp = await IOSApp.fromIosProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: toolContext,
       ) as BuildableIOSApp?;
 
@@ -863,7 +845,6 @@ void main() {
       final iosApp = await IOSApp.fromIosProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: toolContext,
       ) as BuildableIOSApp?;
 
@@ -882,7 +863,6 @@ void main() {
       final iosApp = await IOSApp.fromIosProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: toolContext,
       ) as BuildableIOSApp?;
 
@@ -895,7 +875,6 @@ void main() {
         IosProject.fromFlutter(FlutterProject.fromDirectoryTest(fileSystem.currentDirectory)),
         'com.foo.bar',
         'Name.With.Dots',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: toolContext,
       );
       expect(iosApp.name, 'Name.With.Dots');
@@ -913,7 +892,6 @@ void main() {
         IosProject.fromFlutter(FlutterProject.fromDirectoryTest(fileSystem.currentDirectory)),
         'com.foo.bar',
         'Runner',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: toolContext,
       );
       final String iconDirSuffix = fileSystem.path.join(
@@ -931,7 +909,6 @@ void main() {
         ),
         'com.foo.bar',
         'Runner',
-        templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
         context: toolContext,
       );
       final String iconDirSuffix = fileSystem.path.join(
@@ -981,7 +958,6 @@ void main() {
         ),
         'com.foo.bar',
         'Runner',
-        templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
         context: toolContext,
       );
       final String iconDirSuffix = fileSystem.path.join(
@@ -1006,7 +982,6 @@ void main() {
         IosProject.fromFlutter(FlutterProject.fromDirectoryTest(fileSystem.currentDirectory)),
         'com.foo.bar',
         'Runner',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: toolContext,
       );
       final String launchImageDirSuffix = fileSystem.path.join(
@@ -1024,7 +999,6 @@ void main() {
         ),
         'com.foo.bar',
         'Runner',
-        templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
         context: toolContext,
       );
       final String launchImageDirSuffix = fileSystem.path.join(
@@ -1074,7 +1048,6 @@ void main() {
         ),
         'com.foo.bar',
         'Runner',
-        templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
         context: toolContext,
       );
       final String launchImageDirSuffix = fileSystem.path.join(
@@ -1401,16 +1374,20 @@ class _TestFlutterApplicationPackageFactoryContext({
   @override required final Logger logger,
   @override required final OperatingSystemUtils os,
   @override required final Platform platform,
+  @override required final PlistParser plistParser,
   @override required final ProcessManager processManager,
   @override required final ProcessUtils processUtils,
   @override required final FlutterProjectFactory projectFactory,
+  @override required final TemplatePathProvider templatePathProvider,
 }) implements FlutterApplicationPackageFactoryContext;
 
 FlutterApplicationPackageFactoryContext _applicationPackageFactoryContext({
   AndroidSdk? androidSdk,
   required Cache cache,
   required FileSystem fs,
+  PlistParser? plistParser,
   required ProcessManager processManager,
+  TemplatePathProvider? templatePathProvider,
 }) {
   final Logger logger = BufferLogger.test();
   final config = Config.test();
@@ -1422,9 +1399,11 @@ FlutterApplicationPackageFactoryContext _applicationPackageFactoryContext({
     logger: logger,
     os: FakeOperatingSystemUtils(),
     platform: FakePlatform(),
+    plistParser: plistParser ?? FakePlistParser(),
     processManager: processManager,
     processUtils: ProcessUtils(processManager: processManager, logger: logger),
     projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: config),
+    templatePathProvider: templatePathProvider ?? const TemplatePathProvider(flutterRoot: ''),
   );
 }
 

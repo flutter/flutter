@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
@@ -139,7 +138,6 @@ void main() {
       androidBuilder: fakeAndroidBuilder,
       applicationPackageFactory: FlutterApplicationPackageFactory(
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: TestFlutterCommandContext(
           androidSdk: androidSdk,
           fs: fileSystem,
@@ -244,7 +242,6 @@ void main() {
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           context: TestFlutterCommandContext(
             androidSdk: androidSdk,
             fs: fileSystem,
@@ -349,7 +346,6 @@ void main() {
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           context: TestFlutterCommandContext(
             androidSdk: androidSdk,
             fs: fileSystem,
@@ -451,7 +447,6 @@ void main() {
       androidBuilder: fakeAndroidBuilder,
       applicationPackageFactory: FlutterApplicationPackageFactory(
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         context: TestFlutterCommandContext(
           androidSdk: androidSdk,
           fs: fileSystem,
@@ -844,7 +839,6 @@ void main() {
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           context: TestFlutterCommandContext(
             androidSdk: androidSdk,
             fs: fileSystem,
@@ -946,7 +940,6 @@ void main() {
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           context: TestFlutterCommandContext(
             androidSdk: androidSdk,
             fs: fileSystem,

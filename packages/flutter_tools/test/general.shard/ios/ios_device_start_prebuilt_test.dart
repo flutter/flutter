@@ -2045,6 +2045,13 @@ IOSDevice setUpIOSDevice({
     flutterVersion: FakeFlutterVersion(),
     fs: testFileSystem,
     logger: logger,
+    mdnsVmServiceDiscovery:
+        mdnsVmServiceDiscovery ??
+        MDnsVmServiceDiscovery(
+          analytics: analytics ?? FakeAnalytics(),
+          logger: logger,
+          platform: macPlatform,
+        ),
     os: FakeOperatingSystemUtils(),
     platform: macPlatform,
     plistParser: FakePlistParser(),
@@ -2056,22 +2063,19 @@ IOSDevice setUpIOSDevice({
     ),
     shutdownHooks: ShutdownHooks(),
     systemClock: const SystemClock(),
-    templateRenderer: FakeTemplateRenderer(),
+    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
     terminal: AnsiTerminal(stdio: FakeStdio(), platform: macPlatform),
     userMessages: userMessages ?? UserMessages(),
+    xcode: xcode ?? FakeXcode(),
     xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
   );
   return IOSDevice(
     '123',
     name: 'iPhone 1',
     sdkVersion: sdkVersion,
-    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
     context: context,
-    xcode: xcode ?? FakeXcode(),
     iProxy: IProxy.test(logger: logger, processManager: effectiveProcessManager),
     iosDeploy: iosDeploy ?? IOSDeploy(context: context),
-    analytics: analytics ?? FakeAnalytics(),
-    cocoaPods: FakeCocoaPods(),
     iMobileDevice: IMobileDevice(
       logger: logger,
       processManager: effectiveProcessManager,
@@ -2081,21 +2085,12 @@ IOSDevice setUpIOSDevice({
     coreDeviceControl: coreDeviceControl ?? FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: coreDeviceLauncher ?? FakeIOSCoreDeviceLauncher(),
     xcodeDebug: xcodeDebug ?? FakeXcodeDebug(),
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     cpuArch: .arm64,
     connectionInterface: interfaceType,
     isConnected: true,
     isPaired: true,
     devModeEnabled: true,
     isCoreDevice: isCoreDevice,
-    mdnsVmServiceDiscovery:
-        mdnsVmServiceDiscovery ??
-        MDnsVmServiceDiscovery(
-          analytics: analytics ?? FakeAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
   );
 }
 
@@ -2363,6 +2358,7 @@ class _TestIOSDeviceContext({
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
   @override required final Logger logger,
+  @override required final MDnsVmServiceDiscovery mdnsVmServiceDiscovery,
   @override required final OperatingSystemUtils os,
   @override required final Platform platform,
   @override required final PlistParser plistParser,
@@ -2373,5 +2369,6 @@ class _TestIOSDeviceContext({
   @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
   @override required final UserMessages userMessages,
+  @override required final Xcode xcode,
   @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
 }) implements IOSDeviceContext, IOSDeployContext;

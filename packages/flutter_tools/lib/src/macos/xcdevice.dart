@@ -12,7 +12,6 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
@@ -20,17 +19,13 @@ import '../cache.dart';
 import '../context/context_core.dart';
 import '../convert.dart';
 import '../device.dart';
-import '../features.dart';
 import '../ios/core_devices.dart';
 import '../ios/devices.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/iproxy.dart';
 import '../ios/mac.dart';
 import '../ios/xcode_debug.dart';
-import '../ios/xcodeproj.dart';
-import '../mdns_discovery.dart';
 import '../template.dart';
-import 'cocoapods.dart';
 import 'xcode.dart';
 
 /// Dependencies required by [XCDevice].
@@ -65,15 +60,10 @@ enum XCDeviceEventInterface {
 class XCDevice with HasContext<XCDeviceContext> {
   XCDevice({
     required this._analytics,
-    required this._cocoaPods,
     required this.context,
-    required this._featureFlags,
     required IProxy iproxy,
-    required this._mdnsVmServiceDiscovery,
     required TemplatePathProvider templatePathProvider,
-    required this._templateRenderer,
     required this._xcode,
-    required this._xcodeProjectInterpreter,
     @visibleForTesting IOSCoreDeviceControl? coreDeviceControl,
     XcodeDebug? xcodeDebug,
   }) : _iProxy = iproxy {
@@ -84,7 +74,7 @@ class XCDevice with HasContext<XCDeviceContext> {
       processManager: processManager,
     );
     _iosDeploy = IOSDeploy(context: context);
-    _coreDeviceControl = coreDeviceControl ?? IOSCoreDeviceControl(context: context, xcode: _xcode);
+    _coreDeviceControl = coreDeviceControl ?? IOSCoreDeviceControl(context: context);
     _xcodeDebug =
         xcodeDebug ??
         XcodeDebug(
@@ -120,15 +110,10 @@ class XCDevice with HasContext<XCDeviceContext> {
   late final IMobileDevice _iMobileDevice;
   late final IOSDeploy _iosDeploy;
   final Xcode _xcode;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
   final IProxy _iProxy;
   late final IOSCoreDeviceControl _coreDeviceControl;
-  final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
   late final XcodeDebug _xcodeDebug;
   final Analytics _analytics;
-  final CocoaPods _cocoaPods;
-  final FeatureFlags _featureFlags;
-  final TemplateRenderer _templateRenderer;
 
   List<Object>? _cachedListResults;
 
@@ -647,10 +632,6 @@ class XCDevice with HasContext<XCDeviceContext> {
           operatingSystemVersion: operatingSystemVersion,
           iProxy: _iProxy,
           context: context,
-          analytics: _analytics,
-          cocoaPods: _cocoaPods,
-          featureFlags: _featureFlags,
-          mdnsVmServiceDiscovery: _mdnsVmServiceDiscovery,
           iosDeploy: _iosDeploy,
           iMobileDevice: _iMobileDevice,
           coreDeviceControl: _coreDeviceControl,
@@ -658,16 +639,12 @@ class XCDevice with HasContext<XCDeviceContext> {
             context: context,
             coreDeviceControl: _coreDeviceControl,
             xcodeDebug: _xcodeDebug,
-            xcode: _xcode,
             deviceVersion: Version.parse(sdkVersionString),
           ),
           xcodeDebug: _xcodeDebug,
-          xcode: _xcode,
-          xcodeProjectInterpreter: _xcodeProjectInterpreter,
           devModeEnabled: devModeEnabled,
           isPaired: isPaired,
           isCoreDevice: coreDevice != null,
-          templateRenderer: _templateRenderer,
         );
       }
     }

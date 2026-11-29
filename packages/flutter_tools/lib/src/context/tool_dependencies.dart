@@ -211,6 +211,7 @@ class ToolDependencies
         IOSDeviceContext,
         IOSEmulatorContext,
         IOSEmulatorsContext,
+        IOSSimulatorContext,
         IOSSimulatorUtilsContext,
         IOSSimulatorUtilsProvider,
         IOSWorkflowProvider,
@@ -1065,20 +1066,15 @@ class ToolDependencies
         xcdevice ??
         XCDevice(
           analytics: finalAnalytics,
-          cocoaPods: finalCocoaPods,
           context: toolDependencies,
-          featureFlags: finalFeatureFlags,
           iproxy: IProxy(
             artifacts: finalArtifacts,
             logger: finalLogger,
             processManager: finalProcessManager,
             dyLdLibEntry: finalCache.dyLdLibEntry,
           ),
-          mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
           templatePathProvider: finalTemplatePathProvider,
-          templateRenderer: templateRenderer,
           xcode: finalXcode,
-          xcodeProjectInterpreter: finalXcodeProjectInterpreter,
         );
 
     late final IOSWorkflow finalIOSWorkflow =
@@ -1086,17 +1082,7 @@ class ToolDependencies
         IOSWorkflow(featureFlags: finalFeatureFlags, xcode: finalXcode, platform: finalPlatform);
 
     late final IOSSimulatorUtils finalIOSSimulatorUtils =
-        iosSimulatorUtils ??
-        IOSSimulatorUtils(
-          analytics: finalAnalytics,
-          cocoaPods: finalCocoaPods,
-          context: toolDependencies,
-          featureFlags: finalFeatureFlags,
-          mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-          templateRenderer: templateRenderer,
-          xcode: finalXcode,
-          xcodeProjectInterpreter: finalXcodeProjectInterpreter,
-        );
+        iosSimulatorUtils ?? IOSSimulatorUtils(context: toolDependencies);
 
     // 12. Android Dependencies
     final AndroidSdk? Function() finalAndroidSdkBuilder = androidSdk != null
@@ -1180,7 +1166,6 @@ class ToolDependencies
         FlutterApplicationPackageFactory(
           context: toolDependencies,
           plistParserBuilder: () => toolDependencies.plistParser,
-          templatePathProvider: finalTemplatePathProvider,
         );
 
     // 14. Doctor

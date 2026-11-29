@@ -111,11 +111,7 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
 
   late final ApplicationPackageFactory _applicationPackageFactoryLazy =
       _applicationPackageFactoryOverride ??
-      FlutterApplicationPackageFactory(
-        context: this,
-        plistParserBuilder: () => plistParser,
-        templatePathProvider: templatePathProvider,
-      );
+      FlutterApplicationPackageFactory(context: this, plistParserBuilder: () => plistParser);
 
   @override
   late final AssetBundleFactory assetBundleFactory =

@@ -14,14 +14,12 @@ import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
 import '../convert.dart';
 import '../experimental/config.dart';
 import '../experimental/extension_arg_parser.dart';
 import '../experimental/extension_manager.dart';
 import '../features.dart';
 import '../ios/code_signing.dart';
-import '../ios/plist_parser.dart';
 import '../reporting/unified_analytics.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
@@ -260,10 +258,7 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     }
 
     if (argResults!.wasParsed('select-ios-signing-settings')) {
-      final settings = XcodeCodeSigningSettings(
-        context: context,
-        plistParser: PlistParser(fileSystem: fs, logger: logger, processManager: processManager),
-      );
+      final settings = XcodeCodeSigningSettings(context: context);
 
       await settings.selectSettings();
     }

@@ -13,7 +13,6 @@ import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
-import 'package:flutter_tools/src/template.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart' show TestFlutterCommandContext;
@@ -59,7 +58,6 @@ void main() {
         ),
         applicationPackageFactory: FlutterApplicationPackageFactory(
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           context: commandContext,
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(

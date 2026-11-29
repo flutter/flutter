@@ -1218,7 +1218,6 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     required IosProjectToolingContext context,
   }) async {
     final IosProjectToolingContext(
-      :PlistParser plistParser,
       :TemplatePathProvider templatePathProvider,
       :TemplateRenderer templateRenderer,
     ) = context;
@@ -1235,7 +1234,6 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
 
     final String? iosDevelopmentTeam = await getCodeSigningIdentityDevelopmentTeam(
       context: context,
-      plistParser: plistParser,
     );
 
     final String projectName = parent.manifest.appName;

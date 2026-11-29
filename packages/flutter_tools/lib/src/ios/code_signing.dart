@@ -27,6 +27,7 @@ abstract interface class CodeSigningContext
         FileSystemUtilsProvider,
         LoggerProvider,
         PlatformProvider,
+        PlistParserProvider,
         ProcessUtilsProvider,
         TerminalProvider {}
 
@@ -180,7 +181,6 @@ final _certificateCommonNameExtractionPattern = RegExp(r'CN=([a-zA-Z0-9\s:\(\)]+
 Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
   required Map<String, String> buildSettings,
   required CodeSigningContext context,
-  required PlistParser plistParser,
 }) async {
   // If the user already has it set in the project build settings itself,
   // continue with that.
@@ -201,7 +201,7 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
     return null;
   }
 
-  final settings = XcodeCodeSigningSettings(context: context, plistParser: plistParser);
+  final settings = XcodeCodeSigningSettings(context: context);
 
   return settings._getCodeSigningBuildSettings();
 }
@@ -215,11 +215,8 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
 ///
 /// If `ios-signing-profile` (manual code-signing with a provisioning profile)
 /// is saved instead, returns `null`.
-Future<String?> getCodeSigningIdentityDevelopmentTeam({
-  required CodeSigningContext context,
-  required PlistParser plistParser,
-}) async {
-  final settings = XcodeCodeSigningSettings(context: context, plistParser: plistParser);
+Future<String?> getCodeSigningIdentityDevelopmentTeam({required CodeSigningContext context}) async {
+  final settings = XcodeCodeSigningSettings(context: context);
 
   final Map<String, String>? buildSettings = await settings._getCodeSigningBuildSettings(
     shouldExitOnNoCerts: false,
@@ -256,11 +253,10 @@ Directory? getProvisioningProfileDirectory({
 }
 
 class XcodeCodeSigningSettings with HasContext<CodeSigningContext> {
-  XcodeCodeSigningSettings({required this.context, required this._plistParser});
+  XcodeCodeSigningSettings({required this.context});
 
   @override
   final CodeSigningContext context;
-  final PlistParser _plistParser;
 
   /// Config key for saved code-signing identity. A code-signing identity is a
   /// combination of a certificate and the private key that matches the public
@@ -531,7 +527,7 @@ class XcodeCodeSigningSettings with HasContext<CodeSigningContext> {
       return null;
     }
     try {
-      final Map<String, Object> contents = _plistParser.parseFile(decodedProfile.path);
+      final Map<String, Object> contents = plistParser.parseFile(decodedProfile.path);
       return ProvisioningProfile.fromPlist(provisioningProfileFile.path, contents, fileSystem: fs);
     } on Exception catch (e) {
       logger.printError('Failed to parse provisioning profile: $e');

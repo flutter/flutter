@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/ios/device_support.dart';
 import 'package:flutter_tools/src/ios/lldb.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
@@ -1141,8 +1142,8 @@ IOSDeviceSupport createDeviceSupport({
       processUtils:
           processUtils ??
           ProcessUtils(processManager: FakeProcessManager.empty(), logger: testLogger),
+      xcode: FakeXcode(),
     ),
-    xcode: FakeXcode(),
     homeDirectory: homeDirectory,
     modelCode: modelCode,
     operatingSystemVersion: operatingSystemVersion,
@@ -1157,6 +1158,7 @@ class _TestDeviceSupportContext({
   @override required final FileSystem fs,
   @override required final Logger logger,
   @override required final ProcessUtils processUtils,
+  @override required final Xcode xcode,
 }) implements DeviceSupportContext;
 
 /// Builds a map of expected stdin command inputs sent to LLDB during [LLDB.attachAndStart]

@@ -172,11 +172,7 @@ class TestDaemonCommandContext extends TestFlutterCommandContext implements Daem
       _applicationPackageFactoryOverride ??
       (androidSdk == null && _daemonBase != null
           ? _daemonBase.applicationPackageFactory
-          : FlutterApplicationPackageFactory(
-              plistParserBuilder: () => plistParser,
-              templatePathProvider: templatePathProvider,
-              context: this,
-            ));
+          : FlutterApplicationPackageFactory(plistParserBuilder: () => plistParser, context: this));
 
   @override
   late final AssetBundleFactory assetBundleFactory =
