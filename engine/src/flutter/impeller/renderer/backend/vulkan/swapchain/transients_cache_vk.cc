@@ -21,6 +21,9 @@ std::shared_ptr<SwapchainTransientsVK> TransientsCacheVK::GetTransients(
   // Declared before the lock so that it is destroyed after it.
   std::vector<Entry> dropped;
   Lock lock(mutex_);
+  if (is_shut_down_) {
+    return nullptr;
+  }
   const uint64_t request = ++request_count_;
   DropIdle(request, dropped);
   for (auto& entry : entries_) {
@@ -44,7 +47,7 @@ std::shared_ptr<SwapchainTransientsVK> TransientsCacheVK::GetTransients(
 
 void TransientsCacheVK::DropIdle(uint64_t request,
                                  std::vector<Entry>& dropped) {
-  auto idle = std::stable_partition(
+  auto idle = std::partition(
       entries_.begin(), entries_.end(), [request](const Entry& entry) {
         return request - entry.last_used <= kMaxIdleRequests;
       });
@@ -68,6 +71,15 @@ void TransientsCacheVK::Clear() {
   std::vector<Entry> dropped;
   {
     Lock lock(mutex_);
+    dropped.swap(entries_);
+  }
+}
+
+void TransientsCacheVK::Shutdown() {
+  std::vector<Entry> dropped;
+  {
+    Lock lock(mutex_);
+    is_shut_down_ = true;
     dropped.swap(entries_);
   }
 }

@@ -272,6 +272,7 @@ class ContextVK final : public Context,
   /// @brief      The transient attachments (MSAA color and depth-stencil) for a
   ///             render target that wraps an image of `desc`'s size and
   ///             format, shared by every such render target on this context.
+  ///             Null after `Shutdown`.
   ///
   /// @see        TransientsCacheVK
   ///

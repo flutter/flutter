@@ -66,7 +66,8 @@ class TransientsCacheVK {
 
   //----------------------------------------------------------------------------
   /// @brief      The transients for a render target of `desc`'s size and
-  ///             format, created on first request.
+  ///             format, created on first request. Null once `Shutdown` has
+  ///             been called.
   ///
   std::shared_ptr<SwapchainTransientsVK> GetTransients(
       const TextureDescriptor& desc,
@@ -77,6 +78,13 @@ class TransientsCacheVK {
   ///             freed when it lets go of them.
   ///
   void Clear();
+
+  //----------------------------------------------------------------------------
+  /// @brief      Drops every cached set, like `Clear`, and refuses every
+  ///             request after it, so nothing allocates on a context that is
+  ///             going away.
+  ///
+  void Shutdown();
 
   /// The number of sets currently cached. For tests.
   size_t GetEntryCountForTesting() const;
@@ -94,6 +102,7 @@ class TransientsCacheVK {
   mutable Mutex mutex_;
   std::vector<Entry> entries_ IPLR_GUARDED_BY(mutex_);
   uint64_t request_count_ IPLR_GUARDED_BY(mutex_) = 0u;
+  bool is_shut_down_ IPLR_GUARDED_BY(mutex_) = false;
 
   // Both move what they remove into `dropped`, which the caller destroys after
   // unlocking: freeing the textures takes the allocator's lock.

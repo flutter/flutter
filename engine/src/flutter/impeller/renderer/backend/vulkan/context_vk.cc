@@ -648,8 +648,11 @@ void ContextVK::Shutdown() {
   // tl;dr: Without it, we get thread::join failures on shutdown.
   //
   // The cached transients go first so their textures are released through
-  // the resource manager like any other.
-  ClearCachedTransients();
+  // the resource manager like any other. The cache stays, so a late request
+  // from another thread gets null rather than a dangling cache.
+  if (transients_cache_) {
+    transients_cache_->Shutdown();
+  }
   fence_waiter_->Terminate();
   resource_manager_.reset();
 

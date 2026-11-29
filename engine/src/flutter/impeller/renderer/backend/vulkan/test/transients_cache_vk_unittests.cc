@@ -177,6 +177,8 @@ TEST(TransientsCacheVKTest, ShutdownReleasesTheCache) {
   ASSERT_FALSE(weak.expired());
   context->Shutdown();
   EXPECT_TRUE(weak.expired());
+  EXPECT_EQ(context->GetSwapchainTransients(DescriptorFor({100, 100}), true),
+            nullptr);
 }
 
 }  // namespace testing

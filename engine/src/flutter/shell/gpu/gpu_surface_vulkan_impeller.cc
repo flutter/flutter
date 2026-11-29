@@ -172,6 +172,11 @@ std::unique_ptr<SurfaceFrame> GPUSurfaceVulkanImpeller::AcquireFrame(
 
     auto transients = impeller::ContextVK::Cast(*impeller_context_)
                           .GetSwapchainTransients(desc, /*enable_msaa=*/true);
+    if (!transients) {
+      FML_LOG(ERROR) << "Could not get transient attachments for the "
+                        "swapchain image.";
+      return nullptr;
+    }
 
     auto surface = impeller::SurfaceVK::WrapSwapchainImage(
         transients, wrapped_onscreen, [&]() -> bool { return true; });
