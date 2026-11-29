@@ -20,6 +20,9 @@ Widget _buildTextFormField({
   AutovalidateMode? autovalidateMode,
   String? forceErrorText,
   bool autofocus = false,
+  int? maxLength,
+  MaxLengthEnforcement? maxLengthEnforcement,
+  TextInputAction? textInputAction,
 }) {
   return _TestTextFormField(
     key: key,
@@ -31,6 +34,9 @@ Widget _buildTextFormField({
     autovalidateMode: autovalidateMode,
     forceErrorText: forceErrorText,
     autofocus: autofocus,
+    maxLength: maxLength,
+    maxLengthEnforcement: maxLengthEnforcement,
+    textInputAction: textInputAction,
   );
 }
 
@@ -45,6 +51,9 @@ class _TestTextFormField extends FormField<String> {
     super.autovalidateMode,
     super.forceErrorText,
     bool autofocus = false,
+    int? maxLength,
+    MaxLengthEnforcement? maxLengthEnforcement,
+    TextInputAction? textInputAction,
   }) : super(
          initialValue: controller != null ? controller.text : (initialValue ?? ''),
          builder: (FormFieldState<String> field) {
@@ -58,6 +67,15 @@ class _TestTextFormField extends FormField<String> {
                  focusNode: focusNode,
                  controller: state._effectiveController,
                  onChanged: field.didChange,
+                 inputFormatters: maxLength != null
+                     ? <TextInputFormatter>[
+                         LengthLimitingTextInputFormatter(
+                           maxLength,
+                           maxLengthEnforcement: maxLengthEnforcement,
+                         ),
+                       ]
+                     : null,
+                 textInputAction: textInputAction,
                ),
                if (errorText != null) Text(errorText),
              ],
@@ -984,12 +1002,10 @@ void main() {
               autovalidateMode: AutovalidateMode.onUserInteractionIfError,
               builder: (FormFieldState<String> state) {
                 formFieldState = state;
+                final String? errorText = state.errorText;
                 return Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(),
-                    if (state.errorText != null) Text(state.errorText!),
-                  ],
+                  children: <Widget>[Container(), if (errorText != null) Text(errorText)],
                 );
               },
               validator: errorText,
@@ -1217,6 +1233,8 @@ void main() {
         child: Form(
           key: formKey,
           child: _buildTextFormField(
+            maxLength: 5,
+            maxLengthEnforcement: MaxLengthEnforcement.truncateAfterCompositionEnds,
             onSaved: (String? value) {
               fieldValue = value;
             },
@@ -1602,7 +1620,11 @@ void main() {
           key: formKey,
           child: Column(
             children: <Widget>[
-              _buildTextFormField(focusNode: focusNode1, controller: controller1),
+              _buildTextFormField(
+                focusNode: focusNode1,
+                controller: controller1,
+                textInputAction: TextInputAction.next,
+              ),
               _buildTextFormField(focusNode: focusNode2, controller: controller2),
             ],
           ),
@@ -1980,9 +2002,9 @@ void main() {
       ),
     );
 
-    Map<String, dynamic> collectData() {
-      return <String, dynamic>{
-        for (final FormFieldState<dynamic> field in formKey.currentState!.fields)
+    Map<String, Object?> collectData() {
+      return <String, Object?>{
+        for (final FormFieldState<Object?> field in formKey.currentState!.fields)
           if (field.widget.key case ValueKey<String>(:final String value)) value: field.value,
       };
     }
