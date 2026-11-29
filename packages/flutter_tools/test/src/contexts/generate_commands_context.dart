@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/git.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/persistent_tool_state.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
@@ -79,6 +80,7 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
     this._extensionManager,
     this.flutterHookRunner,
     this._git,
+    this._iosWorkflow,
     this.java,
     this.nativeAssetsBuilder,
     this._persistentToolState,
@@ -95,6 +97,7 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
   final ExtensionCleanManager? _extensionCleanManager;
   final ExtensionManager? _extensionManager;
   final Git? _git;
+  final IOSWorkflow? _iosWorkflow;
   final PersistentToolState? _persistentToolState;
   final ShutdownHooks? _shutdownHooks;
 
@@ -150,6 +153,10 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
 
   @override
   late final Git git = _git ?? Git(currentPlatform: platform, runProcessWith: processUtils);
+
+  @override
+  late final IOSWorkflow iosWorkflow =
+      _iosWorkflow ?? IOSWorkflow(featureFlags: featureFlags, platform: platform, xcode: xcode);
 
   @override
   final Java? java;

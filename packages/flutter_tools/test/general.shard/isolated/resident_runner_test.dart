@@ -79,7 +79,6 @@ void main() {
         ),
       ),
       target: 'main.dart',
-      xcode: null,
       nativeAssetsYamlFile: 'foo.yaml',
     );
 

@@ -24,7 +24,6 @@ import 'macos/xcdevice.dart';
 import 'tester/flutter_tester.dart';
 import 'web/web_device.dart';
 import 'windows/windows_device.dart';
-import 'windows/windows_workflow.dart';
 
 /// Dependencies required by [FlutterDeviceManager].
 abstract interface class FlutterDeviceManagerContext
@@ -43,8 +42,7 @@ abstract interface class FlutterDeviceManagerContext
         MacOSDesignedForIPadDevicesContext,
         MacOSDevicesContext,
         TemplateRendererProvider,
-        WindowsDeviceContext,
-        WindowsWorkflowProvider,
+        WindowsDevicesContext,
         XCDeviceProvider {}
 
 /// A provider for all of the device discovery instances.
@@ -86,7 +84,7 @@ class FlutterDeviceManager extends DeviceManager with HasContext<FlutterDeviceMa
       MacOSDevices(context: context),
       MacOSDesignedForIPadDevices(context: context),
       LinuxDevices(context: context),
-      WindowsDevices(context: context, windowsWorkflow: windowsWorkflow),
+      WindowsDevices(context: context),
       WebDevices(
         featureFlags: context.featureFlags,
         fileSystem: context.fs,

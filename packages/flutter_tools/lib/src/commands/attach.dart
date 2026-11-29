@@ -23,7 +23,6 @@ import '../hook_runner.dart';
 import '../ios/devices.dart';
 import '../ios/simulators.dart';
 import '../macos/macos_ipad_device.dart';
-import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
 import '../resident_runner.dart';
 import '../run_cold.dart';
@@ -375,7 +374,6 @@ known, it can be explicitly provided to attach via the command-line, e.g.
             target: targetFile,
             debuggingOptions: debuggingOptions,
             dartBuilder: flutterHookRunner,
-            xcode: xcode,
           );
   }
 
@@ -451,7 +449,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 
 /// Dependencies required by [HotRunnerFactory.build].
 abstract interface class HotRunnerFactoryContext
-    implements FlutterHookRunnerProvider, ResidentRunnerContext, XcodeProvider {}
+    implements FlutterHookRunnerProvider, ResidentRunnerContext {}
 
 class HotRunnerFactory {
   HotRunner build(
@@ -471,7 +469,6 @@ class HotRunnerFactory {
     context: context,
     debuggingOptions: debuggingOptions,
     target: target,
-    xcode: context.xcode,
     benchmarkMode: benchmarkMode,
     applicationBinary: applicationBinary,
     hostIsIde: hostIsIde,

@@ -17,7 +17,6 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/platform.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
@@ -31,7 +30,6 @@ import '../devtools_launcher.dart';
 import '../emulator.dart';
 import '../features.dart';
 import '../hook_runner.dart';
-import '../ios/ios_workflow.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import '../proxied_devices/debounce_data_stream.dart';
@@ -213,19 +211,11 @@ class Daemon with HasContext<DaemonContext> {
     this.logToStdout = false,
     this.notifyingLogger,
   }) {
-    final iosWorkflow = IOSWorkflow(featureFlags: featureFlags, xcode: xcode, platform: platform);
-
     // Set up domains.
     registerDomain(daemonDomain = DaemonDomain(this));
     registerDomain(appDomain = AppDomain(this));
     registerDomain(deviceDomain = DeviceDomain(this));
-    registerDomain(
-      emulatorDomain = EmulatorDomain(
-        this,
-        androidWorkflow: androidWorkflow,
-        iosWorkflow: iosWorkflow,
-      ),
-    );
+    registerDomain(emulatorDomain = EmulatorDomain(this));
     registerDomain(devToolsDomain = DevToolsDomain(this));
     registerDomain(proxyDomain = ProxyDomain(this, fileTransfer: fileTransfer));
 
@@ -773,7 +763,6 @@ class AppDomain extends Domain {
         machine: machine,
         projectRootPath: projectRootPath,
         target: target,
-        xcode: xcode,
       );
     } else {
       runner = ColdRunner(
@@ -784,7 +773,6 @@ class AppDomain extends Domain {
         debuggingOptions: options,
         machine: machine,
         target: target,
-        xcode: xcode,
       );
     }
 
@@ -1703,22 +1691,8 @@ class AppInstance {
 
 /// This domain responds to methods like [getEmulators] and [launch].
 class EmulatorDomain extends Domain {
-  EmulatorDomain(
-    Daemon daemon, {
-    required AndroidWorkflow androidWorkflow,
-    required IOSWorkflow? iosWorkflow,
-    EmulatorManager? emulatorManager,
-  }) : super(daemon, 'emulator') {
-    emulators =
-        emulatorManager ??
-        EmulatorManager(
-          androidWorkflow: androidWorkflow,
-          iosWorkflow: iosWorkflow,
-          javaBuilder: () => java,
-          context: context,
-          xcode: xcode,
-          androidSdkBuilder: () => androidSdk,
-        );
+  EmulatorDomain(Daemon daemon, {EmulatorManager? emulatorManager}) : super(daemon, 'emulator') {
+    emulators = emulatorManager ?? EmulatorManager(context: context);
     registerHandler('getEmulators', getEmulators);
     registerHandler('launch', launch);
     registerHandler('create', create);

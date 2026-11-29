@@ -62,6 +62,7 @@ abstract interface class DoctorValidatorsContext
         ArtifactsProvider,
         CacheProvider,
         CocoaPodsValidatorProvider,
+        DeviceManagerProvider,
         FeatureFlagsProvider,
         FileSystemProvider,
         FlutterVersionProvider,
@@ -88,13 +89,11 @@ abstract class DoctorValidatorsProvider {
   /// Create a [DoctorValidatorsProvider] with explicit options.
   factory DoctorValidatorsProvider.create({
     required DoctorValidatorsContext context,
-    DeviceManager? deviceManager,
     ExtensionManager? extensionManager,
     HttpClientFactory? httpClientFactory,
   }) {
     return _DefaultDoctorValidatorsProvider(
       context: context,
-      deviceManager: deviceManager,
       extensionManager: extensionManager,
       httpClientFactory: httpClientFactory,
     );
@@ -109,7 +108,6 @@ class _DefaultDoctorValidatorsProvider
     implements DoctorValidatorsProvider {
   _DefaultDoctorValidatorsProvider({
     required this.context,
-    this._deviceManager,
     this.extensionManager,
     this._httpClientFactory,
   });
@@ -118,7 +116,6 @@ class _DefaultDoctorValidatorsProvider
   final DoctorValidatorsContext context;
   List<DoctorValidator>? _validators;
   List<Workflow>? _workflows;
-  final DeviceManager? _deviceManager;
   final ExtensionManager? extensionManager;
   final HttpClientFactory? _httpClientFactory;
 
@@ -209,8 +206,7 @@ class _DefaultDoctorValidatorsProvider
       if (windowsWorkflow.appliesToHostPlatform)
         VisualStudioValidator(userMessages: userMessages, visualStudio: visualStudio),
       if (proxyValidator.shouldShow) proxyValidator,
-      if (_deviceManager case final DeviceManager deviceManager when deviceManager.canListAnything)
-        DeviceValidator(deviceManager: deviceManager),
+      if (deviceManager.canListAnything) DeviceValidator(deviceManager: deviceManager),
       HttpHostValidator(
         platform: platform,
         featureFlags: featureFlags,

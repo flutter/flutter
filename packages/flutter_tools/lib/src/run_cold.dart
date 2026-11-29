@@ -21,7 +21,6 @@ class ColdRunner<C extends ResidentRunnerContext> extends ResidentRunner<C> {
     required super.context,
     required super.debuggingOptions,
     required super.target,
-    required super.xcode,
     this.applicationBinary,
     this.awaitFirstFrameWhenTracing = true,
     super.dartBuilder,

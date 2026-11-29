@@ -23,6 +23,7 @@ import 'package:flutter_tools/src/drive/web_driver_service.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
@@ -86,6 +87,7 @@ void main() {
             ),
           ),
           webRunnerFactory: null,
+          xcode: FakeXcode(),
         ),
         dartSdkPath: 'dart',
       );
@@ -137,6 +139,7 @@ class _TestWebDriverServiceContext({
   @override required final AnsiTerminal terminal,
   @override required final VisualStudio visualStudio,
   @override required final WebRunnerFactory? webRunnerFactory,
+  @override required final Xcode xcode,
 }) implements WebDriverServiceContext;
 
 /// Concrete test implementation of [VisualStudioContext].

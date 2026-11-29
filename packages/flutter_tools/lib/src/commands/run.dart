@@ -23,7 +23,6 @@ import '../device.dart';
 import '../features.dart';
 import '../hook_runner.dart';
 import '../ios/devices.dart';
-import '../macos/xcode.dart';
 import '../project.dart';
 import '../resident_runner.dart';
 import '../run_cold.dart';
@@ -657,7 +656,6 @@ class RunCommand<C extends RunCommandContext> extends RunCommandBase<C> {
         stayResident: stayResident,
         nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
         dartBuilder: flutterHookRunner,
-        xcode: xcode,
       );
     } else if (webMode) {
       return webRunnerFactory!.createWebRunner(
@@ -679,7 +677,6 @@ class RunCommand<C extends RunCommandContext> extends RunCommandBase<C> {
       applicationBinary: applicationBinaryPath == null ? null : fs.file(applicationBinaryPath),
       stayResident: stayResident,
       dartBuilder: flutterHookRunner,
-      xcode: xcode,
     );
   }
 

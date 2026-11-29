@@ -56,7 +56,6 @@ void main() {
         context: _createHotRunnerContext(fileSystem),
         target: 'main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-        xcode: null,
       );
 
       await runner.run();
@@ -71,7 +70,6 @@ void main() {
         context: _createHotRunnerContext(fileSystem),
         target: 'main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-        xcode: null,
       );
 
       await runner.run();
@@ -86,7 +84,6 @@ void main() {
         context: _createHotRunnerContext(fileSystem),
         target: 'main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-        xcode: null,
       );
 
       await runner.attach();
@@ -113,7 +110,6 @@ void main() {
         context: _createHotRunnerContext(fileSystem),
         target: 'main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-        xcode: null,
       );
 
       await runner.run();

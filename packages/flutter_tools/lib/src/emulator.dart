@@ -16,47 +16,39 @@ import 'base/process.dart';
 import 'context/context_core.dart';
 import 'device.dart';
 import 'ios/ios_emulators.dart';
-import 'ios/ios_workflow.dart';
-import 'macos/xcode.dart';
 
 /// Dependencies required by [EmulatorManager].
 abstract interface class EmulatorManagerContext
-    implements FileSystemProvider, IOSEmulatorsContext, ProcessManagerProvider {}
+    implements
+        AndroidSdkProvider,
+        AndroidWorkflowProvider,
+        FileSystemProvider,
+        IOSEmulatorsContext,
+        JavaProvider,
+        ProcessManagerProvider {}
 
 /// A class to get all available emulators.
 class EmulatorManager with HasContext<EmulatorManagerContext> {
-  EmulatorManager({
-    required AndroidWorkflow androidWorkflow,
-    required IOSWorkflow? iosWorkflow,
-    required this._javaBuilder,
-    required this.context,
-    required Xcode? xcode,
-    this._androidSdkBuilder,
-  }) {
-    _androidEmulators = AndroidEmulators(
-      androidSdkBuilder: _androidSdkBuilder,
-      androidWorkflow: androidWorkflow,
-      fileSystem: fs,
-      logger: logger,
-      processManager: processManager,
-    );
-    _emulatorDiscoverers.add(
-      IOSEmulators(iosWorkflow: iosWorkflow, context: context, xcode: xcode),
-    );
-    _emulatorDiscoverers.add(_androidEmulators);
-  }
+  EmulatorManager({required this.context});
 
-  final AndroidSdk? Function()? _androidSdkBuilder;
-  late final AndroidSdk? _androidSdk = _androidSdkBuilder?.call();
-  final Java? Function() _javaBuilder;
-  late final Java? _java = _javaBuilder();
-  late final AndroidEmulators _androidEmulators;
+  late final AndroidSdk? _androidSdk = androidSdk;
+  late final Java? _java = java;
+  late final AndroidEmulators _androidEmulators = AndroidEmulators(
+    androidSdkBuilder: () => androidSdk,
+    androidWorkflow: androidWorkflow,
+    fileSystem: fs,
+    logger: logger,
+    processManager: processManager,
+  );
   @override
   final EmulatorManagerContext context;
 
   // Constructing EmulatorManager is cheap; they only do expensive work if some
   // of their methods are called.
-  final _emulatorDiscoverers = <EmulatorDiscovery>[];
+  late final _emulatorDiscoverers = <EmulatorDiscovery>[
+    IOSEmulators(context: context),
+    _androidEmulators,
+  ];
 
   Future<List<Emulator>> getEmulatorsMatching(String searchText) async {
     final List<Emulator> emulators = await getAllAvailableEmulators();

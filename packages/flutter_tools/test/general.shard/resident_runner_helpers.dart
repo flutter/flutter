@@ -73,6 +73,7 @@ class _TestWebRunnerContext({
   @override required final SystemClock systemClock,
   @override required final AnsiTerminal terminal,
   @override required final VisualStudio visualStudio,
+  @override required final Xcode xcode,
 }) implements WebRunnerContext;
 
 /// Concrete test implementation of [VisualStudioContext].
@@ -106,6 +107,7 @@ WebRunnerContext createWebRunnerContext({
   SystemClock? systemClock,
   AnsiTerminal? terminal,
   VisualStudio? visualStudio,
+  Xcode? xcode,
   FlutterCommandContext? commandContext,
 }) {
   final FileSystem resolvedFs = fs ?? commandContext?.fs ?? MemoryFileSystem.test();
@@ -189,6 +191,7 @@ WebRunnerContext createWebRunnerContext({
             ),
           ),
         ),
+    xcode: xcode ?? FakeXcode(),
   );
 }
 
@@ -228,11 +231,11 @@ HotRunner createHotRunner(
       buildSystem: buildSystem,
       buildTargets: buildTargets,
       featureFlags: featureFlags,
+      xcode: xcode,
       commandContext: commandContext,
     ),
     debuggingOptions: debuggingOptions,
     target: target,
-    xcode: xcode,
     applicationBinary: applicationBinary,
     benchmarkMode: benchmarkMode,
     dartBuilder: dartBuilder,
@@ -278,11 +281,11 @@ ColdRunner createColdRunner(
       buildSystem: buildSystem,
       buildTargets: buildTargets,
       featureFlags: featureFlags,
+      xcode: xcode,
       commandContext: commandContext,
     ),
     debuggingOptions: debuggingOptions,
     target: target,
-    xcode: xcode,
     applicationBinary: applicationBinary,
     awaitFirstFrameWhenTracing: awaitFirstFrameWhenTracing,
     dartBuilder: dartBuilder,

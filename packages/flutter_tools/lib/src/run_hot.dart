@@ -72,7 +72,6 @@ class HotRunner<C extends ResidentRunnerContext> extends ResidentRunner<C> {
     required super.context,
     required super.debuggingOptions,
     required super.target,
-    required super.xcode,
     this.applicationBinary,
     this.benchmarkMode = false,
     super.dartBuilder,

@@ -7,6 +7,7 @@ import 'dart:async';
 import '../base/file_system.dart';
 import '../base/os.dart';
 import '../build_info.dart';
+import '../context/context_core.dart';
 import '../desktop_device.dart';
 import '../device.dart';
 import '../project.dart';
@@ -17,6 +18,10 @@ import 'windows_workflow.dart';
 /// Dependencies required by [WindowsDevice].
 abstract interface class WindowsDeviceContext
     implements BuildWindowsContext, DesktopDeviceContext, FlutterProjectFactoryProvider {}
+
+/// Dependencies required by [WindowsDevices].
+abstract interface class WindowsDevicesContext
+    implements WindowsDeviceContext, WindowsWorkflowProvider {}
 
 /// A device that represents a desktop Windows target.
 class WindowsDevice extends DesktopDevice<WindowsDeviceContext> {
@@ -69,18 +74,17 @@ class WindowsDevice extends DesktopDevice<WindowsDeviceContext> {
   }
 }
 
-class WindowsDevices extends PollingDeviceDiscovery {
-  WindowsDevices({required this._context, required this._windowsWorkflow})
-    : super('windows devices');
-
-  final WindowsDeviceContext _context;
-  final WindowsWorkflow _windowsWorkflow;
+class WindowsDevices extends PollingDeviceDiscovery with HasContext<WindowsDevicesContext> {
+  WindowsDevices({required this.context}) : super('windows devices');
 
   @override
-  bool get supportsPlatform => _windowsWorkflow.appliesToHostPlatform;
+  final WindowsDevicesContext context;
 
   @override
-  bool get canListAnything => _windowsWorkflow.canListDevices;
+  bool get supportsPlatform => windowsWorkflow.appliesToHostPlatform;
+
+  @override
+  bool get canListAnything => windowsWorkflow.canListDevices;
 
   @override
   Future<List<Device>> pollingGetDevices({
@@ -90,7 +94,7 @@ class WindowsDevices extends PollingDeviceDiscovery {
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[WindowsDevice(context: _context)];
+    return <Device>[WindowsDevice(context: context)];
   }
 
   @override

@@ -2128,7 +2128,6 @@ flutter:
         stayResident: false,
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
-        xcode: null,
       );
       // Write the source dill file
       localFs.file(residentRunner.dillOutputPath)
@@ -2295,7 +2294,6 @@ class TestHotRunner extends HotRunner<ResidentRunnerContext> {
     required super.debuggingOptions,
     required super.stayResident,
     required super.target,
-    required super.xcode,
   });
 
   void testCacheInitialDillCompilation() {

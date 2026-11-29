@@ -52,10 +52,12 @@ void main() {
   test('WindowsDevices does not list devices if the workflow is unsupported', () async {
     expect(
       await WindowsDevices(
-        context: _windowsDeviceContext(featureFlags: TestFeatureFlags()),
-        windowsWorkflow: WindowsWorkflow(
+        context: _windowsDeviceContext(
           featureFlags: TestFeatureFlags(),
-          platform: FakePlatform(operatingSystem: 'windows'),
+          windowsWorkflow: WindowsWorkflow(
+            featureFlags: TestFeatureFlags(),
+            platform: FakePlatform(operatingSystem: 'windows'),
+          ),
         ),
       ).devices(),
       <Device>[],
@@ -65,10 +67,11 @@ void main() {
   test('WindowsDevices lists a devices if the workflow is supported', () async {
     expect(
       await WindowsDevices(
-        context: _windowsDeviceContext(),
-        windowsWorkflow: WindowsWorkflow(
-          featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-          platform: FakePlatform(operatingSystem: 'windows'),
+        context: _windowsDeviceContext(
+          windowsWorkflow: WindowsWorkflow(
+            featureFlags: TestFeatureFlags(isWindowsEnabled: true),
+            platform: FakePlatform(operatingSystem: 'windows'),
+          ),
         ),
       ).devices(),
       hasLength(1),
@@ -247,9 +250,10 @@ class _TestWindowsDeviceContext({
   @override required final ProcessUtils processUtils,
   @override required final FlutterProjectFactory projectFactory,
   @override required final VisualStudio visualStudio,
-}) implements WindowsDeviceContext;
+  @override required final WindowsWorkflow windowsWorkflow,
+}) implements WindowsDevicesContext;
 
-WindowsDeviceContext _windowsDeviceContext({
+WindowsDevicesContext _windowsDeviceContext({
   Analytics? analytics,
   Cache? cache,
   FeatureFlags? featureFlags,
@@ -257,7 +261,10 @@ WindowsDeviceContext _windowsDeviceContext({
   Logger? logger,
   Platform? platform,
   ProcessManager? processManager,
+  WindowsWorkflow? windowsWorkflow,
 }) {
+  final FeatureFlags resolvedFeatureFlags =
+      featureFlags ?? TestFeatureFlags(isWindowsEnabled: true);
   final FileSystem resolvedFs = fs ?? MemoryFileSystem.test();
   final Logger resolvedLogger = logger ?? BufferLogger.test();
   final OperatingSystemUtils os = FakeOperatingSystemUtils();
@@ -271,7 +278,7 @@ WindowsDeviceContext _windowsDeviceContext({
     botDetector: const FakeBotDetector(false),
     cache: cache ?? Cache.test(processManager: FakeProcessManager.any(), fileSystem: resolvedFs),
     config: config,
-    featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
+    featureFlags: resolvedFeatureFlags,
     fs: resolvedFs,
     fileSystemUtils: FileSystemUtils(fileSystem: resolvedFs, platform: resolvedPlatform),
     logger: resolvedLogger,
@@ -293,6 +300,9 @@ WindowsDeviceContext _windowsDeviceContext({
         processUtils: processUtils,
       ),
     ),
+    windowsWorkflow:
+        windowsWorkflow ??
+        WindowsWorkflow(featureFlags: resolvedFeatureFlags, platform: resolvedPlatform),
   );
 }
 

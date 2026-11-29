@@ -88,7 +88,8 @@ abstract interface class ResidentRunnerContext
         PlatformProvider,
         ProcessManagerProvider,
         TerminalProvider,
-        VisualStudioProvider {}
+        VisualStudioProvider,
+        XcodeProvider {}
 
 class FlutterDevice with HasContext<FlutterDeviceContext> {
   FlutterDevice(
@@ -964,7 +965,6 @@ abstract class ResidentRunner<C extends ResidentRunnerContext> extends ResidentH
     required this.context,
     required this.debuggingOptions,
     required this.target,
-    required this.xcode,
     this.dartBuilder,
     String? dillOutputPath,
     this.hotMode = true,
@@ -1001,9 +1001,6 @@ abstract class ResidentRunner<C extends ResidentRunnerContext> extends ResidentH
 
   @protected
   OperatingSystemUtils get osUtils => os;
-
-  /// The Xcode installation, or null on platforms without Xcode support.
-  final Xcode? xcode;
 
   @override
   final List<FlutterDevice> flutterDevices;
@@ -1360,7 +1357,7 @@ abstract class ResidentRunner<C extends ResidentRunnerContext> extends ResidentH
     }
     logger.printStatus('Lost connection to device.');
 
-    final Version? xcodeVersion = xcode?.currentVersion;
+    final Version? xcodeVersion = xcode.currentVersion;
     for (final FlutterDevice device in flutterDevices) {
       final Device? rawDevice = device.device;
       if (rawDevice is IOSDevice &&

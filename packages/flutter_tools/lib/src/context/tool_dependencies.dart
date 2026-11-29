@@ -270,6 +270,7 @@ class ToolDependencies
         WindowsAppContext,
         WindowsBuildDirectoryContext,
         WindowsDeviceContext,
+        WindowsDevicesContext,
         WindowsWorkflowProvider,
         WriteBundleContext,
         XCDeviceContext,
@@ -1117,14 +1118,7 @@ class ToolDependencies
       featureFlags: finalFeatureFlags,
     );
 
-    late final finalEmulatorManager = EmulatorManager(
-      androidWorkflow: finalAndroidWorkflow,
-      iosWorkflow: finalIOSWorkflow,
-      javaBuilder: () => toolDependencies.java,
-      context: toolDependencies,
-      xcode: finalXcode,
-      androidSdkBuilder: () => toolDependencies.androidSdk,
-    );
+    late final finalEmulatorManager = EmulatorManager(context: toolDependencies);
 
     final finalMacOSWorkflow = MacOSWorkflow(
       featureFlags: finalFeatureFlags,
@@ -1174,7 +1168,6 @@ class ToolDependencies
               doctorValidatorsProvider ??
               DoctorValidatorsProvider.create(
                 context: toolDependencies,
-                deviceManager: toolDependencies.deviceManager,
                 extensionManager: extensionManager,
                 httpClientFactory: httpClientFactory,
               ),

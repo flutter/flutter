@@ -6,12 +6,14 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
+import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/emulator.dart';
 import 'package:flutter_tools/src/ios/ios_emulators.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:test/fake.dart';
 
@@ -42,31 +44,49 @@ const kListEmulatorsCommand = FakeCommand(
 
 /// Concrete test implementation of [EmulatorManagerContext].
 class _TestEmulatorManagerContext({
+  @override required final AndroidSdk? androidSdk,
+  @override required final AndroidWorkflow androidWorkflow,
   @override required final FileSystem fs,
+  @override required final IOSWorkflow iosWorkflow,
+  @override required final Java? java,
   @override required final Logger logger,
   @override required final Platform platform,
   @override required final ProcessManager processManager,
   @override required final ProcessUtils processUtils,
+  @override required final Xcode xcode,
 }) implements EmulatorManagerContext;
 
 /// Concrete test implementation of [IOSEmulatorContext].
 class _TestIOSEmulatorContext({
   @override required final Logger logger,
   @override required final ProcessUtils processUtils,
+  @override required final Xcode xcode,
 }) implements IOSEmulatorContext;
 
 EmulatorManagerContext _emulatorManagerContext({
+  AndroidSdk? androidSdk,
+  AndroidWorkflow? androidWorkflow,
   required FileSystem fs,
+  IOSWorkflow? iosWorkflow,
+  Java? java,
   required Logger logger,
   required Platform platform,
   required ProcessManager processManager,
+  Xcode? xcode,
 }) {
   return _TestEmulatorManagerContext(
+    androidSdk: androidSdk,
+    androidWorkflow:
+        androidWorkflow ??
+        AndroidWorkflow(androidSdkBuilder: () => androidSdk, featureFlags: TestFeatureFlags()),
     fs: fs,
+    iosWorkflow: iosWorkflow ?? FakeIOSWorkflow(),
+    java: java ?? FakeJava(),
     logger: logger,
     platform: platform,
     processManager: processManager,
     processUtils: ProcessUtils(logger: logger, processManager: processManager),
+    xcode: xcode ?? FakeXcode(),
   );
 }
 
@@ -92,9 +112,8 @@ void main() {
     test('getEmulators', () async {
       // Test that EmulatorManager.getEmulators() doesn't throw.
       final emulatorManager = EmulatorManager(
-        javaBuilder: FakeJava.new,
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidSdk: sdk,
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -104,12 +123,7 @@ void main() {
               stdout: 'existing-avd-1',
             ),
           ]),
-        ),
-        xcode: xcode,
-        androidSdkBuilder: () => sdk,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
+          xcode: xcode,
         ),
       );
 
@@ -118,9 +132,8 @@ void main() {
 
     test('getEmulators ignores info and warning messages in android emulator output', () async {
       final emulatorManager = EmulatorManager(
-        javaBuilder: FakeJava.new,
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidSdk: sdk,
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -134,12 +147,7 @@ void main() {
                   'pixel-4.api-30',
             ),
           ]),
-        ),
-        xcode: xcode,
-        androidSdkBuilder: () => sdk,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
+          xcode: xcode,
         ),
       );
 
@@ -165,9 +173,11 @@ iOS Simulator       • iOS Simulator • Apple        • android
     test('getEmulators with no Android SDK', () async {
       // Test that EmulatorManager.getEmulators() doesn't throw when there's no Android SDK.
       final emulatorManager = EmulatorManager(
-        javaBuilder: FakeJava.new,
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidWorkflow: AndroidWorkflow(
+            androidSdkBuilder: () => sdk,
+            featureFlags: TestFeatureFlags(),
+          ),
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -177,11 +187,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
               stdout: 'existing-avd-1',
             ),
           ]),
-        ),
-        xcode: xcode,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
+          xcode: xcode,
         ),
       );
 
@@ -191,19 +197,17 @@ iOS Simulator       • iOS Simulator • Apple        • android
     test('getEmulatorsById', () async {
       final testEmulatorManager = TestEmulatorManager(
         emulators,
-        javaBuilder: FakeJava.new,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
-        ),
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidWorkflow: AndroidWorkflow(
+            androidSdkBuilder: () => sdk,
+            featureFlags: TestFeatureFlags(),
+          ),
           fs: fileSystem,
           logger: BufferLogger.test(),
           platform: FakePlatform(),
           processManager: fakeProcessManager,
+          xcode: xcode,
         ),
-        xcode: xcode,
       );
 
       expect(await testEmulatorManager.getEmulatorsMatching('Nexus_5'), <Emulator>[emulator1]);
@@ -224,9 +228,8 @@ iOS Simulator       • iOS Simulator • Apple        • android
     test('create emulator with a missing avdmanager does not crash.', () async {
       sdk.avdManagerPath = null;
       final emulatorManager = EmulatorManager(
-        javaBuilder: FakeJava.new,
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidSdk: sdk,
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -236,12 +239,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
               stdout: 'existing-avd-1',
             ),
           ]),
-        ),
-        xcode: xcode,
-        androidSdkBuilder: () => sdk,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
+          xcode: xcode,
         ),
       );
       final CreateEmulatorResult result = await emulatorManager.createEmulator();
@@ -252,9 +250,8 @@ iOS Simulator       • iOS Simulator • Apple        • android
 
     test('create emulator with an empty name does not fail', () async {
       final emulatorManager = EmulatorManager(
-        javaBuilder: FakeJava.new,
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidSdk: sdk,
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -282,12 +279,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
               ],
             ),
           ]),
-        ),
-        xcode: xcode,
-        androidSdkBuilder: () => sdk,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
+          xcode: xcode,
         ),
       );
       final CreateEmulatorResult result = await emulatorManager.createEmulator();
@@ -297,9 +289,8 @@ iOS Simulator       • iOS Simulator • Apple        • android
 
     test('create emulator with a unique name does not throw', () async {
       final emulatorManager = EmulatorManager(
-        javaBuilder: FakeJava.new,
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidSdk: sdk,
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -324,12 +315,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
               ],
             ),
           ]),
-        ),
-        xcode: xcode,
-        androidSdkBuilder: () => sdk,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
+          xcode: xcode,
         ),
       );
       final CreateEmulatorResult result = await emulatorManager.createEmulator(name: 'test');
@@ -339,9 +325,8 @@ iOS Simulator       • iOS Simulator • Apple        • android
 
     test('create emulator with an existing name errors', () async {
       final emulatorManager = EmulatorManager(
-        javaBuilder: FakeJava.new,
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidSdk: sdk,
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -369,12 +354,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
                   'Use --force if you want to replace it.',
             ),
           ]),
-        ),
-        xcode: xcode,
-        androidSdkBuilder: () => sdk,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
+          xcode: xcode,
         ),
       );
       final CreateEmulatorResult result = await emulatorManager.createEmulator(
@@ -386,9 +366,8 @@ iOS Simulator       • iOS Simulator • Apple        • android
 
     test('create emulator without a name but when default exists adds a suffix', () async {
       final emulatorManager = EmulatorManager(
-        javaBuilder: FakeJava.new,
-        iosWorkflow: FakeIOSWorkflow(),
         context: _emulatorManagerContext(
+          androidSdk: sdk,
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
@@ -417,12 +396,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
               ],
             ),
           ]),
-        ),
-        xcode: xcode,
-        androidSdkBuilder: () => sdk,
-        androidWorkflow: AndroidWorkflow(
-          androidSdkBuilder: () => sdk,
-          featureFlags: TestFeatureFlags(),
+          xcode: xcode,
         ),
       );
       final CreateEmulatorResult result = await emulatorManager.createEmulator();
@@ -462,10 +436,10 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final logger = BufferLogger.test();
       final Emulator emulator = IOSEmulator(
         'ios',
-        xcode: xcode,
         context: _TestIOSEmulatorContext(
           logger: logger,
           processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
+          xcode: xcode,
         ),
       );
       await emulator.launch();
@@ -475,14 +449,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
 }
 
 class TestEmulatorManager extends EmulatorManager {
-  TestEmulatorManager(
-    this.allEmulators, {
-    required super.androidWorkflow,
-    required super.iosWorkflow,
-    required super.javaBuilder,
-    required super.context,
-    required super.xcode,
-  });
+  TestEmulatorManager(this.allEmulators, {required super.context});
 
   final List<Emulator> allEmulators;
 

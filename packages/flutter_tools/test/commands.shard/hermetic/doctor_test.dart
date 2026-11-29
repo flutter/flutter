@@ -1519,6 +1519,9 @@ class FakeDeviceManager extends Fake implements DeviceManager {
   List<Device> devices = <Device>[];
 
   @override
+  bool get canListAnything => false;
+
+  @override
   Future<List<Device>> getAllDevices({DeviceDiscoveryFilter? filter}) async => devices;
 
   @override
@@ -1629,6 +1632,7 @@ class _TestDoctorValidatorsContext({
   @override required final Artifacts artifacts,
   @override required final Cache cache,
   @override required final CocoaPodsValidator cocoapodsValidator,
+  @override required final DeviceManager deviceManager,
   @override required final FeatureFlags featureFlags,
   @override required final FileSystem fs,
   @override required final FlutterVersion flutterVersion,
@@ -1661,6 +1665,7 @@ DoctorValidatorsContext _doctorValidatorsContext({
     artifacts: Artifacts.test(),
     cache: cache,
     cocoapodsValidator: FakeCocoaPodsValidator(),
+    deviceManager: FakeDeviceManager(),
     featureFlags: featureFlags,
     flutterVersion: flutterVersion ?? FakeFlutterVersion(),
     fs: fs,

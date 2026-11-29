@@ -94,11 +94,7 @@ class ResidentWebRunner<C extends WebRunnerContext> extends ResidentRunner<C> {
     super.stayResident = true,
     String? target,
     this._urlTunneller,
-  }) : super(
-         <FlutterDevice>[device],
-         target: target ?? context.fs.path.join('lib', 'main.dart'),
-         xcode: null,
-       );
+  }) : super(<FlutterDevice>[device], target: target ?? context.fs.path.join('lib', 'main.dart'));
 
   final UrlTunneller? _urlTunneller;
   final Map<String, Object?> platformArgs;

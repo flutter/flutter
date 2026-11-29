@@ -24,6 +24,7 @@ import 'package:flutter_tools/src/commands/widget_preview.dart';
 import 'package:flutter_tools/src/devtools_launcher.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
@@ -126,6 +127,7 @@ class TestDaemonCommandContext extends TestFlutterCommandContext implements Daem
     this._buildTargets,
     this._devtoolsLauncher,
     this._flutterHookRunner,
+    this._iosWorkflow,
     this._java,
     this._shutdownHooks,
     this._visualStudio,
@@ -143,6 +145,7 @@ class TestDaemonCommandContext extends TestFlutterCommandContext implements Daem
   final BuildTargets? _buildTargets;
   final DevtoolsLauncher? _devtoolsLauncher;
   final FlutterHookRunner? _flutterHookRunner;
+  final IOSWorkflow? _iosWorkflow;
   final Java? _java;
   final ShutdownHooks? _shutdownHooks;
   final VisualStudio? _visualStudio;
@@ -260,6 +263,14 @@ class TestDaemonCommandContext extends TestFlutterCommandContext implements Daem
       };
 
   @override
+  late final IOSWorkflow iosWorkflow =
+      _iosWorkflow ??
+      switch (_daemonBase) {
+        final IOSWorkflowProvider provider => provider.iosWorkflow,
+        _ => IOSWorkflow(featureFlags: featureFlags, platform: platform, xcode: xcode),
+      };
+
+  @override
   late final Xcode xcode =
       _xcode ??
       switch (_daemonBase) {
@@ -311,6 +322,7 @@ class TestDriveCommandContext extends TestFlutterCommandContext implements Drive
     this._shutdownHooks,
     this._visualStudio,
     this._webRunnerFactory,
+    this._xcode,
   }) : _driveBase = base;
 
   final FlutterCommandContext? _driveBase;
@@ -322,6 +334,7 @@ class TestDriveCommandContext extends TestFlutterCommandContext implements Drive
   final ShutdownHooks? _shutdownHooks;
   final VisualStudio? _visualStudio;
   final WebRunnerFactory? _webRunnerFactory;
+  final Xcode? _xcode;
 
   @override
   late final AssetBundleFactory assetBundleFactory =
@@ -398,6 +411,14 @@ class TestDriveCommandContext extends TestFlutterCommandContext implements Drive
       switch (_driveBase) {
         final WebRunnerFactoryProvider provider => provider.webRunnerFactory,
         _ => null,
+      };
+
+  @override
+  late final Xcode xcode =
+      _xcode ??
+      switch (_driveBase) {
+        final XcodeProvider provider => provider.xcode,
+        _ => FakeXcode(),
       };
 }
 
@@ -596,6 +617,7 @@ class TestWidgetPreviewCommandContext extends TestFlutterCommandContext
     this._flutterHookRunner,
     this._shutdownHooks,
     this._visualStudio,
+    this._xcode,
   }) : _previewBase = base;
 
   final FlutterCommandContext? _previewBase;
@@ -605,6 +627,7 @@ class TestWidgetPreviewCommandContext extends TestFlutterCommandContext
   final FlutterHookRunner? _flutterHookRunner;
   final ShutdownHooks? _shutdownHooks;
   final VisualStudio? _visualStudio;
+  final Xcode? _xcode;
 
   @override
   late final AssetBundleFactory assetBundleFactory =
@@ -665,6 +688,14 @@ class TestWidgetPreviewCommandContext extends TestFlutterCommandContext
             processUtils: processUtils,
           ),
         ),
+      };
+
+  @override
+  late final Xcode xcode =
+      _xcode ??
+      switch (_previewBase) {
+        final XcodeProvider provider => provider.xcode,
+        _ => FakeXcode(),
       };
 }
 
