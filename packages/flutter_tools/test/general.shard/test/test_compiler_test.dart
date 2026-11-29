@@ -176,6 +176,7 @@ name: foo
     expect(await fooResult, isA<TestCompilerFailure>());
     expect(residentCompiler.didShutdown, true);
     expect(await barResult, TestCompilerComplete(outputPath: 'test/bar.dart.dill', mainUri: bar));
+    expect(testCompiler.createCompilerCalls, 2);
     expect(
       testLogger.traceText,
       contains('Failed to shut down compiler: Exception: shutdown failed'),
@@ -450,8 +451,11 @@ class FakeTestCompiler extends TestCompiler {
 
   final FakeResidentCompiler? residentCompiler;
 
+  int createCompilerCalls = 0;
+
   @override
   Future<ResidentCompiler?> createCompiler() async {
+    createCompilerCalls++;
     // Verify that the compiler was correctly initialized with the generated
     // dill for the test.
     expect(buildInfo.initializeFromDill, testFilePath);
