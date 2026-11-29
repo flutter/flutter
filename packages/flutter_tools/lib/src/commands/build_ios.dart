@@ -216,7 +216,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     if (!contentsJsonFile.existsSync()) {
       logger.printError('Image asset manifest at "${contentsJsonFile.path}" is missing.');
       throwToolExit(
-        'Missing Contents.json at "${contentsJsonFile.path}". '
+        'Missing Contents.json at "${contentsJsonFile.path}".\n\n'
         'Restore the file in the iOS asset catalog to build an IPA.',
       );
     }

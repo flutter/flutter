@@ -1938,7 +1938,7 @@ void main() {
       await expectToolExitLater(
         createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']),
         contains(
-          'Missing Contents.json at "$missingManifestPath". '
+          'Missing Contents.json at "$missingManifestPath".\n\n'
           'Restore the file in the iOS asset catalog to build an IPA.',
         ),
       );
