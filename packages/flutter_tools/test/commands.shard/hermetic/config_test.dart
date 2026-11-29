@@ -87,6 +87,7 @@ void main() {
         analytics: fakeAnalytics,
         androidSdk: androidSdk,
         androidStudio: androidStudio,
+        extensionManager: extensionManager,
         base: TestFlutterCommandContext(
           config:
               config ??
@@ -106,7 +107,6 @@ void main() {
         platform: resolvedPlatform,
         processManager: resolvedProcessManager,
       ),
-      extensionManager: extensionManager,
       verboseHelp: verboseHelp,
     );
   }

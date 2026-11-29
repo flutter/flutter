@@ -14,12 +14,7 @@ import '../runner/flutter_command.dart';
 
 /// The `flutter devices` command, which lists all connected devices.
 class DevicesCommand extends FlutterCommand<FlutterCommandContext> {
-  DevicesCommand({
-    required this._deviceManager,
-    required this._doctor,
-    required super.context,
-    super.verboseHelp,
-  }) {
+  DevicesCommand({required super.context, super.verboseHelp}) {
     CommonOptions.machine.addTo(argParser, verboseHelp: verboseHelp);
     argParser.addOption(
       'timeout',
@@ -29,9 +24,6 @@ class DevicesCommand extends FlutterCommand<FlutterCommandContext> {
     );
     registerOptionBundle(const DeviceDiscoveryOptionsBundle());
   }
-
-  final DeviceManager _deviceManager;
-  final Doctor _doctor;
 
   @override
   final name = 'devices';
@@ -66,7 +58,7 @@ class DevicesCommand extends FlutterCommand<FlutterCommandContext> {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    if (!_doctor.canListAnything) {
+    if (!doctor.canListAnything) {
       throwToolExit(
         "Unable to locate a development device; please run 'flutter doctor' for "
         'information about installing additional components.',
@@ -77,7 +69,7 @@ class DevicesCommand extends FlutterCommand<FlutterCommandContext> {
     final output = DevicesCommandOutput(
       platform: platform,
       logger: logger,
-      deviceManager: _deviceManager,
+      deviceManager: deviceManager,
       deviceDiscoveryTimeout: deviceDiscoveryTimeout,
       deviceConnectionInterface: deviceConnectionInterface,
     );

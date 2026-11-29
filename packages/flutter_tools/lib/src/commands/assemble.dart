@@ -108,6 +108,7 @@ abstract interface class AssembleCommandContext
     implements
         AndroidSdkProvider,
         BuildSystemProvider,
+        ExtensionBuildManagerProvider,
         FeatureFlagsProvider,
         FlutterCommandContext,
         VisualStudioProvider,
@@ -116,11 +117,7 @@ abstract interface class AssembleCommandContext
 /// Assemble provides a low level API to interact with the flutter tool build
 /// system.
 class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
-  AssembleCommand({
-    required super.context,
-    this._extensionBuildManager,
-    super.verboseHelp = false,
-  }) {
+  AssembleCommand({required super.context, super.verboseHelp = false}) {
     requiresPubspecYaml();
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       _define,
@@ -197,8 +194,6 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     help: 'The maximum number of concurrent tasks the build system will run.',
   );
 
-  final ExtensionBuildManager? _extensionBuildManager;
-
   @override
   bool get hidden => !verboseHelp;
 
@@ -244,8 +239,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     final targetMap = <String, Target>{
       for (final Target target in _kDefaultTargets) target.name: target,
     };
-    if (_extensionBuildManager case final ExtensionBuildManager extensionBuildManager?
-        when argumentResults.rest.any((String targetName) => !targetMap.containsKey(targetName))) {
+    if (argumentResults.rest.any((String targetName) => !targetMap.containsKey(targetName))) {
       for (final ExtensionAssembleTarget target
           in await extensionBuildManager.getAssembleTargets()) {
         final String extensionName = extensionBuildManager.extensionNameForAssembleTarget(

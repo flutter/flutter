@@ -7,15 +7,11 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/template.dart';
 import '../cache.dart';
-import '../isolated/mustache_template.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
 
 class IdeConfigCommand extends FlutterCommand<FlutterCommandContext> {
-  IdeConfigCommand({
-    required super.context,
-    this._templateRenderer = const MustacheTemplateRenderer(),
-  }) {
+  IdeConfigCommand({required super.context}) {
     argParser.addFlag('overwrite', help: 'When performing operations, overwrite existing files.');
     argParser.addFlag(
       'update-templates',
@@ -37,8 +33,6 @@ class IdeConfigCommand extends FlutterCommand<FlutterCommandContext> {
           'Without this flag, only the child modules will be visible in IDE.',
     );
   }
-
-  final TemplateRenderer _templateRenderer;
 
   @override
   final name = 'ide-config';
@@ -260,7 +254,7 @@ class IdeConfigCommand extends FlutterCommand<FlutterCommandContext> {
       null,
       fileSystem: fs,
       logger: logger,
-      templateRenderer: _templateRenderer,
+      templateRenderer: templateRenderer,
     );
     return template.render(
       fs.directory(dirPath),

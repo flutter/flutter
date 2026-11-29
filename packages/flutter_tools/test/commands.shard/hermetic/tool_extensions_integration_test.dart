@@ -78,11 +78,12 @@ void main() {
       final commandContext = TestConfigCommandContext(
         androidSdk: null,
         androidStudio: null,
+        extensionManager: manager,
         featureFlags: featureFlags,
         java: null,
         logger: logger,
       );
-      final configCommand = ConfigCommand(context: commandContext, extensionManager: manager);
+      final configCommand = ConfigCommand(context: commandContext);
       final runner = TestFlutterCommandRunner(
         commandContext: commandContext,
         featureFlags: featureFlags,
@@ -163,11 +164,12 @@ void main() {
       final commandContext = TestConfigCommandContext(
         androidSdk: null,
         androidStudio: null,
+        extensionManager: manager,
         featureFlags: featureFlags,
         java: null,
         logger: logger,
       );
-      final configCommand = ConfigCommand(context: commandContext, extensionManager: manager);
+      final configCommand = ConfigCommand(context: commandContext);
       final runner = TestFlutterCommandRunner(
         commandContext: commandContext,
         featureFlags: featureFlags,
@@ -263,11 +265,12 @@ void main() {
       final commandContext = TestConfigCommandContext(
         androidSdk: null,
         androidStudio: null,
+        extensionManager: manager,
         featureFlags: featureFlags,
         java: null,
         logger: logger,
       );
-      final configCommand = ConfigCommand(context: commandContext, extensionManager: manager);
+      final configCommand = ConfigCommand(context: commandContext);
       final runner = TestFlutterCommandRunner(
         commandContext: commandContext,
         featureFlags: featureFlags,

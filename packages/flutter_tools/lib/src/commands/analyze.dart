@@ -23,6 +23,7 @@ abstract interface class AnalyzeCommandContext
     implements
         AnalyzeContinuouslyContext,
         AnalyzeOnceContext,
+        AndroidBuilderProvider,
         FlutterCommandContext,
         ValidateProjectContext {}
 
@@ -31,7 +32,6 @@ class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext> {
     required this._allProjectValidators,
     required this._suppressAnalytics,
     required super.context,
-    this._androidBuilder,
     super.verboseHelp,
     this.workingDirectory,
   }) {
@@ -225,7 +225,6 @@ class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext> {
   final Directory? workingDirectory;
 
   final List<ProjectValidator> _allProjectValidators;
-  final AndroidBuilder? _androidBuilder;
   final bool _suppressAnalytics;
 
   @override
@@ -313,7 +312,7 @@ class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext> {
         directoryPath = items.first;
       }
       await AndroidAnalyze(
-        androidBuilder: _androidBuilder,
+        androidBuilder: androidBuilder,
         fileSystem: fs,
         option: option,
         userPath: directoryPath,
@@ -395,7 +394,6 @@ class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext> {
       await AnalyzeContinuously(
         argResults!,
         runner!.getRepoPackages(),
-        analytics: analytics,
         context: context,
         suppressAnalytics: _suppressAnalytics,
       ).analyze();

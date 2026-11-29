@@ -33,15 +33,15 @@ abstract interface class ConfigCommandContext
         AndroidSdkProvider,
         AndroidStudioProvider,
         CodeSigningContext,
+        ExtensionManagerProvider,
         FeatureFlagsProvider,
         FlutterCommandContext,
         JavaProvider {}
 
 class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     with ExtensionArgParserMixin<ConfigCommandContext> {
-  ConfigCommand({required super.context, this._verboseHelp = false, this._extensionManager});
+  ConfigCommand({required super.context, this._verboseHelp = false});
 
-  final ExtensionManager? _extensionManager;
   final bool _verboseHelp;
 
   var _extensionSettingsGroups = const <ExtensionSettingsGroup>[];
@@ -118,12 +118,10 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     if (!featureFlags.isToolExtensionsEnabled) {
       return null;
     }
-    if (_extensionManager case final extensionManager?) {
-      await extensionManager.ensureInitialized();
-      final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
-      if (extensions.isNotEmpty) {
-        return ExtensionConfiguration(extensions: extensions, logger: logger);
-      }
+    await extensionManager.ensureInitialized();
+    final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
+    if (extensions.isNotEmpty) {
+      return ExtensionConfiguration(extensions: extensions, logger: logger);
     }
     return null;
   }

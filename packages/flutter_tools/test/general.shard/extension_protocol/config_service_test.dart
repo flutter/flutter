@@ -184,11 +184,11 @@ void main() {
         context: TestConfigCommandContext(
           androidSdk: null,
           androidStudio: null,
+          extensionManager: manager,
           featureFlags: featureFlags,
           java: null,
           logger: logger,
         ),
-        extensionManager: manager,
       );
 
       final String settingsOutput = await command.settingsText;

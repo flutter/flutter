@@ -33,7 +33,8 @@ import '../vmservice.dart';
 import 'daemon.dart';
 
 /// Dependencies required by [AttachCommand].
-abstract interface class AttachCommandContext implements DaemonContext, FlutterCommandContext {}
+abstract interface class AttachCommandContext
+    implements DaemonContext, FlutterCommandContext, HotRunnerFactoryContext {}
 
 /// A Flutter-command that attaches to applications that have been launched
 /// without `flutter run`.
@@ -367,8 +368,6 @@ known, it can be explicitly provided to attach via the command-line, e.g.
             projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
             dillOutputPath: getValue(BuildInfoOptions.outputDill),
             nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
-            dartBuilder: flutterHookRunner,
-            xcode: xcode,
           )
         : ColdRunner(
             flutterDevices,
@@ -450,16 +449,18 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   }
 }
 
+/// Dependencies required by [HotRunnerFactory.build].
+abstract interface class HotRunnerFactoryContext
+    implements FlutterHookRunnerProvider, ResidentRunnerContext, XcodeProvider {}
+
 class HotRunnerFactory {
   HotRunner build(
     List<FlutterDevice> devices, {
-    required ResidentRunnerContext context,
+    required HotRunnerFactoryContext context,
     required DebuggingOptions debuggingOptions,
     required String target,
-    required Xcode? xcode,
     File? applicationBinary,
     bool benchmarkMode = false,
-    FlutterHookRunner? dartBuilder,
     String? dillOutputPath,
     bool hostIsIde = false,
     String? nativeAssetsYamlFile,
@@ -470,7 +471,7 @@ class HotRunnerFactory {
     context: context,
     debuggingOptions: debuggingOptions,
     target: target,
-    xcode: xcode,
+    xcode: context.xcode,
     benchmarkMode: benchmarkMode,
     applicationBinary: applicationBinary,
     hostIsIde: hostIsIde,
@@ -478,7 +479,7 @@ class HotRunnerFactory {
     dillOutputPath: dillOutputPath,
     stayResident: stayResident,
     nativeAssetsYamlFile: nativeAssetsYamlFile,
-    dartBuilder: dartBuilder,
+    dartBuilder: context.flutterHookRunner,
   );
 }
 

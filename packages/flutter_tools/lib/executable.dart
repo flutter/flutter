@@ -45,9 +45,7 @@ import 'src/commands/update_packages.dart';
 import 'src/commands/upgrade.dart';
 import 'src/commands/widget_preview.dart';
 import 'src/context/tool_dependencies.dart';
-import 'src/experimental/extension_clean_manager.dart';
 import 'src/experimental/extension_discovery.dart';
-import 'src/experimental/extension_manager.dart';
 import 'src/experimental/templates.dart';
 // Files in `isolated` are intentionally excluded from google3 tooling.
 import 'src/isolated/build_targets.dart';
@@ -75,8 +73,6 @@ abstract interface class GenerateCommandsContext
         DowngradeCommandContext,
         DriveCommandContext,
         EmulatorsCommandContext,
-        ExtensionCleanManagerProvider,
-        ExtensionManagerProvider,
         PackagesCommandContext,
         ProjectValidatorContext,
         RunCommandContext,
@@ -209,29 +205,16 @@ List<FlutterCommand> generateCommands({
         GeneralInfoProjectValidator(context: context),
         VariableDumpMachineProjectValidator(context: context),
       ],
-      androidBuilder: context.androidBuilder,
       context: context,
       suppressAnalytics: !context.analytics.okToSend,
       verboseHelp: verboseHelp,
     ),
-    AssembleCommand(
-      context: context,
-      extensionBuildManager: context.extensionBuildManager,
-      verboseHelp: verboseHelp,
-    ),
+    AssembleCommand(context: context, verboseHelp: verboseHelp),
     AttachCommand(context: context, verboseHelp: verboseHelp),
     BuildCommand(context: context, verboseHelp: verboseHelp),
     ChannelCommand(context: context, verboseHelp: verboseHelp),
-    CleanCommand(
-      context: context,
-      extensionCleanManager: context.extensionCleanManager,
-      verbose: verbose,
-    ),
-    ConfigCommand(
-      context: context,
-      extensionManager: context.extensionManager,
-      verboseHelp: verboseHelp,
-    ),
+    CleanCommand(context: context, verbose: verbose),
+    ConfigCommand(context: context, verboseHelp: verboseHelp),
     CustomDevicesCommand(context: context),
     CreateCommand(
       context: context,
@@ -240,22 +223,17 @@ List<FlutterCommand> generateCommands({
     ),
     DaemonCommand(context: context, hidden: !verboseHelp),
     DebugAdapterCommand(context: context, verboseHelp: verboseHelp),
-    DevicesCommand(
-      deviceManager: context.deviceManager,
-      doctor: context.doctor,
-      context: context,
-      verboseHelp: verboseHelp,
-    ),
-    DoctorCommand(context: context, extensionManager: context.extensionManager, verbose: verbose),
+    DevicesCommand(context: context, verboseHelp: verboseHelp),
+    DoctorCommand(context: context, verbose: verbose),
     DowngradeCommand(context: context, verboseHelp: verboseHelp),
     DriveCommand(context: context, verboseHelp: verboseHelp),
     EmulatorsCommand(context: context, verboseHelp: verboseHelp),
     GenerateCommand(context: context),
     GenerateLocalizationsCommand(context: context),
     InstallCommand(context: context, verboseHelp: verboseHelp),
-    LogsCommand(applicationPackageFactory: context.applicationPackageFactory, context: context),
+    LogsCommand(context: context),
     PackagesCommand(context: context, verboseHelp: verboseHelp),
-    PrecacheCommand(verboseHelp: verboseHelp, featureFlags: context.featureFlags, context: context),
+    PrecacheCommand(context: context, verboseHelp: verboseHelp),
     RunCommand(context: context, verboseHelp: verboseHelp),
     ScreenshotCommand(context: context),
     ShellCompletionCommand(context: context),

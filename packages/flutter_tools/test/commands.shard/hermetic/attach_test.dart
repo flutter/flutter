@@ -26,13 +26,11 @@ import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
-import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/macos/macos_ipad_device.dart';
-import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
@@ -1286,13 +1284,11 @@ class FakeHotRunnerFactory extends Fake implements HotRunnerFactory {
   @override
   HotRunner build(
     List<FlutterDevice> devices, {
-    required ResidentRunnerContext context,
+    required HotRunnerFactoryContext context,
     required DebuggingOptions debuggingOptions,
     required String target,
-    required Xcode? xcode,
     File? applicationBinary,
     bool benchmarkMode = false,
-    FlutterHookRunner? dartBuilder,
     String? dillOutputPath,
     bool hostIsIde = false,
     String? nativeAssetsYamlFile,

@@ -872,10 +872,10 @@ void main() {
             builtTarget = target;
           }),
           featureFlags: featureFlags,
+          extensionBuildManager: buildManager,
           visualStudio: _FakeVisualStudio(),
           xcode: FakeXcode(),
         ),
-        extensionBuildManager: buildManager,
       );
       final CommandRunner<void> defaultRunner = createTestCommandRunner(defaultCommand);
       await defaultRunner.run(<String>[
@@ -901,11 +901,11 @@ void main() {
           ) {
             builtTarget = target;
           }),
+          extensionBuildManager: buildManager,
           featureFlags: featureFlags,
           visualStudio: _FakeVisualStudio(),
           xcode: FakeXcode(),
         ),
-        extensionBuildManager: buildManager,
       );
       final CommandRunner<void> customRunner = createTestCommandRunner(customCommand);
       await customRunner.run(<String>[
@@ -954,6 +954,7 @@ void main() {
             cache: Cache.test(processManager: FakeProcessManager.any()),
           ),
           buildSystem: buildSystem,
+          extensionBuildManager: buildManager,
           featureFlags: featureFlags,
           fs: fs,
           logger: logger,
@@ -961,7 +962,6 @@ void main() {
           visualStudio: _FakeVisualStudio(),
           xcode: FakeXcode(),
         ),
-        extensionBuildManager: buildManager,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -991,8 +991,12 @@ void main() {
       );
 
       final subCommand = ExtensionBuildSubCommand(
-        buildManager: fakeBuildManager,
-        context: TestFlutterCommandContext(cache: cache, fs: fs, logger: BufferLogger.test()),
+        context: TestBuildCommandContext(
+          cache: cache,
+          extensionBuildManager: fakeBuildManager,
+          fs: fs,
+          logger: BufferLogger.test(),
+        ),
         target: target,
         verboseHelp: false,
       );
@@ -1021,10 +1025,10 @@ void main() {
       );
       final config = Config.test()..setValue('build-dir', 'custom_build_root');
       final subCommand = ExtensionBuildSubCommand(
-        buildManager: buildManager,
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
           cache: cache,
           config: config,
+          extensionBuildManager: buildManager,
           fs: fs,
           logger: BufferLogger.test(),
         ),
@@ -1051,8 +1055,12 @@ void main() {
           targetPlatform: 'linux-x64',
         );
         final subCommand = ExtensionBuildSubCommand(
-          buildManager: buildManager,
-          context: TestFlutterCommandContext(cache: cache, fs: fs, logger: BufferLogger.test()),
+          context: TestBuildCommandContext(
+            cache: cache,
+            extensionBuildManager: buildManager,
+            fs: fs,
+            logger: BufferLogger.test(),
+          ),
           target: target,
           verboseHelp: false,
         );
@@ -1144,6 +1152,7 @@ void main() {
               expect(customTarget.depfiles, equals(<String>['custom_assemble.d']));
             }
           }),
+          extensionBuildManager: buildManager,
           featureFlags: featureFlags,
           fs: fs,
           logger: logger,
@@ -1151,7 +1160,6 @@ void main() {
           visualStudio: _FakeVisualStudio(),
           xcode: FakeXcode(),
         ),
-        extensionBuildManager: buildManager,
       );
       final CommandRunner<void> assembleRunner = createTestCommandRunner(
         assembleCommand,

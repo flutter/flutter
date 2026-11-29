@@ -1610,6 +1610,9 @@ class _LazyDoctorCommandContext extends TestFlutterCommandContext implements Doc
   late final AndroidSdk? androidSdk = _androidSdkBuilder();
 
   @override
+  late final ExtensionManager extensionManager = FakeExtensionManager();
+
+  @override
   late final Java? java = _javaBuilder();
 }
 

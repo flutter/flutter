@@ -17,12 +17,17 @@ import '../runner/flutter_command.dart';
 
 /// Dependencies required by [DoctorCommand].
 abstract interface class DoctorCommandContext
-    implements AndroidSdkProvider, DoctorProvider, FlutterCommandContext, JavaProvider {}
+    implements
+        AndroidSdkProvider,
+        DoctorProvider,
+        ExtensionManagerProvider,
+        FlutterCommandContext,
+        JavaProvider {}
 
 /// The `flutter doctor` command, which displays diagnostic information about the
 /// installed developer environment and tooling.
 class DoctorCommand extends FlutterCommand<DoctorCommandContext> {
-  DoctorCommand({required super.context, this.extensionManager, this.verbose = false}) {
+  DoctorCommand({required super.context, this.verbose = false}) {
     argParser.addFlag(
       'android-licenses',
       negatable: false,
@@ -39,7 +44,6 @@ class DoctorCommand extends FlutterCommand<DoctorCommandContext> {
   }
 
   final bool verbose;
-  final ExtensionManager? extensionManager;
 
   @override
   final name = 'doctor';

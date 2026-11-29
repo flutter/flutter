@@ -13,11 +13,7 @@ import '../runner/flutter_command.dart';
 /// The flutter precache command allows downloading of cache artifacts without
 /// the use of device/artifact autodetection.
 class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
-  PrecacheCommand({
-    super.verboseHelp = false,
-    required this._featureFlags,
-    required super.context,
-  }) {
+  PrecacheCommand({super.verboseHelp = false, required super.context}) {
     argParser.addFlag(
       'all-platforms',
       abbr: 'a',
@@ -86,8 +82,6 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       hide: !verboseHelp,
     );
   }
-
-  final FeatureFlags _featureFlags;
 
   @override
   final name = 'precache';
@@ -192,7 +186,7 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
     final Map<String, String> umbrellaForArtifact = _umbrellaForArtifactMap();
     final requiredArtifacts = <DevelopmentArtifact>{};
     for (final DevelopmentArtifact artifact in DevelopmentArtifact.values) {
-      if (artifact.feature != null && !_featureFlags.isEnabled(artifact.feature!)) {
+      if (artifact.feature != null && !featureFlags.isEnabled(artifact.feature!)) {
         continue;
       }
 

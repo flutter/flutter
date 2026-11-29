@@ -40,7 +40,7 @@ abstract interface class BuildCommandContext
         BuildWebCommandContext,
         BuildWindowsCommandContext,
         DarwinAddToAppCodesigningContext,
-        ExtensionBuildManagerProvider,
+        ExtensionBuildSubCommandContext,
         FlutterCommandContext {}
 
 class BuildCommand extends FlutterCommand<BuildCommandContext> {
@@ -117,12 +117,7 @@ class BuildCommand extends FlutterCommand<BuildCommandContext> {
     for (final target in targets) {
       if (!subcommands.containsKey(target.name)) {
         _addSubcommand(
-          ExtensionBuildSubCommand(
-            buildManager: extensionBuildManager,
-            context: context,
-            target: target,
-            verboseHelp: verboseHelp,
-          ),
+          ExtensionBuildSubCommand(context: context, target: target, verboseHelp: verboseHelp),
         );
       } else {
         final String extensionName = extensionBuildManager.extensionNameForBuildTarget(target.name);
@@ -152,10 +147,13 @@ class BuildCommand extends FlutterCommand<BuildCommandContext> {
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
 }
 
+/// Dependencies required by [ExtensionBuildSubCommand].
+abstract interface class ExtensionBuildSubCommandContext
+    implements ExtensionBuildManagerProvider, FlutterCommandContext {}
+
 /// A dynamically registered `flutter build` subcommand backed by a tool extension.
-class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
+class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandContext> {
   ExtensionBuildSubCommand({
-    required this._buildManager,
     required super.context,
     required this.target,
     required super.verboseHelp,
@@ -166,8 +164,6 @@ class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
       CommonOptions.pub,
     ], verboseHelp: verboseHelp);
   }
-
-  final ExtensionBuildManager _buildManager;
 
   /// The custom build target definition provided by the tool extension.
   final ExtensionBuildTarget target;
@@ -195,7 +191,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
       target: target,
     );
 
-    final ExtensionBuildResult result = await _buildManager.build(
+    final ExtensionBuildResult result = await extensionBuildManager.build(
       buildMode: buildInfo.mode,
       flutterRoot: fs.directory(context.cache.flutterRoot).uri,
       mainPath: targetFile,

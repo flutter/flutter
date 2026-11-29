@@ -159,8 +159,10 @@ void main() {
       final intSignal = FakeProcessSignal();
       final fakePackageFactory = FakeApplicationPackageFactory();
       final command = LogsCommand(
-        context: context,
-        applicationPackageFactory: fakePackageFactory,
+        context: TestFlutterCommandContext(
+          base: context,
+          applicationPackageFactory: fakePackageFactory,
+        ),
         sigterm: termSignal,
         sigint: intSignal,
       );

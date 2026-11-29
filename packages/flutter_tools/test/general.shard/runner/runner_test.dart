@@ -800,13 +800,7 @@ void main() {
       );
       await runner.run(
         <String>['devices', '--machine'],
-        () => <FlutterCommand>[
-          DevicesCommand(
-            deviceManager: toolDependencies.deviceManager,
-            doctor: toolDependencies.doctor,
-            context: toolDependencies,
-          ),
-        ],
+        () => <FlutterCommand>[DevicesCommand(context: toolDependencies)],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         context: toolDependencies,
@@ -844,7 +838,7 @@ void main() {
         widgetPreviews: false,
         windows: platform.isWindows,
       );
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: analytics,
         botDetector: const FakeBotDetector(false),
         fs: fs,
@@ -856,10 +850,10 @@ void main() {
       );
       await runner.run(
         <String>['--version', '--machine'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
+        () => <FlutterCommand>[],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(stdio.writtenToStdout.join(), isNot(contains(analytics.getConsentMessage)));

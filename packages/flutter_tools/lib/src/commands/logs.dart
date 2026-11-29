@@ -15,14 +15,9 @@ import '../runner/flutter_command.dart';
 
 /// Show log output for running Flutter apps.
 class LogsCommand extends FlutterCommand<FlutterCommandContext> {
-  LogsCommand({
-    required super.context,
-    ApplicationPackageFactory? applicationPackageFactory,
-    ProcessSignal? sigint,
-    ProcessSignal? sigterm,
-  }) : _sigint = sigint ?? ProcessSignal.sigint,
-       _sigterm = sigterm ?? ProcessSignal.sigterm {
-    applicationPackages = applicationPackageFactory;
+  LogsCommand({required super.context, ProcessSignal? sigint, ProcessSignal? sigterm})
+    : _sigint = sigint ?? ProcessSignal.sigint,
+      _sigterm = sigterm ?? ProcessSignal.sigterm {
     argParser.addFlag(
       'clear',
       negatable: false,

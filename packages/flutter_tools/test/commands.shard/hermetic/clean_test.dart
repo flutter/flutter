@@ -777,10 +777,10 @@ CleanCommand createCleanCommand({
         terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
         userMessages: userMessages ?? UserMessages(),
       ),
+      extensionCleanManager: extensionCleanManager,
       xcode: xcode ?? createTestXcode(processManager: resolvedProcessManager),
       xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
     ),
-    extensionCleanManager: extensionCleanManager,
     verbose: verbose,
   );
 }

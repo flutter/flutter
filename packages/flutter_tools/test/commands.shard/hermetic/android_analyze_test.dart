@@ -70,8 +70,8 @@ void main() {
       builder = FakeAndroidBuilder();
       command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
-        androidBuilder: builder,
         context: TestAnalyzeCommandContext(
+          androidBuilder: builder,
           base: TestFlutterCommandContext(artifacts: Artifacts.test()),
           botDetector: const FakeBotDetector(false),
           fs: fileSystem,

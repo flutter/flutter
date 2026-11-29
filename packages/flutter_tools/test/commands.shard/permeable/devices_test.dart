@@ -32,9 +32,11 @@ void main() {
 
   test('devices can display no connected devices with the --machine flag', () async {
     final command = DevicesCommand(
-      deviceManager: deviceManager,
-      doctor: _FakeDoctor(),
-      context: TestFlutterCommandContext(logger: logger),
+      context: TestFlutterCommandContext(
+        deviceManager: deviceManager,
+        doctor: _FakeDoctor(),
+        logger: logger,
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['devices', '--machine']);
@@ -45,9 +47,11 @@ void main() {
   test('devices can display via the --machine flag', () async {
     deviceManager.devices = <Device>[WebServerDevice(logger: logger)];
     final command = DevicesCommand(
-      deviceManager: deviceManager,
-      doctor: _FakeDoctor(),
-      context: TestFlutterCommandContext(logger: logger),
+      context: TestFlutterCommandContext(
+        deviceManager: deviceManager,
+        doctor: _FakeDoctor(),
+        logger: logger,
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['devices', '--machine']);

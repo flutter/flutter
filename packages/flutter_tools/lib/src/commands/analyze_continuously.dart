@@ -2,30 +2,30 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:unified_analytics/unified_analytics.dart';
-
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
 import '../dart/analysis.dart';
+import '../reporting/analytics_provider.dart';
 import 'analyze_base.dart';
 
 /// Dependencies required by [AnalyzeContinuously].
 abstract interface class AnalyzeContinuouslyContext
-    implements AnalysisServerContext, AnalyzeBaseContext, ShutdownHooksProvider {}
+    implements
+        AnalysisServerContext,
+        AnalyticsProvider,
+        AnalyzeBaseContext,
+        ShutdownHooksProvider {}
 
 class AnalyzeContinuously extends AnalyzeBase<AnalyzeContinuouslyContext> {
   AnalyzeContinuously(
     super.argResults,
     List<Directory> repoPackages, {
-    required this._analytics,
     required super.context,
     required super.suppressAnalytics,
   }) : super(repoPackages: repoPackages);
-
-  final Analytics _analytics;
 
   String? analysisTarget;
   bool firstAnalysis = true;
@@ -140,7 +140,7 @@ class AnalyzeContinuously extends AnalyzeBase<AnalyzeContinuouslyContext> {
         server.dispose().whenComplete(() {
           exitWithHooks(
             issueCount > 0 ? 1 : 0,
-            analytics: _analytics,
+            analytics: analytics,
             logger: logger,
             shutdownHooks: shutdownHooks,
           );

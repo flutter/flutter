@@ -288,14 +288,11 @@ void main() {
         );
         final context = TestFlutterCommandContext(
           deviceManager: testDeviceManager,
+          doctor: FakeDoctor(),
           featureFlags: featureFlags,
           logger: logger,
         );
-        final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          context: context,
-        );
+        final devicesCommand = DevicesCommand(context: context);
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: featureFlags,
@@ -432,14 +429,11 @@ flutter:
         );
         final context = TestFlutterCommandContext(
           deviceManager: testDeviceManager,
+          doctor: FakeDoctor(),
           featureFlags: featureFlags,
           logger: logger,
         );
-        final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          context: context,
-        );
+        final devicesCommand = DevicesCommand(context: context);
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: featureFlags,
@@ -483,16 +477,12 @@ flutter:
         final intSignal = _FakeProcessSignal();
         final termSignal = _FakeProcessSignal();
         final context = TestFlutterCommandContext(
+          applicationPackageFactory: _FakeApplicationPackageFactory(),
           deviceManager: deviceManager,
           featureFlags: featureFlags,
           logger: logger,
         );
-        final logsCommand = LogsCommand(
-          applicationPackageFactory: _FakeApplicationPackageFactory(),
-          sigint: intSignal,
-          sigterm: termSignal,
-          context: context,
-        );
+        final logsCommand = LogsCommand(sigint: intSignal, sigterm: termSignal, context: context);
         final runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
           featureFlags: featureFlags,

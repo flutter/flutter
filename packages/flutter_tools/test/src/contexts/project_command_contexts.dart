@@ -18,6 +18,7 @@ import 'package:flutter_tools/src/commands/packages.dart';
 import 'package:flutter_tools/src/commands/update_packages.dart';
 import 'package:flutter_tools/src/commands/upgrade.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/git.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
@@ -26,6 +27,7 @@ import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:process/process.dart';
 
 import '../contexts.dart';
+import '../fakes.dart';
 
 /// Concrete test implementation of [PubServiceContext].
 class TestPubServiceContext({
@@ -39,19 +41,46 @@ class TestPubServiceContext({
 }) implements PubServiceContext;
 
 /// Concrete test implementation of [AssembleCommandContext].
-class TestAssembleCommandContext({
-  super.analytics,
-  super.base,
-  super.featureFlags,
-  super.fs,
-  super.logger,
-  super.platform,
-  super.processManager,
-  @override required final AndroidSdk? androidSdk,
-  @override required final BuildSystem buildSystem,
-  @override required final VisualStudio visualStudio,
-  @override required final Xcode xcode,
-}) extends TestFlutterCommandContext implements AssembleCommandContext;
+class TestAssembleCommandContext extends TestFlutterCommandContext
+    implements AssembleCommandContext {
+  TestAssembleCommandContext({
+    super.analytics,
+    super.base,
+    super.featureFlags,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.processManager,
+    required this.androidSdk,
+    required this.buildSystem,
+    this._extensionBuildManager,
+    required this.visualStudio,
+    required this.xcode,
+  });
+
+  final ExtensionBuildManager? _extensionBuildManager;
+
+  @override
+  final AndroidSdk? androidSdk;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager =
+      _extensionBuildManager ??
+      ExtensionBuildManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+  @override
+  final VisualStudio visualStudio;
+
+  @override
+  final Xcode xcode;
+}
 
 /// Concrete test implementation of [ChannelCommandContext].
 class TestChannelCommandContext({

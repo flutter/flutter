@@ -21,10 +21,14 @@ import '../runner/flutter_command.dart';
 
 /// Dependencies required by [CleanCommand].
 abstract interface class CleanCommandContext
-    implements FlutterCommandContext, XcodeProjectInterpreterProvider, XcodeProvider {}
+    implements
+        ExtensionCleanManagerProvider,
+        FlutterCommandContext,
+        XcodeProjectInterpreterProvider,
+        XcodeProvider {}
 
 class CleanCommand extends FlutterCommand<CleanCommandContext> {
-  CleanCommand({required super.context, this._extensionCleanManager, this._verbose = false}) {
+  CleanCommand({required super.context, this._verbose = false}) {
     requiresPubspecYaml();
     argParser.addOption(
       'scheme',
@@ -53,7 +57,6 @@ class CleanCommand extends FlutterCommand<CleanCommandContext> {
     );
   }
 
-  final ExtensionCleanManager? _extensionCleanManager;
   final bool _verbose;
 
   @override
@@ -101,7 +104,7 @@ class CleanCommand extends FlutterCommand<CleanCommandContext> {
     final Directory buildDir = flutterProject.directory.childDirectory(
       getBuildDirectory(config, fs),
     );
-    await _extensionCleanManager?.cleanProject(flutterProject, buildDirectory: buildDir);
+    await extensionCleanManager.cleanProject(flutterProject, buildDirectory: buildDir);
 
     await deleteFile(buildDir, flutterProject);
 
