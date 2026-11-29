@@ -31,10 +31,6 @@ function pub_upgrade_with_retry {
     return 1
   fi
 
-  # Touch the pubspec.lock to ensure, even if this was a NOP, it is newer than pubspec.yaml.
-  # See https://github.com/flutter/flutter/issues/171024.
-  touch "$FLUTTER_TOOLS_DIR/pubspec.lock" >&2
-
   return 0
 }
 
@@ -165,7 +161,15 @@ function upgrade_flutter () (
       export PUB_SUMMARY_ONLY=1
     fi
     export PUB_ENVIRONMENT="$PUB_ENVIRONMENT:flutter_install"
-    pub_upgrade_with_retry
+    if [[ "$FLUTTER_TOOL_PUB_OFFLINE" == "true" ]]; then
+      (cd "$FLUTTER_TOOLS_DIR" && "$DART" pub get --offline --suppress-analytics >&2)
+    else
+      pub_upgrade_with_retry
+    fi
+
+    # Touch the lockfile even if dependency resolution did not modify it.
+    # See https://github.com/flutter/flutter/issues/171024.
+    touch "$FLUTTER_TOOLS_DIR/pubspec.lock" >&2
 
     # Move the old snapshot - we can't just overwrite it as the VM might currently have it
     # memory mapped (e.g. on flutter upgrade). For downloading a new dart sdk the folder is moved,
