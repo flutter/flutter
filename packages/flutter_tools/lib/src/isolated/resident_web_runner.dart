@@ -22,16 +22,12 @@ import '../base/platform.dart';
 import '../base/time.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../cache.dart';
 import '../dart/language_version.dart';
 import '../dart/package_map.dart';
 import '../devfs.dart';
 import '../device.dart';
-import '../features.dart';
 import '../flutter_plugins.dart';
-import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
 import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
@@ -58,7 +54,6 @@ class DwdsWebRunnerFactory extends WebRunnerFactory {
     required DebuggingOptions debuggingOptions,
     required FlutterProject flutterProject,
     required bool stayResident,
-    FlutterHookRunner? flutterHookRunner,
     bool machine = false,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     String? target,
@@ -67,7 +62,7 @@ class DwdsWebRunnerFactory extends WebRunnerFactory {
     return ResidentWebRunner(
       device,
       context: context,
-      dartBuilder: flutterHookRunner,
+      dartBuilder: context.flutterHookRunner,
       debuggingOptions: debuggingOptions,
       flutterProject: flutterProject,
       machine: machine,
@@ -298,13 +293,7 @@ class ResidentWebRunner<C extends WebRunnerContext> extends ResidentRunner<C> {
           flutterDevice!.generator!.accept();
           cacheInitialDillCompilation();
         } else {
-          final webBuilder = WebBuilder(
-            analytics: analytics,
-            buildSystem: buildSystem,
-            buildTargets: buildTargets,
-            featureFlags: featureFlags,
-            context: context,
-          );
+          final webBuilder = WebBuilder(context: context);
           await webBuilder.buildWeb(
             flutterProject,
             target,
@@ -457,13 +446,7 @@ class ResidentWebRunner<C extends WebRunnerContext> extends ResidentRunner<C> {
       } else {
         report = null;
         try {
-          final webBuilder = WebBuilder(
-            analytics: analytics,
-            buildSystem: buildSystem,
-            buildTargets: buildTargets,
-            featureFlags: featureFlags,
-            context: context,
-          );
+          final webBuilder = WebBuilder(context: context);
           await webBuilder.buildWeb(
             flutterProject,
             target,

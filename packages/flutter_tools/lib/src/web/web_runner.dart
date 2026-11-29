@@ -36,7 +36,12 @@ abstract interface class WebDevFSContext implements DevFSContext, WebAssetServer
 /// Dependencies required by [WebRunnerFactory.createWebRunner] and web
 /// [ResidentRunner] implementations.
 abstract interface class WebRunnerContext
-    implements ResidentRunnerContext, SystemClockProvider, WebCompileContext, WebDevFSContext {}
+    implements
+        FlutterHookRunnerProvider,
+        ResidentRunnerContext,
+        SystemClockProvider,
+        WebCompileContext,
+        WebDevFSContext {}
 
 // Hack to hide web imports for google3.
 abstract class WebRunnerFactory {
@@ -49,7 +54,6 @@ abstract class WebRunnerFactory {
     required DebuggingOptions debuggingOptions,
     required FlutterProject flutterProject,
     required bool stayResident,
-    FlutterHookRunner? flutterHookRunner,
     bool machine = false,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     String? target,

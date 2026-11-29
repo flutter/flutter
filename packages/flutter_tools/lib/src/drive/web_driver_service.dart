@@ -19,7 +19,6 @@ import '../build_info.dart';
 import '../context/context_core.dart';
 import '../convert.dart';
 import '../device.dart';
-import '../hook_runner.dart';
 import '../project.dart';
 import '../resident_runner.dart';
 import '../web/chrome_constants.dart';
@@ -31,7 +30,6 @@ import 'drive_service.dart';
 abstract interface class WebDriverServiceContext
     implements
         FlutterDeviceContext,
-        FlutterHookRunnerProvider,
         ProcessUtilsProvider,
         WebRunnerContext,
         WebRunnerFactoryProvider {}
@@ -94,7 +92,6 @@ class WebDriverService extends DriverService with HasContext<WebDriverServiceCon
               disablePortPublication: debuggingOptions.disablePortPublication,
               platformOptions: <PlatformDebuggingOptions>[webConfig],
             ),
-      flutterHookRunner: flutterHookRunner,
       flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       platformArgs: platformArgs,
       stayResident: true,

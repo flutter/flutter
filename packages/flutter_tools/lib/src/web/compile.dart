@@ -19,11 +19,12 @@ import '../build_system/build_targets.dart';
 import '../cache.dart';
 import '../compile.dart' show kDdcCanaryFeatures;
 import '../context/context_core.dart';
-import '../features.dart' show FeatureFlags;
+import '../features.dart';
 import '../flutter_plugins.dart';
 import '../platform_plugins.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../version.dart';
 import 'compiler_config.dart';
 import 'migrations/scrub_generated_plugin_registrant.dart';
@@ -33,9 +34,13 @@ export 'compiler_config.dart';
 /// Dependencies required by [WebBuilder].
 abstract interface class WebCompileContext
     implements
+        AnalyticsProvider,
         ArtifactsProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
         CacheProvider,
         ConfigProvider,
+        FeatureFlagsProvider,
         FileSystemProvider,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
@@ -57,18 +62,7 @@ const kStaticAssetsUrl = 'staticAssetsUrl';
 const kWebDefinePrefix = 'webDefine:';
 
 class WebBuilder with HasContext<WebCompileContext> {
-  WebBuilder({
-    required this._analytics,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._featureFlags,
-    required this.context,
-  });
-
-  final Analytics _analytics;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
+  WebBuilder({required this.context});
 
   @override
   final WebCompileContext context;
@@ -110,11 +104,11 @@ class WebBuilder with HasContext<WebCompileContext> {
     final Status status = logger.startProgress('Compiling $target for the Web...');
     final sw = Stopwatch()..start();
     try {
-      final BuildResult result = await _buildSystem.build(
-        _buildTargets.webServiceWorker(
+      final BuildResult result = await buildSystem.build(
+        buildTargets.webServiceWorker(
           fileSystem,
           compilerConfigs,
-          _analytics,
+          analytics,
           artifacts,
           engineRevision: flutterVersion.engineRevision,
         ),
@@ -138,9 +132,9 @@ class WebBuilder with HasContext<WebCompileContext> {
           logger: logger,
           processManager: processManager,
           platform: platform,
-          analytics: _analytics,
+          analytics: analytics,
           androidSdkBuilder: null,
-          featureFlags: _featureFlags,
+          featureFlags: featureFlags,
           projectFactory: projectFactory,
           visualStudio: null,
           xcode: null,
@@ -182,13 +176,13 @@ class WebBuilder with HasContext<WebCompileContext> {
       color: TerminalColor.green,
     );
 
-    _analytics.send(
+    analytics.send(
       Event.flutterBuildInfo(label: 'web-compile', buildType: 'web', settings: buildSettingsString),
     );
 
     final Duration elapsedDuration = sw.elapsed;
     final variableName = compilerConfigs.length > 1 ? 'dual-compile' : 'dart2js';
-    _analytics.send(
+    analytics.send(
       Event.timing(
         workflow: 'build',
         variableName: variableName,
@@ -216,7 +210,7 @@ class WebBuilder with HasContext<WebCompileContext> {
         ? 'web-compile-failure'
         : '${failedTargets.join(',')}-failure';
     final error = rawError.length > 100 ? '${rawError.substring(0, 92)}...-fail' : rawError;
-    _analytics.send(
+    analytics.send(
       Event.flutterBuildInfo(
         label: 'web-compile',
         buildType: 'web',

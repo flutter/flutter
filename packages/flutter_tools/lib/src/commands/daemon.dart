@@ -755,7 +755,6 @@ class AppDomain extends Domain {
         flutterDevice,
         context: context,
         debuggingOptions: options,
-        flutterHookRunner: flutterHookRunner,
         flutterProject: flutterProject,
         machine: machine,
         stayResident: true,

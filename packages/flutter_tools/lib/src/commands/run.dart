@@ -667,7 +667,6 @@ class RunCommand<C extends RunCommandContext> extends RunCommandBase<C> {
         flutterProject: flutterProject,
         debuggingOptions: debuggingOptions,
         stayResident: stayResident,
-        flutterHookRunner: flutterHookRunner,
       );
     }
     return ColdRunner(

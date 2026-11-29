@@ -61,6 +61,7 @@ class _TestWebRunnerContext({
   @override required final Cache cache,
   @override required final Config config,
   @override required final FeatureFlags featureFlags,
+  @override required final FlutterHookRunner? flutterHookRunner,
   @override required final FileSystem fs,
   @override required final FlutterProjectFactory projectFactory,
   @override required final FlutterVersion flutterVersion,
@@ -93,6 +94,7 @@ WebRunnerContext createWebRunnerContext({
   Cache? cache,
   Config? config,
   FeatureFlags? featureFlags,
+  FlutterHookRunner? flutterHookRunner,
   FileSystem? fs,
   FlutterProjectFactory? projectFactory,
   FlutterVersion? flutterVersion,
@@ -151,6 +153,7 @@ WebRunnerContext createWebRunnerContext({
     cache: resolvedCache,
     config: resolvedConfig,
     featureFlags: featureFlags ?? TestFeatureFlags(),
+    flutterHookRunner: flutterHookRunner,
     fs: resolvedFs,
     projectFactory:
         projectFactory ??

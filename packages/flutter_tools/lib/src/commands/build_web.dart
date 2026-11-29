@@ -203,13 +203,7 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
 
     final Map<String, String> webDefines = extractWebDefines();
 
-    final webBuilder = WebBuilder(
-      analytics: analytics,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      featureFlags: featureFlags,
-      context: context,
-    );
+    final webBuilder = WebBuilder(context: context);
     await webBuilder.buildWeb(
       project,
       targetFile,

@@ -11,8 +11,10 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/build_system/targets/web.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/version.dart';
@@ -27,9 +29,13 @@ import '../../src/test_build_system.dart';
 
 /// Concrete test implementation of [WebCompileContext].
 class _TestWebCompileContext({
+  @override required final Analytics analytics,
   @override required final Artifacts artifacts,
+  @override required final BuildSystem buildSystem,
+  @override required final BuildTargets buildTargets,
   @override required final Cache cache,
   @override required final Config config,
+  @override required final FeatureFlags featureFlags,
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
   @override required final Logger logger,
@@ -86,14 +92,14 @@ environement:
     });
 
     final webBuilder = WebBuilder(
-      analytics: fakeAnalytics,
-      buildSystem: buildSystem,
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: TestFeatureFlags(),
       context: _TestWebCompileContext(
+        analytics: fakeAnalytics,
         artifacts: FakeArtifacts(fileSystem: fileSystem),
+        buildSystem: buildSystem,
+        buildTargets: const BuildTargetsImpl(),
         cache: FakeCache(fileSystem: fileSystem),
         config: FakeConfig(),
+        featureFlags: TestFeatureFlags(),
         flutterVersion: flutterVersion,
         fs: fileSystem,
         logger: logger,
@@ -158,14 +164,14 @@ environement:
     );
 
     final webBuilder = WebBuilder(
-      analytics: fakeAnalytics,
-      buildSystem: buildSystem,
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: TestFeatureFlags(),
       context: _TestWebCompileContext(
+        analytics: fakeAnalytics,
         artifacts: FakeArtifacts(fileSystem: fileSystem),
+        buildSystem: buildSystem,
+        buildTargets: const BuildTargetsImpl(),
         cache: FakeCache(fileSystem: fileSystem),
         config: FakeConfig(),
+        featureFlags: TestFeatureFlags(),
         flutterVersion: flutterVersion,
         fs: fileSystem,
         logger: logger,
@@ -220,14 +226,14 @@ environement:
         ]);
 
         final webBuilder = WebBuilder(
-          analytics: fakeAnalytics,
-          buildSystem: buildSystem,
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: TestFeatureFlags(),
           context: _TestWebCompileContext(
+            analytics: fakeAnalytics,
             artifacts: FakeArtifacts(fileSystem: fileSystem),
+            buildSystem: buildSystem,
+            buildTargets: const BuildTargetsImpl(),
             cache: FakeCache(fileSystem: fileSystem),
             config: FakeConfig(),
+            featureFlags: TestFeatureFlags(),
             flutterVersion: flutterVersion,
             fs: fileSystem,
             logger: logger,
@@ -325,18 +331,18 @@ environement:
       });
 
       final webBuilder = WebBuilder(
-        analytics: fakeAnalytics,
-        buildSystem: buildSystem,
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: TestFeatureFlags(),
         context: _TestWebCompileContext(
+          analytics: fakeAnalytics,
           artifacts: Artifacts.testLocalEngine(
             localEngine: 'out/host_debug_unopt',
             localEngineHost: 'out/host_debug_unopt',
             fileSystem: fileSystem,
           ),
+          buildSystem: buildSystem,
+          buildTargets: const BuildTargetsImpl(),
           cache: FakeCache(fileSystem: fileSystem),
           config: FakeConfig(),
+          featureFlags: TestFeatureFlags(),
           flutterVersion: flutterVersion,
           fs: fileSystem,
           logger: logger,
