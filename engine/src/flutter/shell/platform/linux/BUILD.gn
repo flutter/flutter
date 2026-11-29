@@ -17,6 +17,7 @@ declare_args() {
 group("linux") {
   deps = [
     ":check_native_symbols",
+    ":check_native_symbols_gtk4",
     ":flutter_linux_gtk",
     ":flutter_linux_gtk4",
     ":publish_headers_linux",
@@ -770,6 +771,13 @@ check_forbidden_native_symbols("check_native_symbols") {
   library = "$_out_dir/lib$_lib_name.so"
 }
 
+check_forbidden_native_symbols("check_native_symbols_gtk4") {
+  deps = [ ":flutter_linux_gtk4" ]
+  _out_dir = get_label_info(":flutter_linux_gtk4", "root_out_dir")
+  _lib_name = get_label_info(":flutter_linux_gtk4", "name")
+  library = "$_out_dir/lib$_lib_name.so"
+}
+
 copy("publish_headers_linux") {
   sources = _public_headers
   outputs = [ "$root_out_dir/flutter_linux/{{source_file_part}}" ]
@@ -780,6 +788,7 @@ zip_bundle("flutter_gtk") {
   output = "${prefix}${full_target_platform_name}-flutter-gtk.zip"
   deps = [
     ":check_native_symbols",
+    ":check_native_symbols_gtk4",
     ":flutter_linux_gtk",
     ":flutter_linux_gtk4",
     ":publish_headers_linux",
