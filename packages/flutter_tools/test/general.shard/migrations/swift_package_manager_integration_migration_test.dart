@@ -26,10 +26,13 @@ const pluginName = 'my_plugin';
 
 /// Concrete test implementation of [SwiftPackageManagerIntegrationMigrationContext].
 class _TestSwiftPackageManagerIntegrationMigrationContext({
+  @override required final Analytics analytics,
   @override required final Config config,
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
   @override required final Logger logger,
+  @override required final PlistParser plistParser,
+  @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
 }) implements SwiftPackageManagerIntegrationMigrationContext;
 const supportedPlatforms = <FlutterDarwinPlatform>[
   FlutterDarwinPlatform.ios,
@@ -57,15 +60,15 @@ void main() {
         project,
         FlutterDarwinPlatform.ios,
         BuildInfo.debug,
-        analytics: fakeAnalytics,
-        plistParser: FakePlistParser(),
         context: _TestSwiftPackageManagerIntegrationMigrationContext(
+          analytics: fakeAnalytics,
+          plistParser: FakePlistParser(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           config: FakeConfig(),
           flutterVersion: FakeFlutterVersion(),
           fs: memoryFileSystem,
           logger: testLogger,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
       await projectMigration.migrate();
       expect(
@@ -92,15 +95,15 @@ void main() {
         ),
         FlutterDarwinPlatform.ios,
         BuildInfo.debug,
-        analytics: fakeAnalytics,
-        plistParser: FakePlistParser(),
         context: _TestSwiftPackageManagerIntegrationMigrationContext(
+          analytics: fakeAnalytics,
+          plistParser: FakePlistParser(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           config: FakeConfig(),
           flutterVersion: FakeFlutterVersion(),
           fs: memoryFileSystem,
           logger: testLogger,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
       await projectMigration.migrate();
       expect(
@@ -131,15 +134,15 @@ void main() {
         project,
         FlutterDarwinPlatform.ios,
         BuildInfo.debug,
-        analytics: fakeAnalytics,
-        plistParser: FakePlistParser(),
         context: _TestSwiftPackageManagerIntegrationMigrationContext(
+          analytics: fakeAnalytics,
+          plistParser: FakePlistParser(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           config: FakeConfig(),
           flutterVersion: FakeFlutterVersion(),
           fs: memoryFileSystem,
           logger: testLogger,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
       await expectLater(
         () => projectMigration.migrate(),
@@ -179,15 +182,15 @@ void main() {
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          analytics: fakeAnalytics,
-          plistParser: FakePlistParser(),
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: fakeAnalytics,
+            plistParser: FakePlistParser(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(
           () => projectMigration.migrate(),
@@ -226,15 +229,15 @@ void main() {
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          analytics: fakeAnalytics,
-          plistParser: FakePlistParser(),
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: fakeAnalytics,
+            plistParser: FakePlistParser(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(
           () => projectMigration.migrate(),
@@ -270,15 +273,15 @@ void main() {
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          analytics: fakeAnalytics,
-          plistParser: FakePlistParser(),
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: fakeAnalytics,
+            plistParser: FakePlistParser(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(
           () => projectMigration.migrate(),
@@ -333,15 +336,15 @@ void main() {
             treeShakeIcons: false,
             packageConfigPath: '',
           ),
-          analytics: fakeAnalytics,
-          plistParser: FakePlistParser(),
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: fakeAnalytics,
+            plistParser: FakePlistParser(),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(
           () => projectMigration.migrate(),
@@ -386,15 +389,15 @@ void main() {
         project,
         FlutterDarwinPlatform.ios,
         BuildInfo.debug,
-        analytics: fakeAnalytics,
-        plistParser: FakePlistParser(),
         context: _TestSwiftPackageManagerIntegrationMigrationContext(
+          analytics: fakeAnalytics,
+          plistParser: FakePlistParser(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           config: FakeConfig(),
           flutterVersion: FakeFlutterVersion(),
           fs: memoryFileSystem,
           logger: testLogger,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
       await projectMigration.migrate();
       expect(testLogger.traceText, isEmpty);
@@ -429,15 +432,15 @@ void main() {
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          analytics: const NoOpAnalytics(),
-          plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: const NoOpAnalytics(),
+            plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(() => projectMigration.migrate(), throwsToolExit());
         expect(testLogger.traceText, contains('Runner.xcscheme already migrated. Skipping...'));
@@ -462,15 +465,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: const NoOpAnalytics(),
-              plistParser: FakePlistParser(),
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: const NoOpAnalytics(),
+                plistParser: FakePlistParser(),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             await expectLater(
               () => projectMigration.migrate(),
@@ -506,15 +509,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: FakePlistParser(),
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: FakePlistParser(),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await expectLater(
@@ -561,15 +564,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: FakePlistParser(),
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: FakePlistParser(),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await expectLater(
@@ -616,15 +619,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: FakePlistParser(),
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: FakePlistParser(),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await expectLater(
@@ -664,15 +667,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: FakePlistParser(),
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: FakePlistParser(),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await expectLater(
@@ -713,15 +716,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: FakePlistParser(),
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: FakePlistParser(),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await expectLater(
@@ -764,15 +767,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: const NoOpAnalytics(),
-              plistParser: plistParser,
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await projectMigration.migrate();
@@ -805,15 +808,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: const NoOpAnalytics(),
-              plistParser: plistParser,
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await projectMigration.migrate();
@@ -846,15 +849,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: const NoOpAnalytics(),
-              plistParser: plistParser,
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await projectMigration.migrate();
@@ -890,15 +893,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: plistParser,
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: plistParser,
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await projectMigration.migrate();
@@ -971,15 +974,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: const NoOpAnalytics(),
-              plistParser: plistParser,
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await projectMigration.migrate();
@@ -1066,15 +1069,15 @@ void main() {
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          analytics: const NoOpAnalytics(),
-          plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: const NoOpAnalytics(),
+            plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await projectMigration.migrate();
         expect(testLogger.traceText, isEmpty);
@@ -1099,15 +1102,15 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            analytics: fakeAnalytics,
-            plistParser: FakePlistParser(),
             context: _TestSwiftPackageManagerIntegrationMigrationContext(
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
             ),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
@@ -1143,15 +1146,15 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            analytics: fakeAnalytics,
-            plistParser: FakePlistParser(json: '[]'),
             context: _TestSwiftPackageManagerIntegrationMigrationContext(
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(json: '[]'),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
             ),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
@@ -1187,15 +1190,15 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            analytics: fakeAnalytics,
-            plistParser: FakePlistParser(json: 'this is not json'),
             context: _TestSwiftPackageManagerIntegrationMigrationContext(
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(json: 'this is not json'),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
             ),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
@@ -1234,15 +1237,15 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            analytics: fakeAnalytics,
-            plistParser: FakePlistParser(),
             context: _TestSwiftPackageManagerIntegrationMigrationContext(
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
             ),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
@@ -1279,15 +1282,15 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            analytics: fakeAnalytics,
-            plistParser: FakePlistParser(),
             context: _TestSwiftPackageManagerIntegrationMigrationContext(
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
             ),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
@@ -1324,15 +1327,15 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            analytics: fakeAnalytics,
-            plistParser: FakePlistParser(),
             context: _TestSwiftPackageManagerIntegrationMigrationContext(
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
             ),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
@@ -1369,15 +1372,15 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            analytics: fakeAnalytics,
-            plistParser: FakePlistParser(),
             context: _TestSwiftPackageManagerIntegrationMigrationContext(
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
             ),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
@@ -1428,15 +1431,15 @@ void main() {
               project,
               FlutterDarwinPlatform.ios,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: FakePlistParser(),
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: FakePlistParser(),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             await expectLater(
               () => projectMigration.migrate(),
@@ -1478,15 +1481,15 @@ void main() {
               project,
               FlutterDarwinPlatform.ios,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: FakePlistParser(),
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: FakePlistParser(),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             await expectLater(
               () => projectMigration.migrate(),
@@ -1523,15 +1526,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -1566,15 +1569,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -1610,15 +1613,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -1662,15 +1665,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: fakeAnalytics,
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: fakeAnalytics,
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -1718,15 +1721,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -1761,15 +1764,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -1805,15 +1808,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -1853,15 +1856,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -1926,15 +1929,15 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: const NoOpAnalytics(),
-                  plistParser: plistParser,
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: const NoOpAnalytics(),
+                    plistParser: plistParser,
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await projectMigration.migrate();
                 expect(testLogger.errorText, isEmpty);
@@ -1980,15 +1983,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2025,15 +2028,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2075,15 +2078,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: const NoOpAnalytics(),
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: const NoOpAnalytics(),
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -2123,15 +2128,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: fakeAnalytics,
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: fakeAnalytics,
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2183,15 +2188,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: fakeAnalytics,
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: fakeAnalytics,
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -2246,15 +2253,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2298,15 +2305,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2357,15 +2364,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2408,15 +2415,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2448,15 +2455,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2492,15 +2499,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: const NoOpAnalytics(),
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: const NoOpAnalytics(),
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -2540,15 +2549,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2596,15 +2605,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2649,15 +2658,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2726,15 +2735,15 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: const NoOpAnalytics(),
-                  plistParser: plistParser,
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: const NoOpAnalytics(),
+                    plistParser: plistParser,
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await projectMigration.migrate();
                 expect(testLogger.errorText, isEmpty);
@@ -2776,15 +2785,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2822,15 +2831,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: fakeAnalytics,
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: fakeAnalytics,
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2881,15 +2890,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: fakeAnalytics,
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: fakeAnalytics,
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -2938,15 +2949,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: const NoOpAnalytics(),
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: const NoOpAnalytics(),
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -2988,15 +3001,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: const NoOpAnalytics(),
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: const NoOpAnalytics(),
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -3046,15 +3061,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3099,15 +3114,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3158,15 +3173,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3207,15 +3222,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -3253,15 +3268,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: const NoOpAnalytics(),
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: const NoOpAnalytics(),
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -3305,15 +3322,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: const NoOpAnalytics(),
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: const NoOpAnalytics(),
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -3350,15 +3369,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: fakeAnalytics,
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: fakeAnalytics,
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -3407,15 +3426,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  analytics: fakeAnalytics,
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                   context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                    analytics: fakeAnalytics,
+                    plistParser: FakePlistParser(
+                      json: _plutilOutput(settingsAsJsonBeforeMigration),
+                    ),
+                    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
                   ),
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -3476,15 +3497,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3527,15 +3548,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3586,15 +3607,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3630,15 +3651,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -3677,15 +3698,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3731,15 +3752,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3788,15 +3809,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3834,15 +3855,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -3878,15 +3899,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3932,15 +3953,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -3989,15 +4010,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: const NoOpAnalytics(),
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -4041,15 +4062,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: plistParser,
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: plistParser,
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             await expectLater(
               () => projectMigration.migrate(),
@@ -4131,15 +4152,15 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              analytics: fakeAnalytics,
-              plistParser: plistParser,
               context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                analytics: fakeAnalytics,
+                plistParser: plistParser,
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
               ),
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             await projectMigration.migrate();
             expect(
@@ -4210,15 +4231,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: fakeAnalytics,
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: fakeAnalytics,
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(
@@ -4284,15 +4305,15 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                analytics: fakeAnalytics,
-                plistParser: plistParser,
                 context: _TestSwiftPackageManagerIntegrationMigrationContext(
+                  analytics: fakeAnalytics,
+                  plistParser: plistParser,
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
                 ),
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -4352,16 +4373,16 @@ void main() {
           project,
           platform,
           BuildInfo.debug,
-          analytics: fakeAnalytics,
           crashReportSenderFactory: () => crashReportSender,
-          plistParser: plistParser,
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: fakeAnalytics,
+            plistParser: plistParser,
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
         );
         await expectLater(
           () => projectMigration.migrate(),
@@ -4420,17 +4441,17 @@ void main() {
           project,
           platform,
           BuildInfo.debug,
-          analytics: fakeAnalytics,
           crashReportSenderFactory: () => crashReportSender,
-          plistParser: plistParser,
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: fakeAnalytics,
+            plistParser: plistParser,
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(
+              errorMessageOnGetInfo: 'Could not resolve package dependencies: network error',
+            ),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-          ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(
-            errorMessageOnGetInfo: 'Could not resolve package dependencies: network error',
           ),
         );
         await expectLater(
@@ -4489,15 +4510,15 @@ void main() {
           project,
           platform,
           BuildInfo.debug,
-          analytics: fakeAnalytics,
-          plistParser: plistParser,
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: fakeAnalytics,
+            plistParser: plistParser,
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
         );
         await expectLater(
           () => projectMigration.migrate(),
@@ -4543,17 +4564,17 @@ void main() {
           project,
           platform,
           BuildInfo.debug,
-          analytics: fakeAnalytics,
           crashReportSenderFactory: () =>
               fail('crashReportSenderFactory should not be invoked when settings compile'),
-          plistParser: plistParser,
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: fakeAnalytics,
+            plistParser: plistParser,
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await projectMigration.migrate();
         expect(
@@ -4586,15 +4607,16 @@ void main() {
           project,
           platform,
           BuildInfo.debug,
-          plistParser: plistParser,
           context: _TestSwiftPackageManagerIntegrationMigrationContext(
+            analytics: const NoOpAnalytics(),
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
+            plistParser: plistParser,
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
           ),
           validateBackup: true,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
         );
         await expectLater(() async => projectMigration.migrate(), throwsToolExit());
         expect(testLogger.traceText, contains('Restoring project settings from backup file...'));
@@ -5802,11 +5824,8 @@ class FakeSwiftPackageManagerIntegrationMigration extends SwiftPackageManagerInt
     super.project,
     super.platform,
     super.buildInfo, {
-    super.analytics = const NoOpAnalytics(),
-    required super.plistParser,
     required super.context,
     this.validateBackup = false,
-    required super.xcodeProjectInterpreter,
   }) : _xcodeProject = project;
 
   final XcodeBasedProject _xcodeProject;

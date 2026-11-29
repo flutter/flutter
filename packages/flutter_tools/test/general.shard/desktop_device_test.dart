@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
@@ -26,6 +27,7 @@ import 'package:flutter_tools/src/desktop_device.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
@@ -418,11 +420,13 @@ void main() {
     final processManager = FakeProcessManager.any();
     final device = FakeMacOSDevice(
       context: _TestMacOSDeviceContext(
+        analytics: const NoOpAnalytics(),
         artifacts: Artifacts.test(),
         botDetector: const FakeBotDetector(true),
         cache: Cache.test(processManager: FakeProcessManager.any()),
         cocoaPods: FakeCocoaPods(),
         config: config,
+        featureFlags: TestFeatureFlags(),
         fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
         flutterVersion: FakeFlutterVersion(),
         fs: fs,
@@ -434,6 +438,7 @@ void main() {
         processUtils: ProcessUtils(logger: logger, processManager: processManager),
         projectFactory: FlutterProjectFactory(config: config, fileSystem: fs, logger: logger),
         systemClock: const SystemClock(),
+        templateRenderer: FakeTemplateRenderer(),
         terminal: AnsiTerminal(stdio: FakeStdio(), platform: platform),
         userMessages: UserMessages(),
         xcode: FakeXcode(),
@@ -877,11 +882,13 @@ class FakeMacOSDevice extends MacOSDevice {
 
 /// Concrete test implementation of [MacOSDeviceContext].
 class _TestMacOSDeviceContext({
+  @override required final Analytics analytics,
   @override required final Artifacts artifacts,
   @override required final BotDetector botDetector,
   @override required final Cache cache,
   @override required final CocoaPods cocoaPods,
   @override required final Config config,
+  @override required final FeatureFlags featureFlags,
   @override required final FileSystemUtils fileSystemUtils,
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
@@ -893,6 +900,7 @@ class _TestMacOSDeviceContext({
   @override required final ProcessUtils processUtils,
   @override required final FlutterProjectFactory projectFactory,
   @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
   @override required final UserMessages userMessages,
   @override required final Xcode xcode,

@@ -33,11 +33,15 @@ import 'package_graph.dart';
 import 'platform_plugins.dart';
 import 'plugins.dart';
 import 'project.dart';
+import 'reporting/analytics_provider.dart';
 import 'version.dart';
 
 /// Dependencies required by [refreshPluginsList] and plugin injection helpers.
 abstract interface class FlutterPluginsContext
     implements
+        AnalyticsProvider,
+        CocoaPodsProvider,
+        FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
         FlutterVersionProvider,
@@ -1457,8 +1461,6 @@ void _createPlatformPluginSymlinks(
 /// depending on the platform, omitted from metadata or platform-specific artifacts.
 Future<void> refreshPluginsList(
   FlutterProject project, {
-  required CocoaPods? cocoaPods,
-  required FeatureFlags featureFlags,
   required FlutterPluginsContext context,
   bool iosPlatform = false,
   bool macOSPlatform = false,
@@ -1468,8 +1470,13 @@ Future<void> refreshPluginsList(
   PackageGraph? packageGraph,
   PackageConfig? packageConfig,
 }) async {
-  final FlutterPluginsContext(:Logger logger, :OperatingSystemUtils os, :Platform platform) =
-      context;
+  final FlutterPluginsContext(
+    :CocoaPods cocoaPods,
+    :FeatureFlags featureFlags,
+    :Logger logger,
+    :OperatingSystemUtils os,
+    :Platform platform,
+  ) = context;
   final List<Plugin> plugins = await findPlugins(
     project,
     logger: logger,
@@ -1508,10 +1515,10 @@ Future<void> refreshPluginsList(
       platform: platform,
     );
     if (iosPlatform) {
-      cocoaPods?.invalidatePodInstallOutput(project.ios);
+      cocoaPods.invalidatePodInstallOutput(project.ios);
     }
     if (macOSPlatform) {
-      cocoaPods?.invalidatePodInstallOutput(project.macos);
+      cocoaPods.invalidatePodInstallOutput(project.macos);
     }
   }
 }
@@ -1571,11 +1578,7 @@ Future<void> injectBuildTimePluginFilesForWebPlatform(
 /// such as not including dev-only dependencies.
 Future<void> injectPlugins(
   FlutterProject project, {
-  required Analytics analytics,
-  required CocoaPods? cocoaPods,
-  required FeatureFlags featureFlags,
   required bool releaseMode,
-  required TemplateRenderer templateRenderer,
   required FlutterPluginsContext context,
   bool androidPlatform = false,
   bool iosPlatform = false,
@@ -1587,7 +1590,14 @@ Future<void> injectPlugins(
   PackageGraph? packageGraph,
   PackageConfig? packageConfig,
 }) async {
-  final FlutterPluginsContext(:FileSystem fs, :Logger logger) = context;
+  final FlutterPluginsContext(
+    :Analytics analytics,
+    :CocoaPods cocoaPods,
+    :FeatureFlags featureFlags,
+    :FileSystem fs,
+    :Logger logger,
+    :TemplateRenderer templateRenderer,
+  ) = context;
   final List<Plugin> plugins = await findPlugins(
     project,
     logger: logger,
@@ -1664,10 +1674,7 @@ Future<void> injectPlugins(
         DarwinDependencyManagement(
           project: project,
           cocoapods: cocoaPods,
-          swiftPackageManager: SwiftPackageManager(
-            templateRenderer: templateRenderer,
-            context: context,
-          ),
+          swiftPackageManager: SwiftPackageManager(context: context),
           fileSystem: fs,
           featureFlags: featureFlags,
           analytics: analytics,

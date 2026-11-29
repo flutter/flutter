@@ -1263,18 +1263,11 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   }) {
     return project.regeneratePlatformSpecificTooling(
       context: context,
-      analytics: analytics,
-      cocoaPods: cocoaPods,
       deprecationBehavior: deprecationBehavior,
-      featureFlags: featureFlags,
-      gradleUtils: gradleUtils,
-      plistParser: plistParser,
       releaseMode: releaseMode,
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
     );
   }
 

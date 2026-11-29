@@ -39,7 +39,13 @@ import 'template.dart';
 
 /// Dependencies required by [IosProject.ensureReadyForPlatformSpecificTooling].
 abstract interface class IosProjectToolingContext
-    implements CodeSigningContext, ProcessManagerProvider, xcode.XcodeBuildSettingsContext {}
+    implements
+        CodeSigningContext,
+        PlistParserProvider,
+        ProcessManagerProvider,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider,
+        xcode.XcodeBuildSettingsContext {}
 
 /// Represents an Xcode-based sub-project.
 ///
@@ -982,18 +988,10 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   }
 
   Future<void> ensureReadyForPlatformSpecificTooling({
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
     required IosProjectToolingContext context,
   }) async {
-    final Cache cache = context.cache;
-    await _regenerateModuleFromTemplateIfNeeded(
-      plistParser: plistParser,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
-      context: context,
-    );
+    final IosProjectToolingContext(:Cache cache, :TemplateRenderer templateRenderer) = context;
+    await _regenerateModuleFromTemplateIfNeeded(context: context);
     await _updateLLDBIfNeeded(cache: cache, templateRenderer: templateRenderer);
     if (!_flutterLibRoot.existsSync()) {
       return;
@@ -1129,9 +1127,6 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   }
 
   Future<void> _regenerateModuleFromTemplateIfNeeded({
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
     required IosProjectToolingContext context,
   }) async {
     if (!isModule) {
@@ -1151,9 +1146,6 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     await _overwriteFromTemplate(
       _fileSystem.path.join('module', 'ios', 'library'),
       ephemeralModuleDirectory,
-      plistParser: plistParser,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
       context: context,
     );
     // Add ephemeral host app, if a editable host app does not already exist.
@@ -1161,18 +1153,12 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
       await _overwriteFromTemplate(
         _fileSystem.path.join('module', 'ios', 'host_app_ephemeral'),
         ephemeralModuleDirectory,
-        plistParser: plistParser,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
         context: context,
       );
       if (hasPlugins(parent)) {
         await _overwriteFromTemplate(
           _fileSystem.path.join('module', 'ios', 'host_app_ephemeral_cocoapods'),
           ephemeralModuleDirectory,
-          plistParser: plistParser,
-          templatePathProvider: templatePathProvider,
-          templateRenderer: templateRenderer,
           context: context,
         );
       }
@@ -1229,11 +1215,13 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   Future<void> _overwriteFromTemplate(
     String path,
     Directory target, {
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
-    required CodeSigningContext context,
+    required IosProjectToolingContext context,
   }) async {
+    final IosProjectToolingContext(
+      :PlistParser plistParser,
+      :TemplatePathProvider templatePathProvider,
+      :TemplateRenderer templateRenderer,
+    ) = context;
     final Template template = await Template.fromName(
       path,
       fileSystem: _fileSystem,

@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
@@ -23,6 +24,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/core_devices.dart';
 import 'package:flutter_tools/src/ios/device_support.dart';
@@ -33,6 +35,7 @@ import 'package:flutter_tools/src/ios/mac.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -1532,10 +1535,13 @@ IOSDevice setUpIOSDevice({
   final processUtils = ProcessUtils(logger: logger, processManager: effectiveProcessManager);
   final config = Config.test();
   final context = _TestIOSDeviceContext(
+    analytics: analytics ?? FakeExactAnalytics(),
     artifacts: artifacts,
     botDetector: const FakeBotDetector(false),
     cache: cache,
+    cocoaPods: FakeCocoaPods(),
     config: config,
+    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
     fileSystemUtils: FileSystemUtils(fileSystem: testFileSystem, platform: macPlatform),
     flutterVersion: FakeFlutterVersion(),
     fs: testFileSystem,
@@ -1551,8 +1557,10 @@ IOSDevice setUpIOSDevice({
     ),
     shutdownHooks: ShutdownHooks(),
     systemClock: const SystemClock(),
+    templateRenderer: FakeTemplateRenderer(),
     terminal: AnsiTerminal(stdio: FakeStdio(), platform: macPlatform),
     userMessages: UserMessages(),
+    xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
   );
   return IOSDevice(
     '123',
@@ -1928,10 +1936,13 @@ class _TestIOSAppContext({
 
 /// Concrete test implementation of [IOSDeviceContext] and [IOSDeployContext].
 class _TestIOSDeviceContext({
+  @override required final Analytics analytics,
   @override required final Artifacts artifacts,
   @override required final BotDetector botDetector,
   @override required final Cache cache,
+  @override required final CocoaPods cocoaPods,
   @override required final Config config,
+  @override required final FeatureFlags featureFlags,
   @override required final FileSystemUtils fileSystemUtils,
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
@@ -1943,6 +1954,8 @@ class _TestIOSDeviceContext({
   @override required final FlutterProjectFactory projectFactory,
   @override required final ShutdownHooks shutdownHooks,
   @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
   @override required final UserMessages userMessages,
+  @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
 }) implements IOSDeviceContext, IOSDeployContext;

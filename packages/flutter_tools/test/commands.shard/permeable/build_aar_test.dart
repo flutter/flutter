@@ -605,15 +605,17 @@ void main() {
           logger: logger,
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
-          context: commandContext,
-          gradleUtils: GradleUtils(
-            cache: commandContext.cache,
-            logger: logger,
-            operatingSystemUtils: os,
-            platform: localPlatform,
+          context: TestFlutterCommandContext(
+            base: commandContext,
+            gradleUtils: GradleUtils(
+              cache: commandContext.cache,
+              logger: logger,
+              operatingSystemUtils: os,
+              platform: localPlatform,
+            ),
+            templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+            templateRenderer: const MustacheTemplateRenderer(),
           ),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-          templateRenderer: const MustacheTemplateRenderer(),
         );
 
         writeManifestMetadata(
@@ -656,15 +658,17 @@ void main() {
           logger: logger,
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
-          context: commandContext,
-          gradleUtils: GradleUtils(
-            cache: commandContext.cache,
-            logger: logger,
-            operatingSystemUtils: os,
-            platform: localPlatform,
+          context: TestFlutterCommandContext(
+            base: commandContext,
+            gradleUtils: GradleUtils(
+              cache: commandContext.cache,
+              logger: logger,
+              operatingSystemUtils: os,
+              platform: localPlatform,
+            ),
+            templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+            templateRenderer: const MustacheTemplateRenderer(),
           ),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-          templateRenderer: const MustacheTemplateRenderer(),
         );
 
         writeManifestMetadata(

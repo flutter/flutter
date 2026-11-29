@@ -13,7 +13,6 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/targets/ios.dart';
@@ -590,10 +589,7 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand<BuildFrameworkComma
           project.ios,
           getIosBuildDirectory(config: config, fileSystem: fs),
           buildInfo.mode,
-          cocoaPods: cocoaPods,
           context: context,
-          featureFlags: context.featureFlags,
-          templateRenderer: templateRenderer,
           forceCocoaPodsOnly: true,
         );
         if (hasPlugins(project)) {

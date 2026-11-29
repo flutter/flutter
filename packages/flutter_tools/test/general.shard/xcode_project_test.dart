@@ -13,12 +13,14 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -385,9 +387,6 @@ void main() {
           final Logger logger = BufferLogger.test();
           final ProcessManager processManager = FakeProcessManager.empty();
           await project.ensureReadyForPlatformSpecificTooling(
-            plistParser: FakePlistParser(),
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: _TestIosProjectToolingContext(
               artifacts: Artifacts.test(),
               cache: FakeCache(olderThanToolsStamp: true)
@@ -398,8 +397,11 @@ void main() {
               logger: logger,
               os: FakeOperatingSystemUtils(),
               platform: platform,
+              plistParser: FakePlistParser(),
               processManager: processManager,
               processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+              templateRenderer: const MustacheTemplateRenderer(),
               terminal: FakeTerminal(),
             ),
           );
@@ -424,9 +426,6 @@ void main() {
           final Logger logger = BufferLogger.test();
           final ProcessManager processManager = FakeProcessManager.empty();
           await project.ensureReadyForPlatformSpecificTooling(
-            plistParser: FakePlistParser(),
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: _TestIosProjectToolingContext(
               artifacts: Artifacts.test(),
               cache: FakeCache(olderThanToolsStamp: true)
@@ -437,8 +436,11 @@ void main() {
               logger: logger,
               os: FakeOperatingSystemUtils(),
               platform: platform,
+              plistParser: FakePlistParser(),
               processManager: processManager,
               processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+              templateRenderer: const MustacheTemplateRenderer(),
               terminal: FakeTerminal(),
             ),
           );
@@ -946,7 +948,10 @@ class _TestIosProjectToolingContext({
   @override required final Logger logger,
   @override required final OperatingSystemUtils os,
   @override required final Platform platform,
+  @override required final PlistParser plistParser,
   @override required final ProcessManager processManager,
   @override required final ProcessUtils processUtils,
+  @override required final TemplatePathProvider templatePathProvider,
+  @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
 }) implements IosProjectToolingContext;

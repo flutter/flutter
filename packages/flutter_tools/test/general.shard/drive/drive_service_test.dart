@@ -9,6 +9,7 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
@@ -464,7 +465,11 @@ void main() {
         artifacts: Artifacts.test(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         fs: fileSystem,
-        projectFactory: FlutterProjectFactory(fileSystem: fileSystem, logger: logger),
+        projectFactory: FlutterProjectFactory(
+          config: Config.test(),
+          fileSystem: fileSystem,
+          logger: logger,
+        ),
         flutterVersion: FakeFlutterVersion(),
         logger: logger,
         platform: FakePlatform(),
@@ -552,7 +557,11 @@ FlutterDriverService setUpDriverService({
       artifacts: Artifacts.test(),
       devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
       fs: fileSystem,
-      projectFactory: FlutterProjectFactory(fileSystem: fileSystem, logger: resolvedLogger),
+      projectFactory: FlutterProjectFactory(
+        config: Config.test(),
+        fileSystem: fileSystem,
+        logger: resolvedLogger,
+      ),
       flutterVersion: FakeFlutterVersion(),
       logger: resolvedLogger,
       platform: platform ?? FakePlatform(),

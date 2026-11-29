@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
@@ -25,10 +26,13 @@ import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -49,10 +53,13 @@ final Platform macosPlatform = FakePlatform(
 
 /// Concrete test implementation of [IOSSimulatorUtilsContext].
 class _TestIOSSimulatorUtilsContext({
+  @override required final Analytics analytics,
   @override required final Artifacts artifacts,
   @override required final BotDetector botDetector,
   @override required final Cache cache,
+  @override required final CocoaPods cocoaPods,
   @override required final Config config,
+  @override required final FeatureFlags featureFlags,
   @override required final FileSystemUtils fileSystemUtils,
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
@@ -63,7 +70,9 @@ class _TestIOSSimulatorUtilsContext({
   @override required final ProcessManager processManager,
   @override required final ProcessUtils processUtils,
   @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
+  @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
 }) implements IOSSimulatorUtilsContext;
 
 IOSSimulatorUtilsContext _createIOSSimulatorContext({
@@ -77,10 +86,13 @@ IOSSimulatorUtilsContext _createIOSSimulatorContext({
   final Platform effectivePlatform = platform ?? FakePlatform();
   final ProcessManager effectiveProcessManager = processManager ?? FakeProcessManager.any();
   return _TestIOSSimulatorUtilsContext(
+    analytics: const NoOpAnalytics(),
     artifacts: Artifacts.test(),
     botDetector: const FakeBotDetector(false),
     cache: Cache.test(processManager: FakeProcessManager.any()),
+    cocoaPods: FakeCocoaPods(),
     config: Config.test(),
+    featureFlags: TestFeatureFlags(),
     fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: effectivePlatform),
     flutterVersion: FakeFlutterVersion(),
     fs: fs,
@@ -91,7 +103,9 @@ IOSSimulatorUtilsContext _createIOSSimulatorContext({
     processManager: effectiveProcessManager,
     processUtils: ProcessUtils(logger: logger, processManager: effectiveProcessManager),
     systemClock: const SystemClock(),
+    templateRenderer: FakeTemplateRenderer(),
     terminal: AnsiTerminal(stdio: FakeStdio(), platform: effectivePlatform),
+    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
   );
 }
 

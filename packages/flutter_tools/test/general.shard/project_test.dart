@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
@@ -2536,54 +2537,94 @@ resolution: workspace
 
 /// Concrete test implementation of [ProjectToolingContext].
 class _TestProjectToolingContext({
+  @override required final Analytics analytics,
   @override required final Artifacts artifacts,
   @override required final Cache cache,
+  @override required final CocoaPods cocoaPods,
   @override required final Config config,
+  @override required final FeatureFlags featureFlags,
   @override required final FileSystemUtils fileSystemUtils,
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
+  @override required final gradle_utils.GradleUtils gradleUtils,
   @override required final Logger logger,
   @override required final OperatingSystemUtils os,
   @override required final Platform platform,
+  @override required final PlistParser plistParser,
   @override required final ProcessManager processManager,
   @override required final ProcessUtils processUtils,
   @override required final FlutterProjectFactory projectFactory,
   @override required final SystemClock systemClock,
+  @override required final TemplatePathProvider templatePathProvider,
+  @override required final TemplateRenderer templateRenderer,
   @override required final AnsiTerminal terminal,
 }) implements FlutterProjectFactoryProvider, ProjectToolingContext {
   factory _TestProjectToolingContext.test({
+    Analytics? analytics,
     Cache? cache,
+    CocoaPods? cocoaPods,
     Config? config,
+    FeatureFlags? featureFlags,
     FileSystem? fs,
+    gradle_utils.GradleUtils? gradleUtils,
     Logger? logger,
     OperatingSystemUtils? os,
     Platform? platform,
+    PlistParser? plistParser,
     ProcessManager? processManager,
     FlutterProjectFactory? projectFactory,
+    TemplatePathProvider? templatePathProvider,
+    TemplateRenderer? templateRenderer,
   }) {
+    final Analytics resolvedAnalytics = analytics ?? const NoOpAnalytics();
     final FileSystem resolvedFs = fs ?? MemoryFileSystem.test();
     final Logger resolvedLogger = logger ?? BufferLogger.test();
     final Platform resolvedPlatform = platform ?? FakePlatform();
     final Config resolvedConfig = config ?? Config.test();
     final OperatingSystemUtils resolvedOs = os ?? FakeOperatingSystemUtils();
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
+    final Cache resolvedCache =
+        cache ??
+        Cache.test(
+          fileSystem: resolvedFs,
+          logger: resolvedLogger,
+          platform: resolvedPlatform,
+          processManager: resolvedProcessManager,
+        );
     return _TestProjectToolingContext(
+      analytics: resolvedAnalytics,
       artifacts: Artifacts.test(),
-      cache:
-          cache ??
-          Cache.test(
-            fileSystem: resolvedFs,
-            logger: resolvedLogger,
-            platform: resolvedPlatform,
-            processManager: resolvedProcessManager,
+      cache: resolvedCache,
+      cocoaPods:
+          cocoaPods ??
+          CocoaPods(
+            context: _TestCocoaPodsContext(
+              analytics: resolvedAnalytics,
+              cache: resolvedCache,
+              fs: resolvedFs,
+              logger: resolvedLogger,
+              platform: resolvedPlatform,
+              processManager: resolvedProcessManager,
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            ),
           ),
       config: resolvedConfig,
+      featureFlags: featureFlags ?? TestFeatureFlags(),
       fileSystemUtils: FileSystemUtils(fileSystem: resolvedFs, platform: resolvedPlatform),
       flutterVersion: FakeFlutterVersion(),
       fs: resolvedFs,
+      gradleUtils:
+          gradleUtils ??
+          gradle_utils.GradleUtils(
+            operatingSystemUtils: resolvedOs,
+            logger: resolvedLogger,
+            platform: resolvedPlatform,
+            cache: resolvedCache,
+          ),
       logger: resolvedLogger,
       os: resolvedOs,
       platform: resolvedPlatform,
+      plistParser: plistParser ?? FakePlistParser(),
       processManager: resolvedProcessManager,
       processUtils: ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger),
       projectFactory:
@@ -2600,6 +2641,9 @@ class _TestProjectToolingContext({
             ),
           ),
       systemClock: const SystemClock(),
+      templatePathProvider:
+          templatePathProvider ?? TemplatePathProvider(flutterRoot: resolvedCache.flutterRoot),
+      templateRenderer: templateRenderer ?? const MustacheTemplateRenderer(),
       terminal: FakeTerminal(),
     );
   }
@@ -2622,38 +2666,34 @@ Future<void> regeneratePlatformSpecificTooling(
   required _TestProjectToolingContext toolContext,
   FeatureFlags? featureFlagsOverride,
 }) {
-  const analytics = NoOpAnalytics();
-  final _TestProjectToolingContext(
-    :Cache cache,
-    :Logger logger,
-    :OperatingSystemUtils os,
-    :Platform platform,
-  ) = toolContext;
+  final ProjectToolingContext effectiveContext = featureFlagsOverride == null
+      ? toolContext
+      : _TestProjectToolingContext(
+          analytics: toolContext.analytics,
+          artifacts: toolContext.artifacts,
+          cache: toolContext.cache,
+          cocoaPods: toolContext.cocoaPods,
+          config: toolContext.config,
+          featureFlags: featureFlagsOverride,
+          fileSystemUtils: toolContext.fileSystemUtils,
+          flutterVersion: toolContext.flutterVersion,
+          fs: toolContext.fs,
+          gradleUtils: toolContext.gradleUtils,
+          logger: toolContext.logger,
+          os: toolContext.os,
+          platform: toolContext.platform,
+          plistParser: toolContext.plistParser,
+          processManager: toolContext.processManager,
+          processUtils: toolContext.processUtils,
+          projectFactory: toolContext.projectFactory,
+          systemClock: toolContext.systemClock,
+          templatePathProvider: toolContext.templatePathProvider,
+          templateRenderer: toolContext.templateRenderer,
+          terminal: toolContext.terminal,
+        );
   return project.regeneratePlatformSpecificTooling(
-    context: toolContext,
-    analytics: analytics,
-    cocoaPods: CocoaPods(
-      context: _TestCocoaPodsContext(
-        analytics: analytics,
-        cache: cache,
-        fs: toolContext.fs,
-        logger: logger,
-        platform: platform,
-        processManager: toolContext.processManager,
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-      ),
-    ),
-    featureFlags: featureFlagsOverride ?? TestFeatureFlags(),
-    gradleUtils: gradle_utils.GradleUtils(
-      operatingSystemUtils: os,
-      logger: logger,
-      platform: platform,
-      cache: cache,
-    ),
-    plistParser: FakePlistParser(),
+    context: effectiveContext,
     releaseMode: releaseMode,
-    templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-    templateRenderer: const MustacheTemplateRenderer(),
   );
 }
 

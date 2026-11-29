@@ -160,7 +160,6 @@ Future<void> buildMacOS({
       flutterProject.macos,
       darwinPlatform,
       buildInfo,
-      analytics: analytics,
       crashReportSenderFactory: botDetector.isRunningOnBot
           ? null
           : () => CrashReportSender(
@@ -169,9 +168,7 @@ Future<void> buildMacOS({
               operatingSystemUtils: os,
               analytics: analytics,
             ),
-      plistParser: plistParser,
       context: context,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
     ),
     SwiftPackageManagerGitignoreMigration(flutterProject, logger),
     MetalAPIValidationMigrator.macos(flutterProject.macos, logger),
@@ -252,10 +249,7 @@ Future<void> buildMacOS({
     flutterProject.macos,
     buildDirectoryPath,
     buildInfo.mode,
-    cocoaPods: cocoaPods,
     context: context,
-    featureFlags: featureFlags,
-    templateRenderer: templateRenderer,
   );
   // If the xcfilelists do not exist, create empty version.
   if (!flutterProject.macos.inputFileList.existsSync()) {

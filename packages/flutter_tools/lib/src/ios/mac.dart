@@ -187,7 +187,6 @@ Future<XcodeBuildResult> buildXcodeProject({
       app.project,
       darwinPlatform,
       buildInfo,
-      analytics: analytics,
       crashReportSenderFactory: botDetector.isRunningOnBot
           ? null
           : () => CrashReportSender(
@@ -196,9 +195,7 @@ Future<XcodeBuildResult> buildXcodeProject({
               operatingSystemUtils: os,
               analytics: analytics,
             ),
-      plistParser: plistParser,
       context: context,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
     ),
     SwiftPackageManagerGitignoreMigration(project, logger),
     MetalAPIValidationMigrator.ios(app.project, logger),
@@ -415,15 +412,7 @@ Future<XcodeBuildResult> buildXcodeProject({
       );
     }
   }
-  await processPodsIfNeeded(
-    project.ios,
-    buildDirectoryPath,
-    buildInfo.mode,
-    cocoaPods: cocoaPods,
-    context: context,
-    featureFlags: featureFlags,
-    templateRenderer: templateRenderer,
-  );
+  await processPodsIfNeeded(project.ios, buildDirectoryPath, buildInfo.mode, context: context);
   if (configOnly) {
     return XcodeBuildResult(success: true);
   }

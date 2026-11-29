@@ -9,7 +9,6 @@ import 'package:glob/glob.dart';
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:xml/xml.dart';
 import 'package:yaml/yaml.dart';
 
@@ -38,7 +37,6 @@ import 'flutter_manifest.dart';
 import 'flutter_plugins.dart';
 import 'ios/plist_parser.dart';
 import 'ios/xcodeproj.dart';
-import 'macos/cocoapods.dart';
 import 'macos/xcode.dart';
 import 'migrations/analysis_options_migration.dart';
 import 'package_graph.dart';
@@ -52,7 +50,14 @@ export 'xcode_project.dart';
 
 /// Dependencies required by [AndroidProject.ensureReadyForPlatformSpecificTooling].
 abstract interface class AndroidProjectToolingContext
-    implements CacheProvider, FileSystemProvider, FileSystemUtilsProvider, LoggerProvider {}
+    implements
+        CacheProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        gradle.GradleUtilsProvider,
+        LoggerProvider,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider {}
 
 /// Dependencies required by [FlutterProject.ensureReadyForPlatformSpecificTooling]
 /// and [FlutterProject.regeneratePlatformSpecificTooling].
@@ -699,34 +704,21 @@ class FlutterProject {
   /// such as not including dev-only dependencies.
   Future<void> regeneratePlatformSpecificTooling({
     required ProjectToolingContext context,
-    required Analytics analytics,
-    required CocoaPods? cocoaPods,
-    required FeatureFlags featureFlags,
-    required gradle.GradleUtils? gradleUtils,
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
     required bool releaseMode,
     DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
     PubspecCache? pubspecCache,
     PackageGraph? packageGraph,
     PackageConfig? packageConfig,
   }) async {
+    final FeatureFlags featureFlags = context.featureFlags;
     return ensureReadyForPlatformSpecificTooling(
       context: context,
-      analytics: analytics,
       androidPlatform: android.existsSync(),
-      cocoaPods: cocoaPods,
-      featureFlags: featureFlags,
-      gradleUtils: gradleUtils,
       iosPlatform: ios.existsSync(),
       // TODO(stuartmorgan): Revisit the conditions here once the plans for handling
       // desktop in existing projects are in place.
       linuxPlatform: featureFlags.isLinuxEnabled && linux.existsSync(),
       macOSPlatform: featureFlags.isMacOSEnabled && macos.existsSync(),
-      plistParser: plistParser,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
       windowsPlatform: featureFlags.isWindowsEnabled && windows.existsSync(),
       webPlatform: featureFlags.isWebEnabled && web.existsSync(),
       deprecationBehavior: deprecationBehavior,
@@ -745,13 +737,6 @@ class FlutterProject {
   /// such as not including dev-only dependencies.
   Future<void> ensureReadyForPlatformSpecificTooling({
     required ProjectToolingContext context,
-    required Analytics analytics,
-    required CocoaPods? cocoaPods,
-    required FeatureFlags featureFlags,
-    required gradle.GradleUtils? gradleUtils,
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
     required bool releaseMode,
     bool androidPlatform = false,
     bool iosPlatform = false,
@@ -768,7 +753,7 @@ class FlutterProject {
       return;
     }
 
-    final Logger logger = context.logger;
+    final ProjectToolingContext(:Logger logger, :TemplateRenderer templateRenderer) = context;
 
     final migration = ProjectMigration(<ProjectMigrator>[
       AnalysisOptionsMigration(this, logger, packageConfig: packageConfig),
@@ -789,8 +774,6 @@ class FlutterProject {
     }
     await refreshPluginsList(
       this,
-      cocoaPods: cocoaPods,
-      featureFlags: featureFlags,
       context: context,
       iosPlatform: iosPlatform,
       macOSPlatform: macOSPlatform,
@@ -801,19 +784,11 @@ class FlutterProject {
     if (androidPlatform) {
       await android.ensureReadyForPlatformSpecificTooling(
         context: context,
-        gradleUtils: gradleUtils,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
         deprecationBehavior: deprecationBehavior,
       );
     }
     if (iosPlatform) {
-      await ios.ensureReadyForPlatformSpecificTooling(
-        plistParser: plistParser,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        context: context,
-      );
+      await ios.ensureReadyForPlatformSpecificTooling(context: context);
     }
     if (linuxPlatform) {
       await linux.ensureReadyForPlatformSpecificTooling();
@@ -832,15 +807,11 @@ class FlutterProject {
     }
     await injectPlugins(
       this,
-      analytics: analytics,
       androidPlatform: androidPlatform,
-      cocoaPods: cocoaPods,
-      featureFlags: featureFlags,
       iosPlatform: iosPlatform,
       linuxPlatform: linuxPlatform,
       macOSPlatform: macOSPlatform,
       releaseMode: releaseMode,
-      templateRenderer: templateRenderer,
       context: context,
       windowsPlatform: windowsPlatform,
       pubspecCache: pubspecCache,
@@ -1307,16 +1278,16 @@ See the link below for more information:
 
   Future<void> ensureReadyForPlatformSpecificTooling({
     required AndroidProjectToolingContext context,
-    required gradle.GradleUtils? gradleUtils,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
     DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
   }) async {
     final AndroidProjectToolingContext(
       :Cache cache,
       :FileSystem fs,
       :FileSystemUtils fileSystemUtils,
+      :gradle.GradleUtils gradleUtils,
       :Logger logger,
+      :TemplatePathProvider templatePathProvider,
+      :TemplateRenderer templateRenderer,
     ) = context;
     if (isModule && _shouldRegenerateFromTemplate(cache: cache, fileSystemUtils: fileSystemUtils)) {
       await _regenerateLibrary(

@@ -107,7 +107,10 @@ void main() {
     FlutterPluginsContext createPluginsContext({FileSystem? fileSystem}) {
       final FileSystem resolvedFs = fileSystem ?? fs;
       return _TestFlutterPluginsContext(
+        analytics: analytics,
+        cocoaPods: cocoaPods,
         config: config,
+        featureFlags: featureFlags,
         fileSystemUtils: FileSystemUtils(fileSystem: resolvedFs, platform: platform),
         flutterVersion: flutterVersion,
         fs: resolvedFs,
@@ -116,6 +119,7 @@ void main() {
         platform: platform,
         processUtils: processUtils,
         systemClock: systemClock,
+        templateRenderer: templateRenderer,
       );
     }
 
@@ -457,12 +461,7 @@ dependencies:
 
     group('refreshPlugins', () {
       test('Refreshing the plugin list is a no-op when the plugins list stays empty', () async {
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         expect(flutterProject.flutterPluginsDependenciesFile, isNot(exists));
       });
@@ -470,12 +469,7 @@ dependencies:
       test('Refreshing the plugin list deletes the plugin file when there were plugins but no longer are', () async {
         flutterProject.flutterPluginsDependenciesFile.createSync();
 
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         expect(flutterProject.flutterPluginsDependenciesFile, isNot(exists));
       });
@@ -492,12 +486,7 @@ dependencies:
 
           iosProject.testExists = true;
 
-          await refreshPluginsList(
-            flutterProject,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
-            context: createPluginsContext(),
-          );
+          await refreshPluginsList(flutterProject, context: createPluginsContext());
 
           expect(flutterProject.flutterPluginsDependenciesFile, exists);
 
@@ -535,12 +524,7 @@ dependencies:
 
         iosProject.testExists = true;
 
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         expect(flutterProject.flutterPluginsDependenciesFile, exists);
 
@@ -581,20 +565,13 @@ dependencies:
         'Refreshing the plugin list updates .flutter-plugins-dependencies if the plugins changed',
         () async {
           // Refresh the plugin list (we have no plugins).
-          await refreshPluginsList(
-            flutterProject,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
-            context: createPluginsContext(),
-          );
+          await refreshPluginsList(flutterProject, context: createPluginsContext());
           expect(flutterProject.flutterPluginsDependenciesFile, isNot(exists));
 
           // Create an initial plugin (we previously had none).
           createLegacyPluginWithDependencies(name: 'plugin-a', dependencies: <String>[]);
           await refreshPluginsList(
             flutterProject,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
             context: createPluginsContext(),
             iosPlatform: true,
             macOSPlatform: true,
@@ -606,8 +583,6 @@ dependencies:
           createLegacyPluginWithDependencies(name: 'plugin-b', dependencies: <String>[]);
           await refreshPluginsList(
             flutterProject,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
             context: createPluginsContext(),
             iosPlatform: true,
             macOSPlatform: true,
@@ -623,8 +598,6 @@ dependencies:
           // Do not add new plugins.
           await refreshPluginsList(
             flutterProject,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
             context: createPluginsContext(),
             iosPlatform: true,
             macOSPlatform: true,
@@ -643,8 +616,6 @@ dependencies:
         // Refresh the plugin list (we have no plugins).
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
@@ -668,8 +639,6 @@ dependencies:
         );
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
@@ -694,8 +663,6 @@ dependencies:
         );
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
@@ -710,8 +677,6 @@ dependencies:
         // Do not add new plugins.
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
@@ -746,12 +711,7 @@ dependencies:
         final dateCreated = DateTime(1970);
         systemClock.currentTime = dateCreated;
 
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         expect(flutterProject.flutterPluginsDependenciesFile, exists);
         final String pluginsString = flutterProject.flutterPluginsDependenciesFile
@@ -830,8 +790,6 @@ dependencies:
 
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
@@ -874,8 +832,6 @@ dependencies:
 
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           forceCocoaPodsOnly: true,
         );
@@ -910,8 +866,6 @@ dependencies:
 
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           forceSwiftPM: true,
         );
@@ -953,8 +907,6 @@ dependencies:
 
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
@@ -978,8 +930,6 @@ dependencies:
 
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
@@ -999,8 +949,6 @@ dependencies:
         // the podfiles shouldn't be invalidated.
         await refreshPluginsList(
           flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           iosPlatform: true,
           macOSPlatform: true,
@@ -1008,12 +956,7 @@ dependencies:
         simulatePodInstallRun(iosProject);
         simulatePodInstallRun(macosProject);
 
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
         expect(iosProject.podManifestLock, exists);
         expect(macosProject.podManifestLock, exists);
       });
@@ -1025,13 +968,9 @@ dependencies:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrant = flutterProject.directory
@@ -1059,13 +998,9 @@ dependencies:
           () async {
             await injectPlugins(
               flutterProject,
-              analytics: analytics,
               androidPlatform: true,
-              cocoaPods: cocoaPods,
-              featureFlags: featureFlags,
               context: createPluginsContext(),
               releaseMode: false,
-              templateRenderer: templateRenderer,
             );
           },
           throwsToolExit(
@@ -1087,13 +1022,9 @@ dependencies:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrant = flutterProject.directory
@@ -1117,13 +1048,9 @@ dependencies:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrant = flutterProject.directory
@@ -1149,13 +1076,9 @@ dependencies:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrant = flutterProject.directory
@@ -1179,13 +1102,9 @@ dependencies:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrant = flutterProject.directory
@@ -1209,13 +1128,9 @@ dependencies:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrant = flutterProject.directory
@@ -1236,13 +1151,9 @@ dependencies:
         androidProject.appManifestFile = manifest;
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
       });
 
@@ -1366,13 +1277,9 @@ flutter:
 
           await injectPlugins(
             flutterProject,
-            analytics: analytics,
             androidPlatform: true,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
             context: createPluginsContext(),
             releaseMode: false,
-            templateRenderer: templateRenderer,
           );
 
           final File registrantFile = androidProject.pluginRegistrantHost
@@ -1400,12 +1307,8 @@ flutter:
           final dependencyManagement = FakeDarwinDependencyManagement();
           await injectPlugins(
             flutterProject,
-            analytics: analytics,
-            cocoaPods: cocoaPods,
             darwinDependencyManagement: dependencyManagement,
-            featureFlags: featureFlags,
             releaseMode: false,
-            templateRenderer: templateRenderer,
             context: createPluginsContext(),
             iosPlatform: true,
           );
@@ -1422,13 +1325,9 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrantHeader = linuxProject.managedDirectory.childFile(
@@ -1438,13 +1337,9 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         // Check that the last modified date is the same.
@@ -1467,12 +1362,8 @@ flutter:
           final dependencyManagement = FakeDarwinDependencyManagement();
           await injectPlugins(
             flutterProject,
-            analytics: analytics,
-            cocoaPods: cocoaPods,
             darwinDependencyManagement: dependencyManagement,
-            featureFlags: featureFlags,
             releaseMode: false,
-            templateRenderer: templateRenderer,
             context: createPluginsContext(),
             macOSPlatform: true,
           );
@@ -1496,12 +1387,8 @@ flutter:
         final dependencyManagement = FakeDarwinDependencyManagement();
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
           darwinDependencyManagement: dependencyManagement,
-          featureFlags: featureFlags,
           releaseMode: false,
-          templateRenderer: templateRenderer,
           context: createPluginsContext(),
           macOSPlatform: true,
         );
@@ -1518,13 +1405,9 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrantHeader = linuxProject.managedDirectory.childFile(
@@ -1577,13 +1460,9 @@ dependencies:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrantImpl = linuxProject.managedDirectory.childFile(
@@ -1649,13 +1528,9 @@ dependencies:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File registrantImpl = linuxProject.managedDirectory.childFile(
@@ -1688,13 +1563,9 @@ flutter:
 
           await injectPlugins(
             flutterProject,
-            analytics: analytics,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
             linuxPlatform: true,
             context: createPluginsContext(),
             releaseMode: false,
-            templateRenderer: templateRenderer,
           );
 
           final File registrantImpl = linuxProject.managedDirectory.childFile(
@@ -1714,13 +1585,9 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File pluginMakefile = linuxProject.generatedPluginCmakeFile;
@@ -1752,13 +1619,9 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File pluginCmakeFile = linuxProject.generatedPluginCmakeFile;
@@ -1790,13 +1653,9 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
 
         final File pluginCmakeFile = linuxProject.generatedPluginCmakeFile;
@@ -1814,12 +1673,8 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
           windowsPlatform: true,
         );
 
@@ -1850,12 +1705,8 @@ flutter:
 
           await injectPlugins(
             flutterProject,
-            analytics: analytics,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
             context: createPluginsContext(),
             releaseMode: false,
-            templateRenderer: templateRenderer,
             windowsPlatform: true,
           );
 
@@ -1878,12 +1729,8 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
           windowsPlatform: true,
         );
 
@@ -1916,12 +1763,8 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
           windowsPlatform: true,
         );
 
@@ -1942,12 +1785,8 @@ flutter:
 
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           releaseMode: false,
-          templateRenderer: templateRenderer,
           context: createPluginsContext(fileSystem: fsWindows),
           windowsPlatform: true,
         );
@@ -1965,14 +1804,10 @@ flutter:
         final dependencyManagement = FakeDarwinDependencyManagement();
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
           darwinDependencyManagement: dependencyManagement,
-          featureFlags: featureFlags,
           iosPlatform: true,
           macOSPlatform: true,
           releaseMode: false,
-          templateRenderer: templateRenderer,
           context: createPluginsContext(),
         );
         expect(dependencyManagement.setupPlatforms, <FlutterDarwinPlatform>[
@@ -1985,12 +1820,8 @@ flutter:
         final dependencyManagement = FakeDarwinDependencyManagement();
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
           darwinDependencyManagement: dependencyManagement,
-          featureFlags: featureFlags,
           releaseMode: false,
-          templateRenderer: templateRenderer,
           context: createPluginsContext(),
         );
         expect(dependencyManagement.setupPlatforms, <FlutterDarwinPlatform>[]);
@@ -2006,12 +1837,7 @@ flutter:
         linuxProject.exists = true;
         createFakePlugin(fs);
         // refreshPluginsList should call createPluginSymlinks.
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         expect(linuxProject.pluginSymlinkDirectory.childLink('some_plugin'), exists);
       });
@@ -2020,12 +1846,7 @@ flutter:
         windowsProject.exists = true;
         createFakePlugin(fs);
         // refreshPluginsList should call createPluginSymlinks.
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         expect(windowsProject.pluginSymlinkDirectory.childLink('some_plugin'), exists);
       });
@@ -2071,12 +1892,7 @@ flutter:
 
           // refreshPluginsList should remove existing links and recreate on changes.
           createFakePlugin(fs);
-          await refreshPluginsList(
-            flutterProject,
-            cocoaPods: cocoaPods,
-            featureFlags: featureFlags,
-            context: createPluginsContext(),
-          );
+          await refreshPluginsList(flutterProject, context: createPluginsContext());
 
           for (final file in dummyFiles) {
             expect(file, isNot(exists));
@@ -2113,12 +1929,7 @@ flutter:
         linuxProject.exists = true;
         windowsProject.exists = true;
         createFakePlugin(fs);
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         final links = <Link>[
           linuxProject.pluginSymlinkDirectory.childLink('some_plugin'),
@@ -2143,12 +1954,7 @@ flutter:
         linuxProject.exists = true;
         windowsProject.exists = true;
         final Directory pluginDir = createFakePlugin(fs);
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         final links = <Link>[
           linuxProject.pluginSymlinkDirectory.childLink('some_plugin'),
@@ -2175,12 +1981,7 @@ flutter:
         linuxProject.exists = true;
         windowsProject.exists = true;
         final Directory pluginDir = createFakePlugin(fs);
-        await refreshPluginsList(
-          flutterProject,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
-          context: createPluginsContext(),
-        );
+        await refreshPluginsList(flutterProject, context: createPluginsContext());
 
         final files = <File>[
           linuxProject.pluginSymlinkDirectory.childFile('some_plugin'),
@@ -2935,13 +2736,9 @@ iosPrefix: FLT
         // Test non-release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
         final File generatedPluginRegistrant = flutterProject.android.generatedPluginRegistrantFile;
         expect(generatedPluginRegistrant, exists);
@@ -2950,13 +2747,9 @@ iosPrefix: FLT
         // Test release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
           androidPlatform: true,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: true,
-          templateRenderer: templateRenderer,
         );
         expect(generatedPluginRegistrant, exists);
         expect(generatedPluginRegistrant.readAsStringSync(), isNot(contains('bar.foo.Foo')));
@@ -2977,12 +2770,8 @@ iosPrefix: FLT
         // Test non-release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
           darwinDependencyManagement: dependencyManagement,
-          featureFlags: featureFlags,
           releaseMode: false,
-          templateRenderer: templateRenderer,
           context: createPluginsContext(),
           iosPlatform: true,
         );
@@ -2994,13 +2783,9 @@ iosPrefix: FLT
         // Test release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
           darwinDependencyManagement: dependencyManagement,
-          featureFlags: featureFlags,
           iosPlatform: true,
           releaseMode: true,
-          templateRenderer: templateRenderer,
           context: createPluginsContext(),
         );
         expect(generatedPluginRegistrantImpl, exists);
@@ -3021,13 +2806,9 @@ iosPrefix: FLT
         // Test non-release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
         );
         final File generatedPluginRegistrant = flutterProject.linux.managedDirectory.childFile(
           'generated_plugin_registrant.cc',
@@ -3038,13 +2819,9 @@ iosPrefix: FLT
         // Test release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           linuxPlatform: true,
           context: createPluginsContext(),
           releaseMode: true,
-          templateRenderer: templateRenderer,
         );
         expect(generatedPluginRegistrant, exists);
         expect(generatedPluginRegistrant.readAsStringSync(), isNot(contains(expectedDevDepImport)));
@@ -3064,12 +2841,8 @@ iosPrefix: FLT
         // Test non-release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
           darwinDependencyManagement: dependencyManagement,
-          featureFlags: featureFlags,
           releaseMode: false,
-          templateRenderer: templateRenderer,
           context: createPluginsContext(),
           macOSPlatform: true,
         );
@@ -3082,13 +2855,9 @@ iosPrefix: FLT
         // Test release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
           darwinDependencyManagement: dependencyManagement,
-          featureFlags: featureFlags,
           macOSPlatform: true,
           releaseMode: true,
-          templateRenderer: templateRenderer,
           context: createPluginsContext(),
         );
         expect(generatedPluginRegistrant, exists);
@@ -3115,12 +2884,8 @@ iosPrefix: FLT
         // Test non-release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: false,
-          templateRenderer: templateRenderer,
           windowsPlatform: true,
         );
         final File generatedPluginRegistrantImpl = flutterProject.windows.managedDirectory
@@ -3134,12 +2899,8 @@ iosPrefix: FLT
         // Test release mode.
         await injectPlugins(
           flutterProject,
-          analytics: analytics,
-          cocoaPods: cocoaPods,
-          featureFlags: featureFlags,
           context: createPluginsContext(),
           releaseMode: true,
-          templateRenderer: templateRenderer,
           windowsPlatform: true,
         );
         expect(generatedPluginRegistrantImpl, exists);
@@ -3931,7 +3692,10 @@ final class FakeCocoaPodsCapturesInvalidate extends Fake implements CocoaPods {
 
 /// Concrete test implementation of [FlutterPluginsContext].
 class _TestFlutterPluginsContext({
+  @override required final Analytics analytics,
+  @override required final CocoaPods cocoaPods,
   @override required final Config config,
+  @override required final FeatureFlags featureFlags,
   @override required final FileSystemUtils fileSystemUtils,
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
@@ -3940,4 +3704,5 @@ class _TestFlutterPluginsContext({
   @override required final Platform platform,
   @override required final ProcessUtils processUtils,
   @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
 }) implements FlutterPluginsContext;

@@ -20,7 +20,6 @@ import '../flutter_plugins.dart';
 import '../ios/plist_parser.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/cocoapod_utils.dart';
-import '../macos/cocoapods.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
@@ -134,10 +133,7 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand<BuildFrameworkCom
           project.macos,
           getMacOSBuildDirectory(config: config, fileSystem: fs),
           buildInfo.mode,
-          cocoaPods: cocoaPods,
           context: context,
-          featureFlags: context.featureFlags,
-          templateRenderer: context.templateRenderer,
           forceCocoaPodsOnly: true,
         );
         if (hasPlugins(project)) {

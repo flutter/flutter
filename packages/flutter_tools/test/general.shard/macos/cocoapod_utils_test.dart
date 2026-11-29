@@ -12,9 +12,11 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapod_utils.dart';
@@ -22,6 +24,7 @@ import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../src/common.dart';
@@ -95,8 +98,11 @@ void main() {
       final platform = FakePlatform();
       final processManager = FakeProcessManager.any();
       context = _TestProcessPodsContext(
+        analytics: const NoOpAnalytics(),
         cache: Cache.test(processManager: processManager),
+        cocoaPods: cocoaPods,
         config: Config.test(),
+        featureFlags: TestFeatureFlags(),
         fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
         flutterVersion: FakeFlutterVersion(),
         fs: fs,
@@ -105,6 +111,7 @@ void main() {
         platform: platform,
         processUtils: ProcessUtils(processManager: processManager, logger: logger),
         systemClock: const SystemClock(),
+        templateRenderer: const MustacheTemplateRenderer(),
       );
     });
 
@@ -118,9 +125,6 @@ void main() {
             flutterProject.ios,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
@@ -136,9 +140,6 @@ void main() {
             flutterProject.ios,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
@@ -155,9 +156,6 @@ void main() {
               flutterProject.ios,
               fs.currentDirectory.childDirectory('build').path,
               BuildMode.debug,
-              cocoaPods: cocoaPods,
-              featureFlags: TestFeatureFlags(),
-              templateRenderer: const MustacheTemplateRenderer(),
               context: context,
             );
             expect(cocoaPods.processedPods, isFalse);
@@ -172,9 +170,6 @@ void main() {
             flutterProject.ios,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isFalse);
@@ -192,9 +187,6 @@ void main() {
             flutterProject.ios,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
@@ -209,9 +201,6 @@ void main() {
             flutterProject.ios,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isFalse);
@@ -228,9 +217,6 @@ void main() {
             flutterProject.ios,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
             forceCocoaPodsOnly: true,
           );
@@ -254,9 +240,6 @@ void main() {
             flutterProject.ios,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
             forceSwiftPM: true,
           );
@@ -284,9 +267,6 @@ void main() {
             flutterProject.macos,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
@@ -302,9 +282,6 @@ void main() {
             flutterProject.macos,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
@@ -321,9 +298,6 @@ void main() {
               flutterProject.macos,
               fs.currentDirectory.childDirectory('build').path,
               BuildMode.debug,
-              cocoaPods: cocoaPods,
-              featureFlags: TestFeatureFlags(),
-              templateRenderer: const MustacheTemplateRenderer(),
               context: context,
             );
             expect(cocoaPods.processedPods, isFalse);
@@ -338,9 +312,6 @@ void main() {
             flutterProject.macos,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isFalse);
@@ -358,9 +329,6 @@ void main() {
             flutterProject.macos,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isTrue);
@@ -375,9 +343,6 @@ void main() {
             flutterProject.macos,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
           );
           expect(cocoaPods.processedPods, isFalse);
@@ -394,9 +359,6 @@ void main() {
             flutterProject.macos,
             fs.currentDirectory.childDirectory('build').path,
             BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
             context: context,
             forceCocoaPodsOnly: true,
           );
@@ -623,8 +585,11 @@ class FakeCocoaPods extends Fake implements CocoaPods {
 
 /// Concrete test implementation of [ProcessPodsContext].
 class _TestProcessPodsContext({
+  @override required final Analytics analytics,
   @override required final Cache cache,
+  @override required final CocoaPods cocoaPods,
   @override required final Config config,
+  @override required final FeatureFlags featureFlags,
   @override required final FileSystemUtils fileSystemUtils,
   @override required final FlutterVersion flutterVersion,
   @override required final FileSystem fs,
@@ -633,4 +598,5 @@ class _TestProcessPodsContext({
   @override required final Platform platform,
   @override required final ProcessUtils processUtils,
   @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
 }) implements ProcessPodsContext;

@@ -420,16 +420,16 @@ environement:
       );
       await injectPlugins(
         project,
-        analytics: fakeAnalytics,
-        cocoaPods: cocoaPodsUnderTest,
-        featureFlags: TestFeatureFlags(),
         releaseMode: false,
-        templateRenderer: const MustacheTemplateRenderer(),
         context: TestFlutterCommandContext(
+          analytics: fakeAnalytics,
+          cocoaPods: cocoaPodsUnderTest,
           config: Config.test(),
+          featureFlags: TestFeatureFlags(),
           fs: fileSystem,
           logger: logger,
           processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
+          templateRenderer: const MustacheTemplateRenderer(),
         ),
         iosPlatform: true,
       );

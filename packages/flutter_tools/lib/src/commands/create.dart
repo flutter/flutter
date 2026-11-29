@@ -788,17 +788,10 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
       await project.ensureReadyForPlatformSpecificTooling(
         context: context,
         releaseMode: ignoreReleaseModeSinceItsNotABuildAndHopeItWorks,
-        analytics: analytics,
         androidPlatform: includeAndroid,
-        cocoaPods: cocoaPods,
-        featureFlags: featureFlags,
-        gradleUtils: gradleUtils,
         iosPlatform: includeIos || includeDarwin,
         linuxPlatform: includeLinux,
         macOSPlatform: includeMacos || includeDarwin,
-        plistParser: plistParser,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
         windowsPlatform: includeWindows,
         webPlatform: includeWeb,
       );
