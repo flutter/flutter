@@ -286,7 +286,11 @@ void main() {
             ),
           ],
         );
-        final context = TestFlutterCommandContext(logger: logger);
+        final context = TestFlutterCommandContext(
+          deviceManager: testDeviceManager,
+          featureFlags: featureFlags,
+          logger: logger,
+        );
         final devicesCommand = DevicesCommand(
           deviceManager: testDeviceManager,
           doctor: FakeDoctor(),
@@ -426,7 +430,11 @@ flutter:
             ),
           ],
         );
-        final context = TestFlutterCommandContext(logger: logger);
+        final context = TestFlutterCommandContext(
+          deviceManager: testDeviceManager,
+          featureFlags: featureFlags,
+          logger: logger,
+        );
         final devicesCommand = DevicesCommand(
           deviceManager: testDeviceManager,
           doctor: FakeDoctor(),
@@ -474,7 +482,11 @@ flutter:
         );
         final intSignal = _FakeProcessSignal();
         final termSignal = _FakeProcessSignal();
-        final context = TestFlutterCommandContext(logger: logger);
+        final context = TestFlutterCommandContext(
+          deviceManager: deviceManager,
+          featureFlags: featureFlags,
+          logger: logger,
+        );
         final logsCommand = LogsCommand(
           applicationPackageFactory: _FakeApplicationPackageFactory(),
           sigint: intSignal,

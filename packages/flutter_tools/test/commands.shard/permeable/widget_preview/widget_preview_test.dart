@@ -379,8 +379,6 @@ void main() {
       analytics: fakeAnalytics,
       deviceManager: fakeDeviceManager,
       featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
-      pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
       commandContext: commandContext,
     );
     runner.addCommand(
@@ -956,7 +954,6 @@ List<_i1.WidgetPreview> previews() => [
         fakeAnalytics,
         commandContext,
         TestFeatureFlags(isWebEnabled: true),
-        pub,
       );
 
       final startCommand =

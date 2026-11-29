@@ -120,6 +120,7 @@ void main() {
     final command = BuildAarCommand(
       context: TestBuildAarCommandContext(
         base: commandContext,
+        analytics: resolvedAnalytics,
         androidBuilder:
             androidBuilder ??
             AndroidGradleBuilder(
@@ -140,15 +141,11 @@ void main() {
               ),
             ),
         androidSdk: androidSdk,
+        featureFlags: featureFlags,
+        pub: pub,
       ),
     );
-    final CommandRunner<void> runner = createTestCommandRunner(
-      command,
-      resolvedAnalytics,
-      null,
-      featureFlags,
-      pub,
-    );
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['aar', ...?arguments, target]);
     return command;
   }

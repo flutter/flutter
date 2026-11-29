@@ -80,7 +80,6 @@ void main() {
           null,
           createContext,
           featureFlags,
-          const ThrowingPub(),
         );
         await runner.run(<String>[
           'create',

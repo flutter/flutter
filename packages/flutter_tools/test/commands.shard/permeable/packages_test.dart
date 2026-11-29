@@ -141,6 +141,7 @@ void main() {
     }) async {
       final TestFlutterCommandContext baseContext = createLocalCommandContext();
       final packagesContext = TestPackagesCommandContext(
+        analytics: fakeAnalytics,
         base: baseContext,
         botDetector: fakeBotDetector,
         buildSystem: FlutterBuildSystem(
@@ -149,17 +150,17 @@ void main() {
           platform: localPlatform,
         ),
         featureFlags: TestFeatureFlags(),
-      );
-      final command = PackagesCommand(context: packagesContext);
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        analytics: fakeAnalytics,
-        commandContext: packagesContext,
         gradleUtils: GradleUtils(
           cache: localCache,
           logger: logger,
           operatingSystemUtils: baseContext.os,
           platform: localPlatform,
         ),
+      );
+      final command = PackagesCommand(context: packagesContext);
+      final CommandRunner<void> runner = TestFlutterCommandRunner(
+        analytics: fakeAnalytics,
+        commandContext: packagesContext,
       )..addCommand(command);
       await runner.run(<String>[
         ...?globalArgs,

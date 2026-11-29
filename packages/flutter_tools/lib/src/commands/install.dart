@@ -13,7 +13,7 @@ import '../runner/flutter_command.dart';
 
 class InstallCommand extends FlutterCommand<FlutterCommandContext>
     with DeviceBasedDevelopmentArtifacts {
-  InstallCommand({required super.context, required super.verboseHelp, super.applicationPackages}) {
+  InstallCommand({required super.context, required super.verboseHelp}) {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(),

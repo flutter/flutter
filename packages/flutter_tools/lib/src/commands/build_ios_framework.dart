@@ -598,7 +598,7 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand<BuildFrameworkComma
           buildInfo.mode,
           cocoaPods: cocoaPods,
           context: context,
-          featureFlags: runner!.featureFlags,
+          featureFlags: context.featureFlags,
           templateRenderer: templateRenderer,
           forceCocoaPodsOnly: true,
         );
@@ -835,7 +835,7 @@ end
           platform: platform,
           analytics: analytics,
           androidSdkBuilder: null,
-          featureFlags: runner!.featureFlags,
+          featureFlags: context.featureFlags,
           projectFactory: projectFactory,
           visualStudio: null,
           xcode: xcode,

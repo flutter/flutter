@@ -58,7 +58,7 @@ class DriveCommand extends RunCommandBase<DriveCommandContext> {
     @visibleForTesting
     this.signalsToHandle = const <ProcessSignal>{ProcessSignal.sigint, ProcessSignal.sigterm},
     super.verboseHelp = false,
-  }) : super(applicationPackages: context.applicationPackageFactory) {
+  }) {
     requiresPubspecYaml();
 
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[

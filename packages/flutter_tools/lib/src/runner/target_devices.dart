@@ -16,7 +16,13 @@ import '../ios/devices.dart';
 
 /// Dependencies required by [TargetDevices].
 abstract interface class TargetDevicesContext
-    implements LoggerProvider, PlatformProvider, TerminalProvider, UserMessagesProvider {}
+    implements
+        DeviceManagerProvider,
+        DoctorProvider,
+        LoggerProvider,
+        PlatformProvider,
+        TerminalProvider,
+        UserMessagesProvider {}
 
 const _checkingForWirelessDevicesMessage = 'Checking for wireless devices...';
 const _chooseOneMessage = 'Please choose one (or "q" to quit)';
@@ -54,36 +60,23 @@ String flutterSpecifiedDeviceUnpaired(String deviceName) =>
 /// a flutter application on.
 class TargetDevices with HasContext<TargetDevicesContext> {
   factory TargetDevices({
-    required DeviceManager deviceManager,
-    required Doctor doctor,
     required TargetDevicesContext context,
     DeviceConnectionInterface? deviceConnectionInterface,
   }) {
     if (context.platform.isMacOS) {
       return TargetDevicesWithExtendedWirelessDeviceDiscovery(
-        deviceManager: deviceManager,
-        doctor: doctor,
         context: context,
         deviceConnectionInterface: deviceConnectionInterface,
       );
     }
     return TargetDevices._private(
-      deviceManager: deviceManager,
-      doctor: doctor,
       context: context,
       deviceConnectionInterface: deviceConnectionInterface,
     );
   }
 
-  TargetDevices._private({
-    required this._deviceManager,
-    required this._doctor,
-    required this.context,
-    this.deviceConnectionInterface,
-  });
+  TargetDevices._private({required this.context, this.deviceConnectionInterface});
 
-  final DeviceManager _deviceManager;
-  final Doctor _doctor;
   @override
   final TargetDevicesContext context;
   final DeviceConnectionInterface? deviceConnectionInterface;
@@ -99,7 +92,7 @@ class TargetDevices with HasContext<TargetDevicesContext> {
     if (!_includeAttachedDevices) {
       return <Device>[];
     }
-    return _deviceManager.getDevices(
+    return deviceManager.getDevices(
       filter: DeviceDiscoveryFilter(
         deviceConnectionInterface: DeviceConnectionInterface.attached,
         supportFilter: supportFilter,
@@ -111,7 +104,7 @@ class TargetDevices with HasContext<TargetDevicesContext> {
     if (!_includeWirelessDevices) {
       return <Device>[];
     }
-    return _deviceManager.getDevices(
+    return deviceManager.getDevices(
       filter: DeviceDiscoveryFilter(
         deviceConnectionInterface: DeviceConnectionInterface.wireless,
         supportFilter: supportFilter,
@@ -123,10 +116,10 @@ class TargetDevices with HasContext<TargetDevicesContext> {
     bool includeDevicesUnsupportedByProject = false,
     bool includeDisconnected = false,
   }) async {
-    return _deviceManager.getDevices(
+    return deviceManager.getDevices(
       filter: DeviceDiscoveryFilter(
         excludeDisconnected: !includeDisconnected,
-        supportFilter: _deviceManager.deviceSupportFilter(
+        supportFilter: deviceManager.deviceSupportFilter(
           includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
         ),
         deviceConnectionInterface: deviceConnectionInterface,
@@ -135,7 +128,7 @@ class TargetDevices with HasContext<TargetDevicesContext> {
   }
 
   DeviceDiscoverySupportFilter _defaultSupportFilter(bool includeDevicesUnsupportedByProject) {
-    return _deviceManager.deviceSupportFilter(
+    return deviceManager.deviceSupportFilter(
       includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
     );
   }
@@ -165,17 +158,17 @@ class TargetDevices with HasContext<TargetDevicesContext> {
     Duration? deviceDiscoveryTimeout,
     bool includeDevicesUnsupportedByProject = false,
   }) async {
-    if (!_doctor.canLaunchAnything) {
+    if (!doctor.canLaunchAnything) {
       logger.printError(userMessages.flutterNoDevelopmentDevice);
       return null;
     }
 
     if (deviceDiscoveryTimeout != null) {
       // Reset the cache with the specified timeout.
-      await _deviceManager.refreshAllDevices(timeout: deviceDiscoveryTimeout);
+      await deviceManager.refreshAllDevices(timeout: deviceDiscoveryTimeout);
     }
 
-    if (_deviceManager.hasSpecifiedDeviceId) {
+    if (deviceManager.hasSpecifiedDeviceId) {
       // Must check for device match separately from `_getAttachedDevices` and
       // `_getWirelessDevices` because if an exact match is found in one
       // and a partial match is found in another, there is no way to distinguish
@@ -198,7 +191,7 @@ class TargetDevices with HasContext<TargetDevicesContext> {
 
     if (allDevices.isEmpty) {
       return _handleNoDevices();
-    } else if (_deviceManager.hasSpecifiedAllDevices) {
+    } else if (deviceManager.hasSpecifiedAllDevices) {
       return allDevices;
     } else if (allDevices.length > 1) {
       return _handleMultipleDevices(attachedDevices, wirelessDevices, canPrompt: canPrompt);
@@ -210,12 +203,12 @@ class TargetDevices with HasContext<TargetDevicesContext> {
   /// unsupported devices found.
   Future<List<Device>?> _handleNoDevices() async {
     // Get connected devices from cache, including unsupported ones.
-    final List<Device> unsupportedDevices = await _deviceManager.getAllDevices(
+    final List<Device> unsupportedDevices = await deviceManager.getAllDevices(
       filter: DeviceDiscoveryFilter(deviceConnectionInterface: deviceConnectionInterface),
     );
 
-    if (_deviceManager.hasSpecifiedDeviceId) {
-      logger.printStatus(_noMatchingDeviceMessage(_deviceManager.specifiedDeviceId!));
+    if (deviceManager.hasSpecifiedDeviceId) {
+      logger.printStatus(_noMatchingDeviceMessage(deviceManager.specifiedDeviceId!));
       if (unsupportedDevices.isNotEmpty) {
         logger.printStatus('');
         logger.printStatus('The following devices were found:');
@@ -225,7 +218,7 @@ class TargetDevices with HasContext<TargetDevicesContext> {
     }
 
     logger.printStatus(
-      _deviceManager.hasSpecifiedAllDevices
+      deviceManager.hasSpecifiedAllDevices
           ? _noDevicesFoundMessage
           : userMessages.flutterNoSupportedDevices,
     );
@@ -250,7 +243,7 @@ class TargetDevices with HasContext<TargetDevicesContext> {
   }) async {
     final List<Device> allDevices = attachedDevices + wirelessDevices;
 
-    final Device? ephemeralDevice = _deviceManager.getSingleEphemeralDevice(allDevices);
+    final Device? ephemeralDevice = deviceManager.getSingleEphemeralDevice(allDevices);
     if (ephemeralDevice != null) {
       return <Device>[ephemeralDevice];
     }
@@ -271,10 +264,10 @@ class TargetDevices with HasContext<TargetDevicesContext> {
   ) async {
     var supportedAttachedDevices = attachedDevices;
     var supportedWirelessDevices = wirelessDevices;
-    if (_deviceManager.hasSpecifiedDeviceId) {
+    if (deviceManager.hasSpecifiedDeviceId) {
       final int allDeviceLength = supportedAttachedDevices.length + supportedWirelessDevices.length;
       logger.printStatus(
-        _foundSpecifiedDevicesMessage(allDeviceLength, _deviceManager.specifiedDeviceId!),
+        _foundSpecifiedDevicesMessage(allDeviceLength, deviceManager.specifiedDeviceId!),
       );
     } else {
       // Get connected devices from cache, including ones unsupported for the
@@ -293,7 +286,7 @@ class TargetDevices with HasContext<TargetDevicesContext> {
     await Device.printDevices(supportedAttachedDevices, logger);
 
     if (supportedWirelessDevices.isNotEmpty) {
-      if (_deviceManager.hasSpecifiedDeviceId || supportedAttachedDevices.isNotEmpty) {
+      if (deviceManager.hasSpecifiedDeviceId || supportedAttachedDevices.isNotEmpty) {
         logger.printStatus('');
       }
       logger.printStatus(_wirelesslyConnectedDevicesMessage);
@@ -311,9 +304,9 @@ class TargetDevices with HasContext<TargetDevicesContext> {
   ) async {
     final List<Device> allDevices = attachedDevices + wirelessDevices;
 
-    if (_deviceManager.hasSpecifiedDeviceId) {
+    if (deviceManager.hasSpecifiedDeviceId) {
       logger.printStatus(
-        _foundSpecifiedDevicesMessage(allDevices.length, _deviceManager.specifiedDeviceId!),
+        _foundSpecifiedDevicesMessage(allDevices.length, deviceManager.specifiedDeviceId!),
       );
     } else {
       logger.printStatus(_connectedDevicesMessage);
@@ -332,7 +325,7 @@ class TargetDevices with HasContext<TargetDevicesContext> {
 
     // Update the [DeviceManager.specifiedDeviceId] so that the user will not
     // be prompted again.
-    _deviceManager.specifiedDeviceId = chosenDevice.id;
+    deviceManager.specifiedDeviceId = chosenDevice.id;
 
     return <Device>[chosenDevice];
   }
@@ -389,8 +382,6 @@ $platformMessage
 @visibleForTesting
 class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
   TargetDevicesWithExtendedWirelessDeviceDiscovery({
-    required super.deviceManager,
-    required super.doctor,
     required super.context,
     super.deviceConnectionInterface,
   }) : super._private();
@@ -408,7 +399,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
   @override
   void startExtendedWirelessDeviceDiscovery({Duration? deviceDiscoveryTimeout}) {
     if (deviceDiscoveryTimeout == null && _includeWirelessDevices) {
-      _wirelessDevicesRefresh ??= _deviceManager.refreshExtendedWirelessDeviceDiscoverers(
+      _wirelessDevicesRefresh ??= deviceManager.refreshExtendedWirelessDeviceDiscoverers(
         timeout: DeviceManager.minimumWirelessDeviceDiscoveryTimeout,
       );
     }
@@ -417,7 +408,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
 
   @override
   void stopExtendedWirelessDeviceDiscovery() {
-    _deviceManager.stopExtendedWirelessDeviceDiscoverers();
+    deviceManager.stopExtendedWirelessDeviceDiscoverers();
   }
 
   Future<List<Device>> _getRefreshedWirelessDevices({
@@ -429,7 +420,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
     startExtendedWirelessDeviceDiscovery();
     return () async {
       await _wirelessDevicesRefresh;
-      return _deviceManager.getDevices(
+      return deviceManager.getDevices(
         filter: DeviceDiscoveryFilter(
           deviceConnectionInterface: DeviceConnectionInterface.wireless,
           supportFilter: _defaultSupportFilter(includeDevicesUnsupportedByProject),
@@ -439,7 +430,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
   }
 
   Future<Device?> _waitForIOSDeviceToConnect(IOSDevice device) async {
-    for (final DeviceDiscovery discoverer in _deviceManager.deviceDiscoverers) {
+    for (final DeviceDiscovery discoverer in deviceManager.deviceDiscoverers) {
       if (discoverer is IOSDevices) {
         logger.printStatus('Waiting for ${device.displayName} to connect...');
         final Status waitingStatus = logger.startSpinner(
@@ -482,7 +473,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
     bool includeDevicesUnsupportedByProject = false,
   }) async {
     try {
-      if (!_doctor.canLaunchAnything) {
+      if (!doctor.canLaunchAnything) {
         logger.printError(userMessages.flutterNoDevelopmentDevice);
         return null;
       }
@@ -503,7 +494,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
       // already been started.
       startExtendedWirelessDeviceDiscovery();
 
-      if (_deviceManager.hasSpecifiedDeviceId) {
+      if (deviceManager.hasSpecifiedDeviceId) {
         // Get devices matching the specified device regardless of whether they
         // are currently connected or not.
         // If there is a single matching connected device, return it immediately.
@@ -572,7 +563,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
           futureWirelessDevices,
           canPrompt: canPrompt,
         );
-      } else if (_deviceManager.hasSpecifiedAllDevices) {
+      } else if (deviceManager.hasSpecifiedAllDevices) {
         return await _handleAllDevices(attachedDevices, futureWirelessDevices);
       }
       // Even if there's only a single attached device, continue to
@@ -611,7 +602,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
     if (allDevices.isEmpty) {
       logger.printStatus('');
       return _handleNoDevices();
-    } else if (_deviceManager.hasSpecifiedAllDevices) {
+    } else if (deviceManager.hasSpecifiedAllDevices) {
       return allDevices;
     } else if (allDevices.length > 1) {
       logger.printStatus('');
@@ -646,7 +637,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
     Future<List<Device>> futureWirelessDevices, {
     bool canPrompt = true,
   }) async {
-    final Device? ephemeralDevice = _deviceManager.getSingleEphemeralDevice(attachedDevices);
+    final Device? ephemeralDevice = deviceManager.getSingleEphemeralDevice(attachedDevices);
     if (ephemeralDevice != null) {
       return <Device>[ephemeralDevice];
     }
@@ -683,11 +674,11 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
     List<Device> attachedDevices,
     Future<List<Device>> futureWirelessDevices,
   ) async {
-    if (attachedDevices.length == 1 || !_deviceManager.hasSpecifiedDeviceId) {
+    if (attachedDevices.length == 1 || !deviceManager.hasSpecifiedDeviceId) {
       logger.printStatus(_connectedDevicesMessage);
-    } else if (_deviceManager.hasSpecifiedDeviceId) {
+    } else if (deviceManager.hasSpecifiedDeviceId) {
       // Multiple devices were found with part of the name/id provided.
-      logger.printStatus(_foundMultipleSpecifiedDevicesMessage(_deviceManager.specifiedDeviceId!));
+      logger.printStatus(_foundMultipleSpecifiedDevicesMessage(deviceManager.specifiedDeviceId!));
     }
 
     // Display list of attached devices.
@@ -750,7 +741,7 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
 
     // Update the [DeviceManager.specifiedDeviceId] so that the user will not
     // be prompted again.
-    _deviceManager.specifiedDeviceId = chosenDevice.id;
+    deviceManager.specifiedDeviceId = chosenDevice.id;
 
     return <Device>[chosenDevice];
   }

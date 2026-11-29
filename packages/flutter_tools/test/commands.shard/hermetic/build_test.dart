@@ -199,9 +199,7 @@ class FakeBuildInfoCommand extends FlutterCommand<FlutterCommandContext> {
 
 class FakeBuildCommand extends BuildCommand {
   FakeBuildCommand({required super.context, super.verboseHelp = false}) {
-    addSubcommand(
-      FakeBuildSubcommand(context: context, logger: context.logger, verboseHelp: verboseHelp),
-    );
+    addSubcommand(FakeBuildSubcommand(context: context, verboseHelp: verboseHelp));
   }
 
   @override
@@ -217,7 +215,7 @@ class FakeBuildCommand extends BuildCommand {
 }
 
 class FakeBuildSubcommand extends BuildSubCommand<FlutterCommandContext> {
-  FakeBuildSubcommand({required super.context, required super.logger, required super.verboseHelp});
+  FakeBuildSubcommand({required super.context, required super.verboseHelp});
 
   @override
   String get description => '';

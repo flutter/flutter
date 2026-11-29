@@ -9,7 +9,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/commands/build_aar.dart';
@@ -19,12 +18,8 @@ import 'package:flutter_tools/src/commands/build_bundle.dart';
 import 'package:flutter_tools/src/commands/build_linux.dart';
 import 'package:flutter_tools/src/commands/build_web.dart';
 import 'package:flutter_tools/src/commands/build_windows.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../contexts.dart';
 
@@ -40,9 +35,11 @@ class _TestVisualStudioContext({
 /// Concrete test implementation of [BuildAarCommandContext].
 class TestBuildAarCommandContext({
   super.base,
+  super.analytics,
   super.artifacts,
   super.cache,
   super.config,
+  super.featureFlags,
   super.fileSystemUtils,
   super.flutterVersion,
   super.fs,
@@ -55,6 +52,7 @@ class TestBuildAarCommandContext({
   super.processManager,
   super.processUtils,
   super.projectFactory,
+  super.pub,
   super.signals,
   super.stdio,
   super.systemClock,
@@ -67,9 +65,11 @@ class TestBuildAarCommandContext({
 /// Concrete test implementation of [BuildApkCommandContext].
 class TestBuildApkCommandContext({
   super.base,
+  super.analytics,
   super.artifacts,
   super.cache,
   super.config,
+  super.featureFlags,
   super.fileSystemUtils,
   super.flutterVersion,
   super.fs,
@@ -82,6 +82,7 @@ class TestBuildApkCommandContext({
   super.processManager,
   super.processUtils,
   super.projectFactory,
+  super.pub,
   super.signals,
   super.stdio,
   super.systemClock,
@@ -94,9 +95,11 @@ class TestBuildApkCommandContext({
 /// Concrete test implementation of [BuildAppBundleCommandContext].
 class TestBuildAppBundleCommandContext({
   super.base,
+  super.analytics,
   super.artifacts,
   super.cache,
   super.config,
+  super.featureFlags,
   super.fileSystemUtils,
   super.flutterVersion,
   super.fs,
@@ -109,24 +112,26 @@ class TestBuildAppBundleCommandContext({
   super.processManager,
   super.processUtils,
   super.projectFactory,
+  super.pub,
   super.signals,
   super.stdio,
   super.systemClock,
+  super.templatePathProvider,
+  super.templateRenderer,
   super.terminal,
   super.userMessages,
   @override required final AndroidBuilder androidBuilder,
   @override final AndroidSdk? androidSdk,
-  @override
-  final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: ''),
-  @override final TemplateRenderer templateRenderer = const MustacheTemplateRenderer(),
 }) extends TestFlutterCommandContext implements BuildAppBundleCommandContext;
 
 /// Concrete test implementation of [BuildBundleCommandContext].
 class TestBuildBundleCommandContext({
   super.base,
+  super.analytics,
   super.artifacts,
   super.cache,
   super.config,
+  super.featureFlags,
   super.fileSystemUtils,
   super.flutterVersion,
   super.fs,
@@ -144,11 +149,9 @@ class TestBuildBundleCommandContext({
   super.systemClock,
   super.terminal,
   super.userMessages,
-  @override final Analytics analytics = const NoOpAnalytics(),
   @override final AndroidSdk? androidSdk,
   @override required final BuildSystem buildSystem,
   @override final BuildTargets buildTargets = const BuildTargetsImpl(),
-  @override required final FeatureFlags featureFlags,
   VisualStudio? visualStudio,
 }) extends TestFlutterCommandContext implements BuildBundleCommandContext {
   final VisualStudio? _visualStudio = visualStudio;
@@ -170,9 +173,11 @@ class TestBuildBundleCommandContext({
 /// Concrete test implementation of [BuildLinuxCommandContext].
 class TestBuildLinuxCommandContext({
   super.base,
+  super.analytics,
   super.artifacts,
   super.cache,
   super.config,
+  super.featureFlags,
   super.fileSystemUtils,
   super.flutterVersion,
   super.fs,
@@ -190,16 +195,16 @@ class TestBuildLinuxCommandContext({
   super.systemClock,
   super.terminal,
   super.userMessages,
-  @override final Analytics analytics = const NoOpAnalytics(),
-  @override required final FeatureFlags featureFlags,
 }) extends TestFlutterCommandContext implements BuildLinuxCommandContext;
 
 /// Concrete test implementation of [BuildWebCommandContext].
 class TestBuildWebCommandContext({
   super.base,
+  super.analytics,
   super.artifacts,
   super.cache,
   super.config,
+  super.featureFlags,
   super.fileSystemUtils,
   super.flutterVersion,
   super.fs,
@@ -219,15 +224,16 @@ class TestBuildWebCommandContext({
   super.userMessages,
   @override required final BuildSystem buildSystem,
   @override final BuildTargets buildTargets = const BuildTargetsImpl(),
-  @override required final FeatureFlags featureFlags,
 }) extends TestFlutterCommandContext implements BuildWebCommandContext;
 
 /// Concrete test implementation of [BuildWindowsCommandContext].
 class TestBuildWindowsCommandContext({
   super.base,
+  super.analytics,
   super.artifacts,
   super.cache,
   super.config,
+  super.featureFlags,
   super.fileSystemUtils,
   super.flutterVersion,
   super.fs,
@@ -245,7 +251,5 @@ class TestBuildWindowsCommandContext({
   super.systemClock,
   super.terminal,
   super.userMessages,
-  @override final Analytics analytics = const NoOpAnalytics(),
-  @override required final FeatureFlags featureFlags,
   @override required final VisualStudio visualStudio,
 }) extends TestFlutterCommandContext implements BuildWindowsCommandContext;

@@ -22,8 +22,6 @@ class DummyFlutterCommand extends FlutterCommand<FlutterCommandContext> {
     this.fileSystemScheme,
     this.fileSystemRoots = const <String>[],
     FlutterCommandContext? context,
-    super.deviceManager,
-    super.doctor,
   }) : super(context: context ?? TestFlutterCommandContext());
 
   @override

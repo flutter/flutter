@@ -80,6 +80,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildSystem: buildSystem,
       buildTargets: const BuildTargetsImpl(),
+      deviceManager: testDeviceManager,
       devtoolsLauncher: FakeDevtoolsLauncher(),
       fs: testFileSystem,
       logger: loggerOverride ?? logger,

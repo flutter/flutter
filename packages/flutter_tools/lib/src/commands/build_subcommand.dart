@@ -9,20 +9,13 @@ import '../runner/flutter_command.dart';
 
 /// Base class for `flutter build` subcommands.
 abstract class BuildSubCommand<C extends FlutterCommandContext> extends FlutterCommand<C> {
-  BuildSubCommand({
-    Logger? logger,
-    required super.verboseHelp,
-    super.outputPreferences,
-    required super.context,
-  }) : _explicitLogger = logger {
+  BuildSubCommand({required super.verboseHelp, required super.context}) {
     requiresPubspecYaml();
     CommonOptions.fatalWarnings.addTo(argParser, verboseHelp: verboseHelp);
   }
 
-  final Logger? _explicitLogger;
-
   @protected
-  Logger get logger => _explicitLogger ?? context.logger;
+  Logger get logger => context.logger;
 
   /// Whether this command is supported and should be shown.
   bool get supported => true;

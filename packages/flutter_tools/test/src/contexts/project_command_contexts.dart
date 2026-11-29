@@ -3,13 +3,11 @@
 // found in the LICENSE file.
 
 import 'package:flutter_tools/src/android/android_sdk.dart';
-import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/assemble.dart';
@@ -22,11 +20,8 @@ import 'package:flutter_tools/src/commands/upgrade.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/git.dart';
-import 'package:flutter_tools/src/ios/plist_parser.dart';
-import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/persistent_tool_state.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:process/process.dart';
 
@@ -45,21 +40,24 @@ class TestPubServiceContext({
 
 /// Concrete test implementation of [AssembleCommandContext].
 class TestAssembleCommandContext({
+  super.analytics,
   super.base,
+  super.featureFlags,
   super.fs,
   super.logger,
   super.platform,
   super.processManager,
   @override required final AndroidSdk? androidSdk,
   @override required final BuildSystem buildSystem,
-  @override required final FeatureFlags featureFlags,
   @override required final VisualStudio visualStudio,
   @override required final Xcode xcode,
 }) extends TestFlutterCommandContext implements AssembleCommandContext;
 
 /// Concrete test implementation of [ChannelCommandContext].
 class TestChannelCommandContext({
+  super.analytics,
   super.base,
+  super.featureFlags,
   super.fs,
   super.logger,
   super.platform,
@@ -69,24 +67,27 @@ class TestChannelCommandContext({
 
 /// Concrete test implementation of [CreateCommandContext].
 class TestCreateCommandContext({
+  super.analytics,
   super.base,
+  super.cocoaPods,
+  super.featureFlags,
   super.fs,
+  super.gradleUtils,
   super.logger,
   super.platform,
+  super.plistParser,
   super.processManager,
-  @override required final CocoaPods cocoaPods,
-  @override required final FeatureFlags featureFlags,
-  @override required final GradleUtils gradleUtils,
+  super.pub,
+  super.templatePathProvider,
+  super.templateRenderer,
   @override required final Java? java,
-  @override required final PlistParser plistParser,
-  @override required final Pub pub,
-  @override required final TemplatePathProvider templatePathProvider,
-  @override required final TemplateRenderer templateRenderer,
 }) extends TestFlutterCommandContext implements CreateCommandContext;
 
 /// Concrete test implementation of [DowngradeCommandContext].
 class TestDowngradeCommandContext({
+  super.analytics,
   super.base,
+  super.featureFlags,
   super.fs,
   super.logger,
   super.platform,
@@ -97,47 +98,53 @@ class TestDowngradeCommandContext({
 
 /// Concrete test implementation of [PackagesPubCommandContext].
 class TestPackagesPubCommandContext({
+  super.analytics,
   super.base,
+  super.featureFlags,
   super.fs,
+  super.gradleUtils,
   super.logger,
   super.platform,
   super.processManager,
   @override required final BotDetector botDetector,
-  @override required final FeatureFlags featureFlags,
 }) extends TestFlutterCommandContext implements PackagesPubCommandContext;
 
 /// Concrete test implementation of [PackagesCommandContext].
 class TestPackagesCommandContext({
+  super.analytics,
   super.base,
+  super.featureFlags,
   super.fs,
+  super.gradleUtils,
   super.logger,
   super.platform,
   super.processManager,
   @override required final BotDetector botDetector,
   @override required final BuildSystem buildSystem,
-  @override required final FeatureFlags featureFlags,
 }) extends TestFlutterCommandContext implements PackagesCommandContext;
 
 /// Concrete test implementation of [UpdatePackagesCommandContext].
 class TestUpdatePackagesCommandContext({
+  super.analytics,
   super.base,
+  super.featureFlags,
   super.fs,
   super.logger,
   super.platform,
   super.processManager,
   @override required final BotDetector botDetector,
-  @override required final FeatureFlags featureFlags,
 }) extends TestFlutterCommandContext implements UpdatePackagesCommandContext;
 
 /// Concrete test implementation of [UpgradeCommandContext].
 class TestUpgradeCommandContext({
+  super.analytics,
   super.base,
+  super.featureFlags,
   super.fs,
   super.logger,
   super.platform,
   super.processManager,
   @override required final BotDetector botDetector,
-  @override required final FeatureFlags featureFlags,
   @override required final Git git,
   @override required final PersistentToolState persistentToolState,
 }) extends TestFlutterCommandContext implements UpgradeCommandContext;

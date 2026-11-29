@@ -33,7 +33,6 @@ import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/pre_run_validator.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/reporting/analytics_provider.dart';
 import 'package:flutter_tools/src/reporting/crash_reporting.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
@@ -56,24 +55,35 @@ class TestFlutterCommandContext
     implements FlutterApplicationPackageFactoryContext, FlutterCommandContext {
   TestFlutterCommandContext({
     FlutterCommandContext? base,
+    Analytics? analytics,
+    ApplicationPackageFactory? applicationPackageFactory,
     this._artifacts,
     Cache? cache,
+    CocoaPods? cocoaPods,
     Config? config,
+    DeviceManager? deviceManager,
+    Doctor? doctor,
+    FeatureFlags? featureFlags,
     FileSystemUtils? fileSystemUtils,
     FlutterVersion? flutterVersion,
     FileSystem? fs,
+    GradleUtils? gradleUtils,
     Logger? logger,
     OperatingSystemUtils? os,
     OutputPreferences? outputPreferences,
     Platform? platform,
+    PlistParser? plistParser,
     PreRunValidator? preRunValidator,
     ProcessInfo? processInfo,
     ProcessManager? processManager,
     ProcessUtils? processUtils,
     FlutterProjectFactory? projectFactory,
+    Pub? pub,
     Signals? signals,
     Stdio? stdio,
     SystemClock? systemClock,
+    TemplatePathProvider? templatePathProvider,
+    TemplateRenderer? templateRenderer,
     AnsiTerminal? terminal,
     UserMessages? userMessages,
   }) : _base = base is TestFlutterCommandContext ? base._base : base,
@@ -81,19 +91,31 @@ class TestFlutterCommandContext
        _fsOverridden = fs != null,
        _hasExplicitArtifacts =
            _artifacts != null || (base is TestFlutterCommandContext && base._hasExplicitArtifacts),
+       _analytics = analytics ?? (base is TestFlutterCommandContext ? base._analytics : null),
+       _applicationPackageFactory =
+           applicationPackageFactory ??
+           (base is TestFlutterCommandContext ? base._applicationPackageFactory : null),
        _cache = cache ?? (base is TestFlutterCommandContext ? base._cache : null),
+       _cocoaPods = cocoaPods ?? (base is TestFlutterCommandContext ? base._cocoaPods : null),
        _config = config ?? (base is TestFlutterCommandContext ? base._config : null),
+       _deviceManager =
+           deviceManager ?? (base is TestFlutterCommandContext ? base._deviceManager : null),
+       _doctor = doctor ?? (base is TestFlutterCommandContext ? base._doctor : null),
+       _featureFlags =
+           featureFlags ?? (base is TestFlutterCommandContext ? base._featureFlags : null),
        _fileSystemUtils =
            fileSystemUtils ?? (base is TestFlutterCommandContext ? base._fileSystemUtils : null),
        _flutterVersion =
            flutterVersion ?? (base is TestFlutterCommandContext ? base._flutterVersion : null),
        _fs = fs ?? (base is TestFlutterCommandContext ? base._fs : null),
+       _gradleUtils = gradleUtils ?? (base is TestFlutterCommandContext ? base._gradleUtils : null),
        _logger = logger ?? (base is TestFlutterCommandContext ? base._logger : null),
        _os = os ?? (base is TestFlutterCommandContext ? base._os : null),
        _outputPreferences =
            outputPreferences ??
            (base is TestFlutterCommandContext ? base._outputPreferences : null),
        _platform = platform ?? (base is TestFlutterCommandContext ? base._platform : null),
+       _plistParser = plistParser ?? (base is TestFlutterCommandContext ? base._plistParser : null),
        _preRunValidator =
            preRunValidator ?? (base is TestFlutterCommandContext ? base._preRunValidator : null),
        _processInfo = processInfo ?? (base is TestFlutterCommandContext ? base._processInfo : null),
@@ -103,9 +125,15 @@ class TestFlutterCommandContext
            processUtils ?? (base is TestFlutterCommandContext ? base._processUtils : null),
        _projectFactory =
            projectFactory ?? (base is TestFlutterCommandContext ? base._projectFactory : null),
+       _pub = pub ?? (base is TestFlutterCommandContext ? base._pub : null),
        _signals = signals ?? (base is TestFlutterCommandContext ? base._signals : null),
        _stdio = stdio ?? (base is TestFlutterCommandContext ? base._stdio : null),
        _systemClock = systemClock ?? (base is TestFlutterCommandContext ? base._systemClock : null),
+       _templatePathProvider =
+           templatePathProvider ??
+           (base is TestFlutterCommandContext ? base._templatePathProvider : null),
+       _templateRenderer =
+           templateRenderer ?? (base is TestFlutterCommandContext ? base._templateRenderer : null),
        _terminal = terminal ?? (base is TestFlutterCommandContext ? base._terminal : null),
        _userMessages =
            userMessages ?? (base is TestFlutterCommandContext ? base._userMessages : null);
@@ -114,26 +142,51 @@ class TestFlutterCommandContext
   final FlutterCommandContext? _directBase;
   final bool _fsOverridden;
   final bool _hasExplicitArtifacts;
+  final Analytics? _analytics;
+  final ApplicationPackageFactory? _applicationPackageFactory;
   final Artifacts? _artifacts;
   final Cache? _cache;
+  final CocoaPods? _cocoaPods;
   final Config? _config;
+  final DeviceManager? _deviceManager;
+  final Doctor? _doctor;
+  final FeatureFlags? _featureFlags;
   final FileSystemUtils? _fileSystemUtils;
   final FlutterVersion? _flutterVersion;
   final FileSystem? _fs;
+  final GradleUtils? _gradleUtils;
   final Logger? _logger;
   final OperatingSystemUtils? _os;
   final OutputPreferences? _outputPreferences;
   final Platform? _platform;
+  final PlistParser? _plistParser;
   final PreRunValidator? _preRunValidator;
   final ProcessInfo? _processInfo;
   final ProcessManager? _processManager;
   final ProcessUtils? _processUtils;
   final FlutterProjectFactory? _projectFactory;
+  final Pub? _pub;
   final Signals? _signals;
   final Stdio? _stdio;
   final SystemClock? _systemClock;
+  final TemplatePathProvider? _templatePathProvider;
+  final TemplateRenderer? _templateRenderer;
   final AnsiTerminal? _terminal;
   final UserMessages? _userMessages;
+
+  @override
+  late final Analytics analytics = _analytics ?? _base?.analytics ?? const NoOpAnalytics();
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactory ??
+      _base?.applicationPackageFactory ??
+      FlutterApplicationPackageFactory(
+        androidSdkBuilder: () => null,
+        plistParserBuilder: () => plistParser,
+        templatePathProvider: templatePathProvider,
+        context: this,
+      );
 
   @override
   late final Artifacts artifacts = switch (_artifacts) {
@@ -153,7 +206,20 @@ class TestFlutterCommandContext
   late final Cache cache = _cache ?? _base?.cache ?? FakeCache(fileSystem: fs);
 
   @override
+  late final CocoaPods cocoaPods = _cocoaPods ?? _base?.cocoaPods ?? FakeCocoaPods();
+
+  @override
   late final Config config = _config ?? _base?.config ?? FakeConfig();
+
+  @override
+  late final DeviceManager deviceManager =
+      _deviceManager ?? _base?.deviceManager ?? FakeDeviceManager();
+
+  @override
+  late final Doctor doctor = _doctor ?? _base?.doctor ?? FakeDoctor();
+
+  @override
+  late final FeatureFlags featureFlags = _featureFlags ?? _base?.featureFlags ?? TestFeatureFlags();
 
   @override
   late final FileSystemUtils fileSystemUtils =
@@ -169,6 +235,9 @@ class TestFlutterCommandContext
   late final FileSystem fs = _fs ?? _directBase?.fs ?? _base?.fs ?? MemoryFileSystem.test();
 
   @override
+  late final GradleUtils gradleUtils = _gradleUtils ?? _base?.gradleUtils ?? FakeGradleUtils();
+
+  @override
   late final Logger logger = _logger ?? _directBase?.logger ?? _base?.logger ?? BufferLogger.test();
 
   @override
@@ -180,6 +249,9 @@ class TestFlutterCommandContext
 
   @override
   late final Platform platform = _platform ?? _base?.platform ?? FakePlatform();
+
+  @override
+  late final PlistParser plistParser = _plistParser ?? _base?.plistParser ?? FakePlistParser();
 
   @override
   late final PreRunValidator preRunValidator =
@@ -213,6 +285,9 @@ class TestFlutterCommandContext
       );
 
   @override
+  late final Pub pub = _pub ?? _base?.pub ?? const ThrowingPub();
+
+  @override
   late final Signals signals = _signals ?? _base?.signals ?? Signals.test();
 
   @override
@@ -220,6 +295,16 @@ class TestFlutterCommandContext
 
   @override
   late final SystemClock systemClock = _systemClock ?? _base?.systemClock ?? const SystemClock();
+
+  @override
+  late final TemplatePathProvider templatePathProvider =
+      _templatePathProvider ??
+      _base?.templatePathProvider ??
+      TemplatePathProvider(flutterRoot: cache.flutterRoot);
+
+  @override
+  late final TemplateRenderer templateRenderer =
+      _templateRenderer ?? _base?.templateRenderer ?? const MustacheTemplateRenderer();
 
   @override
   late final AnsiTerminal terminal =
@@ -239,89 +324,50 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     implements FlutterCommandRunnerContext {
   TestFlutterCommandRunnerContext({
     super.base,
+    super.analytics,
+    super.applicationPackageFactory,
     super.artifacts,
     super.cache,
+    super.cocoaPods,
     super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
+    super.plistParser,
     super.preRunValidator,
     super.processInfo,
     super.processManager,
     super.processUtils,
     super.projectFactory,
+    super.pub,
     super.signals,
     super.stdio,
     super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
     super.terminal,
     super.userMessages,
-    this._analytics,
-    this._applicationPackageFactory,
     this._botDetector,
-    this._cocoaPods,
-    this._deviceManager,
     this._devtoolsLauncher,
-    this._doctor,
     this._extensionManager,
-    this._featureFlags,
-    this._gradleUtils,
     this._localEngineLocator,
-    this._plistParser,
-    this._pub,
     this._shutdownHooks,
-    this._templatePathProvider,
-    this._templateRenderer,
   }) : _runnerBase = base;
 
   final FlutterCommandContext? _runnerBase;
-  final Analytics? _analytics;
-  final ApplicationPackageFactory? _applicationPackageFactory;
   final BotDetector? _botDetector;
-  final CocoaPods? _cocoaPods;
-  final DeviceManager? _deviceManager;
   final DevtoolsLauncher? _devtoolsLauncher;
-  final Doctor? _doctor;
   final ExtensionManager? _extensionManager;
-  final FeatureFlags? _featureFlags;
-  final GradleUtils? _gradleUtils;
   final LocalEngineLocator? _localEngineLocator;
-  final PlistParser? _plistParser;
-  final Pub? _pub;
   final ShutdownHooks? _shutdownHooks;
-  final TemplatePathProvider? _templatePathProvider;
-  final TemplateRenderer? _templateRenderer;
-
-  @override
-  late final Analytics analytics =
-      _analytics ??
-      switch (_runnerBase) {
-        final AnalyticsProvider provider => provider.analytics,
-        _ => const NoOpAnalytics(),
-      };
-
-  @override
-  late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ??
-      switch (_runnerBase) {
-        final ApplicationPackageFactoryProvider provider => provider.applicationPackageFactory,
-        final FlutterApplicationPackageFactoryContext appPackageContext =>
-          FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: () => plistParser,
-            templatePathProvider: templatePathProvider,
-            context: appPackageContext,
-          ),
-        _ => FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: () => plistParser,
-          templatePathProvider: templatePathProvider,
-          context: this,
-        ),
-      };
 
   @override
   late final BotDetector botDetector =
@@ -329,22 +375,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       switch (_runnerBase) {
         final BotDetectorProvider provider => provider.botDetector,
         _ => const FakeBotDetector(false),
-      };
-
-  @override
-  late final CocoaPods cocoaPods =
-      _cocoaPods ??
-      switch (_runnerBase) {
-        final CocoaPodsProvider provider => provider.cocoaPods,
-        _ => FakeCocoaPods(),
-      };
-
-  @override
-  late final DeviceManager deviceManager =
-      _deviceManager ??
-      switch (_runnerBase) {
-        final DeviceManagerProvider provider => provider.deviceManager,
-        _ => FakeDeviceManager(),
       };
 
   @override
@@ -356,35 +386,11 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       };
 
   @override
-  late final Doctor doctor =
-      _doctor ??
-      switch (_runnerBase) {
-        final DoctorProvider provider => provider.doctor,
-        _ => FakeDoctor(),
-      };
-
-  @override
   late final ExtensionManager extensionManager =
       _extensionManager ??
       switch (_runnerBase) {
         final ExtensionManagerProvider provider => provider.extensionManager,
         _ => FakeExtensionManager(),
-      };
-
-  @override
-  late final FeatureFlags featureFlags =
-      _featureFlags ??
-      switch (_runnerBase) {
-        final FeatureFlagsProvider provider => provider.featureFlags,
-        _ => TestFeatureFlags(),
-      };
-
-  @override
-  late final GradleUtils gradleUtils =
-      _gradleUtils ??
-      switch (_runnerBase) {
-        final GradleUtilsProvider provider => provider.gradleUtils,
-        _ => FakeGradleUtils(),
       };
 
   @override
@@ -402,43 +408,11 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       };
 
   @override
-  late final PlistParser plistParser =
-      _plistParser ??
-      switch (_runnerBase) {
-        final PlistParserProvider provider => provider.plistParser,
-        _ => FakePlistParser(),
-      };
-
-  @override
-  late final Pub pub =
-      _pub ??
-      switch (_runnerBase) {
-        final PubProvider provider => provider.pub,
-        _ => const ThrowingPub(),
-      };
-
-  @override
   late final ShutdownHooks shutdownHooks =
       _shutdownHooks ??
       switch (_runnerBase) {
         final ShutdownHooksProvider provider => provider.shutdownHooks,
         _ => ShutdownHooks(),
-      };
-
-  @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ??
-      switch (_runnerBase) {
-        final TemplatePathProviderProvider provider => provider.templatePathProvider,
-        _ => TemplatePathProvider(flutterRoot: cache.flutterRoot),
-      };
-
-  @override
-  late final TemplateRenderer templateRenderer =
-      _templateRenderer ??
-      switch (_runnerBase) {
-        final TemplateRendererProvider provider => provider.templateRenderer,
-        _ => const MustacheTemplateRenderer(),
       };
 }
 

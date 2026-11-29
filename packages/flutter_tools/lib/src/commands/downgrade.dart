@@ -90,7 +90,7 @@ class DowngradeCommand extends FlutterCommand<DowngradeCommandContext> {
         fs: fs,
         flutterRoot: workingDirectory,
         git: git,
-        isOmitLegacyVersionFileEnabled: () => runner!.featureFlags.isOmitLegacyVersionFileEnabled,
+        isOmitLegacyVersionFileEnabled: () => context.featureFlags.isOmitLegacyVersionFileEnabled,
         logger: logger,
         platform: platform,
       );

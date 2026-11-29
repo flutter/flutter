@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/gradle_utils.dart';
 import '../application_package.dart';
 import '../base/common.dart';
 import '../base/config.dart';
@@ -18,6 +19,7 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/signals.dart';
+import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
@@ -30,13 +32,16 @@ import '../convert.dart';
 import '../dart/package_map.dart';
 import '../dart/pub.dart';
 import '../device.dart';
-import '../doctor.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
+import '../ios/plist_parser.dart';
+import '../macos/cocoapods.dart';
 import '../package_graph.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/unified_analytics.dart';
+import '../template.dart';
 import '../version.dart';
 import '../web/web_options.dart';
 import 'flutter_command_runner.dart';
@@ -54,14 +59,23 @@ export 'options/safe_arg_results.dart';
 /// Dependencies required by [FlutterCommand].
 abstract interface class FlutterCommandContext
     implements
+        AnalyticsProvider,
+        ApplicationPackageFactoryProvider,
+        CocoaPodsProvider,
+        FeatureFlagsProvider,
         FlutterProjectFactoryProvider,
+        GradleUtilsProvider,
         OutputPreferencesProvider,
+        PlistParserProvider,
         PreRunValidatorProvider,
         ProcessInfoProvider,
         ProjectToolingContext,
+        PubProvider,
         SignalsProvider,
         StdioProvider,
-        TargetDevicesContext {}
+        TargetDevicesContext,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider {}
 
 abstract class DotEnvRegex {
   // Dot env multi-line block value regex
@@ -193,30 +207,13 @@ abstract final class FlutterCommandCategory {
 
 abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<void>
     with HasContext<C> {
-  FlutterCommand({
-    required this.context,
-    this._applicationPackages,
-    this.verboseHelp = false,
-    this._outputPreferences,
-    DeviceManager? deviceManager,
-    Doctor? doctor,
-  }) : _explicitDeviceManager = deviceManager,
-       _explicitDoctor = doctor;
+  FlutterCommand({required this.context, this.verboseHelp = false});
 
   /// Whether this command was invoked with verbose help enabled.
   final bool verboseHelp;
 
   @override
   final C context;
-
-  final OutputPreferences? _outputPreferences;
-  final DeviceManager? _explicitDeviceManager;
-  final Doctor? _explicitDoctor;
-
-  DeviceManager? get _deviceManager => _explicitDeviceManager ?? runner?.deviceManager;
-  Doctor? get _doctor => _explicitDoctor ?? runner?.doctor;
-
-  Analytics get _analytics => runner?.analytics ?? const NoOpAnalytics();
 
   /// The option name for a custom VM Service port.
   static const vmServicePortOption = 'vm-service-port';
@@ -275,8 +272,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   ArgParser? get baseArgParser => _argParser;
 
   int? get _usageLineLength {
-    final OutputPreferences prefs = _outputPreferences ?? outputPreferences;
-    return prefs.wrapText ? prefs.wrapColumn : null;
+    return outputPreferences.wrapText ? outputPreferences.wrapColumn : null;
   }
 
   @override
@@ -307,10 +303,10 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   var _excludeDebug = false;
   var _excludeRelease = false;
 
-  /// Grabs the [Analytics] instance from the global context. It is defined
+  /// Grabs the [Analytics] instance from the command's context. It is defined
   /// at the [FlutterCommand] level to enable any classes that extend it to
   /// easily reference it or overwrite as necessary.
-  Analytics get analytics => _analytics;
+  Analytics get analytics => context.analytics;
 
   /// Hook called by the command runner before parsing arguments,
   /// allowing the command to perform asynchronous initialization
@@ -503,8 +499,6 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   }
 
   late final _targetDevices = TargetDevices(
-    deviceManager: _deviceManager!,
-    doctor: _doctor!,
     context: context,
     deviceConnectionInterface: deviceConnectionInterface,
   );
@@ -581,7 +575,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   /// This is only a default. Gradle injects it when the merged manifest does
   /// not set `io.flutter.embedding.android.EnableHcpp` at all, so an entry in
   /// the manifest wins over it. [explicitEnableHcpp] in turn wins over both.
-  bool get enableHcpp => explicitEnableHcpp ?? runner?.featureFlags.isHcppEnabled ?? false;
+  bool get enableHcpp => explicitEnableHcpp ?? featureFlags.isHcppEnabled;
 
   /// Returns a [FlutterProject] view of the current directory or a ToolExit error,
   /// if `pubspec.yaml` or `example/pubspec.yaml` is invalid.
@@ -804,10 +798,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
       );
     }
 
-    final FeatureFlags? flags = runner?.featureFlags;
-    if (flags == null) {
-      return;
-    }
+    final FeatureFlags flags = featureFlags;
 
     final String enabledFeatureFlags = flags.allFeatures
         .where((Feature feature) => flags.isEnabled(feature))
@@ -1104,7 +1095,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   ) {
     // Send command result.
     final int? maxRss = getMaxRss(processInfo, logger: logger);
-    _analytics.send(
+    analytics.send(
       Event.flutterCommandResult(
         commandPath: commandPath,
         result: commandResult.toString(),
@@ -1129,7 +1120,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     final Duration elapsedDuration = (commandResult.endTimeOverride ?? endTime).difference(
       startTime,
     );
-    _analytics.send(
+    analytics.send(
       Event.timing(
         workflow: 'flutter',
         variableName: name,
@@ -1196,7 +1187,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     }
 
     if (commandPath != null) {
-      _analytics.send(await unifiedAnalyticsUsageValues(commandPath));
+      analytics.send(await unifiedAnalyticsUsageValues(commandPath));
     }
 
     return runCommand();
@@ -1218,7 +1209,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     project.checkForDeprecation(deprecationBehavior: deprecationBehavior);
 
     if (shouldRunPub) {
-      await runner!.pub.get(
+      await pub.get(
         context: PubContext.getVerifyContext(name),
         project: project,
         checkUpToDate: cachePubGet,
@@ -1270,21 +1261,20 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     PackageGraph? packageGraph,
     PackageConfig? packageConfig,
   }) {
-    final FlutterCommandRunner commandRunner = runner!;
     return project.regeneratePlatformSpecificTooling(
       context: context,
-      analytics: commandRunner.analytics,
-      cocoaPods: commandRunner.cocoaPods,
+      analytics: analytics,
+      cocoaPods: cocoaPods,
       deprecationBehavior: deprecationBehavior,
-      featureFlags: commandRunner.featureFlags,
-      gradleUtils: commandRunner.gradleUtils,
-      plistParser: commandRunner.plistParser,
+      featureFlags: featureFlags,
+      gradleUtils: gradleUtils,
+      plistParser: plistParser,
       releaseMode: releaseMode,
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
-      templatePathProvider: commandRunner.templatePathProvider,
-      templateRenderer: commandRunner.templateRenderer,
+      templatePathProvider: templatePathProvider,
+      templateRenderer: templateRenderer,
     );
   }
 
@@ -1335,7 +1325,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     }
     if (deviceList.length > 1) {
       logger.printStatus(userMessages.flutterSpecifyDevice);
-      final List<Device> allDevices = await _deviceManager!.getAllDevices();
+      final List<Device> allDevices = await deviceManager.getAllDevices();
       logger.printStatus('');
       await Device.printDevices(allDevices, logger);
       return null;
@@ -1389,7 +1379,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   }
 
   ApplicationPackageFactory get applicationPackages =>
-      _applicationPackages ?? runner!.applicationPackageFactory;
+      _applicationPackages ?? applicationPackageFactory;
   set applicationPackages(ApplicationPackageFactory? value) {
     _applicationPackages = value;
   }
@@ -1427,7 +1417,7 @@ mixin DeviceBasedDevelopmentArtifacts<C extends FlutterCommandContext> on Flutte
     // Otherwise, only add development artifacts corresponding to
     // potentially connected devices. We might not be able to determine if a
     // device is connected yet, so include it in case it becomes connected.
-    final List<Device> devices = await _deviceManager!.getDevices(
+    final List<Device> devices = await deviceManager.getDevices(
       filter: DeviceDiscoveryFilter(excludeDisconnected: false),
     );
     if (devices.isEmpty) {
@@ -1438,7 +1428,7 @@ mixin DeviceBasedDevelopmentArtifacts<C extends FlutterCommandContext> on Flutte
       final TargetPlatform targetPlatform = await device.targetPlatform;
       final DevelopmentArtifact? developmentArtifact = artifactFromTargetPlatform(
         targetPlatform,
-        runner!.featureFlags,
+        featureFlags,
       );
       if (developmentArtifact != null) {
         artifacts.add(developmentArtifact);

@@ -13,7 +13,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/commands/attach.dart';
@@ -22,61 +21,60 @@ import 'package:flutter_tools/src/commands/drive.dart';
 import 'package:flutter_tools/src/commands/run.dart';
 import 'package:flutter_tools/src/commands/test.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
-import 'package:flutter_tools/src/dart/pub.dart';
-import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/devtools_launcher.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/native_assets.dart';
-import 'package:flutter_tools/src/reporting/analytics_provider.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../contexts.dart';
 import '../fakes.dart';
-import '../throwing_pub.dart';
 
 /// Concrete test implementation of [AttachCommandContext].
 class TestAttachCommandContext extends TestDaemonCommandContext implements AttachCommandContext {
   TestAttachCommandContext({
     super.base,
+    super.analytics,
+    super.applicationPackageFactory,
     super.artifacts,
     super.cache,
+    super.cocoaPods,
     super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
+    super.plistParser,
     super.preRunValidator,
     super.processInfo,
     super.processManager,
     super.processUtils,
     super.projectFactory,
+    super.pub,
     super.signals,
     super.stdio,
     super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
     super.terminal,
     super.userMessages,
-    super.analytics,
     super.androidSdk,
     super.androidWorkflow,
-    super.applicationPackageFactory,
     super.assetBundleFactory,
     super.buildSystem,
     super.buildTargets,
-    super.deviceManager,
     super.devtoolsLauncher,
-    super.featureFlags,
     super.flutterHookRunner,
     super.java,
     super.shutdownHooks,
@@ -90,69 +88,66 @@ class TestAttachCommandContext extends TestDaemonCommandContext implements Attac
 class TestDaemonCommandContext extends TestFlutterCommandContext implements DaemonCommandContext {
   TestDaemonCommandContext({
     super.base,
+    super.analytics,
     super.artifacts,
     super.cache,
+    super.cocoaPods,
     super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
+    super.plistParser,
     super.preRunValidator,
     super.processInfo,
     super.processManager,
     super.processUtils,
     super.projectFactory,
+    super.pub,
     super.signals,
     super.stdio,
     super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
     super.terminal,
     super.userMessages,
-    this._analytics,
     this._androidSdk,
     this._androidWorkflow,
-    this._applicationPackageFactory,
+    ApplicationPackageFactory? applicationPackageFactory,
     this._assetBundleFactory,
     this._buildSystem,
     this._buildTargets,
-    this._deviceManager,
     this._devtoolsLauncher,
-    this._featureFlags,
     this._flutterHookRunner,
     this._java,
     this._shutdownHooks,
     this._visualStudio,
     this._webRunnerFactory,
     this._xcode,
-  }) : _daemonBase = base;
+  }) : _daemonBase = base,
+       _applicationPackageFactoryOverride = applicationPackageFactory;
 
   final FlutterCommandContext? _daemonBase;
-  final Analytics? _analytics;
   final AndroidSdk? _androidSdk;
   final AndroidWorkflow? _androidWorkflow;
-  final ApplicationPackageFactory? _applicationPackageFactory;
+  final ApplicationPackageFactory? _applicationPackageFactoryOverride;
   final AssetBundleFactory? _assetBundleFactory;
   final BuildSystem? _buildSystem;
   final BuildTargets? _buildTargets;
-  final DeviceManager? _deviceManager;
   final DevtoolsLauncher? _devtoolsLauncher;
-  final FeatureFlags? _featureFlags;
   final FlutterHookRunner? _flutterHookRunner;
   final Java? _java;
   final ShutdownHooks? _shutdownHooks;
   final VisualStudio? _visualStudio;
   final WebRunnerFactory? _webRunnerFactory;
   final Xcode? _xcode;
-
-  @override
-  late final Analytics analytics =
-      _analytics ??
-      switch (_daemonBase) {
-        final AnalyticsProvider provider => provider.analytics,
-        _ => const NoOpAnalytics(),
-      };
 
   @override
   late final AndroidSdk? androidSdk =
@@ -171,9 +166,18 @@ class TestDaemonCommandContext extends TestFlutterCommandContext implements Daem
       };
 
   @override
-  late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ??
-      _defaultTestApplicationPackageFactory(this, base: _daemonBase, androidSdk: androidSdk);
+  ApplicationPackageFactory get applicationPackageFactory => _applicationPackageFactoryLazy;
+
+  late final ApplicationPackageFactory _applicationPackageFactoryLazy =
+      _applicationPackageFactoryOverride ??
+      (androidSdk == null && _daemonBase != null
+          ? _daemonBase.applicationPackageFactory
+          : FlutterApplicationPackageFactory(
+              androidSdkBuilder: () => androidSdk,
+              plistParserBuilder: () => plistParser,
+              templatePathProvider: templatePathProvider,
+              context: this,
+            ));
 
   @override
   late final AssetBundleFactory assetBundleFactory =
@@ -205,27 +209,11 @@ class TestDaemonCommandContext extends TestFlutterCommandContext implements Daem
       };
 
   @override
-  late final DeviceManager deviceManager =
-      _deviceManager ??
-      switch (_daemonBase) {
-        final DeviceManagerProvider provider => provider.deviceManager,
-        _ => FakeDeviceManager(),
-      };
-
-  @override
   late final DevtoolsLauncher devtoolsLauncher =
       _devtoolsLauncher ??
       switch (_daemonBase) {
         final DevtoolsLauncherProvider provider => provider.devtoolsLauncher,
         _ => FakeDevtoolsLauncher(),
-      };
-
-  @override
-  late final FeatureFlags featureFlags =
-      _featureFlags ??
-      switch (_daemonBase) {
-        final FeatureFlagsProvider provider => provider.featureFlags,
-        _ => TestFeatureFlags(),
       };
 
   @override
@@ -289,33 +277,41 @@ class TestDaemonCommandContext extends TestFlutterCommandContext implements Daem
 class TestDriveCommandContext extends TestFlutterCommandContext implements DriveCommandContext {
   TestDriveCommandContext({
     super.base,
+    super.analytics,
+    super.applicationPackageFactory,
     super.artifacts,
     super.cache,
+    super.cocoaPods,
     super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
+    super.plistParser,
     super.preRunValidator,
     super.processInfo,
     super.processManager,
     super.processUtils,
     super.projectFactory,
+    super.pub,
     super.signals,
     super.stdio,
     super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
     super.terminal,
     super.userMessages,
-    this._analytics,
-    this._applicationPackageFactory,
     this._assetBundleFactory,
     this._buildSystem,
     this._buildTargets,
     this._devtoolsLauncher,
-    this._featureFlags,
     this._flutterHookRunner,
     this._shutdownHooks,
     this._visualStudio,
@@ -323,29 +319,14 @@ class TestDriveCommandContext extends TestFlutterCommandContext implements Drive
   }) : _driveBase = base;
 
   final FlutterCommandContext? _driveBase;
-  final Analytics? _analytics;
-  final ApplicationPackageFactory? _applicationPackageFactory;
   final AssetBundleFactory? _assetBundleFactory;
   final BuildSystem? _buildSystem;
   final BuildTargets? _buildTargets;
   final DevtoolsLauncher? _devtoolsLauncher;
-  final FeatureFlags? _featureFlags;
   final FlutterHookRunner? _flutterHookRunner;
   final ShutdownHooks? _shutdownHooks;
   final VisualStudio? _visualStudio;
   final WebRunnerFactory? _webRunnerFactory;
-
-  @override
-  late final Analytics analytics =
-      _analytics ??
-      switch (_driveBase) {
-        final AnalyticsProvider provider => provider.analytics,
-        _ => const NoOpAnalytics(),
-      };
-
-  @override
-  late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ?? _defaultTestApplicationPackageFactory(this, base: _driveBase);
 
   @override
   late final AssetBundleFactory assetBundleFactory =
@@ -382,14 +363,6 @@ class TestDriveCommandContext extends TestFlutterCommandContext implements Drive
       switch (_driveBase) {
         final DevtoolsLauncherProvider provider => provider.devtoolsLauncher,
         _ => FakeDevtoolsLauncher(),
-      };
-
-  @override
-  late final FeatureFlags featureFlags =
-      _featureFlags ??
-      switch (_driveBase) {
-        final FeatureFlagsProvider provider => provider.featureFlags,
-        _ => TestFeatureFlags(),
       };
 
   @override
@@ -437,36 +410,43 @@ class TestDriveCommandContext extends TestFlutterCommandContext implements Drive
 class TestRunCommandContext extends TestDaemonCommandContext implements RunCommandContext {
   TestRunCommandContext({
     super.base,
+    super.analytics,
+    super.applicationPackageFactory,
     super.artifacts,
     super.cache,
+    super.cocoaPods,
     super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
+    super.plistParser,
     super.preRunValidator,
     super.processInfo,
     super.processManager,
     super.processUtils,
     super.projectFactory,
+    super.pub,
     super.signals,
     super.stdio,
     super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
     super.terminal,
     super.userMessages,
-    super.analytics,
     super.androidSdk,
     super.androidWorkflow,
-    super.applicationPackageFactory,
     super.assetBundleFactory,
     super.buildSystem,
     super.buildTargets,
-    super.deviceManager,
     super.devtoolsLauncher,
-    super.featureFlags,
     super.flutterHookRunner,
     super.java,
     super.shutdownHooks,
@@ -480,59 +460,50 @@ class TestRunCommandContext extends TestDaemonCommandContext implements RunComma
 class TestTestCommandContext extends TestFlutterCommandContext implements TestCommandContext {
   TestTestCommandContext({
     super.base,
+    super.analytics,
+    super.applicationPackageFactory,
     super.artifacts,
     super.cache,
+    super.cocoaPods,
     super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
+    super.plistParser,
     super.preRunValidator,
     super.processInfo,
     super.processManager,
     super.processUtils,
     super.projectFactory,
+    super.pub,
     super.signals,
     super.stdio,
     super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
     super.terminal,
     super.userMessages,
-    this._analytics,
-    this._applicationPackageFactory,
     this._assetBundleFactory,
     this._botDetector,
-    this._featureFlags,
     this._nativeAssetsBuilder,
     this._shutdownHooks,
-    this._templateRenderer,
     this._visualStudio,
   }) : _testBase = base;
 
   final FlutterCommandContext? _testBase;
-  final Analytics? _analytics;
-  final ApplicationPackageFactory? _applicationPackageFactory;
   final AssetBundleFactory? _assetBundleFactory;
   final BotDetector? _botDetector;
-  final FeatureFlags? _featureFlags;
   final TestCompilerNativeAssetsBuilder? _nativeAssetsBuilder;
   final ShutdownHooks? _shutdownHooks;
-  final TemplateRenderer? _templateRenderer;
   final VisualStudio? _visualStudio;
-
-  @override
-  late final Analytics analytics =
-      _analytics ??
-      switch (_testBase) {
-        final AnalyticsProvider provider => provider.analytics,
-        _ => const NoOpAnalytics(),
-      };
-
-  @override
-  late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ?? _defaultTestApplicationPackageFactory(this, base: _testBase);
 
   @override
   late final AssetBundleFactory assetBundleFactory =
@@ -556,14 +527,6 @@ class TestTestCommandContext extends TestFlutterCommandContext implements TestCo
       };
 
   @override
-  late final FeatureFlags featureFlags =
-      _featureFlags ??
-      switch (_testBase) {
-        final FeatureFlagsProvider provider => provider.featureFlags,
-        _ => TestFeatureFlags(),
-      };
-
-  @override
   late final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder =
       _nativeAssetsBuilder ??
       switch (_testBase) {
@@ -577,14 +540,6 @@ class TestTestCommandContext extends TestFlutterCommandContext implements TestCo
       switch (_testBase) {
         final ShutdownHooksProvider provider => provider.shutdownHooks,
         _ => ShutdownHooks(),
-      };
-
-  @override
-  late final TemplateRenderer templateRenderer =
-      _templateRenderer ??
-      switch (_testBase) {
-        final TemplateRendererProvider provider => provider.templateRenderer,
-        _ => const MustacheTemplateRenderer(),
       };
 
   @override
@@ -609,65 +564,52 @@ class TestWidgetPreviewCommandContext extends TestFlutterCommandContext
     implements WidgetPreviewCommandContext {
   TestWidgetPreviewCommandContext({
     super.base,
+    super.analytics,
+    super.applicationPackageFactory,
     super.artifacts,
     super.cache,
+    super.cocoaPods,
     super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
+    super.plistParser,
     super.preRunValidator,
     super.processInfo,
     super.processManager,
     super.processUtils,
     super.projectFactory,
+    super.pub,
     super.signals,
     super.stdio,
     super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
     super.terminal,
     super.userMessages,
-    this._analytics,
-    this._applicationPackageFactory,
     this._assetBundleFactory,
     this._buildSystem,
     this._buildTargets,
-    this._deviceManager,
-    this._featureFlags,
     this._flutterHookRunner,
-    this._pub,
     this._shutdownHooks,
-    this._templatePathProvider,
     this._visualStudio,
   }) : _previewBase = base;
 
   final FlutterCommandContext? _previewBase;
-  final Analytics? _analytics;
-  final ApplicationPackageFactory? _applicationPackageFactory;
   final AssetBundleFactory? _assetBundleFactory;
   final BuildSystem? _buildSystem;
   final BuildTargets? _buildTargets;
-  final DeviceManager? _deviceManager;
-  final FeatureFlags? _featureFlags;
   final FlutterHookRunner? _flutterHookRunner;
-  final Pub? _pub;
   final ShutdownHooks? _shutdownHooks;
-  final TemplatePathProvider? _templatePathProvider;
   final VisualStudio? _visualStudio;
-
-  @override
-  late final Analytics analytics =
-      _analytics ??
-      switch (_previewBase) {
-        final AnalyticsProvider provider => provider.analytics,
-        _ => const NoOpAnalytics(),
-      };
-
-  @override
-  late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ?? _defaultTestApplicationPackageFactory(this, base: _previewBase);
 
   @override
   late final AssetBundleFactory assetBundleFactory =
@@ -699,22 +641,6 @@ class TestWidgetPreviewCommandContext extends TestFlutterCommandContext
       };
 
   @override
-  late final DeviceManager deviceManager =
-      _deviceManager ??
-      switch (_previewBase) {
-        final DeviceManagerProvider provider => provider.deviceManager,
-        _ => FakeDeviceManager(),
-      };
-
-  @override
-  late final FeatureFlags featureFlags =
-      _featureFlags ??
-      switch (_previewBase) {
-        final FeatureFlagsProvider provider => provider.featureFlags,
-        _ => TestFeatureFlags(),
-      };
-
-  @override
   late final FlutterHookRunner? flutterHookRunner =
       _flutterHookRunner ??
       switch (_previewBase) {
@@ -723,27 +649,11 @@ class TestWidgetPreviewCommandContext extends TestFlutterCommandContext
       };
 
   @override
-  late final Pub pub =
-      _pub ??
-      switch (_previewBase) {
-        final PubProvider provider => provider.pub,
-        _ => const ThrowingPub(),
-      };
-
-  @override
   late final ShutdownHooks shutdownHooks =
       _shutdownHooks ??
       switch (_previewBase) {
         final ShutdownHooksProvider provider => provider.shutdownHooks,
         _ => ShutdownHooks(),
-      };
-
-  @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ??
-      switch (_previewBase) {
-        final TemplatePathProviderProvider provider => provider.templatePathProvider,
-        _ => TemplatePathProvider(flutterRoot: cache.flutterRoot),
       };
 
   @override
@@ -761,29 +671,6 @@ class TestWidgetPreviewCommandContext extends TestFlutterCommandContext
           ),
         ),
       };
-}
-
-ApplicationPackageFactory _defaultTestApplicationPackageFactory(
-  TestFlutterCommandContext self, {
-  FlutterCommandContext? base,
-  AndroidSdk? androidSdk,
-}) {
-  return switch (base) {
-    final ApplicationPackageFactoryProvider provider => provider.applicationPackageFactory,
-    final FlutterApplicationPackageFactoryContext appPackageContext =>
-      FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidSdk,
-        plistParserBuilder: () => FakePlistParser(),
-        templatePathProvider: TemplatePathProvider(flutterRoot: self.cache.flutterRoot),
-        context: appPackageContext,
-      ),
-    _ => FlutterApplicationPackageFactory(
-      androidSdkBuilder: () => androidSdk,
-      plistParserBuilder: () => FakePlistParser(),
-      templatePathProvider: TemplatePathProvider(flutterRoot: self.cache.flutterRoot),
-      context: self,
-    ),
-  };
 }
 
 /// Concrete test implementation of [VisualStudioContext].

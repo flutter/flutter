@@ -65,8 +65,7 @@ class AttachCommand extends FlutterCommand<AttachCommandContext> {
     required super.context,
     HotRunnerFactory? hotRunnerFactory,
     super.verboseHelp = false,
-  }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory(),
-       super(applicationPackages: context.applicationPackageFactory) {
+  }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory() {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false, excludeRelease: true),
       VmServicePortOptionsBundle(),

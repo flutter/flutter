@@ -55,31 +55,29 @@ void main() {
 
   TestDriveCommandContext createDriveContext({
     ApplicationPackageFactory? applicationPackageFactory,
+    DeviceManager? deviceManager,
     ProcessManager? processManager,
+    Pub? pub,
     Signals? signalsOverride,
   }) => TestDriveCommandContext(
     applicationPackageFactory: applicationPackageFactory,
     assetBundleFactory: _FakeAssetBundleFactory(),
     buildSystem: TestBuildSystem.all(BuildResult(success: true)),
     buildTargets: const BuildTargetsImpl(),
+    deviceManager: deviceManager ?? fakeDeviceManager,
     devtoolsLauncher: FakeDevtoolsLauncher(),
     fs: fileSystem,
     logger: logger,
     outputPreferences: outputPreferences,
     platform: platform,
     processManager: processManager,
+    pub: pub,
     signals: signalsOverride ?? signals,
   );
 
-  TestFlutterCommandRunner createCommandRunner(
-    DriveCommand command, {
-    DeviceManager? deviceManager,
-    Pub? pub,
-  }) => TestFlutterCommandRunner(
-    commandContext: command.context,
-    deviceManager: deviceManager ?? fakeDeviceManager,
-    pub: pub,
-  )..addCommand(command);
+  TestFlutterCommandRunner createCommandRunner(DriveCommand command) =>
+      TestFlutterCommandRunner(commandContext: command.context, deviceManager: fakeDeviceManager)
+        ..addCommand(command);
 
   setUp(() {
     fileSystem = MemoryFileSystem.test();
@@ -447,7 +445,7 @@ void main() {
   });
 
   test('shouldRunPub is true unless user specifies --no-pub', () async {
-    final command = DriveCommand(context: createDriveContext());
+    final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -462,7 +460,7 @@ void main() {
     expect(command.shouldRunPub, false);
 
     try {
-      await createCommandRunner(command, pub: FakePub()).run(const <String>['drive']);
+      await createCommandRunner(command).run(const <String>['drive']);
     } on Exception {
       // Expected to throw
     }
@@ -471,14 +469,14 @@ void main() {
   });
 
   test('flags propagate to debugging options', () async {
-    final command = DriveCommand(context: createDriveContext());
+    final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fileSystem.file('pubspec.yaml').createSync();
 
     await expectLater(
-      () => createCommandRunner(command, pub: FakePub()).run(<String>[
+      () => createCommandRunner(command).run(<String>[
         'drive',
         '--start-paused',
         '--disable-service-auth-codes',
@@ -522,7 +520,7 @@ void main() {
   });
 
   test('Port publication not disabled for wireless device', () async {
-    final command = DriveCommand(context: createDriveContext());
+    final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -532,26 +530,20 @@ void main() {
       ..connectionInterface = DeviceConnectionInterface.wireless;
     fakeDeviceManager.wirelessDevices = <Device>[wirelessDevice];
 
-    await expectLater(
-      () => createCommandRunner(command, pub: FakePub()).run(<String>['drive']),
-      throwsToolExit(),
-    );
+    await expectLater(() => createCommandRunner(command).run(<String>['drive']), throwsToolExit());
 
     final DebuggingOptions options = await command.createDebuggingOptions();
     expect(options.disablePortPublication, false);
   });
 
   test('Port publication is disabled for wired device', () async {
-    final command = DriveCommand(context: createDriveContext());
+    final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fileSystem.file('pubspec.yaml').createSync();
 
-    await expectLater(
-      () => createCommandRunner(command, pub: FakePub()).run(<String>['drive']),
-      throwsToolExit(),
-    );
+    await expectLater(() => createCommandRunner(command).run(<String>['drive']), throwsToolExit());
 
     final Device usbDevice = FakeIosDevice()
       ..connectionInterface = DeviceConnectionInterface.attached;
@@ -564,7 +556,7 @@ void main() {
   test(
     'Port publication does not default to enabled for wireless device if flag manually added',
     () async {
-      final command = DriveCommand(context: createDriveContext());
+      final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
       fileSystem.file('lib/main.dart').createSync(recursive: true);
       fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -575,10 +567,7 @@ void main() {
       fakeDeviceManager.wirelessDevices = <Device>[wirelessDevice];
 
       await expectLater(
-        () => createCommandRunner(
-          command,
-          pub: FakePub(),
-        ).run(<String>['drive', '--no-publish-port']),
+        () => createCommandRunner(command).run(<String>['drive', '--no-publish-port']),
         throwsToolExit(),
       );
 
@@ -740,13 +729,13 @@ void main() {}
       final deviceManager = _TestDeviceManager(logger: logger, fileSystem: fileSystem)
         ..addDevice(unsupportedDevice);
       final command = DriveCommand(
-        context: createDriveContext(),
+        context: createDriveContext(deviceManager: deviceManager),
         flutterDriverFactory: CapturingFlutterDriverFactory(capturingDriverService),
       );
       fileSystem.file('lib/main.dart').createSync(recursive: true);
       fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
       fileSystem.file('pubspec.yaml').createSync();
-      runner = createCommandRunner(command, deviceManager: deviceManager);
+      runner = createCommandRunner(command);
     });
 
     test('ignores devices unsupported by the project when building from source', () async {

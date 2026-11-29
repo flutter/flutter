@@ -252,11 +252,7 @@ List<FlutterCommand> generateCommands({
     EmulatorsCommand(context: context, verboseHelp: verboseHelp),
     GenerateCommand(context: context),
     GenerateLocalizationsCommand(context: context),
-    InstallCommand(
-      applicationPackages: context.applicationPackageFactory,
-      context: context,
-      verboseHelp: verboseHelp,
-    ),
+    InstallCommand(context: context, verboseHelp: verboseHelp),
     LogsCommand(applicationPackageFactory: context.applicationPackageFactory, context: context),
     PackagesCommand(context: context, verboseHelp: verboseHelp),
     PrecacheCommand(verboseHelp: verboseHelp, featureFlags: context.featureFlags, context: context),

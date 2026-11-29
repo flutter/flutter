@@ -992,7 +992,7 @@ abstract class _BuildIOSSubCommand<C extends BuildIOSCommandContext> extends Bui
       app: app,
       buildInfo: buildInfo,
       context: context,
-      featureFlags: runner!.featureFlags,
+      featureFlags: context.featureFlags,
       templateRenderer: _templateRenderer,
       xcodeProjectInterpreter: xcodeProjectInterpreter,
       targetOverride: targetFile,

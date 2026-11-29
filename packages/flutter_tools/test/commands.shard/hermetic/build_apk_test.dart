@@ -112,6 +112,7 @@ flutter:
 
     final command = BuildApkCommand(
       context: TestBuildApkCommandContext(
+        analytics: fakeAnalytics,
         base: baseContext,
         androidBuilder: fakeBuilder,
         androidSdk: FakeAndroidSdk(),
@@ -135,6 +136,7 @@ flutter:
         base: baseContext,
         androidBuilder: FakeAndroidBuilder(),
         androidSdk: FakeAndroidSdk(),
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
       ),
     );
 
@@ -175,6 +177,7 @@ flutter:
 
     final command = BuildApkCommand(
       context: TestBuildApkCommandContext(
+        analytics: fakeAnalytics,
         base: baseContext,
         androidBuilder: fakeBuilder,
         androidSdk: FakeAndroidSdk(),

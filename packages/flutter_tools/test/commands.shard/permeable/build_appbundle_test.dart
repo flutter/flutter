@@ -671,6 +671,7 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
   );
   final command = BuildAppBundleCommand(
     context: TestBuildAppBundleCommandContext(
+      analytics: resolvedAnalytics,
       base: commandContext,
       androidBuilder:
           androidBuilder ??
@@ -692,6 +693,7 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
             ),
           ),
       androidSdk: androidSdk,
+      featureFlags: featureFlags,
       templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
     ),
   );

@@ -6,19 +6,13 @@ import 'dart:async';
 
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
-import 'package:flutter_tools/src/android/gradle_utils.dart';
-import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
-import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/commands/create.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
-import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
@@ -36,16 +30,12 @@ CommandRunner<void> createTestCommandRunner([
   Analytics? analytics,
   FlutterCommandContext? commandContext,
   FeatureFlags? featureFlags,
-  Pub? pub,
-  ApplicationPackageFactory? applicationPackageFactory,
 ]) {
   final FlutterCommandContext? resolvedContext = commandContext ?? command?.context;
   final runner = TestFlutterCommandRunner(
     analytics: analytics,
-    applicationPackageFactory: applicationPackageFactory,
     commandContext: resolvedContext,
     featureFlags: featureFlags,
-    pub: pub,
   );
   if (command != null) {
     runner.addCommand(command);
@@ -90,13 +80,7 @@ Future<String> createProject(
     templateRenderer: const MustacheTemplateRenderer(),
   );
   final command = CreateCommand(context: createContext);
-  final CommandRunner<void> runner = createTestCommandRunner(
-    command,
-    null,
-    createContext,
-    resolvedFeatureFlags,
-    resolvedPub,
-  );
+  final CommandRunner<void> runner = createTestCommandRunner(command);
   await runner.run(<String>['create', ...arguments, projectPath]);
   return projectPath;
 }
@@ -106,18 +90,10 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     FlutterCommandRunnerContext? context,
     FlutterCommandContext? commandContext,
     Analytics? analytics,
-    ApplicationPackageFactory? applicationPackageFactory,
-    CocoaPods? cocoaPods,
     DeviceManager? deviceManager,
     DevtoolsLauncher? devtoolsLauncher,
-    Doctor? doctor,
     ExtensionManager? extensionManager,
     FeatureFlags? featureFlags,
-    GradleUtils? gradleUtils,
-    PlistParser? plistParser,
-    Pub? pub,
-    TemplatePathProvider? templatePathProvider,
-    TemplateRenderer? templateRenderer,
     bool verboseHelp = false,
   }) {
     final FlutterCommandRunnerContext resolvedContext =
@@ -125,18 +101,10 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
         TestFlutterCommandRunnerContext(
           base: commandContext,
           analytics: analytics,
-          applicationPackageFactory: applicationPackageFactory,
-          cocoaPods: cocoaPods,
           deviceManager: deviceManager,
           devtoolsLauncher: devtoolsLauncher,
-          doctor: doctor,
           extensionManager: extensionManager,
           featureFlags: featureFlags,
-          gradleUtils: gradleUtils,
-          plistParser: plistParser,
-          pub: pub,
-          templatePathProvider: templatePathProvider,
-          templateRenderer: templateRenderer,
         );
     return TestFlutterCommandRunner._(context: resolvedContext, verboseHelp: verboseHelp);
   }

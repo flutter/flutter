@@ -84,6 +84,7 @@ void main() {
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
     return ConfigCommand(
       context: TestConfigCommandContext(
+        analytics: fakeAnalytics,
         androidSdk: androidSdk,
         androidStudio: androidStudio,
         base: TestFlutterCommandContext(

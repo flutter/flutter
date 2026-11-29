@@ -39,7 +39,11 @@ void main() {
       fileSystem.file('pubspec.yaml').createSync(recursive: true);
       logger = BufferLogger.test();
       deviceManager = FakeDeviceManager();
-      context = TestFlutterCommandContext(fs: fileSystem, logger: logger);
+      context = TestFlutterCommandContext(
+        deviceManager: deviceManager,
+        fs: fileSystem,
+        logger: logger,
+      );
     });
 
     TestFlutterCommandRunner createRunner(InstallCommand command) =>

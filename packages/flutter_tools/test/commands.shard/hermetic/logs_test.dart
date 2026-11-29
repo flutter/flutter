@@ -34,7 +34,11 @@ void main() {
       logger = BufferLogger.test();
       deviceManager = FakeDeviceManager();
       platform = FakePlatform();
-      context = TestFlutterCommandContext(logger: logger, platform: platform);
+      context = TestFlutterCommandContext(
+        deviceManager: deviceManager,
+        logger: logger,
+        platform: platform,
+      );
     });
 
     tearDown(() {

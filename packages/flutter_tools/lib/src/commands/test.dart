@@ -93,8 +93,7 @@ class TestCommand extends FlutterCommand<TestCommandContext>
     this.testWrapper = const TestWrapper(),
     this.verbose = false,
     super.verboseHelp = false,
-  }) : _customTestRunner = testRunner,
-       super(applicationPackages: context.applicationPackageFactory) {
+  }) : _customTestRunner = testRunner {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       DdsAndDevToolsOptionsBundle(includeDevTools: false),

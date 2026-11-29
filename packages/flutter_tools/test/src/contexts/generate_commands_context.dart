@@ -5,15 +5,11 @@
 import 'package:flutter_tools/executable.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
-import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
-import 'package:flutter_tools/src/dart/pub.dart';
-import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/emulator.dart';
 import 'package:flutter_tools/src/experimental/extension_clean_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
@@ -26,7 +22,6 @@ import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
 
 import '../fakes.dart';
-import '../throwing_pub.dart';
 import 'build_command_context.dart';
 
 /// Concrete test implementation of [GenerateCommandsContext] with lazy defaults.
@@ -34,77 +29,73 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
     implements GenerateCommandsContext {
   TestGenerateCommandsContext({
     super.base,
+    super.analytics,
     super.artifacts,
     super.cache,
+    super.cocoaPods,
     super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
+    super.plistParser,
     super.preRunValidator,
     super.processInfo,
     super.processManager,
     super.processUtils,
     super.projectFactory,
+    super.pub,
     super.signals,
     super.stdio,
     super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
     super.terminal,
     super.userMessages,
-    super.analytics,
     super.androidBuilder,
     super.androidSdk,
     super.botDetector,
     super.buildSystem,
     super.buildTargets,
-    super.cocoaPods,
     super.extensionBuildManager,
-    super.featureFlags,
-    super.plistParser,
-    super.templatePathProvider,
-    super.templateRenderer,
     super.visualStudio,
     super.xcode,
     super.xcodeProjectInterpreter,
     this.androidStudio,
     this._androidWorkflow,
-    this._applicationPackageFactory,
+    ApplicationPackageFactory? applicationPackageFactory,
     this._assetBundleFactory,
     this._customDevicesConfig,
-    this._deviceManager,
     this._devtoolsLauncher,
-    this._doctor,
     this._emulatorManager,
     this._extensionCleanManager,
     this._extensionManager,
     this.flutterHookRunner,
     this._git,
-    this._gradleUtils,
     this.java,
     this.nativeAssetsBuilder,
     this._persistentToolState,
-    this._pub,
     this._shutdownHooks,
     this.webRunnerFactory,
-  });
+  }) : _applicationPackageFactoryOverride = applicationPackageFactory;
 
   final AndroidWorkflow? _androidWorkflow;
-  final ApplicationPackageFactory? _applicationPackageFactory;
+  final ApplicationPackageFactory? _applicationPackageFactoryOverride;
   final AssetBundleFactory? _assetBundleFactory;
   final CustomDevicesConfig? _customDevicesConfig;
-  final DeviceManager? _deviceManager;
   final DevtoolsLauncher? _devtoolsLauncher;
-  final Doctor? _doctor;
   final EmulatorManager? _emulatorManager;
   final ExtensionCleanManager? _extensionCleanManager;
   final ExtensionManager? _extensionManager;
   final Git? _git;
-  final GradleUtils? _gradleUtils;
   final PersistentToolState? _persistentToolState;
-  final Pub? _pub;
   final ShutdownHooks? _shutdownHooks;
 
   @override
@@ -116,8 +107,10 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
       AndroidWorkflow(androidSdkBuilder: () => androidSdk, featureFlags: featureFlags);
 
   @override
-  late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ??
+  ApplicationPackageFactory get applicationPackageFactory => _applicationPackageFactoryLazy;
+
+  late final ApplicationPackageFactory _applicationPackageFactoryLazy =
+      _applicationPackageFactoryOverride ??
       FlutterApplicationPackageFactory(
         androidSdkBuilder: () => androidSdk,
         context: this,
@@ -141,13 +134,7 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
       CustomDevicesConfig(cache: cache, fileSystem: fs, logger: logger, platform: platform);
 
   @override
-  late final DeviceManager deviceManager = _deviceManager ?? FakeDeviceManager();
-
-  @override
   late final DevtoolsLauncher devtoolsLauncher = _devtoolsLauncher ?? FakeDevtoolsLauncher();
-
-  @override
-  late final Doctor doctor = _doctor ?? FakeDoctor();
 
   @override
   late final EmulatorManager emulatorManager = _emulatorManager ?? FakeEmulatorManager();
@@ -171,9 +158,6 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
   late final Git git = _git ?? Git(currentPlatform: platform, runProcessWith: processUtils);
 
   @override
-  late final GradleUtils gradleUtils = _gradleUtils ?? FakeGradleUtils();
-
-  @override
   final Java? java;
 
   @override
@@ -183,9 +167,6 @@ class TestGenerateCommandsContext extends TestBuildCommandContext
   late final PersistentToolState persistentToolState =
       _persistentToolState ??
       PersistentToolState.test(directory: fs.currentDirectory, logger: logger);
-
-  @override
-  late final Pub pub = _pub ?? const ThrowingPub();
 
   @override
   late final ShutdownHooks shutdownHooks = _shutdownHooks ?? ShutdownHooks();

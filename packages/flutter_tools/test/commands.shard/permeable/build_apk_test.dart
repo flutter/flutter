@@ -1130,6 +1130,7 @@ Future<BuildApkCommand> runBuildApkCommand(
   );
   final command = BuildApkCommand(
     context: TestBuildApkCommandContext(
+      analytics: resolvedAnalytics,
       base: commandContext,
       androidBuilder:
           androidBuilder ??
@@ -1151,6 +1152,7 @@ Future<BuildApkCommand> runBuildApkCommand(
             ),
           ),
       androidSdk: androidSdk,
+      featureFlags: featureFlags,
     ),
   );
   final CommandRunner<void> runner = createTestCommandRunner(

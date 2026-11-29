@@ -73,7 +73,7 @@ class WidgetPreviewCommand extends FlutterCommand<WidgetPreviewCommandContext> {
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
     @visibleForTesting ResidentRunnerFactory? residentRunnerFactoryOverride,
     bool verboseHelp = false,
-  }) : super(applicationPackages: context.applicationPackageFactory) {
+  }) {
     addSubcommand(
       WidgetPreviewStartCommand(
         context: context,
@@ -102,7 +102,7 @@ class WidgetPreviewCommand extends FlutterCommand<WidgetPreviewCommandContext> {
 
 abstract base class WidgetPreviewSubCommandBase<C extends FlutterCommandContext>
     extends FlutterCommand<C> {
-  WidgetPreviewSubCommandBase({required super.context, super.applicationPackages});
+  WidgetPreviewSubCommandBase({required super.context});
 
   FlutterProject getRootProject() {
     final ArgResults results = argResults!;
@@ -155,7 +155,7 @@ final class WidgetPreviewStartCommand
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
     @visibleForTesting this._residentRunnerFactoryOverride,
     this.verbose = false,
-  }) : super(applicationPackages: context.applicationPackageFactory) {
+  }) {
     if (dtdServicesOverride != null) {
       _dtdService = dtdServicesOverride;
     }
@@ -566,7 +566,6 @@ final class WidgetPreviewStartCommand
       // triggered while the preview scaffold is launching and establishing its
       // debug connection are gated until the previewer is ready.
       await _reloadMutex.runGuarded(() async {
-        final FeatureFlags featureFlags = runner!.featureFlags;
         // In the rare case that Flutter Web is disabled, the device manager will not return any web
         // devices which will cause us to crash.
         if (!featureFlags.isWebEnabled) {

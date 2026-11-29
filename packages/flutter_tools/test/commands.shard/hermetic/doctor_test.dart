@@ -1598,16 +1598,13 @@ class FakeDiagnoseDoctor extends Fake implements Doctor {
 /// Lazy test implementation of [DoctorCommandContext].
 class _LazyDoctorCommandContext extends TestFlutterCommandContext implements DoctorCommandContext {
   _LazyDoctorCommandContext({
-    required this.doctor,
+    required Doctor super.doctor,
     required this._androidSdkBuilder,
     required this._javaBuilder,
   });
 
   final AndroidSdk? Function() _androidSdkBuilder;
   final Java? Function() _javaBuilder;
-
-  @override
-  final Doctor doctor;
 
   @override
   late final AndroidSdk? androidSdk = _androidSdkBuilder();

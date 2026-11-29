@@ -4856,6 +4856,7 @@ Future<void> _createProject(
   List<String> unexpectedPaths = const <String>[],
 }) async {
   final CreateCommand command = createCreateCommand(
+    analytics: analytics,
     featureFlags: featureFlags,
     httpClientFactory: httpClientFactory,
     commandContext: _createCommandContext(platform: platform),
@@ -4967,6 +4968,7 @@ CommandRunner<void> _createCommandRunner(CreateCommand command, {Analytics? anal
 }
 
 CreateCommand createCreateCommand({
+  Analytics? analytics,
   ExtensionTemplateManager? extensionTemplateManager,
   FeatureFlags? featureFlags,
   HttpClientFactory? httpClientFactory,
@@ -4986,6 +4988,7 @@ CreateCommand createCreateCommand({
   final Platform platform = resolvedCommandContext.platform;
   return CreateCommand(
     context: TestCreateCommandContext(
+      analytics: analytics,
       base: resolvedCommandContext,
       cocoaPods: CocoaPods(
         context: _TestCocoaPodsContext(

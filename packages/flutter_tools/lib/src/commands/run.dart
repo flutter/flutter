@@ -38,8 +38,7 @@ import '../web/web_runner.dart';
 import 'daemon.dart';
 
 /// Dependencies required by [RunCommandBase].
-abstract interface class RunCommandBaseContext
-    implements FeatureFlagsProvider, FlutterCommandContext {}
+abstract interface class RunCommandBaseContext implements FlutterCommandContext {}
 
 /// Dependencies required by [RunCommand].
 abstract interface class RunCommandContext implements DaemonContext, RunCommandBaseContext {}
@@ -47,13 +46,7 @@ abstract interface class RunCommandContext implements DaemonContext, RunCommandB
 /// Shared logic between `flutter run` and `flutter drive` commands.
 abstract class RunCommandBase<C extends RunCommandBaseContext> extends FlutterCommand<C>
     with DeviceBasedDevelopmentArtifacts<C> {
-  RunCommandBase({
-    required super.context,
-    required super.verboseHelp,
-    super.applicationPackages,
-    super.outputPreferences,
-    super.deviceManager,
-  }) {
+  RunCommandBase({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false),
       VmServicePortOptionsBundle(),
@@ -332,11 +325,7 @@ abstract class RunCommandBase<C extends RunCommandBaseContext> extends FlutterCo
 }
 
 class RunCommand<C extends RunCommandContext> extends RunCommandBase<C> {
-  RunCommand({required super.context, super.verboseHelp = false})
-    : super(
-        applicationPackages: context.applicationPackageFactory,
-        deviceManager: context.deviceManager,
-      ) {
+  RunCommand({required super.context, super.verboseHelp = false}) {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),

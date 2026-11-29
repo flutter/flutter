@@ -183,7 +183,11 @@ void main() {
     setUp(() {
       logger = BufferLogger.test();
       testDeviceManager = _TestDeviceManager(logger: logger);
-      context = TestFlutterCommandContext(fs: MemoryFileSystem.test(), logger: logger);
+      context = TestFlutterCommandContext(
+        deviceManager: testDeviceManager,
+        fs: MemoryFileSystem.test(),
+        logger: logger,
+      );
     });
 
     test('should not throw for a single device', () async {

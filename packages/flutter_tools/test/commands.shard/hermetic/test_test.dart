@@ -630,14 +630,15 @@ resolution: workspace
 
   test('Pipes different args when running Integration Tests', () async {
     final fakePackageTest = FakePackageTest();
-
-    final testCommand = TestCommand(context: testContext, testWrapper: fakePackageTest);
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+    final integrationContext = TestTestCommandContext(
+      base: testContext,
       deviceManager: _FakeDeviceManager(<Device>[
         FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
       ]),
-      commandContext: testContext,
-    )..addCommand(testCommand);
+    );
+
+    final testCommand = TestCommand(context: integrationContext, testWrapper: fakePackageTest);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub', 'integration_test']);
 
@@ -646,14 +647,15 @@ resolution: workspace
 
   test('Overrides concurrency when running Integration Tests', () async {
     final fakePackageTest = FakePackageTest();
-
-    final testCommand = TestCommand(context: testContext, testWrapper: fakePackageTest);
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+    final integrationContext = TestTestCommandContext(
+      base: testContext,
       deviceManager: _FakeDeviceManager(<Device>[
         FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
       ]),
-      commandContext: testContext,
-    )..addCommand(testCommand);
+    );
+
+    final testCommand = TestCommand(context: integrationContext, testWrapper: fakePackageTest);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>[
       'test',
@@ -668,14 +670,15 @@ resolution: workspace
   group('Detecting Integration Tests', () {
     test('when integration_test is not passed', () async {
       final fakePackageTest = FakePackageTest();
-
-      final testCommand = TestCommand(context: testContext, testWrapper: fakePackageTest);
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+      final integrationContext = TestTestCommandContext(
+        base: testContext,
         deviceManager: _FakeDeviceManager(<Device>[
           FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
         ]),
-        commandContext: testContext,
-      )..addCommand(testCommand);
+      );
+
+      final testCommand = TestCommand(context: integrationContext, testWrapper: fakePackageTest);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub']);
 
@@ -684,14 +687,15 @@ resolution: workspace
 
     test('when integration_test is passed', () async {
       final fakePackageTest = FakePackageTest();
-
-      final testCommand = TestCommand(context: testContext, testWrapper: fakePackageTest);
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+      final integrationContext = TestTestCommandContext(
+        base: testContext,
         deviceManager: _FakeDeviceManager(<Device>[
           FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
         ]),
-        commandContext: testContext,
-      )..addCommand(testCommand);
+      );
+
+      final testCommand = TestCommand(context: integrationContext, testWrapper: fakePackageTest);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', 'integration_test']);
 
@@ -700,14 +704,15 @@ resolution: workspace
 
     test('when relative path to integration test is passed', () async {
       final fakePackageTest = FakePackageTest();
-
-      final testCommand = TestCommand(context: testContext, testWrapper: fakePackageTest);
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+      final integrationContext = TestTestCommandContext(
+        base: testContext,
         deviceManager: _FakeDeviceManager(<Device>[
           FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
         ]),
-        commandContext: testContext,
-      )..addCommand(testCommand);
+      );
+
+      final testCommand = TestCommand(context: integrationContext, testWrapper: fakePackageTest);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
         'test',
@@ -720,14 +725,15 @@ resolution: workspace
 
     test('when absolute path to integration test is passed', () async {
       final fakePackageTest = FakePackageTest();
-
-      final testCommand = TestCommand(context: testContext, testWrapper: fakePackageTest);
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+      final integrationContext = TestTestCommandContext(
+        base: testContext,
         deviceManager: _FakeDeviceManager(<Device>[
           FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
         ]),
-        commandContext: testContext,
-      )..addCommand(testCommand);
+      );
+
+      final testCommand = TestCommand(context: integrationContext, testWrapper: fakePackageTest);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
         'test',
@@ -740,14 +746,15 @@ resolution: workspace
 
     test('when absolute unnormalized path to integration test is passed', () async {
       final fakePackageTest = FakePackageTest();
-
-      final testCommand = TestCommand(context: testContext, testWrapper: fakePackageTest);
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+      final integrationContext = TestTestCommandContext(
+        base: testContext,
         deviceManager: _FakeDeviceManager(<Device>[
           FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
         ]),
-        commandContext: testContext,
-      )..addCommand(testCommand);
+      );
+
+      final testCommand = TestCommand(context: integrationContext, testWrapper: fakePackageTest);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
         'test',
@@ -817,14 +824,15 @@ resolution: workspace
 
     test('when running integration tests', () async {
       final testRunner = FakeFlutterTestRunner(0);
-
-      final testCommand = TestCommand(context: testContext, testRunner: testRunner);
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+      final integrationContext = TestTestCommandContext(
+        base: testContext,
         deviceManager: _FakeDeviceManager(<Device>[
           FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
         ]),
-        commandContext: testContext,
-      )..addCommand(testCommand);
+      );
+
+      final testCommand = TestCommand(context: integrationContext, testRunner: testRunner);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', 'integration_test']);
 
@@ -837,12 +845,13 @@ resolution: workspace
 
   test('Integration tests when no devices are connected', () async {
     final testRunner = FakeFlutterTestRunner(0);
-
-    final testCommand = TestCommand(context: testContext, testRunner: testRunner);
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+    final integrationContext = TestTestCommandContext(
+      base: testContext,
       deviceManager: _FakeDeviceManager(<Device>[]),
-      commandContext: testContext,
-    )..addCommand(testCommand);
+    );
+
+    final testCommand = TestCommand(context: integrationContext, testRunner: testRunner);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(
       () => commandRunner.run(const <String>['test', '--no-pub', 'integration_test']),
@@ -853,12 +862,13 @@ resolution: workspace
   // TODO(jiahaog): Remove this when web is supported. https://github.com/flutter/flutter/issues/66264
   test('Integration tests when only web devices are connected', () async {
     final testRunner = FakeFlutterTestRunner(0);
-
-    final testCommand = TestCommand(context: testContext, testRunner: testRunner);
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+    final integrationContext = TestTestCommandContext(
+      base: testContext,
       deviceManager: _FakeDeviceManager(<Device>[FakeDevice('ephemeral', 'ephemeral')]),
-      commandContext: testContext,
-    )..addCommand(testCommand);
+    );
+
+    final testCommand = TestCommand(context: integrationContext, testRunner: testRunner);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(
       () => commandRunner.run(const <String>['test', '--no-pub', 'integration_test']),
@@ -868,14 +878,15 @@ resolution: workspace
 
   test('Integration tests set the correct dart-defines', () async {
     final testRunner = FakeFlutterTestRunner(0);
-
-    final testCommand = TestCommand(context: testContext, testRunner: testRunner);
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+    final integrationContext = TestTestCommandContext(
+      base: testContext,
       deviceManager: _FakeDeviceManager(<Device>[
         FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
       ]),
-      commandContext: testContext,
-    )..addCommand(testCommand);
+    );
+
+    final testCommand = TestCommand(context: integrationContext, testRunner: testRunner);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub', 'integration_test']);
 
@@ -887,14 +898,15 @@ resolution: workspace
 
   test('Integration tests given flavor', () async {
     final testRunner = FakeFlutterTestRunner(0);
-
-    final testCommand = TestCommand(context: testContext, testRunner: testRunner);
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
+    final integrationContext = TestTestCommandContext(
+      base: testContext,
       deviceManager: _FakeDeviceManager(<Device>[
         FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android, supportsFlavors: true),
       ]),
-      commandContext: testContext,
-    )..addCommand(testCommand);
+    );
+
+    final testCommand = TestCommand(context: integrationContext, testRunner: testRunner);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>[
       'test',

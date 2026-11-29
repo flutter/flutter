@@ -159,7 +159,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
     required super.context,
     required this.target,
     required super.verboseHelp,
-  }) : super(logger: context.logger) {
+  }) {
     registerOptionBundle(const BuildModeOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       CommonOptions.target,

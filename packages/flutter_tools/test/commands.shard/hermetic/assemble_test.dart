@@ -63,6 +63,7 @@ void main() {
     TestFlutterCommandContext? base,
   }) {
     return TestAssembleCommandContext(
+      analytics: fakeAnalytics,
       androidSdk: null,
       base: base ?? baseContext,
       buildSystem: buildSystem,

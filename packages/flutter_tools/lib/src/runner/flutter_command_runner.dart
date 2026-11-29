@@ -7,8 +7,6 @@ import 'package:args/command_runner.dart';
 import 'package:completion/completion.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import '../android/gradle_utils.dart';
-import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/bot_detector.dart';
 import '../base/common.dart';
@@ -18,7 +16,6 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
@@ -26,17 +23,12 @@ import '../base/utils.dart';
 import '../cache.dart';
 import '../context/context_core.dart';
 import '../convert.dart';
-import '../dart/pub.dart';
 import '../device.dart';
 import '../devtools_launcher.dart';
-import '../doctor.dart';
 import '../experimental/extension_manager.dart';
 import '../features.dart';
-import '../ios/plist_parser.dart';
-import '../macos/cocoapods.dart';
 import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
-import '../template.dart';
 import '../tester/flutter_tester.dart';
 import '../version.dart';
 import '../web/web_device.dart';
@@ -47,28 +39,20 @@ import 'local_engine.dart';
 abstract interface class FlutterCommandRunnerContext
     implements
         AnalyticsProvider,
-        ApplicationPackageFactoryProvider,
         ArtifactsProvider,
         BotDetectorProvider,
-        CocoaPodsProvider,
         DeviceManagerProvider,
         DevtoolsLauncherProvider,
-        DoctorProvider,
         ExtensionManagerProvider,
         FeatureFlagsProvider,
         FlutterVersionProvider,
-        GradleUtilsProvider,
         LocalEngineArtifactsContext,
         LocalEngineLocatorProvider,
         LoggerProvider,
         OutputPreferencesProvider,
-        PlistParserProvider,
-        PubProvider,
         ShutdownHooksProvider,
         StdioProvider,
         SystemClockProvider,
-        TemplatePathProviderProvider,
-        TemplateRendererProvider,
         UserMessagesProvider {}
 
 /// Common flutter command line options.
@@ -366,35 +350,11 @@ class FlutterCommandRunner extends CommandRunner<void>
   /// The [Analytics] instance.
   Analytics get analytics => context.analytics;
 
-  /// The [ApplicationPackageFactory] instance.
-  ApplicationPackageFactory get applicationPackageFactory => context.applicationPackageFactory;
-
-  /// The [CocoaPods] instance.
-  CocoaPods get cocoaPods => context.cocoaPods;
-
   /// The [DeviceManager] instance.
   DeviceManager get deviceManager => context.deviceManager;
 
   /// The [DevtoolsLauncher] instance.
   DevtoolsLauncher get devtoolsLauncher => context.devtoolsLauncher;
-
-  /// The [Doctor] instance.
-  Doctor get doctor => context.doctor;
-
-  /// The [GradleUtils] instance.
-  GradleUtils get gradleUtils => context.gradleUtils;
-
-  /// The [PlistParser] instance.
-  PlistParser get plistParser => context.plistParser;
-
-  /// The [Pub] instance.
-  Pub get pub => context.pub;
-
-  /// The [TemplatePathProvider] instance.
-  TemplatePathProvider get templatePathProvider => context.templatePathProvider;
-
-  /// The [TemplateRenderer] instance.
-  TemplateRenderer get templateRenderer => context.templateRenderer;
 
   /// The [FeatureFlags] instance.
   FeatureFlags get featureFlags => context.featureFlags;
