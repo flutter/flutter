@@ -35,6 +35,7 @@ import '../macos/swift_packages.dart';
 import '../macos/xcode.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
 import '../version.dart';
@@ -44,11 +45,18 @@ import 'darwin_add_to_app.dart';
 /// Dependencies required by [BuildSwiftPackageUtils].
 abstract interface class BuildSwiftPackageUtilsContext
     implements
+        AnalyticsProvider,
         ArtifactsProvider,
+        BuildSystemProvider,
+        CocoaPodsProvider,
         ConfigProvider,
+        FeatureFlagsProvider,
         FlutterProjectFactoryProvider,
         ProcessManagerProvider,
-        ProcessPodsContext {}
+        ProcessPodsContext,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider,
+        XcodeProvider {}
 
 /// Dependencies required by [BuildSwiftPackage].
 abstract interface class BuildSwiftPackageContext
@@ -74,18 +82,7 @@ const String _kCodesignIdentityFile = '.codesign_identity';
 
 /// Create a swift package that can be used to embed a Flutter app inside a native iOS or macOS app.
 class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
-  BuildSwiftPackage({
-    required this._analytics,
-    required this._buildSystem,
-    required this._cocoaPods,
-    required this._codesign,
-    required super.context,
-    required this._featureFlags,
-    required this._templatePathProvider,
-    required this._templateRenderer,
-    required super.verboseHelp,
-    required this._xcode,
-  }) {
+  BuildSwiftPackage({required this._codesign, required super.context, required super.verboseHelp}) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       BuildInfoOptions.flavor,
@@ -127,14 +124,7 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
 
   static const availableBuildModes = <BuildMode>[.debug, .profile, .release];
 
-  final BuildSystem _buildSystem;
-  final Xcode? _xcode;
-  final Analytics _analytics;
-  final TemplatePathProvider _templatePathProvider;
-  final TemplateRenderer _templateRenderer;
-  final FeatureFlags _featureFlags;
   final DarwinAddToAppCodesigning _codesign;
-  final CocoaPods _cocoaPods;
 
   @override
   bool get supported => platform.isMacOS;
@@ -174,8 +164,7 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
     await super.validateCommand();
     _validateTargetPlatform();
     _validateFeatureFlags();
-    final Xcode? xcode = _xcode;
-    if (xcode == null || !xcode.isInstalled) {
+    if (!xcode.isInstalled) {
       throwToolExit(
         'Flutter requires Xcode when using Swift Package Manager. Please ensure '
         'Xcode is installed.',
@@ -209,7 +198,7 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
   ///
   /// Throws a [ToolExit] if the flag is disabled.
   void _validateFeatureFlags() {
-    if (!_featureFlags.isSwiftPackageManagerEnabled) {
+    if (!featureFlags.isSwiftPackageManagerEnabled) {
       throwToolExit(
         'Swift Package Manager is disabled. Ensure it is enabled in your global config ("flutter '
         'config --enable-swift-package-manager") and is not disabled in your Flutter '
@@ -219,16 +208,9 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
   }
 
   late BuildSwiftPackageUtils utils = BuildSwiftPackageUtils(
-    analytics: _analytics,
-    buildSystem: _buildSystem,
-    cocoaPods: _cocoaPods,
     context: context,
-    featureFlags: _featureFlags,
     flutterRoot: cache.flutterRoot,
     project: project,
-    templatePathProvider: _templatePathProvider,
-    templateRenderer: _templateRenderer,
-    xcode: _xcode!,
   );
   late final pluginRegistrant = FlutterPluginRegistrantSwiftPackage(
     targetPlatform: _targetPlatform,
@@ -2193,31 +2175,20 @@ Future<void> _produceXCFramework({
 /// Helper class that bundles global context variables for easy passing with less boilerplate.
 @visibleForTesting
 class BuildSwiftPackageUtils {
-  BuildSwiftPackageUtils({
-    required this.analytics,
-    required this.buildSystem,
-    required this.cocoaPods,
-    required this.context,
-    required this.featureFlags,
-    required this.flutterRoot,
-    required this.project,
-    required this.templatePathProvider,
-    required this.templateRenderer,
-    required this.xcode,
-  });
+  BuildSwiftPackageUtils({required this.context, required this.flutterRoot, required this.project});
 
-  final Analytics analytics;
-  final BuildSystem buildSystem;
-  final CocoaPods cocoaPods;
   final BuildSwiftPackageUtilsContext context;
-  final FeatureFlags featureFlags;
   final String flutterRoot;
   final FlutterProject project;
-  final TemplatePathProvider templatePathProvider;
-  final TemplateRenderer templateRenderer;
-  final Xcode xcode;
 
+  Analytics get analytics => context.analytics;
   Artifacts get artifacts => context.artifacts;
+  BuildSystem get buildSystem => context.buildSystem;
+  CocoaPods get cocoaPods => context.cocoaPods;
+  FeatureFlags get featureFlags => context.featureFlags;
+  TemplatePathProvider get templatePathProvider => context.templatePathProvider;
+  TemplateRenderer get templateRenderer => context.templateRenderer;
+  Xcode get xcode => context.xcode;
   Cache get cache => context.cache;
   FileSystem get fileSystem => context.fs;
   FlutterVersion get flutterVersion => context.flutterVersion;

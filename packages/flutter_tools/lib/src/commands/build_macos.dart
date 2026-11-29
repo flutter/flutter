@@ -16,16 +16,15 @@ import 'build_subcommand.dart';
 
 /// Dependencies required by [BuildMacosCommand].
 abstract interface class BuildMacosCommandContext
-    implements BuildMacosContext, FeatureFlagsProvider, FlutterCommandContext {}
+    implements
+        BuildMacosContext,
+        BuildSystemProvider,
+        FeatureFlagsProvider,
+        FlutterCommandContext {}
 
 /// A command to build a macOS desktop target through a build shell script.
 class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
-  BuildMacosCommand({
-    required this.buildSystem,
-    required super.context,
-    required this.templateRenderer,
-    required super.verboseHelp,
-  }) {
+  BuildMacosCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -34,12 +33,6 @@ class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
     ]);
     argParser.addDescriptor(AppleBuildOptionsBundle.configOnly, verboseHelp: verboseHelp);
   }
-
-  /// The build system used to execute targets.
-  final BuildSystem buildSystem;
-
-  /// Renderer used for template generation during pod processing.
-  final TemplateRenderer templateRenderer;
 
   @override
   final name = 'macos';

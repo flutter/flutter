@@ -49,64 +49,20 @@ class BuildCommand extends FlutterCommand<BuildCommandContext> {
     _addSubcommand(BuildAarCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(BuildApkCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(BuildAppBundleCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildIOSCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(
-      BuildIOSCommand(
-        buildSystem: context.buildSystem,
-        context: context,
-        templateRenderer: context.templateRenderer,
-        verboseHelp: verboseHelp,
-      ),
+      BuildIOSFrameworkCommand(codesign: codesign, context: context, verboseHelp: verboseHelp),
     );
     _addSubcommand(
-      BuildIOSFrameworkCommand(
-        buildSystem: context.buildSystem,
-        codesign: codesign,
-        context: context,
-        templateRenderer: context.templateRenderer,
-        verboseHelp: verboseHelp,
-      ),
+      BuildMacOSFrameworkCommand(codesign: codesign, context: context, verboseHelp: verboseHelp),
     );
     _addSubcommand(
-      BuildMacOSFrameworkCommand(
-        buildSystem: context.buildSystem,
-        codesign: codesign,
-        context: context,
-        templateRenderer: context.templateRenderer,
-        verboseHelp: verboseHelp,
-      ),
+      BuildSwiftPackage(codesign: codesign, context: context, verboseHelp: verboseHelp),
     );
-    _addSubcommand(
-      BuildSwiftPackage(
-        analytics: context.analytics,
-        buildSystem: context.buildSystem,
-        cocoaPods: context.cocoaPods,
-        codesign: codesign,
-        context: context,
-        featureFlags: context.featureFlags,
-        templatePathProvider: context.templatePathProvider,
-        templateRenderer: context.templateRenderer,
-        verboseHelp: verboseHelp,
-        xcode: context.xcode,
-      ),
-    );
-    _addSubcommand(
-      BuildIOSArchiveCommand(
-        buildSystem: context.buildSystem,
-        context: context,
-        templateRenderer: context.templateRenderer,
-        verboseHelp: verboseHelp,
-      ),
-    );
+    _addSubcommand(BuildIOSArchiveCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(BuildBundleCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(BuildWebCommand(context: context, verboseHelp: verboseHelp));
-    _addSubcommand(
-      BuildMacosCommand(
-        buildSystem: context.buildSystem,
-        context: context,
-        templateRenderer: context.templateRenderer,
-        verboseHelp: verboseHelp,
-      ),
-    );
+    _addSubcommand(BuildMacosCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(BuildLinuxCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(BuildWindowsCommand(context: context, verboseHelp: verboseHelp));
   }

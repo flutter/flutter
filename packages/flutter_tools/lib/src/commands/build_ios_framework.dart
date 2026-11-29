@@ -35,6 +35,7 @@ import 'darwin_add_to_app.dart';
 /// Dependencies required by [BuildFrameworkCommand] and its subclasses.
 abstract interface class BuildFrameworkCommandContext
     implements
+        BuildSystemProvider,
         CocoaPodsProvider,
         FlutterCommandContext,
         PlistParserProvider,
@@ -44,10 +45,8 @@ abstract interface class BuildFrameworkCommandContext
 abstract class BuildFrameworkCommand<C extends BuildFrameworkCommandContext>
     extends BuildSubCommand<C> {
   BuildFrameworkCommand({
-    required this._buildSystem,
     required this.codesign,
     required super.context,
-    required this.templateRenderer,
     required super.verboseHelp,
   }) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());
@@ -116,12 +115,9 @@ abstract class BuildFrameworkCommand<C extends BuildFrameworkCommandContext>
   );
 
   final DarwinAddToAppCodesigning codesign;
-  final TemplateRenderer templateRenderer;
-
-  final BuildSystem _buildSystem;
 
   @protected
-  BuildSystem get buildSystem => _buildSystem;
+  BuildSystem get buildSystem => context.buildSystem;
 
   Future<List<BuildInfo>> getBuildInfos() async {
     return <BuildInfo>[
@@ -454,10 +450,8 @@ List<String> parseVendoredFrameworksFromPbxproj(
 /// managers.
 class BuildIOSFrameworkCommand extends BuildFrameworkCommand<BuildFrameworkCommandContext> {
   BuildIOSFrameworkCommand({
-    required super.buildSystem,
     required super.codesign,
     required super.context,
-    required super.templateRenderer,
     required super.verboseHelp,
   }) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[

@@ -42,6 +42,7 @@ import 'build_subcommand.dart';
 abstract interface class BuildIOSCommandContext
     implements
         BuildIOSContext,
+        BuildSystemProvider,
         CocoaPodsProvider,
         FlutterCommandContext,
         XcodeProjectInterpreterProvider,
@@ -50,12 +51,7 @@ abstract interface class BuildIOSCommandContext
 /// Builds an .app for an iOS app to be used for local testing on an iOS device
 /// or simulator. Can only be run on a macOS host.
 class BuildIOSCommand extends _BuildIOSSubCommand<BuildIOSCommandContext> {
-  BuildIOSCommand({
-    required super.buildSystem,
-    required super.context,
-    required super.templateRenderer,
-    required super.verboseHelp,
-  }) {
+  BuildIOSCommand({required super.context, required super.verboseHelp}) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       DebuggingOptionDescriptors.publishPort,
       AppleBuildOptionsBundle.configOnly,
@@ -126,12 +122,7 @@ class _ImageAssetFileKey {
 ///
 /// Can only be run on a macOS host.
 class BuildIOSArchiveCommand extends _BuildIOSSubCommand<BuildIOSCommandContext> {
-  BuildIOSArchiveCommand({
-    required super.buildSystem,
-    required super.context,
-    required super.templateRenderer,
-    required super.verboseHelp,
-  }) {
+  BuildIOSArchiveCommand({required super.context, required super.verboseHelp}) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[_exportMethod, _exportOptionsPlist]);
   }
 
@@ -891,12 +882,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand<BuildIOSCommandContext>
 }
 
 abstract class _BuildIOSSubCommand<C extends BuildIOSCommandContext> extends BuildSubCommand<C> {
-  _BuildIOSSubCommand({
-    required this._buildSystem,
-    required super.context,
-    required this._templateRenderer,
-    required super.verboseHelp,
-  }) {
+  _BuildIOSSubCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -912,11 +898,8 @@ abstract class _BuildIOSSubCommand<C extends BuildIOSCommandContext> extends Bui
     help: 'Codesign the application bundle (only available on device builds).',
   );
 
-  final BuildSystem _buildSystem;
-  final TemplateRenderer _templateRenderer;
-
   @visibleForTesting
-  BuildSystem get buildSystem => _buildSystem;
+  BuildSystem get buildSystem => context.buildSystem;
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
@@ -993,7 +976,7 @@ abstract class _BuildIOSSubCommand<C extends BuildIOSCommandContext> extends Bui
       buildInfo: buildInfo,
       context: context,
       featureFlags: context.featureFlags,
-      templateRenderer: _templateRenderer,
+      templateRenderer: templateRenderer,
       xcodeProjectInterpreter: xcodeProjectInterpreter,
       targetOverride: targetFile,
       environmentType: environmentType,

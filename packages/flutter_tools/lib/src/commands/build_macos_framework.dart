@@ -34,10 +34,8 @@ import 'darwin_add_to_app.dart';
 /// managers.
 class BuildMacOSFrameworkCommand extends BuildFrameworkCommand<BuildFrameworkCommandContext> {
   BuildMacOSFrameworkCommand({
-    required super.buildSystem,
     required super.codesign,
     required super.context,
-    required super.templateRenderer,
     required super.verboseHelp,
   });
 
@@ -139,7 +137,7 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand<BuildFrameworkCom
           cocoaPods: cocoaPods,
           context: context,
           featureFlags: context.featureFlags,
-          templateRenderer: templateRenderer,
+          templateRenderer: context.templateRenderer,
           forceCocoaPodsOnly: true,
         );
         if (hasPlugins(project)) {

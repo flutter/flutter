@@ -1818,10 +1818,10 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
         platform: effectivePlatform,
       );
   return BuildIOSFrameworkCommand(
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
     context: TestBuildFrameworkCommandContext(
       artifacts: artifacts,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
       cache: effectiveCache,
       cocoaPods: FakeCocoaPods(),
       flutterVersion: flutterVersion,
@@ -1830,9 +1830,9 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
       platform: effectivePlatform,
       plistParser: FakePlistParser(),
       processManager: effectiveProcessManager,
+      templateRenderer: const MustacheTemplateRenderer(),
       xcode: FakeXcode(),
     ),
-    templateRenderer: const MustacheTemplateRenderer(),
     verboseHelp: verboseHelp,
   );
 }
@@ -1868,10 +1868,10 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
         platform: effectivePlatform,
       );
   return BuildMacOSFrameworkCommand(
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
     context: TestBuildFrameworkCommandContext(
       artifacts: artifacts,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
       cache: effectiveCache,
       cocoaPods: FakeCocoaPods(),
       flutterVersion: flutterVersion,
@@ -1880,9 +1880,9 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
       platform: effectivePlatform,
       plistParser: FakePlistParser(),
       processManager: effectiveProcessManager,
+      templateRenderer: const MustacheTemplateRenderer(),
       xcode: FakeXcode(),
     ),
-    templateRenderer: const MustacheTemplateRenderer(),
     verboseHelp: verboseHelp,
   );
 }

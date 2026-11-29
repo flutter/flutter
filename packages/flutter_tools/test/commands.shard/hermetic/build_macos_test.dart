@@ -582,16 +582,16 @@ STDERR STUFF
     );
 
     final bool supported = BuildMacosCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       context: TestBuildMacosCommandContext(
         botDetector: const FakeBotDetector(false),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         cocoaPods: FakeCocoaPods(),
         featureFlags: TestFeatureFlags(),
         plistParser: FakePlistParser(),
+        templateRenderer: FakeTemplateRenderer(),
         xcode: FakeXcode(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
-      templateRenderer: FakeTemplateRenderer(),
       verboseHelp: false,
     ).supported;
     await expectLater(
@@ -603,17 +603,17 @@ STDERR STUFF
   test('hidden when not enabled on macOS host', () {
     expect(
       BuildMacosCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         context: TestBuildMacosCommandContext(
           botDetector: const FakeBotDetector(false),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cocoaPods: FakeCocoaPods(),
           featureFlags: TestFeatureFlags(),
           platform: macosPlatform,
           plistParser: FakePlistParser(),
+          templateRenderer: FakeTemplateRenderer(),
           xcode: FakeXcode(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         ),
-        templateRenderer: FakeTemplateRenderer(),
         verboseHelp: false,
       ).hidden,
       true,
@@ -623,17 +623,17 @@ STDERR STUFF
   test('Not hidden when enabled and on macOS host', () {
     expect(
       BuildMacosCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         context: TestBuildMacosCommandContext(
           botDetector: const FakeBotDetector(false),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cocoaPods: FakeCocoaPods(),
           featureFlags: TestFeatureFlags(isMacOSEnabled: true),
           platform: macosPlatform,
           plistParser: FakePlistParser(),
+          templateRenderer: FakeTemplateRenderer(),
           xcode: FakeXcode(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         ),
-        templateRenderer: FakeTemplateRenderer(),
         verboseHelp: false,
       ).hidden,
       false,

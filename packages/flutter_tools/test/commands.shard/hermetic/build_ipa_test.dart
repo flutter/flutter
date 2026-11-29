@@ -285,16 +285,16 @@ void main() {
     fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
 
     final bool supported = BuildIOSArchiveCommand(
-      buildSystem: FakeBuildSystem(),
       context: TestBuildIOSCommandContext(
         botDetector: const FakeBotDetector(false),
+        buildSystem: FakeBuildSystem(),
         cocoaPods: FakeCocoaPods(),
         logger: BufferLogger.test(),
         plistParser: FakePlistParser(),
+        templateRenderer: FakeTemplateRenderer(),
         xcode: FakeXcode(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
-      templateRenderer: FakeTemplateRenderer(),
       verboseHelp: false,
     ).supported;
     expect(

@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/commands/build_swift_package.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
@@ -79,26 +78,26 @@ void main() {
     Platform? platform,
   }) {
     return BuildSwiftPackage(
-      analytics: FakeAnalytics(),
-      buildSystem: FakeBuildSystem(),
-      cocoaPods: cocoaPods ?? FakeCocoaPods(),
       codesign: FakeDarwinAddToAppCodesigning(),
       context: TestBuildSwiftPackageContext(
+        analytics: FakeAnalytics(),
         artifacts: FakeArtifacts(_engineArtifactPath),
+        buildSystem: FakeBuildSystem(),
         cache: FakeCache(fs, _flutterRoot),
+        cocoaPods: cocoaPods ?? FakeCocoaPods(),
         config: Config.test(),
+        featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
         flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
         fs: fs,
         logger: logger,
         platform: platform ?? FakePlatform(),
         processManager: processManager,
         signals: FakeSignals(),
+        templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
+        templateRenderer: const MustacheTemplateRenderer(),
+        xcode: FakeXcode(),
       ),
-      featureFlags: FakeFeatureFlags(),
-      templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-      templateRenderer: const MustacheTemplateRenderer(),
       verboseHelp: false,
-      xcode: FakeXcode(),
     );
   }
 
@@ -3395,26 +3394,26 @@ BuildSwiftPackageUtils _createTestUtils({
   FlutterProject? project,
 }) {
   return BuildSwiftPackageUtils(
-    analytics: FakeAnalytics(),
-    buildSystem: buildSystem ?? FakeBuildSystem(),
-    cocoaPods: cocoaPods ?? FakeCocoaPods(),
     context: TestBuildSwiftPackageUtilsContext(
+      analytics: FakeAnalytics(),
       artifacts: FakeArtifacts(_engineArtifactPath),
+      buildSystem: buildSystem ?? FakeBuildSystem(),
       cache: FakeCache(fs, _flutterRoot),
+      cocoaPods: cocoaPods ?? FakeCocoaPods(),
       config: Config.test(),
+      featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
       flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
       fs: fs,
       logger: logger,
       platform: FakePlatform(),
       processManager: processManager,
+      templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
+      templateRenderer: const MustacheTemplateRenderer(),
+      xcode: FakeXcode(),
     ),
-    featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
     flutterRoot: _flutterRoot,
     project:
         project ?? FakeFlutterProject(directory: fs.directory(_flutterAppPath), isModule: isModule),
-    templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-    templateRenderer: const MustacheTemplateRenderer(),
-    xcode: FakeXcode(),
   );
 }
 
@@ -3687,18 +3686,6 @@ class FakePlugin extends Fake implements Plugin {
   bool supportSwiftPackageManagerForPlatform(FileSystem fileSystem, String platform) {
     return supportsSwiftPM;
   }
-}
-
-class FakeFeatureFlags extends Fake implements FeatureFlags {
-  @override
-  bool get isSwiftPackageManagerEnabled => true;
-
-  // Queried by getBuildInfo.
-  @override
-  bool get isHcppEnabled => false;
-
-  @override
-  bool get isToolExtensionsEnabled => false;
 }
 
 class CocoaPodPluginDependenciesSkipPodProcessing extends CocoaPodPluginDependencies {
