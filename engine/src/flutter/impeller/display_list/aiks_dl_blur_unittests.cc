@@ -244,6 +244,38 @@ TEST_P(AiksTest, CanRenderForegroundAdvancedBlendWithMaskBlur) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+// https://github.com/flutter/flutter/issues/197567
+TEST_P(AiksTest, TranslatedMaskBlurredPathWithAdvancedBlend) {
+  DisplayListBuilder builder;
+  builder.DrawPaint(DlPaint(
+      DlColor::RGBA(64.0f / 255.0f, 128.0f / 255.0f, 80.0f / 255.0f, 1.0f)));
+
+  DlPathBuilder path_builder;
+  path_builder.MoveTo(DlPoint(0, -64));
+  path_builder.LineTo(DlPoint(64, 64));
+  path_builder.LineTo(DlPoint(-64, 64));
+  path_builder.Close();
+  DlPath triangle = path_builder.TakePath();
+
+  DlPaint paint;
+  paint.setColor(DlColor::RGBA(252.0f / 255.0f, 1.0f, 185.0f / 255.0f, 1.0f));
+  paint.setMaskFilter(DlBlurMaskFilter::Make(DlBlurStyle::kNormal, 16.0f));
+
+  // The triangle is authored around the origin and positioned with a
+  // translation, so its untransformed bounds do not overlap where it is drawn.
+  const DlBlendMode modes[] = {DlBlendMode::kSrcOver, DlBlendMode::kLighten,
+                               DlBlendMode::kMultiply, DlBlendMode::kSoftLight};
+  for (size_t i = 0; i < std::size(modes); i++) {
+    paint.setBlendMode(modes[i]);
+    builder.Save();
+    builder.Translate(150 + 200 * i, 300);
+    builder.DrawPath(triangle, paint);
+    builder.Restore();
+  }
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 TEST_P(AiksTest, CanRenderBackdropBlurInteractive) {
   auto callback = [&]() -> sk_sp<DisplayList> {
     static PlaygroundPoint point_a(Point(50, 50), 30, Color::White());
