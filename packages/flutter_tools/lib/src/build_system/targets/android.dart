@@ -72,6 +72,14 @@ abstract class AndroidAssetBundle extends Target {
       environment.fileSystem
           .file(isolateSnapshotData)
           .copySync(outputDirectory.childFile('isolate_snapshot_data').path);
+
+      final String vmserviceDill = environment.artifacts.getArtifactPath(
+        Artifact.vmserviceKernelDill,
+        mode: BuildMode.debug,
+      );
+      environment.fileSystem
+          .file(vmserviceDill)
+          .copySync(outputDirectory.childFile('vmservice_snapshot.dill').path);
     }
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile assetDepfile = await copyAssets(
@@ -114,6 +122,7 @@ class DebugAndroidApplication extends AndroidAssetBundle {
     ...super.inputs,
     const Source.artifact(Artifact.vmSnapshotData, mode: BuildMode.debug),
     const Source.artifact(Artifact.isolateSnapshotData, mode: BuildMode.debug),
+    const Source.artifact(Artifact.vmserviceKernelDill, mode: BuildMode.debug),
   ];
 
   @override
@@ -122,6 +131,7 @@ class DebugAndroidApplication extends AndroidAssetBundle {
     const Source.pattern('{OUTPUT_DIR}/flutter_assets/vm_snapshot_data'),
     const Source.pattern('{OUTPUT_DIR}/flutter_assets/isolate_snapshot_data'),
     const Source.pattern('{OUTPUT_DIR}/flutter_assets/kernel_blob.bin'),
+    const Source.pattern('{OUTPUT_DIR}/flutter_assets/vmservice_snapshot.dill'),
   ];
 }
 
@@ -438,9 +448,11 @@ class AndroidAotDeferredComponentsBundle extends Target {
 
   @override
   Future<void> build(Environment environment) async {
-    _components ??=
-        FlutterProject.fromDirectory(environment.projectDir).manifest.deferredComponents ??
-        <DeferredComponent>[];
+    final FlutterProject project = FlutterProject.fromDirectory(
+      environment.projectDir,
+      logger: environment.logger,
+    );
+    _components ??= project.manifest.deferredComponents ?? <DeferredComponent>[];
     final abis = <String>[_androidAbiName];
     final List<LoadingUnit> generatedLoadingUnits = LoadingUnit.parseGeneratedLoadingUnits(
       environment.outputDir,
@@ -454,7 +466,7 @@ class AndroidAotDeferredComponentsBundle extends Target {
       environment,
       _components!,
       generatedLoadingUnits,
-      FlutterProject.fromDirectory(environment.projectDir).buildDirectory,
+      project.buildDirectory,
       abis,
       dependency.buildMode,
     );
