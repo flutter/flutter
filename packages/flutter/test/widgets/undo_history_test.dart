@@ -1130,6 +1130,86 @@ void main() {
         'canRedo': false,
       });
     }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}));
+
+    testWidgets(
+      'swapping controller does not throw setState during build when listener calls setState',
+      (WidgetTester tester) async {
+        final focusNode = FocusNode(debugLabel: 'UndoHistory Node');
+        addTearDown(focusNode.dispose);
+        final controller1 = UndoHistoryController();
+        addTearDown(controller1.dispose);
+        final controller2 = UndoHistoryController();
+        addTearDown(controller2.dispose);
+
+        final value = ValueNotifier<String>('apple');
+        addTearDown(value.dispose);
+
+        Widget buildFrame(UndoHistoryController controller) {
+          return TestWidgetsApp(
+            home: ListenableBuilder(
+              listenable: controller,
+              builder: (BuildContext context, Widget? child) {
+                return UndoHistory<String>(
+                  controller: controller,
+                  value: value,
+                  focusNode: focusNode,
+                  onTriggered: (String next) => value.value = next,
+                  child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
+                );
+              },
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildFrame(controller1));
+        focusNode.requestFocus();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        // Swapping controller must not throw 'setState() or markNeedsBuild() called during build'.
+        await tester.pumpWidget(buildFrame(controller2));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'swapping value does not throw setState during build when listener calls setState',
+      (WidgetTester tester) async {
+        final focusNode = FocusNode(debugLabel: 'UndoHistory Node');
+        addTearDown(focusNode.dispose);
+        final controller = UndoHistoryController();
+        addTearDown(controller.dispose);
+
+        final value1 = ValueNotifier<String>('apple');
+        addTearDown(value1.dispose);
+        final value2 = ValueNotifier<String>('banana');
+        addTearDown(value2.dispose);
+
+        Widget buildFrame(ValueNotifier<String> value) {
+          return TestWidgetsApp(
+            home: ListenableBuilder(
+              listenable: controller,
+              builder: (BuildContext context, Widget? child) {
+                return UndoHistory<String>(
+                  controller: controller,
+                  value: value,
+                  focusNode: focusNode,
+                  onTriggered: (String next) => value.value = next,
+                  child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
+                );
+              },
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildFrame(value1));
+        focusNode.requestFocus();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        // Swapping value must not throw 'setState() or markNeedsBuild() called during build'.
+        await tester.pumpWidget(buildFrame(value2));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('UndoHistoryController', () {

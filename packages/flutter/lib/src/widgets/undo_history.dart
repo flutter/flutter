@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'actions.dart';
@@ -271,12 +272,18 @@ class UndoHistoryState<T> extends State<UndoHistory<T>> with UndoManagerClient {
       }
 
       // 5. Update controller and platform UndoManager state.
-      _updateState();
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _updateState();
+        }
+      });
     }
+
     if (widget.focusNode != oldWidget.focusNode) {
       oldWidget.focusNode.removeListener(_handleFocus);
       widget.focusNode.addListener(_handleFocus);
     }
+
     if (widget.controller != oldWidget.controller) {
       _effectiveController.onUndo.removeListener(undo);
       _effectiveController.onRedo.removeListener(redo);
@@ -284,7 +291,11 @@ class UndoHistoryState<T> extends State<UndoHistory<T>> with UndoManagerClient {
       _controller = null;
       _effectiveController.onUndo.addListener(undo);
       _effectiveController.onRedo.addListener(redo);
-      _updateState();
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _updateState();
+        }
+      });
     }
   }
 
