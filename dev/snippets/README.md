@@ -63,8 +63,8 @@ repo](config/skeletons/snippet.html).
 #### Analysis
 
 The [`analyze_snippet_code.dart`](../bots/analyze_snippet_code.dart)
-script finds code inside the `@tool
-snippet` sections and uses the Dart analyzer to check them.
+script checks inline Dart code blocks in API documentation, including those in
+`@tool snippet` sections. See [Running snippet analysis locally](#running-snippet-analysis-locally).
 
 There are several kinds of sample code you can specify:
 
@@ -122,9 +122,11 @@ This command is displayed as part of the sample in the API docs.
 
 #### Sample Analysis
 
-The [`../bots/analyze_snippet_code.dart`](../bots/analyze_snippet_code.dart)
-script finds code inside the `@tool sample` sections and uses the Dart analyzer
-to check the sample code.
+The source files for `@tool sample` and `@tool dartpad` examples are in
+[`packages/flutter/examples/api/`](../../packages/flutter/examples/api/).
+Run `flutter analyze` from that directory to check the Dart code.
+The [`check_code_samples.dart`](../bots/check_code_samples.dart) script checks
+that the examples are linked from the API documentation and have tests.
 
 ## Skeletons
 
@@ -170,30 +172,18 @@ Note that generating the sample output will not allow you to run your code in
 DartPad, because DartPad pulls the code it runs from the appropriate docs server
 (main or stable).
 
-Copy the generated code and paste it into a regular DartPad instance to test if
-it runs in DartPad. To get the code that will be produced by your documentation
-changes, run sample analysis locally (see the next section) and paste the output
-into a DartPad at [https://dartpad.dartlang.org].
+To try a DartPad example before it is published, open the source file referenced
+by its `{@example ...}` directive and paste the code into [DartPad](https://dartpad.dev).
 
-## Running sample analysis locally
+## Running snippet analysis locally
 
-If all you want to do is analyze the sample code you have written locally, then
-generating the entire docs output takes a long time.
-
-Instead, you can run the analysis locally with this command from the Flutter root:
+To check inline Dart snippets, run the analyzer from the Flutter repository root.
 
 ```bash
-TMPDIR=/tmp bin/cache/dart-sdk/bin/dart dev/bots/analyze_snippet_code.dart --temp=samples
+TMPDIR=/tmp bin/cache/dart-sdk/bin/dart --enable-asserts \
+  dev/bots/analyze_snippet_code.dart --temp=samples
 ```
 
-This will analyze the samples, and leave the generated files in `/tmp/samples`
-
-You can find the sample you are working on in `/tmp/samples`. It is named using the
-path to the file it is in, and the line of the file that the `{@tool ...}` directive
-is on.
-
-For example, the file `sample.src.widgets.animated_list.52.dart` points to the sample
-in `packages/flutter/src/widgets/animated_list.dart` at line 52. You can then take the
-contents of that file, and paste it into [Dartpad](https://dartpad.dev) and see if it
-works. If the sample relies on new features that have just landed, it may not work
-until the features make it into the `dev` branch.
+The command leaves the generated `snippet.*.dart` files under
+`/tmp/samples/packages/`. Each filename includes the source file path and the
+starting line of the snippet.
