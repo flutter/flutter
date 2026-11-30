@@ -7,6 +7,7 @@
 #include "gtest/gtest.h"
 
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
+#include "flutter/shell/platform/linux/fl_accessible_node.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_view_accessible.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_engine.h"
@@ -184,4 +185,31 @@ TEST_F(FlViewAccessibleTest, ReadingEnablesSemantics) {
 
   atk_object_get_role(ATK_OBJECT(accessible));
   EXPECT_GT(calls, 0);
+}
+
+// Screen readers find content by its location on screen. When at-spi2-atk
+// embeds a plug it replaces the extents lookup with a D-Bus call that can't
+// work for an in-process plug. Check the content still reports the extents of
+// the widget containing it.
+TEST_F(FlViewAccessibleTest, ExtentsMatchParentAfterAtSpiEmbed) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+  g_autoptr(FlAccessibleNode) parent = fl_accessible_node_new(engine, 456, 0);
+  fl_accessible_node_set_extents(parent, 10, 20, 30, 40);
+  atk_object_set_parent(ATK_OBJECT(accessible), ATK_OBJECT(parent));
+
+  // Simulate at-spi2-atk embedding.
+  AtkComponentIface* iface = ATK_COMPONENT_GET_IFACE(accessible);
+  iface->get_extents = [](AtkComponent* component, gint* x, gint* y,
+                          gint* width, gint* height, AtkCoordType coord_type) {
+    *x = *y = *width = *height = -1;
+  };
+  atk_object_get_n_accessible_children(ATK_OBJECT(accessible));
+
+  gint x, y, width, height;
+  atk_component_get_extents(ATK_COMPONENT(accessible), &x, &y, &width, &height,
+                            ATK_XY_SCREEN);
+  EXPECT_EQ(x, 10);
+  EXPECT_EQ(y, 20);
+  EXPECT_EQ(width, 30);
+  EXPECT_EQ(height, 40);
 }
