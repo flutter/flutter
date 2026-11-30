@@ -478,7 +478,7 @@ void main() {
             expect(fakeProcessManager, hasNoRemainingExpectations);
           });
 
-          testWithoutContext('--show-sdk-path macosx', () async {
+          test('--show-sdk-path macosx', () async {
             const macosSdkroot =
                 'Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk';
             fakeProcessManager.addCommand(
@@ -510,7 +510,7 @@ void main() {
         });
 
         group('SDK Version', () {
-          testWithoutContext('--show-sdk-version iphoneos', () async {
+          test('--show-sdk-version iphoneos', () async {
             fakeProcessManager.addCommand(
               const FakeCommand(
                 command: <String>['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'],
@@ -522,7 +522,7 @@ void main() {
             expect(fakeProcessManager, hasNoRemainingExpectations);
           });
 
-          testWithoutContext('--show-sdk-version with SDK root path', () async {
+          test('--show-sdk-version with SDK root path', () async {
             const sdkRoot =
                 '/Applications/Xcode.app/Contents/Developer/Platforms/'
                 'iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.0.sdk';
@@ -537,7 +537,7 @@ void main() {
             expect(fakeProcessManager, hasNoRemainingExpectations);
           });
 
-          testWithoutContext('--show-sdk-version fails', () async {
+          test('--show-sdk-version fails', () async {
             fakeProcessManager.addCommand(
               const FakeCommand(
                 command: <String>['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'],
