@@ -5,6 +5,7 @@
 #include "flutter/shell/platform/common/client_wrapper/include/flutter/standard_message_codec.h"
 
 #include <map>
+#include <string>
 #include <vector>
 
 #include "flutter/shell/platform/common/client_wrapper/testing/test_codec_extensions.h"
@@ -225,6 +226,68 @@ TEST(StandardMessageCodec, CanEncodeAndDecodeFloat64Array) {
   EncodableValue value(
       std::vector<double>{3.14159265358979311599796346854, 1000.0});
   CheckEncodeDecode(value, bytes);
+}
+
+TEST(StandardMessageCodec, CanEncodeAndDecodeEmptyTypedLists) {
+  struct Case {
+    std::string description;
+    EncodableValue value;
+    std::vector<uint8_t> expected;
+  };
+  // Typed list data is aligned to the element size, also when the list is
+  // empty. Encode has no error path, so there is no negative case.
+  const Case cases[] = {
+      {"positive: non-empty Int32List",
+       EncodableValue(EncodableList{EncodableValue(true),
+                                    EncodableValue(std::vector<int32_t>{7}),
+                                    EncodableValue("abc")}),
+       {0x0c, 0x03, 0x01, 0x09, 0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00,
+        0x07, 0x03, 'a', 'b', 'c'}},
+      {"boundary: empty Uint8List",
+       EncodableValue(EncodableList{EncodableValue(true),
+                                    EncodableValue(std::vector<uint8_t>{}),
+                                    EncodableValue("abc")}),
+       {0x0c, 0x03, 0x01, 0x08, 0x00, 0x07, 0x03, 'a', 'b', 'c'}},
+      {"boundary: empty Int32List",
+       EncodableValue(EncodableList{EncodableValue(true),
+                                    EncodableValue(std::vector<int32_t>{}),
+                                    EncodableValue("abc")}),
+       {0x0c, 0x03, 0x01, 0x09, 0x00, 0x00, 0x00, 0x00, 0x07, 0x03, 'a', 'b',
+        'c'}},
+      {"boundary: empty Int64List",
+       EncodableValue(EncodableList{EncodableValue(true),
+                                    EncodableValue(std::vector<int64_t>{}),
+                                    EncodableValue("abc")}),
+       {0x0c, 0x03, 0x01, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x07, 0x03, 'a', 'b',
+        'c'}},
+      {"boundary: empty Float32List",
+       EncodableValue(EncodableList{EncodableValue(true),
+                                    EncodableValue(std::vector<float>{}),
+                                    EncodableValue("abc")}),
+       {0x0c, 0x03, 0x01, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x07, 0x03, 'a', 'b',
+        'c'}},
+      {"boundary: empty Float64List",
+       EncodableValue(EncodableList{EncodableValue(true),
+                                    EncodableValue(std::vector<double>{}),
+                                    EncodableValue("abc")}),
+       {0x0c, 0x03, 0x01, 0x0b, 0x00, 0x00, 0x00, 0x00, 0x07, 0x03, 'a', 'b',
+        'c'}},
+      {"corner: empty Float64List is the last value",
+       EncodableValue(EncodableList{EncodableValue(true),
+                                    EncodableValue(std::vector<double>{})}),
+       {0x0c, 0x02, 0x01, 0x0b, 0x00, 0x00, 0x00, 0x00}},
+      {"corner: empty Float32List, offset already aligned",
+       EncodableValue(EncodableList{EncodableValue(true), EncodableValue(true),
+                                    EncodableValue(true), EncodableValue(true),
+                                    EncodableValue(std::vector<float>{}),
+                                    EncodableValue("abc")}),
+       {0x0c, 0x06, 0x01, 0x01, 0x01, 0x01, 0x0e, 0x00, 0x07, 0x03, 'a', 'b',
+        'c'}},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.description);
+    CheckEncodeDecode(c.value, c.expected);
+  }
 }
 
 TEST(StandardMessageCodec, CanEncodeAndDecodeSimpleCustomType) {
