@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import '../base/bot_detector.dart';
@@ -966,23 +967,17 @@ For instructions on how to opt out, see: $kOptOutOfNewDslDocsUrl
   eventLabel: 'use-new-agp-dsl-error',
 );
 
-final _newDslPropertyPattern = RegExp(
-  r'^android\.newDsl(?:(?:[ \t]*[=:][ \t]*|[ \t]+)(\S.*?)|[ \t]*)$',
-);
+final _newDslPropertyPattern = RegExp(r'^android\.newDsl(?:\s*[=:]\s*|\s+)(\S.*?)\s*$');
 
 String _gradlePropertiesDisplayPath(FlutterProject project) {
-  try {
-    final File propertiesFile = project.android.hostAppGradleRoot.childFile('gradle.properties');
-    final FileSystem fs = project.directory.fileSystem;
-    if (fs.path.isWithin(project.directory.path, propertiesFile.path)) {
-      return fs.path
-          .relative(propertiesFile.path, from: project.directory.path)
-          .replaceAll(r'\', '/');
-    }
-    return propertiesFile.path;
-  } on UnimplementedError {
-    return 'android/gradle.properties';
+  final File propertiesFile = project.android.hostAppGradleRoot.childFile('gradle.properties');
+  final FileSystem fs = project.directory.fileSystem;
+  if (fs.path.isWithin(project.directory.path, propertiesFile.path)) {
+    return fs.path
+        .relative(propertiesFile.path, from: project.directory.path)
+        .replaceAll(r'\', '/');
   }
+  return propertiesFile.path;
 }
 
 bool _isNewDslDisabledInGradleProperties(FlutterProject project) {
@@ -993,18 +988,16 @@ bool _isNewDslDisabledInGradleProperties(FlutterProject project) {
     }
     bool? isDisabled;
     for (final String rawLine in propertiesFile.readAsLinesSync()) {
-      final String trimmedLeft = rawLine.trimLeft();
-      if (trimmedLeft.isEmpty || trimmedLeft.startsWith('#') || trimmedLeft.startsWith('!')) {
+      final String trimmed = rawLine.trimLeft();
+      if (trimmed.isEmpty || trimmed.startsWith('#') || trimmed.startsWith('!')) {
         continue;
       }
-      final RegExpMatch? match = _newDslPropertyPattern.firstMatch(trimmedLeft.trimRight());
+      final RegExpMatch? match = _newDslPropertyPattern.firstMatch(trimmed);
       if (match != null) {
-        isDisabled = (match.group(1) ?? '').toLowerCase() == 'false';
+        isDisabled = match.group(1)!.toLowerCase() == 'false';
       }
     }
     return isDisabled ?? false;
-  } on UnimplementedError {
-    return false;
   } on FileSystemException {
     return false;
   } on FormatException {
@@ -1059,14 +1052,15 @@ final kotlinAndroidPluginWithNewDslErrorHandler = GradleHandledError(
           'Flutter applies kotlin-android automatically when android.builtInKotlin=false is set '
           'in $gradlePropertiesPath, or a Gradle build script in the app or in a Flutter plugin '
           'may apply kotlin-android directly.\n'
-          'Gradle identifies the build script or project under "* Where:" or "* What went wrong:" '
-          'above.\n\n'
+          'To see whether your app or any of its plugins still apply kotlin-android, the app '
+          'must build. Flutter then logs a warning naming each project that still applies the '
+          'kotlin-android plugin.\n\n'
           '$optOutInstructions\n\n'
           'If a Flutter plugin applies kotlin-android, upgrade the Flutter plugin or file an '
           'issue with the plugin asking for built-in Kotlin support.\n'
-          'Otherwise, set android.builtInKotlin=true in $gradlePropertiesPath and remove any '
-          "'org.jetbrains.kotlin.android' (kotlin-android) declaration from the app's Gradle "
-          'build script.\n'
+          'If your app applies kotlin-android, migrate it to built-in Kotlin.\n'
+          'Once your app and all of its Flutter plugins are migrated to built-in Kotlin, set '
+          'android.builtInKotlin=true in $gradlePropertiesPath.\n'
           'For migration instructions, see: $kMigrateToBuiltInKotlinDocsUrl',
           title: _boxTitle,
         );
@@ -1098,6 +1092,8 @@ final _runtimeConfirmedNewDslPatterns = <RegExp>[
   ),
 ];
 
+// Script-level patterns can also match script typos when `android.newDsl=false`, so
+// `legacyVariantApiErrorHandler` suppresses the box when `gradle.properties` opts out.
 final _ambiguousScriptNewDslPatterns = <RegExp>[
   // Groovy `android { sourceSets { applicationVariants.all {} } }` or `libraryVariants.all {}`.
   RegExp(r'on source set (?:application|library) variants of type com\.android\.build\.'),
@@ -1129,22 +1125,14 @@ final legacyVariantApiErrorHandler = GradleHandledError(
         Java? java,
       }) async {
         final List<String> lines = line.split('\n');
-        String? matchedRuntimeLine;
-        for (final candidate in lines) {
-          if (_matchesAnyPattern(candidate, _runtimeConfirmedNewDslPatterns)) {
-            matchedRuntimeLine = candidate;
-            break;
-          }
-        }
-        String? matchedAmbiguousLine;
-        if (matchedRuntimeLine == null) {
-          for (final candidate in lines) {
-            if (_matchesAnyPattern(candidate, _ambiguousScriptNewDslPatterns)) {
-              matchedAmbiguousLine = candidate;
-              break;
-            }
-          }
-        }
+        final String? matchedRuntimeLine = lines.firstWhereOrNull(
+          (String candidate) => _matchesAnyPattern(candidate, _runtimeConfirmedNewDslPatterns),
+        );
+        final String? matchedAmbiguousLine = matchedRuntimeLine == null
+            ? lines.firstWhereOrNull(
+                (String candidate) => _matchesAnyPattern(candidate, _ambiguousScriptNewDslPatterns),
+              )
+            : null;
         if (matchedRuntimeLine == null &&
             matchedAmbiguousLine != null &&
             _isNewDslDisabledInGradleProperties(project)) {
