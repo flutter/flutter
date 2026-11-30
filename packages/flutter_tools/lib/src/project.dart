@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
@@ -62,6 +63,21 @@ enum SupportedPlatform {
   root, // Special platform to represent the root project directory
 }
 
+class LinuxProjectDirectory {
+  LinuxProjectDirectory(this.path);
+
+  static final _zoneKey = Object();
+
+  /// The override for the command currently running in this zone.
+  static LinuxProjectDirectory? get current => Zone.current[_zoneKey] as LinuxProjectDirectory?;
+
+  final String path;
+
+  T run<T>(T Function() body) {
+    return runZoned(body, zoneValues: <Object, Object>{_zoneKey: this});
+  }
+}
+
 class FlutterProjectFactory {
   FlutterProjectFactory({
     required this._config,
@@ -70,6 +86,7 @@ class FlutterProjectFactory {
     this._featureFlags,
     this._featureFlagsBuilder,
     this._plistParser,
+    this._linuxProjectDirectoryBuilder,
     this._xcode,
     this._xcodeBuilder,
     this._xcodeProjectInterpreter,
@@ -82,6 +99,7 @@ class FlutterProjectFactory {
   final FileSystem _fileSystem;
   final Logger _logger;
   final PlistParser? _plistParser;
+  final LinuxProjectDirectory? Function()? _linuxProjectDirectoryBuilder;
   final Xcode? _xcode;
   final Xcode? Function()? _xcodeBuilder;
   final XcodeProjectInterpreter? _xcodeProjectInterpreter;
@@ -119,6 +137,7 @@ class FlutterProjectFactory {
         buildDirectory: buildDirectory,
         featureFlags: resolvedFeatureFlags,
         plistParser: _plistParser,
+        linuxProjectDirectoryBuilder: _linuxProjectDirectoryBuilder,
         projectFactory: this,
         xcode: resolvedXcode,
         xcodeProjectInterpreter: resolvedXcodeProjectInterpreter,
@@ -142,6 +161,7 @@ class FlutterProjectFactory {
         buildDirectory: buildDirectory,
         featureFlags: resolvedFeatureFlags,
         plistParser: _plistParser,
+        linuxProjectDirectoryBuilder: _linuxProjectDirectoryBuilder,
         projectFactory: this,
         xcode: resolvedXcode,
         xcodeProjectInterpreter: resolvedXcodeProjectInterpreter,
@@ -173,6 +193,7 @@ class FlutterProject {
     this._buildDirectory,
     this._featureFlags,
     this._plistParser,
+    this._linuxProjectDirectoryBuilder,
     this._projectFactory,
     this._xcode,
     this._xcodeProjectInterpreter,
@@ -182,6 +203,7 @@ class FlutterProject {
 
   final FeatureFlags? _featureFlags;
   final PlistParser? _plistParser;
+  final LinuxProjectDirectory? Function()? _linuxProjectDirectoryBuilder;
   final FlutterProjectFactory? _projectFactory;
   final Xcode? _xcode;
   final XcodeProjectInterpreter? _xcodeProjectInterpreter;
@@ -511,7 +533,20 @@ class FlutterProject {
   );
 
   /// The Linux sub project of this project.
-  late final linux = LinuxProject.fromFlutter(this);
+  LinuxProject get linux {
+    final LinuxProjectDirectory? override = _linuxProjectDirectoryBuilder?.call();
+    if (override == null) {
+      return _linux ??= LinuxProject.fromFlutter(this);
+    }
+    final FileSystem fs = directory.fileSystem;
+    final String overridePath = override.path;
+    final Directory overrideDirectory = fs.path.isAbsolute(overridePath)
+        ? fs.directory(overridePath)
+        : directory.childDirectory(overridePath);
+    return LinuxProject.fromFlutter(this, linuxDirectoryOverride: overrideDirectory);
+  }
+
+  LinuxProject? _linux;
 
   /// The Windows sub project of this project.
   late final windows = WindowsProject.fromFlutter(this);

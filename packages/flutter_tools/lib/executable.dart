@@ -59,6 +59,7 @@ import 'src/isolated/mustache_template.dart';
 import 'src/isolated/native_assets/test/native_assets.dart';
 import 'src/isolated/resident_web_runner.dart';
 import 'src/native_assets.dart';
+import 'src/project.dart';
 import 'src/project_validator.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
@@ -128,6 +129,8 @@ Future<void> main(List<String> args) async {
     enablePreRunValidator: true,
     extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
     flutterHookRunner: FlutterHookRunnerNative(),
+    // Project factories can be built before FlutterCommand scopes --linux-dir.
+    linuxProjectDirectoryBuilder: () => LinuxProjectDirectory.current,
     logger: logger,
     nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
     outputPreferences: outputPreferences,

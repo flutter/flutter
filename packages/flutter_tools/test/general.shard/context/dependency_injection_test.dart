@@ -26,6 +26,7 @@ import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
 import 'package:flutter_tools/src/macos/xcdevice.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/pre_run_validator.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -73,6 +74,27 @@ void main() {
       // Create flutter root directory and pubspec.yaml to avoid exceptions during bootstrapping
       fs.directory('/flutter/packages/flutter_tools').createSync(recursive: true);
       fs.file('/pubspec.yaml').createSync();
+    });
+
+    test('resolves the Linux project directory at command time', () async {
+      final ToolDependencies dependencies = await ToolDependencies.bootstrap(
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        templateRenderer: FakeTemplateRenderer(),
+        linuxProjectDirectoryBuilder: () => LinuxProjectDirectory.current,
+      );
+
+      final FlutterProject project = dependencies.toolContext.projectFactory.fromDirectory(
+        fs.currentDirectory,
+      );
+      expect(project.linux.cmakeFile.parent.basename, 'linux');
+      await LinuxProjectDirectory('linux-gtk4').run(() async {
+        await Future<void>.value();
+        expect(project.linux.cmakeFile.parent.basename, 'linux-gtk4');
+      });
+      expect(project.linux.cmakeFile.parent.basename, 'linux');
     });
 
     test('successfully bootstraps all contexts with core overrides', () async {

@@ -39,7 +39,9 @@ void main() {
 
     await const UnpackLinux(TargetPlatform.linux_x64).build(testEnvironment);
 
+    // GTK3 remains the default for compatibility.
     expect(fileSystem.file('linux/flutter/ephemeral/libflutter_linux_gtk.so'), exists);
+    expect(fileSystem.file('linux/flutter/ephemeral/libflutter_linux_gtk4.so'), isNot(exists));
     expect(fileSystem.file('linux/flutter/ephemeral/unrelated-stuff'), isNot(exists));
 
     // Check if the target files are copied correctly.
@@ -68,6 +70,50 @@ void main() {
     expect(fileSystem.file('linux/flutter/ephemeral/$icuDataPathForArm64'), isNot(exists));
   });
 
+  test('Copies gtk4 library when FLUTTER_LINUX_GTK=gtk4 is set', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final artifacts = Artifacts.test();
+    setUpCacheDirectory(fileSystem, artifacts);
+
+    final testEnvironment = Environment.test(
+      fileSystem.currentDirectory,
+      defines: <String, String>{kBuildMode: 'debug', 'FLUTTER_LINUX_GTK': 'gtk4'},
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+    );
+    testEnvironment.buildDir.createSync(recursive: true);
+
+    await const UnpackLinux(TargetPlatform.linux_x64).build(testEnvironment);
+
+    expect(fileSystem.file('linux/flutter/ephemeral/libflutter_linux_gtk4.so'), exists);
+    expect(fileSystem.file('linux/flutter/ephemeral/libflutter_linux_gtk.so'), isNot(exists));
+  });
+
+  test('Copies gtk3 library when FLUTTER_LINUX_GTK=gtk3 is set', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final artifacts = Artifacts.test();
+    setUpCacheDirectory(fileSystem, artifacts);
+
+    final testEnvironment = Environment.test(
+      fileSystem.currentDirectory,
+      defines: <String, String>{kBuildMode: 'debug', 'FLUTTER_LINUX_GTK': 'gtk3'},
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+    );
+    testEnvironment.buildDir.createSync(recursive: true);
+
+    await const UnpackLinux(TargetPlatform.linux_x64).build(testEnvironment);
+
+    expect(fileSystem.file('linux/flutter/ephemeral/libflutter_linux_gtk.so'), exists);
+    expect(fileSystem.file('linux/flutter/ephemeral/libflutter_linux_gtk4.so'), isNot(exists));
+  });
+
   // This test is basically the same logic as the above test.
   // The difference is the target CPU architecture.
   test(
@@ -90,7 +136,9 @@ void main() {
 
       await const UnpackLinux(TargetPlatform.linux_arm64).build(testEnvironment);
 
+      // GTK3 remains the default for compatibility.
       expect(fileSystem.file('linux/flutter/ephemeral/libflutter_linux_gtk.so'), exists);
+      expect(fileSystem.file('linux/flutter/ephemeral/libflutter_linux_gtk4.so'), isNot(exists));
       expect(fileSystem.file('linux/flutter/ephemeral/unrelated-stuff'), isNot(exists));
 
       // Check if the target files are copied correctly.
@@ -120,33 +168,37 @@ void main() {
     },
   );
 
-  test('UnpackLinux copies libvmservice_snapshot.so in profile mode', () async {
-    final FileSystem fileSystem = MemoryFileSystem.test();
-    final artifacts = Artifacts.test();
-    setUpCacheDirectory(fileSystem, artifacts, mode: BuildMode.profile);
+  for (final gtk in <String>['gtk3', 'gtk4']) {
+    test('UnpackLinux copies the $gtk engine and VM service snapshot in profile mode', () async {
+      final FileSystem fileSystem = MemoryFileSystem.test();
+      final artifacts = Artifacts.test();
+      setUpCacheDirectory(fileSystem, artifacts, mode: BuildMode.profile);
 
-    final String desktopPathForX64 = artifacts.getArtifactPath(
-      Artifact.linuxDesktopPath,
-      platform: TargetPlatform.linux_x64,
-      mode: BuildMode.profile,
-    );
-    fileSystem.file('$desktopPathForX64/libvmservice_snapshot.so').createSync(recursive: true);
+      final String desktopPathForX64 = artifacts.getArtifactPath(
+        Artifact.linuxDesktopPath,
+        platform: TargetPlatform.linux_x64,
+        mode: BuildMode.profile,
+      );
+      fileSystem.file('$desktopPathForX64/libvmservice_snapshot.so').createSync(recursive: true);
 
-    final testEnvironment = Environment.test(
-      fileSystem.currentDirectory,
-      defines: <String, String>{kBuildMode: 'profile'},
-      artifacts: artifacts,
-      featureFlags: TestFeatureFlags(),
-      processManager: FakeProcessManager.any(),
-      fileSystem: fileSystem,
-      logger: BufferLogger.test(),
-    );
-    testEnvironment.buildDir.createSync(recursive: true);
+      final testEnvironment = Environment.test(
+        fileSystem.currentDirectory,
+        defines: <String, String>{kBuildMode: 'profile', 'FLUTTER_LINUX_GTK': gtk},
+        artifacts: artifacts,
+        featureFlags: TestFeatureFlags(),
+        processManager: FakeProcessManager.any(),
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+      );
+      testEnvironment.buildDir.createSync(recursive: true);
 
-    await const UnpackLinux(TargetPlatform.linux_x64).build(testEnvironment);
+      await const UnpackLinux(TargetPlatform.linux_x64).build(testEnvironment);
 
-    expect(fileSystem.file('linux/flutter/ephemeral/libvmservice_snapshot.so'), exists);
-  });
+      final library = gtk == 'gtk4' ? 'libflutter_linux_gtk4.so' : 'libflutter_linux_gtk.so';
+      expect(fileSystem.file('linux/flutter/ephemeral/$library'), exists);
+      expect(fileSystem.file('linux/flutter/ephemeral/libvmservice_snapshot.so'), exists);
+    });
+  }
 
   // Only required for the test below that still depends on the context.
   late FileSystem fileSystem;
@@ -361,8 +413,10 @@ void setUpCacheDirectory(
   );
   fileSystem.file('$desktopPathForX64/unrelated-stuff').createSync(recursive: true);
   fileSystem.file('$desktopPathForX64/libflutter_linux_gtk.so').createSync(recursive: true);
+  fileSystem.file('$desktopPathForX64/libflutter_linux_gtk4.so').createSync(recursive: true);
   fileSystem.file('$desktopPathForArm64/unrelated-stuff').createSync(recursive: true);
   fileSystem.file('$desktopPathForArm64/libflutter_linux_gtk.so').createSync(recursive: true);
+  fileSystem.file('$desktopPathForArm64/libflutter_linux_gtk4.so').createSync(recursive: true);
 
   final String headersPathForX64 = artifacts.getArtifactPath(
     Artifact.linuxHeaders,
