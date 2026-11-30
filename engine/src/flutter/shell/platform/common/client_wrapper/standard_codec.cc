@@ -276,12 +276,13 @@ void StandardCodecSerializer::WriteVector(const std::vector<T> vector,
                                           ByteStreamWriter* stream) const {
   size_t count = vector.size();
   WriteSize(count, stream);
-  if (count == 0) {
-    return;
-  }
   uint8_t type_size = static_cast<uint8_t>(sizeof(T));
+  // ReadVector aligns even when count is 0, so align before the early return.
   if (type_size > 1) {
     stream->WriteAlignment(type_size);
+  }
+  if (count == 0) {
+    return;
   }
   stream->WriteBytes(reinterpret_cast<const uint8_t*>(vector.data()),
                      count * type_size);
