@@ -266,6 +266,22 @@ CapabilitiesGLES::CapabilitiesGLES(const ProcTableGLES& gl) {
                             gl.TexSubImage3D.IsAvailable() &&
                             gl.CompressedTexSubImage3D.IsAvailable();
 
+  // Hardware instancing with instance-rate attributes needs the instanced draw
+  // entry points and glVertexAttribDivisor. Without them RenderPassGLES
+  // emulates instancing with one draw per instance, which is no faster than
+  // separate draws, so report no support.
+  const bool has_hardware_instancing =
+      (gl.DrawArraysInstanced.IsAvailable() ||
+       gl.DrawArraysInstancedEXT.IsAvailable()) &&
+      (gl.DrawElementsInstanced.IsAvailable() ||
+       gl.DrawElementsInstancedEXT.IsAvailable()) &&
+      (gl.VertexAttribDivisor.IsAvailable() ||
+       gl.VertexAttribDivisorEXT.IsAvailable());
+  if (has_hardware_instancing && desc->IsES() &&
+      desc->GetGlVersion().major_version >= 3) {
+    max_instanced_vertex_attributes_ = max_vertex_attribs;
+  }
+
   // Anisotropic filtering is not part of any core GL or GLES version; it is
   // always gated on GL_EXT_texture_filter_anisotropic. The query and the
   // texture parameter are applied with core ES 2.0 entry points (GetFloatv
@@ -316,6 +332,10 @@ bool CapabilitiesGLES::SupportsFramebufferRenderMipmap() const {
 
 bool CapabilitiesGLES::SupportsTextureMaxLevel() const {
   return supports_texture_max_level_;
+}
+
+size_t CapabilitiesGLES::GetMaxInstancedVertexAttributes() const {
+  return max_instanced_vertex_attributes_;
 }
 
 bool CapabilitiesGLES::SupportsTextureArrays() const {

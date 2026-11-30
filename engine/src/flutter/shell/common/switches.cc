@@ -566,6 +566,8 @@ Settings SettingsFromCommandLine(const fml::CommandLine& command_line,
       command_line.HasOption(FlagForSwitch(Switch::kImpellerLazyShaderMode));
   settings.impeller_use_sdfs =
       command_line.HasOption(FlagForSwitch(Switch::kImpellerUseSdFs));
+  settings.impeller_use_sdf_instancing =
+      command_line.HasOption(FlagForSwitch(Switch::kImpellerSdfInstancing));
   settings.impeller_top_left_default_framebuffer_origin =
       command_line.HasOption(
           FlagForSwitch(Switch::kImpellerTopLeftDefaultFramebufferOrigin));

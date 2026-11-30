@@ -245,6 +245,10 @@ struct Settings {
   // Whether to use SDFs for rendering in Impeller.
   bool impeller_use_sdfs = false;
 
+  // Whether to batch consecutive solid-color SDF draws into instanced draws in
+  // Impeller. Only takes effect when `impeller_use_sdfs` is also set.
+  bool impeller_use_sdf_instancing = false;
+
   // Whether the origin of the default framebuffer (framebuffer 0) is the
   // top-left of the window rather than OpenGL's usual bottom-left.
   //

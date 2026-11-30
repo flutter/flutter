@@ -174,6 +174,13 @@ class Playground {
   /// @see PlatformSupportsWideGamut()
   [[nodiscard]] virtual bool EnsureContextSupportsWideGamut();
 
+  /// @brief Make sure that when the context is later created, it enables
+  ///        instanced UberSDF batching (`Flags::use_sdf_instancing`).
+  ///
+  /// Must be called before any other method except for the Ensure family
+  /// of methods.
+  void EnsureContextUsesSDFInstancing();
+
   /// @brief  Return an unmodifiable reference to the current switches.
   ///         The switches might change at the start of a test as it
   ///         has a brief opportunity to call any of the Ensure* methods

@@ -589,6 +589,8 @@ InferMetalPlatformViewCreationCallback(
       };
       impeller::Flags impeller_flags;
       impeller_flags.use_sdfs = shell.GetSettings().impeller_use_sdfs;
+      impeller_flags.use_sdf_instancing =
+          shell.GetSettings().impeller_use_sdf_instancing;
       embedder_surface =
           std::make_unique<flutter::EmbedderSurfaceMetalImpeller>(
               const_cast<flutter::GPUMTLDeviceHandle>(config->metal.device),
@@ -2467,6 +2469,7 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
 
   impeller::Flags impeller_flags;
   impeller_flags.use_sdfs = settings.impeller_use_sdfs;
+  impeller_flags.use_sdf_instancing = settings.impeller_use_sdf_instancing;
   impeller_flags.top_left_default_framebuffer_origin =
       settings.impeller_top_left_default_framebuffer_origin;
 

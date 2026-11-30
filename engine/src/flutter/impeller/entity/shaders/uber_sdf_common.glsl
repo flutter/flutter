@@ -2,8 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// Shared body of the UberSDF shaders, included by `uber_sdf.frag` and
-// `uber_sdf_ssbo.frag`. Each entrypoint supplies only `getGradientColor()`.
+// Shared body of the UberSDF shaders, included by `uber_sdf.frag`,
+// `uber_sdf_ssbo.frag` and `uber_sdf_instanced.frag`. Each entrypoint supplies
+// only `getGradientColor()`; the instanced variant also defines
+// `UBER_SDF_INSTANCED` to read the shape parameters from varyings.
 
 // highp by default: distances and gradient parameters are small differences of
 // large local coordinates, which mediump (fp16 on many mobile GPUs) can't
@@ -26,6 +28,7 @@ precision highp float;
 /// geometry to make room for it.
 const float aa_pixels = 1.0;
 
+#ifndef UBER_SDF_INSTANCED
 uniform FragInfo {
   // FragInfo fields are sorted by size (vec4 -> vec2 -> float) to optimize
   // uniform register usage.
@@ -126,6 +129,31 @@ uniform FragInfo {
   mediump float colors_length;
 }
 frag_info;
+#else
+// The instanced variant (`uber_sdf_instanced.frag`) has no uniforms. It fills
+// a private copy of the same fields from per-instance varyings at the start of
+// main() (see `loadInstanceFragInfo()`), so the shared body below is unchanged.
+struct UberSDFInstanceFragInfo {
+  mediump vec4 color;
+  vec4 radii;
+  vec2 size;
+  mediump vec2 pixel_size;
+  vec2 gradient_delta;
+  mediump vec2 superellipse_degree;
+  vec2 circle_center_top;
+  vec2 circle_center_right;
+  mediump float type;
+  mediump float color_source_type;
+  mediump float stroked;
+  float stroke_width;
+  mediump float stroke_join;
+  mediump float tile_mode;
+  float inv_gradient_length;
+  mediump float half_texel;
+  mediump float colors_length;
+};
+UberSDFInstanceFragInfo frag_info;
+#endif  // UBER_SDF_INSTANCED
 
 out mediump vec4 frag_color;
 
@@ -133,9 +161,42 @@ out mediump vec4 frag_color;
 // (see `uber_sdf.vert`).
 highp in vec2 v_position;
 
+#ifdef UBER_SDF_INSTANCED
+// Must match the outputs of `uber_sdf_instanced.vert`.
+flat mediump in vec4 v_color;
+flat highp in vec4 v_radii;
+flat highp in vec4 v_size_pixel;
+flat highp in vec4 v_superellipse;
+flat highp in vec2 v_circle_center_right;
+flat highp in vec4 v_flags;
+
+// Gradients are never instanced.
+const vec2 v_gradient_position = vec2(0.0);
+
+void loadInstanceFragInfo() {
+  frag_info.color = v_color;
+  frag_info.radii = v_radii;
+  frag_info.size = v_size_pixel.xy;
+  frag_info.pixel_size = v_size_pixel.zw;
+  frag_info.gradient_delta = vec2(0.0);
+  frag_info.superellipse_degree = v_superellipse.xy;
+  frag_info.circle_center_top = v_superellipse.zw;
+  frag_info.circle_center_right = v_circle_center_right;
+  frag_info.type = v_flags.x;
+  frag_info.color_source_type = 0.0;
+  frag_info.stroked = v_flags.y;
+  frag_info.stroke_width = v_flags.z;
+  frag_info.stroke_join = v_flags.w;
+  frag_info.tile_mode = 0.0;
+  frag_info.inv_gradient_length = 0.0;
+  frag_info.half_texel = 0.0;
+  frag_info.colors_length = 0.0;
+}
+#else
 // The fragment position in local coordinates, relative to the gradient's
 // origin (see `uber_sdf.vert`).
 highp in vec2 v_gradient_position;
+#endif  // UBER_SDF_INSTANCED
 
 // Looks up the gradient color at gradient position `t`.
 //
@@ -406,6 +467,9 @@ mediump float gammaCorrectedAlpha(mediump float alpha,
 }
 
 void main() {
+#ifdef UBER_SDF_INSTANCED
+  loadInstanceFragInfo();
+#endif  // UBER_SDF_INSTANCED
   mediump vec4 color = getColor();
 
   vec2 p = v_position;

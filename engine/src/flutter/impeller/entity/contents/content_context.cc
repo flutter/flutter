@@ -17,6 +17,7 @@
 #include "impeller/entity/contents/pipeline_variant_recording.h"
 #include "impeller/entity/contents/pipelines.h"
 #include "impeller/entity/contents/text_shadow_cache.h"
+#include "impeller/entity/contents/uber_sdf_batch.h"
 #include "impeller/entity/entity.h"
 #include "impeller/entity/render_target_cache.h"
 #include "impeller/renderer/command_buffer.h"
@@ -136,6 +137,28 @@ class Variants : public GenericVariants {
       VALIDATION_LOG << "Failed to create default pipeline.";
       return;
     }
+    options.ApplyToPipelineDescriptor(*desc);
+    desc_ = desc;
+    SetDefault(*context.GetPipelineLibrary(), options,
+               std::make_unique<PipelineHandleT>(context, desc_,
+                                                 /*async=*/true));
+  }
+
+  /// Like `CreateDefault`, but lets the caller adjust the default pipeline
+  /// descriptor (e.g. to install a custom vertex descriptor) before the
+  /// default pipeline is created. Variants are derived from the adjusted
+  /// descriptor.
+  void CreateDefaultCustomized(
+      const Context& context,
+      const ContentContextOptions& options,
+      const std::function<void(PipelineDescriptor&)>& customize) {
+    std::optional<PipelineDescriptor> desc =
+        PipelineHandleT::Builder::MakeDefaultPipelineDescriptor(context);
+    if (!desc.has_value()) {
+      VALIDATION_LOG << "Failed to create default pipeline.";
+      return;
+    }
+    customize(*desc);
     options.ApplyToPipelineDescriptor(*desc);
     desc_ = desc;
     SetDefault(*context.GetPipelineLibrary(), options,
@@ -298,6 +321,7 @@ struct ContentContext::Pipelines {
   Variants<VerticesUber2Shader> vertices_uber_2_;
   Variants<UberSDFPipeline> uber_sdf;
   Variants<UberSDFSSBOPipeline> uber_sdf_ssbo;
+  Variants<UberSDFInstancedPipeline> uber_sdf_instanced;
   Variants<ComplexRSEPipeline> complex_rse;
   Variants<YUVToRGBFilterPipeline> yuv_to_rgb_filter;
 
@@ -611,6 +635,14 @@ ContentContext::CreateDefaultPipelines(const Context& context) {
         pipelines->uber_sdf_ssbo.CreateDefault(context, options_trianglestrip);
       } else {
         pipelines->uber_sdf.CreateDefault(context, options_trianglestrip);
+      }
+      // Batched solid-color UberSDF draws (see UberSDFInstanceBatch).
+      if (UberSDFInstanceBatch::IsSupported(context)) {
+        pipelines->uber_sdf_instanced.CreateDefaultCustomized(
+            context, options_trianglestrip, [](PipelineDescriptor& desc) {
+              desc.SetVertexDescriptor(
+                  UberSDFInstanceBatch::MakeVertexDescriptor());
+            });
       }
       pipelines->complex_rse.CreateDefault(context, options_trianglestrip);
     }
@@ -1247,6 +1279,15 @@ PipelineRef ContentContext::GetYUVToRGBFilterPipeline(
 PipelineRef ContentContext::GetUberSDFPipeline(
     ContentContextOptions opts) const {
   return GetPipeline(this, pipelines_->uber_sdf, opts);
+}
+
+PipelineRef ContentContext::GetUberSDFInstancedPipeline(
+    ContentContextOptions opts) const {
+  return GetPipeline(this, pipelines_->uber_sdf_instanced, opts);
+}
+
+bool ContentContext::HasUberSDFInstancedPipeline() const {
+  return pipelines_->uber_sdf_instanced.GetPipelineCount() > 0;
 }
 
 PipelineRef ContentContext::GetUberSDFSSBOPipeline(

@@ -20,6 +20,7 @@
 #include "impeller/entity/contents/clip_contents.h"
 #include "impeller/entity/contents/solid_rrect_like_blur_contents.h"
 #include "impeller/entity/contents/text_contents.h"
+#include "impeller/entity/contents/uber_sdf_batch.h"
 #include "impeller/entity/contents/uber_sdf_parameters.h"
 #include "impeller/entity/entity.h"
 #include "impeller/entity/entity_pass_clip_stack.h"
@@ -100,6 +101,16 @@ enum class ContentBoundsPromise {
   kMayClipContents,
 };
 
+class UberSDFContents;
+
+/// The render target and lazily created render pass for one level of the
+/// Canvas's pass stack (the root, or a save layer), along with the pass's
+/// pending batched UberSDF draws (see `UberSDFInstanceBatch`).
+///
+/// Entities are drawn with `Render`, which batches what it can. Otherwise the
+/// render pass is only reachable through `GetRenderPass` and `EndPass`, which
+/// draw the pending batched instances first. This preserves painter's order
+/// for everything else drawn into, or ending, the pass.
 class LazyRenderingConfig {
  public:
   LazyRenderingConfig(ContentContext& renderer,
@@ -110,13 +121,43 @@ class LazyRenderingConfig {
   /// Whether or not the clear color texture can still be updated.
   bool IsApplyingClearColor() const;
 
+  bool IsValid() const;
+
+  std::shared_ptr<Texture> GetTexture() const;
+
   EntityPassTarget* GetEntityPassTarget() const;
 
-  InlinePassContext* GetInlinePassContext() const;
+  /// Returns the render pass, beginning it if needed, after drawing any
+  /// pending batched UberSDF instances into it.
+  ///
+  /// Don't hold on to the returned pass across later draws: instances
+  /// batched by `AppendSDF` in the meantime would not be drawn before
+  /// commands issued through the held pass.
+  const std::shared_ptr<RenderPass>& GetRenderPass();
+
+  /// Draws any pending batched UberSDF instances, then ends the render pass.
+  bool EndPass(bool is_onscreen = false);
+
+  /// Draws `entity` into the render pass, beginning it if needed. Batchable
+  /// UberSDF entities (see `Contents::AsBatchableUberSDF`) are added to the
+  /// pass's batch instead.
+  void Render(const Entity& entity);
 
  private:
+  /// Adds a batchable UberSDF entity to this pass's batch, beginning the pass
+  /// if needed. This is the only way to use the pass without first drawing
+  /// the pending instances.
+  void AppendSDF(const Entity& entity, const UberSDFContents& contents);
+
+  void FlushSDFBatch();
+
+  // Non-owning; a pointer keeps this class movable.
+  ContentContext* renderer_;
   std::unique_ptr<EntityPassTarget> entity_pass_target_;
   std::unique_ptr<InlinePassContext> inline_pass_context_;
+  // Pending instances are dropped, not drawn, if this config is destroyed
+  // without `EndPass` (e.g. for an abandoned frame).
+  UberSDFInstanceBatch sdf_batch_;
 };
 
 class Canvas {
@@ -450,7 +491,7 @@ class Canvas {
       Entity& entity,
       const Paint& paint);
 
-  RenderPass& GetCurrentRenderPass() const;
+  RenderPass& GetCurrentRenderPass();
 
   Canvas(const Canvas&) = delete;
 
