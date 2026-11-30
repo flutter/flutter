@@ -263,14 +263,9 @@ class MockJNIEnv : public MockableJNIEnv {
               (override));
 };
 
-//------------------------------------------------------------------------------
-/// @brief      Returns a process-wide `MockJavaVM` and registers it with
-///             `fml::jni::InitJavaVM` the first time it is called.
-///
-///             `fml::jni::InitJavaVM` may only be called once per process, so
-///             tests in the same executable that need a `JavaVM` must share
-///             this instance instead of registering their own.
-///
+/// Returns a `MockJavaVM` registered with `fml::jni::InitJavaVM`. Since
+/// `InitJavaVM` can only be called once per process, tests that need a
+/// `JavaVM` should share this one.
 inline MockJavaVM& GetSharedMockJavaVM() {
   static MockJavaVM* jvm = [] {
     auto* vm = new MockJavaVM();

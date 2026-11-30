@@ -23,8 +23,7 @@ using ::testing::Return;
 constexpr int64_t kTextureId = 1;
 constexpr int kGlTextureId = 2;
 
-// A `DlImage` that is never drawn, since `TestSurfaceTextureExternalTexture`
-// does not draw. It only has to be non-null, so its type is arbitrary.
+// Only needs to be non-null.
 class FakeDlImage : public DlImage {
  public:
   Type GetImageType() const override { return Type::kSkia; }
@@ -36,9 +35,7 @@ class FakeDlImage : public DlImage {
   size_t GetApproximateByteSize() const override { return sizeof(*this); }
 };
 
-// Tests the frame processing logic of `SurfaceTextureExternalTexture::Paint`
-// without a GPU context. It binds a fake image instead of an OpenGL texture,
-// and counts draws instead of drawing.
+// Fakes the GPU work and counts draws.
 class TestSurfaceTextureExternalTexture : public SurfaceTextureExternalTexture {
  public:
   explicit TestSurfaceTextureExternalTexture(
@@ -72,8 +69,7 @@ class TestSurfaceTextureExternalTexture : public SurfaceTextureExternalTexture {
 class SurfaceTextureExternalTextureTest : public ::testing::Test {
  public:
   static void SetUpTestSuite() {
-    // Creating JNI references requires a registered JavaVM, even though the
-    // surface texture reference in these tests is null.
+    // Creating JNI references requires a JavaVM.
     GetSharedMockJavaVM();
   }
 
@@ -84,11 +80,8 @@ class SurfaceTextureExternalTextureTest : public ::testing::Test {
     AllowJniCalls();
   }
 
-  // Allows any number of JNI calls. Tests add newer expectations to check
-  // specific calls.
   void AllowJniCalls() {
-    // `Paint` doesn't check whether a new frame is available, but report one
-    // anyway so these tests catch frozen textures that start checking again.
+    // Simulate a producer that always has a new frame.
     EXPECT_CALL(*jni_, SurfaceTextureShouldUpdate(_))
         .Times(AnyNumber())
         .WillRepeatedly(Return(true));
@@ -99,7 +92,6 @@ class SurfaceTextureExternalTextureTest : public ::testing::Test {
     EXPECT_CALL(*jni_, SurfaceTextureDetachFromGLContext(_)).Times(AnyNumber());
   }
 
-  // Verifies and clears the expectations set so far.
   void VerifyAndResetJniCalls() {
     ::testing::Mock::VerifyAndClearExpectations(jni_.get());
     AllowJniCalls();
@@ -107,8 +99,7 @@ class SurfaceTextureExternalTextureTest : public ::testing::Test {
 
   void Paint(bool freeze) {
     Texture::PaintContext context;
-    // `Paint` is private in `SurfaceTextureExternalTexture`, so call it
-    // through the public `Texture` interface.
+    // `Paint` is private in `SurfaceTextureExternalTexture`.
     Texture& texture = *texture_;
     texture.Paint(context, DlRect::MakeWH(1, 1), freeze,
                   DlImageSampling::kNearestNeighbor);
@@ -130,9 +121,7 @@ TEST_F(SurfaceTextureExternalTextureTest,
        FrozenDoesNotProcessNewFramesOnceImageExists) {
   EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(1);
 
-  // The first paint processes a frame because no image exists yet.
   Paint(/*freeze=*/true);
-  // The producer keeps queueing frames, but the texture stays frozen.
   Paint(/*freeze=*/true);
   Paint(/*freeze=*/true);
 }
@@ -167,8 +156,6 @@ TEST_F(SurfaceTextureExternalTextureTest,
   texture.OnGrContextCreated();
   VerifyAndResetJniCalls();
 
-  // Detaching cleared the image, so a frozen paint processes one frame and
-  // draws it instead of drawing nothing.
   EXPECT_CALL(*jni_, SurfaceTextureAttachToGLContext(_, kGlTextureId)).Times(1);
   EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(1);
   const int draw_count = texture_->draw_count();
@@ -182,13 +169,10 @@ TEST_F(SurfaceTextureExternalTextureTest,
   Paint(/*freeze=*/true);
   VerifyAndResetJniCalls();
 
-  // The rasterizer can create a new context without destroying the old one,
-  // which leaves the texture uninitialized but still holding an image.
+  // Happens if the rasterizer can't make the old context current to destroy it.
   Texture& texture = *texture_;
   texture.OnGrContextCreated();
 
-  // A frozen paint processes one frame and draws it instead of drawing
-  // nothing.
   EXPECT_CALL(*jni_, SurfaceTextureAttachToGLContext(_, kGlTextureId)).Times(1);
   EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(1);
   const int draw_count = texture_->draw_count();
