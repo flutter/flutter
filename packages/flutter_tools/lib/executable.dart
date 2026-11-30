@@ -4,6 +4,7 @@
 
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart' show AiAgent;
 
 import 'runner.dart' as runner;
 import 'src/base/file_system.dart';
@@ -104,8 +105,10 @@ Future<void> main(List<String> args) async {
     defaultCliAnimationEnabled: false,
     shutdownHooks: shutdownHooks,
   );
+  // Match FlutterCommandRunner.runCommand: don't wrap output for AI coding
+  // agents, so early errors and subcommand help aren't wrapped either.
   final outputPreferences = OutputPreferences(
-    wrapText: stdio.hasTerminal,
+    wrapText: stdio.hasTerminal && AiAgent.detectAgentName(platform.environment) == null,
     showColor: platform.stdoutSupportsAnsi,
     stdio: stdio,
   );
