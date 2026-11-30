@@ -181,6 +181,14 @@ abstract final class ToolExtensionEntryPoint {
   }
 }
 
+/// A non-blocking, empty [Stdin] implementation used inside extension isolates.
+///
+/// Extensions run in isolates within the host Flutter CLI process, where the
+/// default `dart:io` `stdin` is process-global. Replacing it prevents
+/// extensions from competing with the host for terminal input, blocking on raw
+/// reads, or mutating shared terminal modes (such as [echoMode] or [lineMode]).
+/// Extensions that need user input should use host-mediated prompt RPCs
+/// instead.
 final class _EmptyStdin extends Stream<List<int>> implements Stdin {
   const _EmptyStdin();
 
