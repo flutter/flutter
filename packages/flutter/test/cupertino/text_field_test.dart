@@ -9215,7 +9215,7 @@ void main() {
     );
 
     testWidgets(
-      'iOS uses the system context menu by default if supported',
+      'uses the system context menu by default if supported',
       (WidgetTester tester) async {
         tester.platformDispatcher.supportsShowingSystemContextMenu = true;
         addTearDown(() {
@@ -9249,11 +9249,14 @@ void main() {
         expect(find.byType(SystemContextMenu), findsOneWidget);
       },
       skip: kIsWeb, // [intended] on web the browser handles the context menu.
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
     );
 
     testWidgets(
-      'iOS system context menu does not hide selection handles on onSystemHide',
+      'system context menu does not hide selection handles on onSystemHide',
       (WidgetTester tester) async {
         tester.platformDispatcher.supportsShowingSystemContextMenu = true;
         addTearDown(() {
@@ -9311,7 +9314,10 @@ void main() {
         expect(boxes.length, 2);
       },
       skip: kIsWeb, // [intended] on web the browser handles the context menu.
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
     );
   });
 
@@ -10702,13 +10708,13 @@ void main() {
       await tester.tapAt(textOffsetToPosition(tester, 5));
       await tester.pump(waitDuration);
 
-      // Now iOS is showing the SystemContextMenu while others continue to show
-      // the Flutter-drawn context menu.
+      // Now iOS and Android are showing the SystemContextMenu while others
+      // continue to show the Flutter-drawn context menu.
       switch (defaultTargetPlatform) {
         case TargetPlatform.iOS:
+        case TargetPlatform.android:
           expect(find.byType(SystemContextMenu), findsOneWidget);
         case TargetPlatform.macOS:
-        case TargetPlatform.android:
         case TargetPlatform.fuchsia:
         case TargetPlatform.linux:
         case TargetPlatform.windows:

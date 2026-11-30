@@ -19,8 +19,8 @@ import 'text_selection_toolbar_anchors.dart';
 
 /// Displays the system context menu on top of the Flutter view.
 ///
-/// Currently, only supports iOS 16.0 and above and displays nothing on other
-/// platforms.
+/// Supported on iOS 16.0 and above, and on Android when enabled by the
+/// embedding. Displays nothing on unsupported platforms.
 ///
 /// The context menu is the menu that appears, for example, when doing text
 /// selection. Flutter typically draws this menu itself, but this class deals
@@ -121,14 +121,18 @@ class SystemContextMenu extends StatefulWidget {
 
   /// Whether the current device supports showing the system context menu.
   ///
-  /// Currently, this is only supported on newer versions of iOS.
+  /// Returns true on iOS and Android when the platform embedding reports
+  /// support via [MediaQuery.maybeSupportsShowingSystemContextMenu].
   ///
   /// See also:
   ///
   ///  * [isSupportedByField], which uses this method and determines whether an
   ///    individual [EditableTextState] supports the system context menu.
   static bool isSupported(BuildContext context) {
-    return defaultTargetPlatform == TargetPlatform.iOS &&
+    final bool isSupportedPlatform =
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android;
+    return isSupportedPlatform &&
         (MediaQuery.maybeSupportsShowingSystemContextMenu(context) ?? false);
   }
 

@@ -689,11 +689,14 @@ void main() {
       expect(SystemContextMenu.isSupported(buildContext), isFalse);
     },
     skip: kIsWeb, // [intended] SystemContextMenu is not supported on web.
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
   );
 
   testWidgets(
-    'when supportsShowingSystemContextMenu is true and the platform is iOS, isSupported is true',
+    'when supportsShowingSystemContextMenu is true, isSupported matches platform support',
     (WidgetTester tester) async {
       final controller = TextEditingController(text: 'one two three');
       addTearDown(controller.dispose);
@@ -716,7 +719,7 @@ void main() {
       );
 
       expect(SystemContextMenu.isSupported(buildContext), switch (defaultTargetPlatform) {
-        TargetPlatform.iOS => isTrue,
+        TargetPlatform.iOS || TargetPlatform.android => isTrue,
         _ => isFalse,
       });
     },
@@ -742,7 +745,10 @@ void main() {
         });
       },
       skip: kIsWeb, // [intended] SystemContextMenu is not supported on web.
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
     );
   }
 
