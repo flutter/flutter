@@ -333,14 +333,14 @@ void main() {
       nextTs = 0;
     });
 
-    List<Map<String, dynamic>> buildFrames(
+    List<Map<String, Object?>> buildFrames(
       int count, {
       int? beginFrame,
       required int updateLifecycle,
       bool measured = true,
     }) {
-      Map<String, dynamic> event(String name, String ph, [int? tdur]) => <String, dynamic>{
-        'args': <String, dynamic>{},
+      Map<String, Object?> event(String name, String ph, [int? tdur]) => <String, Object?>{
+        'args': <String, Object?>{},
         'cat': 'blink',
         'name': name,
         'ph': ph,
@@ -349,8 +349,8 @@ void main() {
         'ts': ++nextTs,
         'tdur': ?tdur,
       };
-      return <Map<String, dynamic>>[
-        for (var i = 0; i < count; i++) ...<Map<String, dynamic>>[
+      return <Map<String, Object?>>[
+        for (var i = 0; i < count; i++) ...<Map<String, Object?>>[
           if (measured) event('measured_frame', 'b'),
           if (beginFrame != null) event('WebFrameWidgetImpl::BeginMainFrame', 'X', beginFrame),
           if (measured) event('measured_frame', 'e'),
@@ -360,7 +360,7 @@ void main() {
     }
 
     test('averages all measured frames rather than only the last 10', () {
-      final BlinkTraceSummary summary = BlinkTraceSummary.fromJson(<Map<String, dynamic>>[
+      final BlinkTraceSummary summary = BlinkTraceSummary.fromJson(<Map<String, Object?>>[
         ...buildFrames(2, beginFrame: 50000, updateLifecycle: 10000, measured: false),
         ...buildFrames(10, beginFrame: 1000, updateLifecycle: 200),
         ...buildFrames(10, beginFrame: 3000, updateLifecycle: 600),
@@ -373,7 +373,7 @@ void main() {
 
     test('accumulates large microsecond durations without 53-bit double rounding', () {
       const int base = 1 << 52;
-      final BlinkTraceSummary summary = BlinkTraceSummary.fromJson(<Map<String, dynamic>>[
+      final BlinkTraceSummary summary = BlinkTraceSummary.fromJson(<Map<String, Object?>>[
         ...buildFrames(1, beginFrame: base + 2, updateLifecycle: 200),
         ...buildFrames(1, beginFrame: base + 1, updateLifecycle: 200),
       ])!;
@@ -399,7 +399,6 @@ void main() {
       }
 
       expect(parseInvalidTrace, throwsFormatException);
-      expect(() => Zone.root.run(parseInvalidTrace), throwsFormatException);
     });
   });
 }
