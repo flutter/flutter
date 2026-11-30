@@ -41,7 +41,8 @@ static uint64_t lookup_hash_table(GHashTable* table, uint64_t key) {
 static uint64_t reverse_lookup_hash_table(GHashTable* table, uint64_t value) {
   GHashTableIter iter;
   g_hash_table_iter_init(&iter, table);
-  gpointer key, found_value;
+  gpointer key;
+  gpointer found_value;
   while (g_hash_table_iter_next(&iter, &key, &found_value)) {
     if (gpointer_to_uint64(found_value) == value) {
       return gpointer_to_uint64(key);
