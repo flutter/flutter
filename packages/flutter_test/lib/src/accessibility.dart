@@ -17,14 +17,17 @@ import 'package:flutter/widgets.dart';
 import 'finders.dart';
 import 'widget_tester.dart';
 
-typedef _ViolationReasonFormatter = String Function(Violation violation);
+typedef _ViolationReasonFormatter = String Function(AccessibilityViolation violation);
 
-Evaluation _toEvaluation(EvaluationResult result, {_ViolationReasonFormatter? formatReason}) {
+Evaluation _toEvaluation(
+  AccessibilityEvaluationResult result, {
+  _ViolationReasonFormatter? formatReason,
+}) {
   if (result.violations.isEmpty) {
     return const Evaluation.pass();
   }
   var evaluation = const Evaluation.pass();
-  for (final Violation violation in result.violations) {
+  for (final AccessibilityViolation violation in result.violations) {
     evaluation += Evaluation.fail(
       formatReason != null ? formatReason(violation) : violation.reason,
     );
@@ -135,13 +138,15 @@ class MinimumTapTargetGuideline extends AccessibilityGuideline {
 
   @override
   FutureOr<Evaluation> evaluate(WidgetTester tester) {
-    final FutureOr<EvaluationResult> result = MinimumTapTargetEvaluation(
+    final FutureOr<AccessibilityEvaluationResult> result = MinimumTapTargetEvaluation(
       size: size,
       shouldSkipNode: shouldSkipNode,
     ).evaluate(tester.binding);
-    String formatReason(Violation violation) => '${violation.reason}See also: $link';
-    if (result is Future<EvaluationResult>) {
-      return result.then((EvaluationResult r) => _toEvaluation(r, formatReason: formatReason));
+    String formatReason(AccessibilityViolation violation) => '${violation.reason}See also: $link';
+    if (result is Future<AccessibilityEvaluationResult>) {
+      return result.then(
+        (AccessibilityEvaluationResult r) => _toEvaluation(r, formatReason: formatReason),
+      );
     }
     return _toEvaluation(result, formatReason: formatReason);
   }
@@ -167,10 +172,9 @@ class LabeledTapTargetGuideline extends AccessibilityGuideline {
 
   @override
   FutureOr<Evaluation> evaluate(WidgetTester tester) {
-    final FutureOr<EvaluationResult> result = const LabeledTapTargetEvaluation().evaluate(
-      tester.binding,
-    );
-    if (result is Future<EvaluationResult>) {
+    final FutureOr<AccessibilityEvaluationResult> result = const LabeledTapTargetEvaluation()
+        .evaluate(tester.binding);
+    if (result is Future<AccessibilityEvaluationResult>) {
       return result.then(_toEvaluation);
     }
     return _toEvaluation(result);
@@ -209,9 +213,8 @@ class MinimumTextContrastGuideline extends AccessibilityGuideline {
       isNodeOffScreen: isNodeOffScreen,
       targetContrastRatio: targetContrastRatio,
     );
-    final EvaluationResult result = (await tester.binding.runAsync<EvaluationResult>(
-      () async => evaluation.evaluate(tester.binding),
-    ))!;
+    final AccessibilityEvaluationResult result = (await tester.binding
+        .runAsync<AccessibilityEvaluationResult>(() async => evaluation.evaluate(tester.binding)))!;
     return _toEvaluation(result);
   }
 

@@ -1162,7 +1162,7 @@ void main() {
         const DebugViewMetricsOverride(devicePixelRatio: 6.0),
       );
       await tester.pump();
-      final EvaluationResult overridden = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult overridden = await evaluation.evaluate(tester.binding);
       debugClearViewMetricsOverrides();
       handle.dispose();
 

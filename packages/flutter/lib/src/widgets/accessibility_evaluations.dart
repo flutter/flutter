@@ -84,9 +84,9 @@ typedef NodeOffScreenPredicate = bool Function(Rect paintBounds, ui.FlutterView 
 typedef TargetContrastRatioCallback = double Function(double? fontSize, {required bool bold});
 
 /// A violation of a semantics node.
-class Violation {
+class AccessibilityViolation {
   /// Creates a violation.
-  const Violation(this.node, this.reason);
+  const AccessibilityViolation(this.node, this.reason);
 
   /// The semantics node that violates the policy.
   final SemanticsNode node;
@@ -96,19 +96,19 @@ class Violation {
 }
 
 /// The result of evaluating a widget tree by an [AccessibilityEvaluation].
-class EvaluationResult {
+class AccessibilityEvaluationResult {
   /// Creates an evaluation result with the given [violations].
-  const EvaluationResult(this.violations);
+  const AccessibilityEvaluationResult(this.violations);
 
   /// A list of violations found. An empty list means the evaluation passed.
-  final List<Violation> violations;
+  final List<AccessibilityViolation> violations;
 }
 
 /// A class that evaluates a single accessibility rule against the current
 /// semantics tree.
 ///
 /// Subclasses implement [evaluate] to inspect the [WidgetsBinding.renderViews]
-/// and return an [EvaluationResult] containing any [Violation]s found.
+/// and return an [AccessibilityEvaluationResult] containing any [AccessibilityViolation]s found.
 ///
 /// See also:
 ///  * [MinimumTapTargetEvaluation], which checks that tappable nodes have a
@@ -131,7 +131,7 @@ abstract class AccessibilityEvaluation {
   AccessibilityEvaluationType get type;
 
   /// Evaluate whether the current state of the `binding` conforms to the rule.
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding);
+  FutureOr<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding);
 }
 
 /// {@template flutter.widgets.accessibility_evaluations.minimumTapTarget}
@@ -168,8 +168,8 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
   AccessibilityEvaluationType get type => AccessibilityEvaluationType.minimumTapTarget;
 
   @override
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding) {
-    final violations = <Violation>[];
+  FutureOr<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) {
+    final violations = <AccessibilityViolation>[];
     for (final RenderView view in binding.renderViews) {
       final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
       if (root != null) {
@@ -177,11 +177,11 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
       }
     }
 
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
-  List<Violation> _traverse(ui.FlutterView view, SemanticsNode node) {
-    final violations = <Violation>[];
+  List<AccessibilityViolation> _traverse(ui.FlutterView view, SemanticsNode node) {
+    final violations = <AccessibilityViolation>[];
     node.visitChildren((SemanticsNode child) {
       violations.addAll(_traverse(view, child));
       return true;
@@ -219,7 +219,7 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     if (candidateSize.width < size.width - precisionErrorTolerance ||
         candidateSize.height < size.height - precisionErrorTolerance) {
       violations.add(
-        Violation(
+        AccessibilityViolation(
           node,
           '$node: expected tap target size of at least $size, '
           'but found $candidateSize\n',
@@ -273,8 +273,8 @@ class LabeledTapTargetEvaluation extends AccessibilityEvaluation {
   AccessibilityEvaluationType get type => AccessibilityEvaluationType.labeledTapTarget;
 
   @override
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding) {
-    final violations = <Violation>[];
+  FutureOr<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) {
+    final violations = <AccessibilityViolation>[];
 
     for (final RenderView view in binding.renderViews) {
       final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
@@ -283,11 +283,11 @@ class LabeledTapTargetEvaluation extends AccessibilityEvaluation {
       }
     }
 
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
-  List<Violation> _traverse(SemanticsNode node) {
-    final violations = <Violation>[];
+  List<AccessibilityViolation> _traverse(SemanticsNode node) {
+    final violations = <AccessibilityViolation>[];
     node.visitChildren((SemanticsNode child) {
       violations.addAll(_traverse(child));
       return true;
@@ -305,7 +305,7 @@ class LabeledTapTargetEvaluation extends AccessibilityEvaluation {
     }
     if ((data.label.isEmpty) && (data.tooltip.isEmpty)) {
       violations.add(
-        Violation(
+        AccessibilityViolation(
           node,
           '$node: expected tappable node to have semantic label, '
           'but none was found.',
@@ -331,8 +331,8 @@ abstract class _ContrastEvaluation extends AccessibilityEvaluation {
   final NodeOffScreenPredicate isNodeOffScreen;
 
   @override
-  Future<EvaluationResult> evaluate(WidgetsBinding binding) async {
-    final violations = <Violation>[];
+  Future<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) async {
+    final violations = <AccessibilityViolation>[];
     for (final RenderView renderView in binding.renderViews) {
       final ContainerLayer? layer = renderView.debugLayer;
       final SemanticsNode? root = renderView.owner?.semanticsOwner?.rootSemanticsNode;
@@ -347,17 +347,17 @@ abstract class _ContrastEvaluation extends AccessibilityEvaluation {
       image.dispose();
     }
 
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
-  List<Violation> _evaluateNode(
+  List<AccessibilityViolation> _evaluateNode(
     WidgetsBinding binding,
     SemanticsNode node,
     ui.Image image,
     ByteData byteData,
     RenderView renderView,
   ) {
-    final violations = <Violation>[];
+    final violations = <AccessibilityViolation>[];
 
     if (_shouldSkipNodeTraversal(node)) {
       return violations;
@@ -389,7 +389,7 @@ abstract class _ContrastEvaluation extends AccessibilityEvaluation {
         isDisabled;
   }
 
-  List<Violation> _evaluateNodeContent(
+  List<AccessibilityViolation> _evaluateNodeContent(
     WidgetsBinding binding,
     SemanticsNode node,
     ui.Image image,
@@ -499,7 +499,7 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
   }
 
   @override
-  List<Violation> _evaluateNodeContent(
+  List<AccessibilityViolation> _evaluateNodeContent(
     WidgetsBinding binding,
     SemanticsNode node,
     ui.Image image,
@@ -508,9 +508,9 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
   ) {
     final Element? rootElement = binding.rootElement;
     if (rootElement == null) {
-      return <Violation>[];
+      return <AccessibilityViolation>[];
     }
-    final violations = <Violation>[];
+    final violations = <AccessibilityViolation>[];
     final SemanticsData data = node.getSemanticsData();
     final String text = data.label.isEmpty ? data.value : data.label;
     final Iterable<Element> elements = _collectElementsByText(
@@ -523,7 +523,7 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
     return violations;
   }
 
-  List<Violation> _evaluateElement(
+  List<AccessibilityViolation> _evaluateElement(
     SemanticsNode node,
     Element element,
     ui.Image image,
@@ -568,7 +568,7 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
     if (intersection.width <= 0 || intersection.height <= 0) {
       // Skip this element since it doesn't correspond to the given semantic
       // node.
-      return <Violation>[];
+      return <AccessibilityViolation>[];
     }
 
     final Widget widget = element.widget;
@@ -588,7 +588,7 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
     }
 
     if (isNodeOffScreen(paintBoundsWithOffset, renderView.flutterView)) {
-      return <Violation>[];
+      return <AccessibilityViolation>[];
     }
 
     final Map<Color, int> colorHistogram = _colorsWithinRect(
@@ -600,7 +600,7 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
 
     // Node was too far off screen.
     if (colorHistogram.isEmpty) {
-      return <Violation>[];
+      return <AccessibilityViolation>[];
     }
 
     final report = _ContrastReport(colorHistogram);
@@ -609,10 +609,10 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
     final double requiredContrastRatio = targetContrastRatio(fontSize, bold: isBold);
 
     if (contrastRatio - requiredContrastRatio >= _ContrastEvaluation._kContrastTolerance) {
-      return <Violation>[];
+      return <AccessibilityViolation>[];
     }
-    return <Violation>[
-      Violation(
+    return <AccessibilityViolation>[
+      AccessibilityViolation(
         node,
         '$node:\n'
         'Expected contrast ratio of at least $requiredContrastRatio '
@@ -680,14 +680,14 @@ class MinimumNonTextContrastEvaluation extends _ContrastEvaluation {
   }
 
   @override
-  List<Violation> _evaluateNodeContent(
+  List<AccessibilityViolation> _evaluateNodeContent(
     WidgetsBinding binding,
     SemanticsNode node,
     ui.Image image,
     ByteData byteData,
     RenderView renderView,
   ) {
-    final violations = <Violation>[];
+    final violations = <AccessibilityViolation>[];
     Rect nodeBounds = node.rect;
     SemanticsNode? current = node;
     while (current != null) {
@@ -731,7 +731,7 @@ class MinimumNonTextContrastEvaluation extends _ContrastEvaluation {
     }
 
     violations.add(
-      Violation(
+      AccessibilityViolation(
         node,
         '$node:\n'
         'Expected non-text control contrast ratio of at least ${minContrastRatio.toStringAsFixed(1)} '
@@ -951,19 +951,19 @@ class UnlabeledLeafNodeEvaluation extends AccessibilityEvaluation {
   AccessibilityEvaluationType get type => AccessibilityEvaluationType.unlabeledLeafNode;
 
   @override
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding) {
-    final violations = <Violation>[];
+  FutureOr<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) {
+    final violations = <AccessibilityViolation>[];
     for (final RenderView view in binding.renderViews) {
       final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
       if (root != null) {
         violations.addAll(_traverse(root));
       }
     }
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
-  List<Violation> _traverse(SemanticsNode node) {
-    final violations = <Violation>[];
+  List<AccessibilityViolation> _traverse(SemanticsNode node) {
+    final violations = <AccessibilityViolation>[];
     var hasChildren = false;
     node.visitChildren((SemanticsNode child) {
       hasChildren = true;
@@ -990,7 +990,7 @@ class UnlabeledLeafNodeEvaluation extends AccessibilityEvaluation {
         data.hint.trim().isEmpty &&
         data.tooltip.trim().isEmpty) {
       violations.add(
-        Violation(
+        AccessibilityViolation(
           node,
           '$node: expected leaf semantics node to have a label, value, hint, or tooltip, '
           'but none was found.',
@@ -1012,18 +1012,21 @@ class TitleEvaluation extends AccessibilityEvaluation {
   AccessibilityEvaluationType get type => AccessibilityEvaluationType.title;
 
   @override
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding) {
-    final violations = <Violation>[];
+  FutureOr<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) {
+    final violations = <AccessibilityViolation>[];
 
     if (binding.rootElement != null && !_hasTitleWidget(binding.rootElement!)) {
       final SemanticsNode rootNode =
           binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!;
       violations.add(
-        Violation(rootNode, 'Expected to find at least one Title widget, but none was found.'),
+        AccessibilityViolation(
+          rootNode,
+          'Expected to find at least one Title widget, but none was found.',
+        ),
       );
     }
 
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
   bool _hasTitleWidget(Element element) {
