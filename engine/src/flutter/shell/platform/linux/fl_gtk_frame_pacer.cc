@@ -19,6 +19,10 @@ struct _FlGtkFramePacer {
   guint active_ticks;
   guint64 active_until_ns;
   guint64 last_start_ns;
+  gboolean predict_refresh;
+  GdkFrameClock* prediction_clock;
+  gint64 scheduled_us;
+  gint64 interval_us;
   gboolean stopped;
 };
 
@@ -39,6 +43,8 @@ struct VsyncRequest {
   guint tick_callback_id;
   guint watchdog_source_id;
   gulong unmap_handler_id;
+  gint64 predicted_start_us;
+  gint64 predicted_interval_us;
   gboolean delivered;
 };
 
@@ -175,8 +181,75 @@ static gboolean watchdog(gpointer data) {
 static void unmap(GtkWidget*, gpointer data) {
   g_autoptr(VsyncRequest) request =
       request_ref(static_cast<VsyncRequest*>(data));
+  g_clear_handle_id(&request->timer_source_id, g_source_remove);
   complete_on_wall_time(request);
   remove_tick(request);
+}
+
+static gboolean deliver_prediction(gpointer data) {
+  auto* request = static_cast<VsyncRequest*>(data);
+  request->timer_source_id = 0;
+  const gint64 interval = request->predicted_interval_us;
+  gint64 start = request->predicted_start_us;
+  // If the main loop stalled, skip expired refreshes. Deliver one baton
+  // with a future target instead of trying to catch up on missed frames.
+  const gint64 late = g_get_monotonic_time() - start;
+  if (late >= interval) {
+    start += (late / interval) * interval;
+    request->pacer->scheduled_us = MAX(request->pacer->scheduled_us, start);
+  }
+  complete(request, start * 1000, (start + interval) * 1000);
+  return G_SOURCE_REMOVE;
+}
+
+// Schedule actual delivery on the display cadence. GTK's update phase can
+// run early after a paint with no damage, then late after a buffer commit.
+static void schedule_prediction(VsyncRequest* request, GdkFrameClock* clock) {
+  auto* pacer = request->pacer;
+  const gint64 now = g_get_monotonic_time();
+  gint64 interval = 0;
+  gint64 presentation = 0;
+  gdk_frame_clock_get_refresh_info(clock, now, &interval, &presentation);
+  if (interval <= 0) {
+    interval = 16667;
+  }
+  const bool reset = pacer->prediction_clock != clock ||
+                     ABS(pacer->interval_us - interval) > interval / 16 ||
+                     now - pacer->scheduled_us > 2 * interval;
+  g_set_object(&pacer->prediction_clock, clock);
+  pacer->interval_us = interval;
+  gint64 start = now;
+  if (!reset) {
+    start = pacer->scheduled_us + interval;
+    if (presentation > 0) {
+      // Move toward the nearest display boundary gradually. A new phase
+      // estimate must not produce two closely spaced animation starts.
+      gint64 offset = (presentation - start) % interval;
+      if (offset > interval / 2)
+        offset -= interval;
+      if (offset < -interval / 2)
+        offset += interval;
+      start += CLAMP(offset, -interval / 32, interval / 32);
+    }
+  }
+  pacer->scheduled_us = start;
+  request->predicted_start_us = start;
+  request->predicted_interval_us = interval;
+  if (start <= now) {
+    deliver_prediction(request);
+    return;
+  }
+  // One absolute monotonic deadline per outstanding baton. No timer runs
+  // between animations, and a stalled GTK loop cannot accumulate ticks.
+  GSource* source = g_timeout_source_new(0);
+  g_source_set_ready_time(source, start);
+  g_source_set_priority(source, G_PRIORITY_HIGH);
+  g_source_set_callback(source, deliver_prediction, request_ref(request),
+                        request_unref);
+  request->timer_source_id = g_source_attach(source, nullptr);
+  g_source_unref(source);
+  request->unmap_handler_id =
+      g_signal_connect(request->widget, "unmap", G_CALLBACK(unmap), request);
 }
 
 static gboolean schedule(gpointer data) {
@@ -188,6 +261,10 @@ static gboolean schedule(gpointer data) {
   }
   if (request->widget != nullptr && gtk_widget_get_mapped(request->widget)) {
     GdkFrameClock* clock = gtk_widget_get_frame_clock(request->widget);
+    if (clock != nullptr && request->pacer->predict_refresh) {
+      schedule_prediction(request, clock);
+      return G_SOURCE_REMOVE;
+    }
     if (clock != nullptr && request->pacer->active_ticks == 0 &&
         g_object_get_data(G_OBJECT(request->widget), "fl-pacer-idle-start")) {
       const gint64 now = g_get_monotonic_time();
@@ -228,6 +305,7 @@ static gboolean schedule(gpointer data) {
 static void fl_gtk_frame_pacer_finalize(GObject* object) {
   auto* self = FL_GTK_FRAME_PACER(object);
   g_assert(g_queue_is_empty(&self->requests));
+  g_clear_object(&self->prediction_clock);
   g_mutex_clear(&self->mutex);
   G_OBJECT_CLASS(fl_gtk_frame_pacer_parent_class)->finalize(object);
 }
@@ -242,9 +320,11 @@ static void fl_gtk_frame_pacer_init(FlGtkFramePacer* self) {
   g_queue_init(&self->requests);
 }
 
-FlGtkFramePacer* fl_gtk_frame_pacer_new() {
-  return FL_GTK_FRAME_PACER(
-      g_object_new(fl_gtk_frame_pacer_get_type(), nullptr));
+FlGtkFramePacer* fl_gtk_frame_pacer_new(bool predict_refresh) {
+  auto* pacer =
+      FL_GTK_FRAME_PACER(g_object_new(fl_gtk_frame_pacer_get_type(), nullptr));
+  pacer->predict_refresh = predict_refresh;
+  return pacer;
 }
 
 void fl_gtk_frame_pacer_enable_idle_start(GtkWidget* widget) {

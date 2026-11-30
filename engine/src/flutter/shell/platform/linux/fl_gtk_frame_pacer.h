@@ -23,7 +23,7 @@ typedef void (*FlGtkFramePacerCallback)(intptr_t baton,
                                         gpointer user_data);
 
 // Create on the GTK platform thread. Scheduling uses the default main context.
-FlGtkFramePacer* fl_gtk_frame_pacer_new();
+FlGtkFramePacer* fl_gtk_frame_pacer_new(bool predict_refresh = false);
 
 // Marks a GTK-managed presentation widget on the GTK thread. Its first frame
 // after idle can start before GTK begins painting the updated texture.

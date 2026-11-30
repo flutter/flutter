@@ -1008,13 +1008,14 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
   // Select once before initialization. Renderer selection does not affect
   // pacing.
   const gchar* frame_pacer = g_getenv("FLUTTER_LINUX_FRAME_PACER");
-  const bool use_gtk_pacer =
-      frame_pacer == nullptr || strcmp(frame_pacer, "gtk") == 0;
+  const bool predict_refresh = g_strcmp0(frame_pacer, "gtk-predicted") == 0;
+  const bool use_gtk_pacer = frame_pacer == nullptr ||
+                             strcmp(frame_pacer, "gtk") == 0 || predict_refresh;
   if (!use_gtk_pacer && strcmp(frame_pacer, "engine") != 0) {
-    g_set_error(
-        error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
-        "Unknown FLUTTER_LINUX_FRAME_PACER '%s'; expected gtk or engine",
-        frame_pacer);
+    g_set_error(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
+                "Unknown FLUTTER_LINUX_FRAME_PACER '%s'; expected gtk, "
+                "gtk-predicted or engine",
+                frame_pacer);
     return FALSE;
   }
 
@@ -1158,13 +1159,12 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
   args.platform_message_callback = fl_engine_platform_message_cb;
   if (use_gtk_pacer) {
     if (self->frame_pacer == nullptr) {
-      self->frame_pacer = fl_gtk_frame_pacer_new();
+      self->frame_pacer = fl_gtk_frame_pacer_new(predict_refresh);
     }
     args.vsync_callback = fl_engine_vsync_callback;
   }
   if (frame_pacer != nullptr) {
-    g_message("Flutter Linux frame pacer: %s",
-              use_gtk_pacer ? "gtk" : "engine");
+    g_message("Flutter Linux frame pacer: %s", frame_pacer);
   }
   args.update_semantics_callback2 = fl_engine_update_semantics_cb;
   args.custom_task_runners = &custom_task_runners;

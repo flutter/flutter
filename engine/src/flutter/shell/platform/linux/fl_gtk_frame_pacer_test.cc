@@ -54,6 +54,7 @@ class FlGtkFramePacerTest : public ::testing::Test {
           EXPECT_GT(target, start);
           self->batons.push_back(baton);
           self->starts.push_back(start);
+          self->targets.push_back(target);
           if (self->stop_on_delivery) {
             fl_gtk_frame_pacer_stop(self->pacer);
           }
@@ -106,6 +107,7 @@ class FlGtkFramePacerTest : public ::testing::Test {
   GThread* thread = g_thread_self();
   std::vector<intptr_t> batons;
   std::vector<uint64_t> starts;
+  std::vector<uint64_t> targets;
   int releases = 0;
   bool stop_on_delivery = false;
   bool stop_on_release = false;
@@ -194,6 +196,57 @@ TEST_F(FlGtkFramePacerTest, FirstClockTickAfterIdleStartIsMonotonic) {
   g_signal_handler_disconnect(clock, handler);
   ASSERT_EQ(batons, std::vector<intptr_t>({1, 2}));
   EXPECT_GE(starts[1], starts[0]);
+}
+
+TEST_F(FlGtkFramePacerTest, PredictionDefersActualDeliveryUntilDeadline) {
+  g_clear_object(&pacer);
+  pacer = fl_gtk_frame_pacer_new(true);
+  Arm();
+  ASSERT_EQ(batons.size(), 1u);
+  Arm(2);
+  Tick();
+  ASSERT_EQ(batons.size(), 1u);
+  const gint64 deadline = g_get_monotonic_time() + G_USEC_PER_SEC;
+  while (batons.size() < 2 && g_get_monotonic_time() < deadline) {
+    g_main_context_iteration(nullptr, FALSE);
+  }
+  ASSERT_EQ(batons.size(), 2u);
+  const uint64_t interval = targets[0] - starts[0];
+  EXPECT_GE(starts[1] - starts[0], interval - interval / 32);
+  EXPECT_LE(starts[1], static_cast<uint64_t>(g_get_monotonic_time()) * 1000);
+  EXPECT_EQ(releases, 2);
+}
+
+TEST_F(FlGtkFramePacerTest, LatePredictionSkipsExpiredRefreshes) {
+  g_clear_object(&pacer);
+  pacer = fl_gtk_frame_pacer_new(true);
+  Arm();
+  Arm(2);
+  ASSERT_EQ(batons.size(), 1u);
+  const uint64_t interval = targets[0] - starts[0];
+  // Keep the main context from dispatching until the original target expires.
+  g_usleep(3 * interval / 1000);
+  const uint64_t resumed = static_cast<uint64_t>(g_get_monotonic_time()) * 1000;
+  const gint64 deadline = g_get_monotonic_time() + G_USEC_PER_SEC;
+  while (batons.size() < 2 && g_get_monotonic_time() < deadline) {
+    g_main_context_iteration(nullptr, FALSE);
+  }
+  ASSERT_EQ(batons, std::vector<intptr_t>({1, 2}));
+  EXPECT_GT(targets[1], resumed);
+  EXPECT_EQ(releases, 2);
+}
+
+TEST_F(FlGtkFramePacerTest, UnmapAndReentrantStopDrainPredictionOnce) {
+  g_clear_object(&pacer);
+  pacer = fl_gtk_frame_pacer_new(true);
+  Arm();
+  Arm(2);
+  ASSERT_EQ(batons.size(), 1u);
+  stop_on_delivery = true;
+  gtk_widget_set_visible(window, FALSE);
+  fl_gtk_frame_pacer_stop(pacer);
+  EXPECT_EQ(batons, std::vector<intptr_t>({1, 2}));
+  EXPECT_EQ(releases, 2);
 }
 
 TEST_F(FlGtkFramePacerTest, IdleDeliveryCanStopPacerReentrantly) {

@@ -6,6 +6,7 @@ is independent of the Flutter renderer and GTK's GSK renderer.
 | `FLUTTER_LINUX_FRAME_PACER` | Behavior |
 | --- | --- |
 | Unset or `gtk` | Use the implicit view's GTK frame clock, with timer recovery when the view is unmapped or its clock stalls. This preserves the pacing branch's existing default. |
+| `gtk-predicted` | Experimental. Deliver the first mapped request immediately, then schedule each outstanding baton against a monotonic deadline derived from GTK refresh estimates. |
 | `engine` | Leave `FlutterProjectArgs.vsync_callback` unset. The engine's current fallback schedules on a fixed 60 Hz phase; it does not follow monitor refresh or physical presentation. |
 
 For example, compare the same executable with:
@@ -15,8 +16,7 @@ FLUTTER_LINUX_FRAME_PACER=engine ./my_app
 FLUTTER_LINUX_FRAME_PACER=gtk ./my_app
 ```
 
-An explicit selection writes `Flutter Linux frame pacer: engine` or
-`Flutter Linux frame pacer: gtk` to the application log. Invalid values,
+An explicit selection logs the selected policy at startup. Invalid values,
 including an empty string, fail engine startup rather than silently selecting a
 benchmark policy. Changes to the environment after startup do not change the
 running engine's policy. On Wayland, the GTK4 pacer can deliver the first

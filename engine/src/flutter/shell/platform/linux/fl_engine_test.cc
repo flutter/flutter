@@ -429,6 +429,13 @@ TEST_F(FlEnginePacerPolicyTest, ExplicitGtkInstallsCallback) {
   EXPECT_NE(callback, nullptr);
 }
 
+TEST_F(FlEnginePacerPolicyTest, PredictedGtkInstallsCallback) {
+  g_setenv("FLUTTER_LINUX_FRAME_PACER", "gtk-predicted", TRUE);
+  StartEngine();
+  EXPECT_TRUE(initialized);
+  EXPECT_NE(callback, nullptr);
+}
+
 TEST_F(FlEnginePacerPolicyTest, EngineSelectionAtStartLeavesCallbackUnset) {
   // The engine object already exists: selection happens at start, not creation.
   g_setenv("FLUTTER_LINUX_FRAME_PACER", "engine", TRUE);
@@ -445,7 +452,7 @@ TEST_F(FlEnginePacerPolicyTest, RejectInvalidPolicyBeforeInitializingEngine) {
     ASSERT_NE(error, nullptr);
     EXPECT_STREQ(error->message,
                  (std::string("Unknown FLUTTER_LINUX_FRAME_PACER '") + value +
-                  "'; expected gtk or engine")
+                  "'; expected gtk, gtk-predicted or engine")
                      .c_str());
     EXPECT_FALSE(initialized);
   }
