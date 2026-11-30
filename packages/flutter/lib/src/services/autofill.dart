@@ -46,6 +46,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_BIRTH_DATE_FULL](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_BIRTH_DATE_FULL).
+  /// * iOS (17.0 and later): [birthdate](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["bday"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String birthday = 'birthday';
@@ -55,6 +56,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_BIRTH_DATE_DAY](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_BIRTH_DATE_DAY).
+  /// * iOS (17.0 and later): [birthdateDay](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["bday-day"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String birthdayDay = 'birthdayDay';
@@ -64,6 +66,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_BIRTH_DATE_MONTH](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_BIRTH_DATE_MONTH).
+  /// * iOS (17.0 and later): [birthdateMonth](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["bday-month"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String birthdayMonth = 'birthdayMonth';
@@ -73,6 +76,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_BIRTH_DATE_YEAR](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_BIRTH_DATE_YEAR).
+  /// * iOS (17.0 and later): [birthdateYear](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["bday-year"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String birthdayYear = 'birthdayYear';
@@ -101,6 +105,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_NUMBER](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_NUMBER).
+  /// * iOS (17.0 and later): [creditCardExpiration](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-exp"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardExpirationDate = 'creditCardExpirationDate';
@@ -118,6 +123,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_MONTH](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_MONTH).
+  /// * iOS (17.0 and later): [creditCardExpirationMonth](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-exp-month"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardExpirationMonth = 'creditCardExpirationMonth';
@@ -127,6 +133,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_YEAR](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_YEAR).
+  /// * iOS (17.0 and later): [creditCardExpirationYear](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-exp-year"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardExpirationYear = 'creditCardExpirationYear';
@@ -136,6 +143,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
+  /// * iOS (17.0 and later): [creditCardFamilyName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-family-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardFamilyName = 'creditCardFamilyName';
@@ -145,6 +153,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
+  /// * iOS (17.0 and later): [creditCardGivenName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-given-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardGivenName = 'creditCardGivenName';
@@ -154,6 +163,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
+  /// * iOS (17.0 and later): [creditCardMiddleName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-additional-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardMiddleName = 'creditCardMiddleName';
@@ -162,6 +172,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
+  /// * iOS (17.0 and later): [creditCardName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardName = 'creditCardName';
@@ -181,6 +192,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE).
+  /// * iOS (17.0 and later): [creditCardSecurityCode](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-csc"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardSecurityCode = 'creditCardSecurityCode';
@@ -189,6 +201,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
+  /// * iOS (17.0 and later): [creditCardType](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-type"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardType = 'creditCardType';
