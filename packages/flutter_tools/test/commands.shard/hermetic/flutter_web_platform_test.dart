@@ -844,105 +844,102 @@ void main() {
     );
   }
 
-  testWithoutContext(
-    'FlutterWebPlatform.load releases _suiteLock and closes stalled iframe on 3m timeout',
-    () {
-      FakeAsync().run((FakeAsync time) {
-        final _WebPlatformHarness harness = createWebPlatformHarness(time);
+  test('FlutterWebPlatform.load releases _suiteLock and closes stalled iframe on 3m timeout', () {
+    FakeAsync().run((FakeAsync time) {
+      final _WebPlatformHarness harness = createWebPlatformHarness(time);
 
-        Object? firstError;
-        loadSuite(
-          harness.webPlatform,
-          'stalled_test.dart',
-        ).then<void>((_) {}, onError: (Object error) => firstError = error);
-        time.flushMicrotasks();
+      Object? firstError;
+      loadSuite(
+        harness.webPlatform,
+        'stalled_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      time.flushMicrotasks();
 
-        final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
-          harness.hostChannel,
-          harness.hostMessages,
-          0,
-        );
+      final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        0,
+      );
 
-        time.elapse(const Duration(seconds: 45));
-        expect(logger.statusText, contains('Chrome Web Test Timeout Diagnostic'));
-        expect(firstError, isNull);
+      time.elapse(const Duration(seconds: 45));
+      expect(logger.statusText, contains('Chrome Web Test Timeout Diagnostic'));
+      expect(firstError, isNull);
 
-        time.elapse(const Duration(minutes: 2, seconds: 15));
-        expect(
-          firstError,
-          isA<ToolExit>().having(
-            (ToolExit e) => e.message,
-            'message',
-            contains('Failing this suite so the remaining suites can run.'),
-          ),
-        );
-        expect(logger.errorText, contains('Hard timeout of 3 minutes reached for test suite'));
-        expect(
-          harness.hostMessages.where(
-            (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
-          ),
-          hasLength(1),
-        );
+      time.elapse(const Duration(minutes: 2, seconds: 15));
+      expect(
+        firstError,
+        isA<ToolExit>().having(
+          (ToolExit e) => e.message,
+          'message',
+          contains('Failing this suite so the remaining suites can run.'),
+        ),
+      );
+      expect(logger.errorText, contains('Hard timeout of 3 minutes reached for test suite'));
+      expect(
+        harness.hostMessages.where(
+          (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
+        ),
+        hasLength(1),
+      );
 
-        // Late frames sent by the stalled iframe before Chrome processes
-        // closeSuite must be ignored because suiteChannel was closed on timeout.
-        // deserializeSuite wraps suiteChannel in a nested MultiChannel whose
-        // default channel 0 carries load messages.
-        final firstRemoteChannel = MultiChannel<Object?>(firstSuiteChannel);
-        firstRemoteChannel.sink.add(suiteSuccessMessage());
-        firstRemoteChannel.sink.add(<String, Object?>{
-          'type': 'error',
-          'error': <String, Object?>{
-            'type': 'StateError',
-            'toString': 'Bad state: late error',
-            'message': 'late error',
-            'supertype': null,
-            'stackChain': '',
-          },
-        });
-        time.flushMicrotasks();
-
-        // Next suite must acquire _suiteLock immediately rather than deadlocking.
-        RunnerSuite? secondSuite;
-        Object? secondError;
-        loadSuite(harness.webPlatform, 'healthy_test.dart').then<void>(
-          (RunnerSuite suite) => secondSuite = suite,
-          onError: (Object error) => secondError = error,
-        );
-        time.flushMicrotasks();
-
-        final VirtualChannel<Object?> secondSuiteChannel = suiteChannelForLoad(
-          harness.hostChannel,
-          harness.hostMessages,
-          1,
-        );
-        MultiChannel<Object?>(secondSuiteChannel).sink.add(suiteSuccessMessage());
-        time.flushMicrotasks();
-
-        expect(secondError, isNull);
-        expect(secondSuite, isNotNull);
-
-        // A delayed channel close from the stalled suite must not double-release
-        // _suiteLock or send a duplicate closeSuite command.
-        firstSuiteChannel.sink.close();
-        time.flushMicrotasks();
-        expect(
-          harness.hostMessages.where(
-            (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
-          ),
-          hasLength(1),
-        );
-
-        secondSuite!.close();
-        harness.webPlatform.close();
-        time.flushMicrotasks();
-        harness.exitCode.complete(0);
-        time.flushMicrotasks();
+      // Late frames sent by the stalled iframe before Chrome processes
+      // closeSuite must be ignored because suiteChannel was closed on timeout.
+      // deserializeSuite wraps suiteChannel in a nested MultiChannel whose
+      // default channel 0 carries load messages.
+      final firstRemoteChannel = MultiChannel<Object?>(firstSuiteChannel);
+      firstRemoteChannel.sink.add(suiteSuccessMessage());
+      firstRemoteChannel.sink.add(<String, Object?>{
+        'type': 'error',
+        'error': <String, Object?>{
+          'type': 'StateError',
+          'toString': 'Bad state: late error',
+          'message': 'late error',
+          'supertype': null,
+          'stackChain': '',
+        },
       });
-    },
-  );
+      time.flushMicrotasks();
 
-  testWithoutContext('FlutterWebPlatform.load releases _suiteLock when suite load fails', () {
+      // Next suite must acquire _suiteLock immediately rather than deadlocking.
+      RunnerSuite? secondSuite;
+      Object? secondError;
+      loadSuite(harness.webPlatform, 'healthy_test.dart').then<void>(
+        (RunnerSuite suite) => secondSuite = suite,
+        onError: (Object error) => secondError = error,
+      );
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> secondSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        1,
+      );
+      MultiChannel<Object?>(secondSuiteChannel).sink.add(suiteSuccessMessage());
+      time.flushMicrotasks();
+
+      expect(secondError, isNull);
+      expect(secondSuite, isNotNull);
+
+      // A delayed channel close from the stalled suite must not double-release
+      // _suiteLock or send a duplicate closeSuite command.
+      firstSuiteChannel.sink.close();
+      time.flushMicrotasks();
+      expect(
+        harness.hostMessages.where(
+          (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
+        ),
+        hasLength(1),
+      );
+
+      secondSuite!.close();
+      harness.webPlatform.close();
+      time.flushMicrotasks();
+      harness.exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
+
+  test('FlutterWebPlatform.load releases _suiteLock when suite load fails', () {
     FakeAsync().run((FakeAsync time) {
       final _WebPlatformHarness harness = createWebPlatformHarness(time);
 
@@ -1001,7 +998,7 @@ void main() {
     });
   });
 
-  testWithoutContext(
+  test(
     'FlutterWebPlatform.load releases _suiteLock when _launchBrowser throws Exception',
     () async {
       final _ThrowingChromiumLauncher launcher = createThrowingLauncher(
@@ -1023,7 +1020,7 @@ void main() {
     },
   );
 
-  testWithoutContext('FlutterWebPlatform.load releases _suiteLock before closing pool when _launchBrowser throws Error', () async {
+  test('FlutterWebPlatform.load releases _suiteLock before closing pool when _launchBrowser throws Error', () async {
     final _ThrowingChromiumLauncher launcher = createThrowingLauncher(
       () => throw StateError('launch failed'),
     );
@@ -1036,72 +1033,66 @@ void main() {
     await webPlatform.close();
   });
 
-  testWithoutContext(
-    'FlutterWebPlatform.load releases _suiteLock if closed while load completes',
-    () {
-      FakeAsync().run((FakeAsync time) {
-        final _WebPlatformHarness harness = createWebPlatformHarness(time);
+  test('FlutterWebPlatform.load releases _suiteLock if closed while load completes', () {
+    FakeAsync().run((FakeAsync time) {
+      final _WebPlatformHarness harness = createWebPlatformHarness(time);
 
-        Object? firstError;
-        loadSuite(
-          harness.webPlatform,
-          'first_test.dart',
-        ).then<void>((_) {}, onError: (Object error) => firstError = error);
-        time.flushMicrotasks();
+      Object? firstError;
+      loadSuite(
+        harness.webPlatform,
+        'first_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      time.flushMicrotasks();
 
-        Object? queuedError;
-        loadSuite(
-          harness.webPlatform,
-          'queued_test.dart',
-        ).then<void>((_) {}, onError: (Object error) => queuedError = error);
-        time.flushMicrotasks();
+      Object? queuedError;
+      loadSuite(
+        harness.webPlatform,
+        'queued_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => queuedError = error);
+      time.flushMicrotasks();
 
-        final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
-          harness.hostChannel,
-          harness.hostMessages,
-          0,
-        );
-        // Close the platform while first load is in-flight and second load is
-        // queued on _suiteLock.request().
-        harness.webPlatform.close();
-        MultiChannel<Object?>(firstSuiteChannel).sink.add(suiteSuccessMessage());
-        time.flushMicrotasks();
+      final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        0,
+      );
+      // Close the platform while first load is in-flight and second load is
+      // queued on _suiteLock.request().
+      harness.webPlatform.close();
+      MultiChannel<Object?>(firstSuiteChannel).sink.add(suiteSuccessMessage());
+      time.flushMicrotasks();
 
-        expect(firstError, isA<StateError>());
-        expect(queuedError, isA<StateError>());
+      expect(firstError, isA<StateError>());
+      expect(queuedError, isA<StateError>());
 
-        firstSuiteChannel.sink.close();
-        harness.exitCode.complete(0);
-        time.flushMicrotasks();
-      });
-    },
-  );
+      firstSuiteChannel.sink.close();
+      harness.exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
 
-  testWithoutContext(
-    'FlutterWebPlatform.load does not launch browser for queued load after close',
-    () async {
-      final launchGate = Completer<void>();
-      final _ThrowingChromiumLauncher launcher = createThrowingLauncher(() async {
-        await launchGate.future;
-        throw const _TestBrowserLaunchException();
-      });
-      final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
+  test('FlutterWebPlatform.load does not launch browser for queued load after close', () async {
+    final launchGate = Completer<void>();
+    final _ThrowingChromiumLauncher launcher = createThrowingLauncher(() async {
+      await launchGate.future;
+      throw const _TestBrowserLaunchException();
+    });
+    final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
 
-      final Future<RunnerSuite> firstLoad = loadSuite(webPlatform, 'first_test.dart');
-      final Future<RunnerSuite> queuedLoad = loadSuite(webPlatform, 'queued_test.dart');
-      // Let firstLoad reach _launchBrowser and queuedLoad wait on _suiteLock.
-      await Future<void>.value();
-      await webPlatform.close();
+    final Future<RunnerSuite> firstLoad = loadSuite(webPlatform, 'first_test.dart');
+    final Future<RunnerSuite> queuedLoad = loadSuite(webPlatform, 'queued_test.dart');
+    // Let firstLoad reach _launchBrowser and queuedLoad wait on _suiteLock.
+    await Future<void>.value();
+    await webPlatform.close();
 
-      launchGate.complete();
+    launchGate.complete();
 
-      await expectLater(firstLoad, throwsA(isA<_TestBrowserLaunchException>()));
-      await expectLater(queuedLoad, throwsA(isA<StateError>()));
-      expect(launcher.launchCount, 1);
-    },
-  );
+    await expectLater(firstLoad, throwsA(isA<_TestBrowserLaunchException>()));
+    await expectLater(queuedLoad, throwsA(isA<StateError>()));
+    expect(launcher.launchCount, 1);
+  });
 
-  testWithoutContext('FlutterWebPlatform.load closes newly launched BrowserManager if closed while launch is in flight', () {
+  test('FlutterWebPlatform.load closes newly launched BrowserManager if closed while launch is in flight', () {
     FakeAsync().run((FakeAsync time) {
       logger = BufferLogger.test(verbose: true);
       final exitCode = Completer<int>();
