@@ -647,6 +647,10 @@ class CustomPlatformPlugin extends PluginPlatform implements NativePlugin, DartP
     this.dartPluginClass,
   });
 
+  static final _cppQualifiedIdentifierPattern = RegExp(
+    r'^[a-zA-Z_$][a-zA-Z0-9_$]*(::[a-zA-Z_$][a-zA-Z0-9_$]*)*$',
+  );
+
   static ParseResult<CustomPlatformPlugin?> parseFromYaml(
     String name,
     String platformKey,
@@ -654,7 +658,16 @@ class CustomPlatformPlugin extends PluginPlatform implements NativePlugin, DartP
   ) {
     final parser = PluginYamlParser(yaml, pluginName: name, configKey: platformKey);
     return (
-      parser.identifier(kPluginClass, allowNull: false),
+      parser.string(kPluginClass).flatMap<String?>((String? pluginClass) {
+        if (pluginClass == null ||
+            isValidPluginIdentifier(pluginClass) ||
+            _cppQualifiedIdentifierPattern.hasMatch(pluginClass)) {
+          return .pass(pluginClass);
+        }
+        return parser.invalid(
+          'the "$kPluginClass" field must be a valid identifier, optionally with dot- or "::"-separated segments.',
+        );
+      }),
       parser.flag(kFfiPlugin),
       parser.parseDartPluginFields(displayName: platformKey),
     ).map((String? _, bool _, ({String dartPluginClass, String dartFileName})? dartPluginFields) {

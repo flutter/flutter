@@ -144,13 +144,13 @@ void main() {
       final target = ExtensionBuildTarget(
         description: 'A custom Linux build target.',
         name: 'custom-linux-build',
-        outputDir: '{OUTPUT_DIR}/linux',
         targetPlatform: 'linux-x64',
         artifacts: const <ExtensionArtifact>{
           BuiltInArtifacts.icuData,
           BuiltInArtifacts.genSnapshot,
         },
         hostArtifacts: const <ExtensionHostArtifact>{BuiltInHostArtifacts.impellerc},
+        outputDir: '{OUTPUT_DIR}/linux',
         pluginPlatformKey: 'linux',
       );
 
@@ -316,6 +316,21 @@ void main() {
       );
       expect(ExtensionBuildTarget.isValidPluginPlatformKey('custom_os_2'), isTrue);
       expect(ExtensionBuildTarget.isValidPluginPlatformKey('custom-os'), isFalse);
+    });
+
+    test('fromJson throws FormatException when fields have invalid types', () {
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          ExtensionBuildTarget.nameKey: 123,
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          ExtensionBuildTarget.descriptionKey: false,
+        }),
+        throwsFormatException,
+      );
     });
 
     test('listFromJson handles valid and invalid lists', () {
@@ -722,248 +737,6 @@ void main() {
     });
   });
 
-  group('ExtensionNativeAssetsConfig and ExtensionCCompilerConfig', () {
-    test('serializes and deserializes with all fields', () {
-      final config = ExtensionNativeAssetsConfig(
-        targetArchitecture: 'arm64',
-        targetOs: 'linux',
-        cCompilerConfig: ExtensionCCompilerConfig(
-          ar: Uri.parse('file:///usr/bin/llvm-ar'),
-          cc: Uri.parse('file:///usr/bin/clang'),
-          envScript: Uri.parse('file:///opt/sdk/env.sh'),
-          envScriptArgs: const <String>['--arch', 'arm64'],
-          ld: Uri.parse('file:///usr/bin/ld.lld'),
-        ),
-      );
-
-      final Map<String, Object?> jsonMap = config.toMap();
-      expect(jsonMap[ExtensionNativeAssetsConfig.targetOsKey], 'linux');
-      expect(jsonMap[ExtensionNativeAssetsConfig.targetArchitectureKey], 'arm64');
-      final compilerJson =
-          jsonMap[ExtensionNativeAssetsConfig.cCompilerConfigKey]! as Map<String, Object?>;
-      expect(compilerJson[ExtensionCCompilerConfig.ccKey], 'file:///usr/bin/clang');
-      expect(compilerJson[ExtensionCCompilerConfig.arKey], 'file:///usr/bin/llvm-ar');
-      expect(compilerJson[ExtensionCCompilerConfig.ldKey], 'file:///usr/bin/ld.lld');
-      expect(compilerJson[ExtensionCCompilerConfig.envScriptKey], 'file:///opt/sdk/env.sh');
-      expect(
-        compilerJson[ExtensionCCompilerConfig.envScriptArgsKey],
-        equals(<String>['--arch', 'arm64']),
-      );
-
-      final roundTripped = jsonDecode(jsonEncode(jsonMap)) as Map<String, Object?>;
-      final parsed = ExtensionNativeAssetsConfig.fromJson(roundTripped);
-      expect(parsed, equals(config));
-      expect(parsed.hashCode, equals(config.hashCode));
-      expect(parsed.toString(), contains('targetOs: linux'));
-      expect(parsed.toString(), contains('targetArchitecture: arm64'));
-      expect(parsed.toString(), contains('cc: file:///usr/bin/clang'));
-    });
-
-    test('serializes and deserializes with required fields only', () {
-      final config = ExtensionNativeAssetsConfig(targetArchitecture: 'x64', targetOs: 'linux');
-
-      final Map<String, Object?> jsonMap = config.toMap();
-      expect(jsonMap.containsKey(ExtensionNativeAssetsConfig.cCompilerConfigKey), isFalse);
-
-      final parsed = ExtensionNativeAssetsConfig.fromJson(jsonMap);
-      expect(parsed, equals(config));
-      expect(parsed.cCompilerConfig, isNull);
-
-      final compilerWithoutEnvArgs = ExtensionCCompilerConfig(
-        ar: Uri.parse('file:///usr/bin/llvm-ar'),
-        cc: Uri.parse('file:///usr/bin/clang'),
-        ld: Uri.parse('file:///usr/bin/ld.lld'),
-      );
-      expect(compilerWithoutEnvArgs.envScriptArgs, isEmpty);
-      final Map<String, Object?> compilerMap = compilerWithoutEnvArgs.toMap();
-      expect(compilerMap.containsKey(ExtensionCCompilerConfig.envScriptArgsKey), isFalse);
-      final parsedCompiler = ExtensionCCompilerConfig.fromJson(compilerMap);
-      expect(parsedCompiler.envScriptArgs, equals(const <String>[]));
-      expect(parsedCompiler, equals(compilerWithoutEnvArgs));
-      expect(parsedCompiler.hashCode, equals(compilerWithoutEnvArgs.hashCode));
-    });
-
-    test('fromJson throws FormatException on invalid fields', () {
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{'targetOs': 'linux'}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{
-          'targetArchitecture': 'x64',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{
-          'targetArchitecture': '   ',
-          'targetOs': 'linux',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{
-          'targetArchitecture': 'x64',
-          'targetOs': '   ',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig(targetArchitecture: ' ', targetOs: 'linux'),
-        throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig(targetArchitecture: 'x64', targetOs: ' '),
-        throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig(targetArchitecture: 'x64', targetOs: '../../escape'),
-        throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig(targetArchitecture: 'x86-64', targetOs: 'linux'),
-        throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig(targetArchitecture: 'x46', targetOs: 'linux'),
-        throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig(targetArchitecture: 'x64', targetOs: 'linxu'),
-        throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig(targetArchitecture: 'x64', targetOs: 'custom_os'),
-        throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{
-          'targetArchitecture': 'x64',
-          'targetOs': '../escape',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{
-          'targetArchitecture': 'arm/64',
-          'targetOs': 'linux',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{
-          'targetArchitecture': 'x64',
-          'targetOs': 'custom_os',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{
-          'targetArchitecture': 'x46',
-          'targetOs': 'linux',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionNativeAssetsConfig.fromJson(const <String, Object?>{
-          'targetArchitecture': 'x64',
-          'targetOs': 'linux',
-          'cCompilerConfig': 'not-a-map',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionCCompilerConfig.fromJson(const <String, Object?>{
-          'ar': 'relative/path/ar',
-          'cc': 'file:///usr/bin/clang',
-          'ld': 'file:///usr/bin/ld.lld',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionCCompilerConfig.fromJson(const <String, Object?>{
-          'ar': 'https://example.com/ar',
-          'cc': 'file:///usr/bin/clang',
-          'ld': 'file:///usr/bin/ld.lld',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionCCompilerConfig.fromJson(const <String, Object?>{
-          'ar': 'file:///usr/bin/llvm-ar',
-          'cc': 'file:///usr/bin/clang',
-          'ld': 'file:///usr/bin/ld.lld',
-          'envScriptArgs': 'not-a-list',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionCCompilerConfig.fromJson(const <String, Object?>{
-          'ar': 'file:///usr/bin/llvm-ar',
-          'cc': 'file:///usr/bin/clang',
-          'ld': 'file:///usr/bin/ld.lld',
-          'envScriptArgs': <Object?>[123],
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionCCompilerConfig.fromJson(const <String, Object?>{
-          'ar': 'file:///usr/bin/llvm-ar',
-          'cc': 'file:///usr/bin/clang',
-          'ld': 'file:///usr/bin/ld.lld',
-          'envScriptArgs': <Object?>['--arch', 'arm64'],
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionCCompilerConfig.fromJson(const <String, Object?>{
-          'ar': 'file:///usr/bin/',
-          'cc': 'file:///usr/bin/clang',
-          'ld': 'file:///usr/bin/ld.lld',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionCCompilerConfig.fromJson(const <String, Object?>{
-          'ar': 'file:///usr/bin/llvm-ar?query=1',
-          'cc': 'file:///usr/bin/clang',
-          'ld': 'file:///usr/bin/ld.lld',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionCCompilerConfig(
-          ar: Uri.parse('file:///usr/bin/'),
-          cc: Uri.parse('file:///usr/bin/clang'),
-          ld: Uri.parse('file:///usr/bin/ld.lld'),
-        ),
-        throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionCCompilerConfig(
-          ar: Uri.parse('file:///usr/bin/llvm-ar'),
-          cc: Uri.parse('file:///usr/bin/clang'),
-          ld: Uri.parse('file:///usr/bin/ld.lld'),
-          envScriptArgs: const <String>['--arch', 'arm64'],
-        ),
-        throwsA(isA<AssertionError>()),
-      );
-    });
-
-    test('validates known package:code_assets targetOs and targetArchitecture values', () {
-      for (final targetOs in <String>['android', 'fuchsia', 'ios', 'linux', 'macos', 'windows']) {
-        expect(ExtensionNativeAssetsConfig.isValidTargetOs(targetOs), isTrue);
-      }
-      expect(ExtensionNativeAssetsConfig.isValidTargetOs('custom_os'), isFalse);
-
-      for (final arch in <String>['arm', 'arm64', 'arm64e', 'ia32', 'riscv32', 'riscv64', 'x64']) {
-        expect(ExtensionNativeAssetsConfig.isValidTargetArchitecture(arch), isTrue);
-      }
-      expect(ExtensionNativeAssetsConfig.isValidTargetArchitecture('x86_64'), isFalse);
-      expect(BuiltInTargets.installCodeAssets, 'install_code_assets');
-    });
-  });
-
   group('ExtensionPlugin', () {
     test('serializes, deserializes, and compares nested configuration across JSON round-trip', () {
       final plugin = ExtensionPlugin(
@@ -1053,168 +826,6 @@ void main() {
       expect(
         () => ExtensionPlugin(name: 'my_plugin', path: Uri.parse('file:///pub-cache/my_plugin')),
         throwsA(isA<AssertionError>()),
-      );
-    });
-  });
-
-  group('ExtensionPluginInjectionContext', () {
-    final sampleProject = ExtensionFlutterProject(
-      appName: 'my_app',
-      appVersion: '1.2.3+4',
-      buildDirectory: Uri.parse('file:///workspace/my_app/build/'),
-      dependencies: const <String>{'camera_custom'},
-      directory: Uri.parse('file:///workspace/my_app/'),
-    );
-    final samplePlugin = ExtensionPlugin(
-      name: 'camera_custom',
-      path: Uri.parse('file:///pub-cache/camera_custom/'),
-      configuration: const <String, Object?>{
-        'pluginClass': 'CameraCustomPlugin',
-        'permissions': <Object?>['camera'],
-      },
-    );
-
-    test('serializes, deserializes, and compares all fields across JSON round-trip', () {
-      final context = ExtensionPluginInjectionContext(
-        pluginPlatformKey: 'custom_os',
-        plugins: <ExtensionPlugin>[samplePlugin],
-        project: sampleProject,
-        releaseMode: true,
-        runnerDirectory: Uri.parse('file:///workspace/my_app/custom_os/'),
-      );
-
-      final Map<String, Object?> jsonMap = context.toMap();
-      expect(jsonMap[ExtensionPluginInjectionContext.pluginPlatformKeyKey], 'custom_os');
-      expect(jsonMap[ExtensionPluginInjectionContext.releaseModeKey], isTrue);
-      expect(
-        jsonMap[ExtensionPluginInjectionContext.runnerDirectoryKey],
-        'file:///workspace/my_app/custom_os/',
-      );
-
-      final roundTripped = jsonDecode(jsonEncode(jsonMap)) as Map<String, Object?>;
-      final parsed = ExtensionPluginInjectionContext.fromJson(roundTripped);
-      expect(parsed, equals(context));
-      expect(parsed.hashCode, equals(context.hashCode));
-      expect(parsed.toString(), contains('custom_os'));
-      expect(parsed.toString(), contains('file:///workspace/my_app/custom_os/'));
-
-      expect(
-        parsed,
-        isNot(
-          equals(
-            ExtensionPluginInjectionContext(
-              pluginPlatformKey: 'other_os',
-              plugins: <ExtensionPlugin>[samplePlugin],
-              project: sampleProject,
-              releaseMode: true,
-              runnerDirectory: Uri.parse('file:///workspace/my_app/custom_os/'),
-            ),
-          ),
-        ),
-      );
-      expect(
-        parsed,
-        isNot(
-          equals(
-            ExtensionPluginInjectionContext(
-              pluginPlatformKey: 'custom_os',
-              plugins: const <ExtensionPlugin>[],
-              project: sampleProject,
-              releaseMode: true,
-              runnerDirectory: Uri.parse('file:///workspace/my_app/custom_os/'),
-            ),
-          ),
-        ),
-      );
-      expect(
-        parsed,
-        isNot(
-          equals(
-            ExtensionPluginInjectionContext(
-              pluginPlatformKey: 'custom_os',
-              plugins: <ExtensionPlugin>[samplePlugin],
-              project: sampleProject,
-              releaseMode: false,
-              runnerDirectory: Uri.parse('file:///workspace/my_app/custom_os/'),
-            ),
-          ),
-        ),
-      );
-      expect(
-        parsed,
-        isNot(
-          equals(
-            ExtensionPluginInjectionContext(
-              pluginPlatformKey: 'custom_os',
-              plugins: <ExtensionPlugin>[samplePlugin],
-              project: sampleProject,
-              releaseMode: true,
-              runnerDirectory: Uri.parse('file:///workspace/my_app/other_runner/'),
-            ),
-          ),
-        ),
-      );
-    });
-
-    test('fromJson validates required fields and directory URI', () {
-      final validMap = <String, Object?>{
-        'pluginPlatformKey': 'custom_os',
-        'plugins': <Object?>[samplePlugin.toMap()],
-        'project': sampleProject.toMap(),
-        'releaseMode': false,
-        'runnerDirectory': 'file:///workspace/my_app/custom_os/',
-      };
-
-      for (final String requiredKey in validMap.keys) {
-        final missingField = Map<String, Object?>.of(validMap)..remove(requiredKey);
-        expect(
-          () => ExtensionPluginInjectionContext.fromJson(missingField),
-          throwsFormatException,
-          reason: 'Expected FormatException when "$requiredKey" is missing.',
-        );
-      }
-
-      expect(
-        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
-          ...validMap,
-          'pluginPlatformKey': 'invalid-hyphen',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
-          ...validMap,
-          'plugins': 'not-a-list',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
-          ...validMap,
-          'project': 'not-a-map',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
-          ...validMap,
-          'releaseMode': 'false',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
-          ...validMap,
-          'runnerDirectory': 'file:///workspace/my_app/custom_os',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
-          ...validMap,
-          'runnerDirectory': 'custom_os/',
-        }),
-        throwsFormatException,
       );
     });
   });

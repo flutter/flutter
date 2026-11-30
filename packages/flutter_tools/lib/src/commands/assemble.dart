@@ -10,7 +10,6 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
@@ -25,7 +24,6 @@ import '../build_system/targets/extension.dart';
 import '../build_system/targets/ios.dart';
 import '../build_system/targets/linux.dart';
 import '../build_system/targets/macos.dart';
-import '../build_system/targets/native_assets.dart';
 import '../build_system/targets/windows.dart';
 import '../cache.dart';
 import '../context/android_context.dart';
@@ -44,7 +42,6 @@ var _kDefaultTargets = <Target>[
   // Shared targets
   const CopyAssets(),
   const KernelSnapshot(),
-  const InstallCodeAssets(),
   const AotSnapshotProfile(TargetPlatform.android_arm),
   const AotSnapshotRelease(TargetPlatform.android_arm),
   const AotAssemblyProfile(),
@@ -217,64 +214,36 @@ class AssembleCommand extends FlutterCommand {
   Future<Event> unifiedAnalyticsUsageValues(String commandPath) async => Event.commandUsageValues(
     workflow: commandPath,
     commandHasTerminal: hasTerminal,
-    buildBundleTargetPlatform: _environment.defines[kTargetPlatform],
+    buildBundleTargetPlatform: _parseCliDefines()[kTargetPlatform],
     buildBundleIsModule: project.isModule,
   );
 
+  void _validateExtensionDefines(Map<String, String> defines) {
+    if (hasExtensionPlatformDefines(defines) && !_featureFlags.isToolExtensionsEnabled) {
+      throwToolExit(
+        'Extension platform defines ("$kExtensionBuildTarget", "$kExtensionPluginPlatformKey") '
+        'require the tool extensions feature to be enabled '
+        '(set FLUTTER_TOOL_EXTENSIONS=true or run "flutter config --enable-tool-extensions").',
+      );
+    }
+  }
+
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
-    final String? platform = _environment.defines[kTargetPlatform];
-    if (platform == null) {
+    final Map<String, String> defines = _parseCliDefines();
+    _validateExtensionDefines(defines);
+    final (:TargetPlatform? builtIn, custom: _) = resolveTargetPlatform(
+      defines,
+      allowCustom: hasExtensionPlatformDefines(defines),
+    );
+    if (builtIn == null) {
       return super.requiredArtifacts;
     }
-
-    final TargetPlatform targetPlatform;
-    try {
-      targetPlatform = TargetPlatform.fromName(platform);
-    } on Exception {
-      if (hasExtensionPlatformDefines(_environment.defines) ||
-          (await _extensionBuildManager?.isRegisteredTargetPlatform(platform) ?? false)) {
-        return super.requiredArtifacts;
-      }
-      rethrow;
-    }
-    final DevelopmentArtifact? artifact = artifactFromTargetPlatform(targetPlatform, _featureFlags);
+    final DevelopmentArtifact? artifact = artifactFromTargetPlatform(builtIn, _featureFlags);
     if (artifact != null) {
       return <DevelopmentArtifact>{artifact};
     }
     return super.requiredArtifacts;
-  }
-
-  Future<void> _resolveExtensionEnvironmentDefines(
-    List<Target> targets, {
-    required Config config,
-  }) async {
-    final String? explicitTarget = _environment.defines[kExtensionBuildTarget]?.trim();
-    final ExtensionBuildManager? buildManager = _extensionBuildManager;
-    if (!_featureFlags.isToolExtensionsEnabled || buildManager == null) {
-      if (explicitTarget != null && explicitTarget.isNotEmpty) {
-        throwToolExit(
-          '"$kExtensionBuildTarget" requires the tool extensions feature to be enabled.',
-        );
-      }
-      return;
-    }
-    final Map<String, String> extensionDefines = await buildManager
-        .resolveAssembleEnvironmentDefines(
-          artifacts: _environment.artifacts,
-          config: config,
-          defines: _environment.defines,
-          flutterRoot: _environment.flutterRootDir.uri,
-          projectDir: _environment.projectDir,
-          requestedAssembleTargetNames: <String>[
-            for (final Target target in targets)
-              if (target is ExtensionTarget) target.assembleTarget.name,
-          ],
-        );
-    if (extensionDefines.isNotEmpty) {
-      _environment.defines.addAll(extensionDefines);
-      _cachedEnvironment = _createEnvironment(definesOverride: _environment.defines);
-    }
   }
 
   /// The target(s) we are building.
@@ -343,11 +312,23 @@ class AssembleCommand extends FlutterCommand {
     return false;
   }
 
-  Environment? _cachedEnvironment;
-  Environment get _environment => _cachedEnvironment ??= _createEnvironment();
+  Map<String, String> _parseCliDefines() {
+    List<String> decodedDefines;
+    try {
+      decodedDefines = decodeDartDefines({
+        'dart-define': getValue(CommonOptions.dartDefines).join(','),
+      }, 'dart-define');
+    } on FormatException {
+      throwToolExit(
+        'Error parsing assemble command: The -Pdart-defines argument contains non-base64 encoded data. '
+        'Check your build command and try again.',
+      );
+    }
+    return _parseDefines([...getValue(_define), ...decodedDefines]);
+  }
 
   /// The environmental configuration for a build invocation.
-  Environment _createEnvironment({Map<String, String>? definesOverride}) {
+  Environment _createEnvironment({required Map<String, String> defines}) {
     final ToolContext(
       :Artifacts artifacts,
       :Cache cache,
@@ -368,24 +349,12 @@ class AssembleCommand extends FlutterCommand {
       output = fs.path.join(project.directory.path, output);
     }
 
-    List<String> decodedDefines;
-    try {
-      decodedDefines = decodeDartDefines({
-        'dart-define': getValue(CommonOptions.dartDefines).join(','),
-      }, 'dart-define');
-    } on FormatException {
-      throwToolExit(
-        'Error parsing assemble command: The -Pdart-defines argument contains non-base64 encoded data. '
-        'Check your build command and try again.',
-      );
-    }
-
     return Environment(
       outputDir: fs.directory(output),
       buildDir: project.directory.childDirectory('.dart_tool').childDirectory('flutter_build'),
       projectDir: project.directory,
       packageConfigPath: packageConfigPath(),
-      defines: definesOverride ?? _parseDefines([...getValue(_define), ...decodedDefines]),
+      defines: defines,
       inputs: _parseDefines(getValue(_input)),
       cacheDir: cache.getRoot(),
       flutterRootDir: fs.directory(cache.flutterRoot),
@@ -444,15 +413,16 @@ class AssembleCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    // `requiredArtifacts` evaluates `_environment` before `validateCommand()`
-    // runs; refresh the cached environment if `project.directory` changed.
-    if (_cachedEnvironment != null &&
-        _cachedEnvironment!.projectDir.path != project.directory.path) {
-      _cachedEnvironment = _createEnvironment();
-    }
-    final ToolContext(:Config config, :FileSystem fs, :Logger logger) = toolContext;
+    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final Map<String, String> cliDefines = _parseCliDefines();
+    _validateExtensionDefines(cliDefines);
+    final Map<String, String> extensionDefines = _extensionBuildManager != null
+        ? await _extensionBuildManager.resolveAssembleEnvironmentDefines(cliDefines)
+        : const <String, String>{};
+    final Environment environment = _createEnvironment(
+      defines: <String, String>{...cliDefines, ...extensionDefines},
+    );
     final List<Target> targets = await createTargets();
-    await _resolveExtensionEnvironmentDefines(targets, config: config);
     final nonDeferredTargets = <Target>[];
     final List<Target> deferredTargets = <AndroidAotDeferredComponentsBundle>[];
     for (final target in targets) {
@@ -474,7 +444,7 @@ class AssembleCommand extends FlutterCommand {
       );
     }
     if (project.manifest.deferredComponents != null &&
-        _environment.defines['validate-deferred-components'] == 'true' &&
+        environment.defines['validate-deferred-components'] == 'true' &&
         deferredTargets.isNotEmpty &&
         !isDebug()) {
       // Add deferred components validation target that require loading units.
@@ -490,7 +460,7 @@ class AssembleCommand extends FlutterCommand {
     }
     final BuildResult result = await _buildSystem.build(
       target!,
-      _environment,
+      environment,
       buildSystemConfig: BuildSystemConfig(
         resourcePoolSize: wasParsed(_resourcePoolSize)
             ? int.tryParse(getValue(_resourcePoolSize)!)
@@ -523,7 +493,7 @@ class AssembleCommand extends FlutterCommand {
     if (wasParsed(_depfile)) {
       final File depfileFile = fs.file(getValue(_depfile));
       final depfile = Depfile(result.inputFiles, result.outputFiles);
-      _environment.depFileService.writeToFile(depfile, depfileFile);
+      environment.depFileService.writeToFile(depfile, depfileFile);
     }
     return FlutterCommandResult.success();
   }

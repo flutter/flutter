@@ -28,7 +28,6 @@ import 'convert.dart';
 import 'dart/language_version.dart';
 import 'dart/package_map.dart';
 import 'darwin/darwin.dart';
-import 'experimental/extension_build_manager.dart';
 import 'features.dart';
 import 'macos/cocoapods.dart';
 import 'macos/darwin_dependency_management.dart';
@@ -902,7 +901,7 @@ endforeach(ffi_plugin)
 
 const _dartPluginRegisterWith = r'''
       try {
-        {{pluginName}}.{{dartClass}}.registerWith();
+        {{importAlias}}.{{dartClass}}.registerWith();
       } catch (err) {
         print(
           '`{{pluginName}}` threw an error: $err. '
@@ -923,26 +922,9 @@ const _dartPluginRegistryForNonWebTemplate =
 // @dart = {{dartLanguageVersion}}
 
 import 'dart:io'; // flutter_ignore: dart_io_import.
-{{#android}}
-import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
-{{/android}}
-{{#ios}}
-import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
-{{/ios}}
-{{#linux}}
-import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
-{{/linux}}
-{{#macos}}
-import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
-{{/macos}}
-{{#windows}}
-import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
-{{/windows}}
-{{#customPlatforms}}
-{{#plugins}}
-import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
-{{/plugins}}
-{{/customPlatforms}}
+{{#imports}}
+import 'package:{{pluginName}}/{{dartFileName}}' as {{importAlias}};
+{{/imports}}
 
 @pragma('vm:entry-point')
 class _PluginRegistrant {
@@ -1591,7 +1573,6 @@ Future<void> injectPlugins(
   bool macOSPlatform = false,
   bool windowsPlatform = false,
   DarwinDependencyManagement? darwinDependencyManagement,
-  ExtensionBuildManager? extensionBuildManager,
   PubspecCache? pubspecCache,
   PackageGraph? packageGraph,
   PackageConfig? packageConfig,
@@ -1694,13 +1675,6 @@ Future<void> injectPlugins(
       );
     }
   }
-  await extensionBuildManager?.injectPlugins(
-    project,
-    packageConfig: packageConfig,
-    packageGraph: packageGraph,
-    pubspecCache: pubspecCache,
-    releaseMode: releaseMode,
-  );
 }
 
 /// Returns whether the specified Flutter [project] has any plugin dependencies.
@@ -1762,14 +1736,11 @@ List<ExtensionPlugin> resolveExtensionPluginsForPlatform(
     for (final Plugin plugin in resolved)
       ExtensionPlugin(
         name: plugin.name,
-        path: fileSystem.directory(plugin.path).uri,
+        path: fileSystem.directory(plugin.path).absolute.uri,
         configuration:
             plugin.rawPlatformConfigurations[platformKey] ??
-            switch (plugin.platforms[platformKey]) {
-              final CustomPlatformPlugin custom => custom.configuration,
-              final PluginPlatform platform => platform.toMap(fileSystem: fileSystem),
-              null => const <String, Object?>{},
-            },
+            plugin.platforms[platformKey]?.toMap(fileSystem: fileSystem) ??
+            const <String, Object?>{},
       ),
   ];
 }
@@ -2234,14 +2205,6 @@ Future<void> generateMainDartWithPluginRegistrant(
     packageConfig.packageOf(mainFile.absolute.uri),
     flutterRoot,
   );
-  final templateContext = <String, Object>{
-    'dartLanguageVersion': entrypointVersion.toString(),
-    AndroidPlugin.kConfigKey: <Object?>[],
-    IOSPlugin.kConfigKey: <Object?>[],
-    LinuxPlugin.kConfigKey: <Object?>[],
-    MacOSPlugin.kConfigKey: <Object?>[],
-    WindowsPlugin.kConfigKey: <Object?>[],
-  };
   final File newMainDart = rootProject.dartPluginRegistrant;
   if (resolutions.isEmpty) {
     try {
@@ -2257,18 +2220,89 @@ Future<void> generateMainDartWithPluginRegistrant(
     }
     return;
   }
-  final customPlatforms = <String, List<Object?>>{};
+  const builtInNonWebPlatforms = <String>[
+    AndroidPlugin.kConfigKey,
+    IOSPlugin.kConfigKey,
+    LinuxPlugin.kConfigKey,
+    MacOSPlugin.kConfigKey,
+    WindowsPlugin.kConfigKey,
+  ];
+  final resolutionsByPlatform = <String, List<PluginInterfaceResolution>>{
+    for (final String platform in builtInNonWebPlatforms) platform: <PluginInterfaceResolution>[],
+    for (final String key in extraPlatformKeys)
+      if (!Plugin.builtInPlatformKeys.contains(key)) key: <PluginInterfaceResolution>[],
+  };
   for (final resolution in resolutions) {
-    if (templateContext.containsKey(resolution.platform)) {
-      (templateContext[resolution.platform] as List<Object?>?)?.add(resolution.toMap());
-    } else {
-      customPlatforms.putIfAbsent(resolution.platform, () => <Object?>[]).add(resolution.toMap());
+    if (resolutionsByPlatform.containsKey(resolution.platform)) {
+      resolutionsByPlatform[resolution.platform]!.add(resolution);
+    } else if (!Plugin.builtInPlatformKeys.contains(resolution.platform)) {
+      resolutionsByPlatform
+          .putIfAbsent(resolution.platform, () => <PluginInterfaceResolution>[])
+          .add(resolution);
     }
   }
-  templateContext['customPlatforms'] = <Map<String, Object>>[
-    for (final MapEntry(:String key, :List<Object?> value) in customPlatforms.entries)
-      <String, Object>{'platform': key, 'plugins': value},
-  ];
+  final List<String> customPlatformKeys =
+      resolutionsByPlatform.keys
+          .where((String key) => !Plugin.builtInPlatformKeys.contains(key))
+          .toList()
+        ..sort();
+  final allPluginNames = <String>{
+    for (final PluginInterfaceResolution resolution in resolutions) resolution.plugin.name,
+  };
+  final imports = <Map<String, String>>[];
+  final aliasByImport = <(String pluginName, String dartFileName), String>{};
+  final usedAliases = <String>{};
+
+  Map<String, String> buildPluginEntry(PluginInterfaceResolution resolution) {
+    final Map<String, String> entry = resolution.toMap();
+    final String pluginName = entry['pluginName']!;
+    final String dartFileName = entry['dartFileName']!;
+    final importKey = (pluginName, dartFileName);
+    String? importAlias = aliasByImport[importKey];
+    if (importAlias == null) {
+      if (!usedAliases.contains(pluginName)) {
+        importAlias = pluginName;
+      } else {
+        final baseAlias = '${pluginName}_${resolution.platform}';
+        var candidate = baseAlias;
+        var suffix = 1;
+        while (usedAliases.contains(candidate) || allPluginNames.contains(candidate)) {
+          candidate = '${baseAlias}_$suffix';
+          suffix += 1;
+        }
+        importAlias = candidate;
+      }
+      usedAliases.add(importAlias);
+      aliasByImport[importKey] = importAlias;
+      imports.add(<String, String>{
+        'pluginName': pluginName,
+        'dartFileName': dartFileName,
+        'importAlias': importAlias,
+      });
+    }
+    entry['importAlias'] = importAlias;
+    return entry;
+  }
+
+  final templateContext = <String, Object>{
+    'dartLanguageVersion': entrypointVersion.toString(),
+    for (final String platform in builtInNonWebPlatforms)
+      platform: <Map<String, String>>[
+        for (final PluginInterfaceResolution resolution in resolutionsByPlatform[platform]!)
+          buildPluginEntry(resolution),
+      ],
+    'customPlatforms': <Map<String, Object>>[
+      for (final String platform in customPlatformKeys)
+        <String, Object>{
+          'platform': platform,
+          'plugins': <Map<String, String>>[
+            for (final PluginInterfaceResolution resolution in resolutionsByPlatform[platform]!)
+              buildPluginEntry(resolution),
+          ],
+        },
+    ],
+    'imports': imports,
+  };
   try {
     await _renderTemplateToFile(
       _dartPluginRegistryForNonWebTemplate,

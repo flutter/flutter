@@ -5,18 +5,59 @@
 import 'dart:isolate';
 
 import 'package:file/file.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/commands/assemble.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
+import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
+import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:yaml/yaml.dart';
 
 import '../src/common.dart';
+import '../src/fakes.dart';
 import '../src/package_config.dart';
+import '../src/test_flutter_command_runner.dart';
 import 'test_utils.dart';
 
 const _linuxPrototypePackageName = 'flutter_tools_extension_linux_prototype';
+
+final class _CustomEmbedderBuildTarget extends BuildTarget {
+  const _CustomEmbedderBuildTarget()
+    : super(
+        description: 'Custom embedder build target for integration tests.',
+        outputDir: '{OUTPUT_DIR}/custom_embedder',
+        targetPlatform: 'custom-arm64',
+      );
+
+  @override
+  String get name => 'custom-embedder-build';
+
+  @override
+  String? get pluginPlatformKey => 'custom_os';
+
+  @override
+  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
+    return const ExtensionBuildResult(success: true);
+  }
+}
+
+final class _CustomEmbedderBuildService extends BuildService {
+  @override
+  List<BuildTarget> get buildTargets => const <BuildTarget>[_CustomEmbedderBuildTarget()];
+}
+
+void _customEmbedderExtensionEntryPoint(SendPort sendPort) {
+  ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+    _CustomEmbedderBuildService(),
+  ], extensionName: 'custom_embedder_extension');
+}
 
 Future<(Uri, Uri, ExtensionPackageConfig)> _resolveLinuxPrototypeExtension() async {
   final Uri? libUri = await Isolate.resolvePackageUri(
@@ -316,6 +357,24 @@ flutter:
     );
 
     final Directory outputDir = projectDir.childDirectory('build').childDirectory('custom_out');
+    final ProcessResult disabledResult = await processManager.run(
+      <String>[
+        flutterBin,
+        'assemble',
+        '--no-version-check',
+        '--output=${outputDir.path}',
+        '-dTargetPlatform=custom-arm64',
+        '-dExtensionPluginPlatformKey=custom_os',
+        '-dBuildMode=debug',
+        '-dTargetFile=lib/main.dart',
+        'kernel_snapshot_program',
+      ],
+      workingDirectory: projectDir.path,
+      environment: baseEnv,
+    );
+    expect(disabledResult.exitCode, isNot(0));
+    expect(disabledResult.stderr, contains('require the tool extensions feature to be enabled'));
+
     final ProcessResult result = await processManager.run(
       <String>[
         flutterBin,
@@ -326,7 +385,7 @@ flutter:
         '-dExtensionPluginPlatformKey=custom_os',
         '-dBuildMode=debug',
         '-dTargetFile=lib/main.dart',
-        'copy_assets',
+        'kernel_snapshot_program',
       ],
       workingDirectory: projectDir.path,
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
@@ -348,6 +407,82 @@ flutter:
       contains('path_provider_custom_os.PathProviderCustomOs.registerWith()'),
     );
     expect(registrantContent, isNot(contains('PathProviderOther')));
+
+    // Exercise explicit -dExtensionBuildTarget=<name> resolution end-to-end
+    // without passing -dTargetPlatform or -dExtensionPluginPlatformKey on the CLI.
+    registrantFile.deleteSync();
+    final Directory previousCwd = fileSystem.currentDirectory;
+    fileSystem.currentDirectory = projectDir;
+    addTearDown(() => fileSystem.currentDirectory = previousCwd);
+
+    final logger = BufferLogger.test();
+    final os = OperatingSystemUtils(
+      fileSystem: fileSystem,
+      logger: logger,
+      platform: platform,
+      processManager: processManager,
+    );
+    final cache = Cache.test(
+      fileSystem: fileSystem,
+      platform: platform,
+      processManager: processManager,
+      rootOverride: fileSystem.directory(getFlutterRoot()),
+    );
+    final artifacts = CachedArtifacts(
+      cache: cache,
+      fileSystem: fileSystem,
+      operatingSystemUtils: os,
+      platform: platform,
+    );
+    final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+    final extensionManager = ExtensionManager(
+      entryPoints: <ExtensionEntryPoint>[_customEmbedderExtensionEntryPoint],
+      featureFlags: featureFlags,
+      hostPlatform: os.hostPlatform,
+      logger: logger,
+    );
+    addTearDown(extensionManager.dispose);
+    final buildManager = ExtensionBuildManager(
+      extensionManager: extensionManager,
+      featureFlags: featureFlags,
+      logger: logger,
+    );
+    final command = AssembleCommand(
+      androidContext: FakeAndroidContext(),
+      buildSystem: FlutterBuildSystem(fileSystem: fileSystem, logger: logger, platform: platform),
+      extensionBuildManager: buildManager,
+      featureFlags: featureFlags,
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        cache: cache,
+        fs: fileSystem,
+        logger: logger,
+        os: os,
+        platform: platform,
+        processManager: processManager,
+      ),
+      xcode: null,
+    );
+    await createTestCommandRunner(command).run(<String>[
+      'assemble',
+      '--output=${projectDir.childDirectory('build').childDirectory('target_out').path}',
+      '-dExtensionBuildTarget=custom-embedder-build',
+      '-dBuildMode=debug',
+      '-dTargetFile=lib/main.dart',
+      'kernel_snapshot_program',
+    ]);
+
+    expect(registrantFile.existsSync(), isTrue);
+    final String targetRegistrantContent = registrantFile.readAsStringSync();
+    expect(
+      targetRegistrantContent,
+      contains("const String.fromEnvironment('FLUTTER_CUSTOM_PLATFORM') == 'custom_os'"),
+    );
+    expect(
+      targetRegistrantContent,
+      contains('path_provider_custom_os.PathProviderCustomOs.registerWith()'),
+    );
+    expect(targetRegistrantContent, isNot(contains('PathProviderOther')));
   });
 
   // Regression tests moved from general.shard for https://github.com/flutter/flutter/issues/195966.

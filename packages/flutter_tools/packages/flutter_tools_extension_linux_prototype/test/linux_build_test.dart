@@ -11,30 +11,6 @@ import 'package:test/test.dart';
 
 void main() {
   group('LinuxBuildService', () {
-    test(
-      'BuildService resolveNativeAssetsConfig RPC returns serialized ExtensionNativeAssetsConfig',
-      () async {
-        final service = _CustomNativeAssetsBuildService();
-        final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
-        final Object? result = await handlers['resolveNativeAssetsConfig']!(<String, Object?>{
-          BuildService.buildModeParam: 'release',
-          BuildService.flutterRootParam: '/flutter',
-          BuildService.mainPathParam: 'lib/main.dart',
-          BuildService.outputDirParam: '/project/build/custom',
-          BuildService.projectRootParam: '/project',
-          BuildService.resolvedArtifactsParam: const <String, String>{},
-          BuildService.targetNameParam: 'custom-native-assets-target',
-        });
-
-        expect(result, isA<Map<String, Object?>>());
-        final parsed = ExtensionNativeAssetsConfig.fromJson(result! as Map<String, Object?>);
-        expect(parsed.targetOs, 'linux');
-        expect(parsed.targetArchitecture, 'arm64');
-        expect(parsed.cCompilerConfig?.cc, Uri.parse('file:///opt/release-sdk/bin/clang'));
-        await service.shutdown();
-      },
-    );
-
     test('buildTargets and assembleTargets return prototype Linux targets', () {
       final service = LinuxBuildService();
       final LinuxBuildService(
@@ -52,54 +28,49 @@ void main() {
       );
     });
 
-    test('initialize registers getBuildTargets, getAssembleTargets, resolveNativeAssetsConfig, build, and assemble RPC handlers', () async {
-      final service = LinuxBuildService();
-      expect(service.namespace, BuildService.serviceNamespace);
+    test(
+      'initialize registers getBuildTargets, getAssembleTargets, build, and assemble RPC handlers',
+      () async {
+        final service = LinuxBuildService();
+        expect(service.namespace, BuildService.serviceNamespace);
 
-      final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
-      expect(
-        handlers.keys,
-        containsAll(<String>[
-          'getBuildTargets',
-          'getAssembleTargets',
-          'resolveNativeAssetsConfig',
-          'build',
-          'assemble',
-        ]),
-      );
+        final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
+        expect(
+          handlers.keys,
+          containsAll(<String>['getBuildTargets', 'getAssembleTargets', 'build', 'assemble']),
+        );
 
-      final Object? buildTargetsResult = await handlers['getBuildTargets']!(
-        const <String, Object?>{},
-      );
-      final List<ExtensionBuildTarget> buildTargets = ExtensionBuildTarget.listFromJson(
-        buildTargetsResult,
-      );
-      expect(buildTargets, hasLength(1));
-      expect(buildTargets.single.name, LinuxBuildService.customLinuxBuildTargetName);
-      expect(
-        buildTargets.single.outputDir,
-        '${BuiltInPlaceholders.outputDir}/linux_extension/x64/${BuiltInPlaceholders.buildMode}',
-      );
-      expect(
-        buildTargets.single.artifacts,
-        equals(const <ExtensionArtifact>{
-          LinuxArtifacts.linuxHeaders,
-          LinuxArtifacts.linuxDesktopPath,
-          BuiltInArtifacts.icuData,
-        }),
-      );
+        final Object? buildTargetsResult = await handlers['getBuildTargets']!(
+          const <String, Object?>{},
+        );
+        final List<ExtensionBuildTarget> buildTargets = ExtensionBuildTarget.listFromJson(
+          buildTargetsResult,
+        );
+        expect(buildTargets, hasLength(1));
+        expect(buildTargets.single.name, LinuxBuildService.customLinuxBuildTargetName);
+        expect(
+          buildTargets.single.outputDir,
+          '${BuiltInPlaceholders.outputDir}/linux_extension/x64/${BuiltInPlaceholders.buildMode}',
+        );
+        expect(
+          buildTargets.single.artifacts,
+          equals(const <ExtensionArtifact>{
+            LinuxArtifacts.linuxHeaders,
+            LinuxArtifacts.linuxDesktopPath,
+            BuiltInArtifacts.icuData,
+          }),
+        );
 
-      final Object? assembleTargetsResult = await handlers['getAssembleTargets']!(
-        const <String, Object?>{},
-      );
-      final List<ExtensionAssembleTarget> assembleTargets = ExtensionAssembleTarget.listFromJson(
-        assembleTargetsResult,
-      );
-      expect(assembleTargets, hasLength(1));
-      expect(assembleTargets.single.name, 'custom-linux-assemble-only-debug');
+        final Object? assembleTargetsResult = await handlers['getAssembleTargets']!(
+          const <String, Object?>{},
+        );
+        final List<ExtensionAssembleTarget> assembleTargets = ExtensionAssembleTarget.listFromJson(
+          assembleTargetsResult,
+        );
+        expect(assembleTargets, hasLength(1));
+        expect(assembleTargets.single.name, 'custom-linux-assemble-only-debug');
 
-      final Object? defaultNativeAssetsResult = await handlers['resolveNativeAssetsConfig']!(
-        <String, Object?>{
+        final Object? missingCmakeResultObj = await handlers['build']!(<String, Object?>{
           BuildService.buildModeParam: 'debug',
           BuildService.flutterRootParam: '/flutter',
           BuildService.mainPathParam: 'lib/main.dart',
@@ -107,12 +78,14 @@ void main() {
           BuildService.projectRootParam: '/project',
           BuildService.resolvedArtifactsParam: const <String, String>{},
           BuildService.targetNameParam: LinuxBuildService.customLinuxBuildTargetName,
-        },
-      );
-      expect(defaultNativeAssetsResult, isNull);
+        });
+        final missingCmakeResult = ExtensionBuildResult.fromJson(
+          missingCmakeResultObj! as Map<String, Object?>,
+        );
+        expect(missingCmakeResult.success, isFalse);
+        expect(missingCmakeResult.errorMessage, contains('Missing linux/CMakeLists.txt'));
 
-      await expectLater(
-        () => handlers['resolveNativeAssetsConfig']!(<String, Object?>{
+        final Object? unknownBuildTargetResultObj = await handlers['build']!(<String, Object?>{
           BuildService.buildModeParam: 'debug',
           BuildService.flutterRootParam: '/flutter',
           BuildService.mainPathParam: 'lib/main.dart',
@@ -120,67 +93,37 @@ void main() {
           BuildService.projectRootParam: '/project',
           BuildService.resolvedArtifactsParam: const <String, String>{},
           BuildService.targetNameParam: 'unknown-target',
-        }),
-        throwsA(
-          isA<Exception>().having(
-            (Exception e) => e.toString(),
-            'toString',
-            allOf(contains('-32602'), contains('Unknown build target: unknown-target')),
-          ),
-        ),
-      );
+        });
+        final unknownBuildResult = ExtensionBuildResult.fromJson(
+          unknownBuildTargetResultObj! as Map<String, Object?>,
+        );
+        expect(unknownBuildResult.success, isFalse);
+        expect(unknownBuildResult.errorMessage, contains('Unknown build target: unknown-target'));
 
-      final Object? missingCmakeResultObj = await handlers['build']!(<String, Object?>{
-        BuildService.buildModeParam: 'debug',
-        BuildService.flutterRootParam: '/flutter',
-        BuildService.mainPathParam: 'lib/main.dart',
-        BuildService.outputDirParam: '/project/build/linux_extension/x64/debug',
-        BuildService.projectRootParam: '/project',
-        BuildService.resolvedArtifactsParam: const <String, String>{},
-        BuildService.targetNameParam: LinuxBuildService.customLinuxBuildTargetName,
-      });
-      final missingCmakeResult = ExtensionBuildResult.fromJson(
-        missingCmakeResultObj! as Map<String, Object?>,
-      );
-      expect(missingCmakeResult.success, isFalse);
-      expect(missingCmakeResult.errorMessage, contains('Missing linux/CMakeLists.txt'));
+        final Object? unknownAssembleTargetResultObj = await handlers['assemble']!(
+          <String, Object?>{
+            BuildService.buildDirParam: '/project/.dart_tool/flutter_build',
+            BuildService.buildModeParam: 'debug',
+            BuildService.flutterRootParam: '/flutter',
+            BuildService.mainPathParam: 'lib/main.dart',
+            BuildService.outputDirParam: '/project/build/linux_extension/x64/debug',
+            BuildService.projectRootParam: '/project',
+            BuildService.resolvedArtifactsParam: const <String, String>{},
+            BuildService.targetNameParam: 'unknown-assemble-target',
+          },
+        );
+        final unknownAssembleResult = ExtensionBuildResult.fromJson(
+          unknownAssembleTargetResultObj! as Map<String, Object?>,
+        );
+        expect(unknownAssembleResult.success, isFalse);
+        expect(
+          unknownAssembleResult.errorMessage,
+          contains('Unknown assemble target: unknown-assemble-target'),
+        );
 
-      final Object? unknownBuildTargetResultObj = await handlers['build']!(<String, Object?>{
-        BuildService.buildModeParam: 'debug',
-        BuildService.flutterRootParam: '/flutter',
-        BuildService.mainPathParam: 'lib/main.dart',
-        BuildService.outputDirParam: '/project/build/linux_extension/x64/debug',
-        BuildService.projectRootParam: '/project',
-        BuildService.resolvedArtifactsParam: const <String, String>{},
-        BuildService.targetNameParam: 'unknown-target',
-      });
-      final unknownBuildResult = ExtensionBuildResult.fromJson(
-        unknownBuildTargetResultObj! as Map<String, Object?>,
-      );
-      expect(unknownBuildResult.success, isFalse);
-      expect(unknownBuildResult.errorMessage, contains('Unknown build target: unknown-target'));
-
-      final Object? unknownAssembleTargetResultObj = await handlers['assemble']!(<String, Object?>{
-        BuildService.buildDirParam: '/project/.dart_tool/flutter_build',
-        BuildService.buildModeParam: 'debug',
-        BuildService.flutterRootParam: '/flutter',
-        BuildService.mainPathParam: 'lib/main.dart',
-        BuildService.outputDirParam: '/project/build/linux_extension/x64/debug',
-        BuildService.projectRootParam: '/project',
-        BuildService.resolvedArtifactsParam: const <String, String>{},
-        BuildService.targetNameParam: 'unknown-assemble-target',
-      });
-      final unknownAssembleResult = ExtensionBuildResult.fromJson(
-        unknownAssembleTargetResultObj! as Map<String, Object?>,
-      );
-      expect(unknownAssembleResult.success, isFalse);
-      expect(
-        unknownAssembleResult.errorMessage,
-        contains('Unknown assemble target: unknown-assemble-target'),
-      );
-
-      await service.shutdown();
-    });
+        await service.shutdown();
+      },
+    );
 
     test('CustomLinuxAssembleOnlyDebug copies artifacts and application binary', () async {
       final Directory tempDir = Directory.systemTemp.createTempSync('linux_build_test.');
@@ -361,44 +304,55 @@ void main() {
               },
               'Invalid "${BuildService.resolvedArtifactsParam}" parameter: Invalid "genSnapshot": expected String, got int.',
             ),
-            (
-              'invalid plugins',
-              <String, Object?>{BuildService.pluginsParam: 'invalid_plugins'},
-              'Invalid "${BuildService.pluginsParam}": expected List<Object?>?, got String.',
-            ),
           ];
 
       for (final (String description, Map<String, Object?> overrides, String expectedMessage)
           in commonInvalidCases) {
-        test(
-          'throws RpcException on $description for build, assemble, and resolveNativeAssetsConfig',
-          () async {
-            final service = LinuxBuildService();
-            final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
-            final ExtensionRpcHandler buildHandler = handlers['build']!;
-            final ExtensionRpcHandler assembleHandler = handlers['assemble']!;
-            final ExtensionRpcHandler resolveNativeAssetsConfigHandler =
-                handlers['resolveNativeAssetsConfig']!;
+        test('throws RpcException on $description for build and assemble', () async {
+          final service = LinuxBuildService();
+          final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
+          final ExtensionRpcHandler buildHandler = handlers['build']!;
+          final ExtensionRpcHandler assembleHandler = handlers['assemble']!;
 
-            for (final handler in <ExtensionRpcHandler>[
-              buildHandler,
-              assembleHandler,
-              resolveNativeAssetsConfigHandler,
-            ]) {
-              await expectLater(
-                () => handler(<String, Object?>{...validParams, ...overrides}),
-                throwsA(
-                  isA<Exception>().having(
-                    (Exception e) => e.toString(),
-                    'toString',
-                    allOf(contains('-32602'), contains(expectedMessage)),
-                  ),
+          for (final handler in <ExtensionRpcHandler>[buildHandler, assembleHandler]) {
+            await expectLater(
+              () => handler(<String, Object?>{...validParams, ...overrides}),
+              throwsA(
+                isA<Exception>().having(
+                  (Exception e) => e.toString(),
+                  'toString',
+                  allOf(contains('-32602'), contains(expectedMessage)),
                 ),
-              );
-            }
-          },
-        );
+              ),
+            );
+          }
+        });
       }
+
+      test('throws RpcException on invalid plugins for build', () async {
+        final service = LinuxBuildService();
+        final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
+        final ExtensionRpcHandler buildHandler = handlers['build']!;
+
+        await expectLater(
+          () => buildHandler(<String, Object?>{
+            ...validParams,
+            BuildService.pluginsParam: 'invalid_plugins',
+          }),
+          throwsA(
+            isA<Exception>().having(
+              (Exception e) => e.toString(),
+              'toString',
+              allOf(
+                contains('-32602'),
+                contains(
+                  'Invalid "${BuildService.pluginsParam}": expected List<Object?>?, got String.',
+                ),
+              ),
+            ),
+          ),
+        );
+      });
 
       final assembleOnlyInvalidCases =
           <(String description, Map<String, Object?> overrides, String expectedMessage)>[
@@ -411,6 +365,11 @@ void main() {
               'relative buildDir',
               <String, Object?>{BuildService.buildDirParam: 'relative/build'},
               'Missing or invalid "${BuildService.buildDirParam}" parameter.',
+            ),
+            (
+              'unsupported plugins parameter',
+              <String, Object?>{BuildService.pluginsParam: const <Object?>[]},
+              'Parameter "${BuildService.pluginsParam}" is not supported by "${BuildService.assembleMethod}".',
             ),
           ];
 
@@ -435,41 +394,4 @@ void main() {
       }
     });
   });
-}
-
-final class _CustomNativeAssetsBuildTarget extends BuildTarget {
-  const _CustomNativeAssetsBuildTarget()
-    : super(
-        description: 'Custom native assets build target.',
-        outputDir: '{OUTPUT_DIR}/custom',
-        targetPlatform: 'custom-arm64',
-      );
-
-  @override
-  String get name => 'custom-native-assets-target';
-
-  @override
-  Future<ExtensionNativeAssetsConfig?> resolveNativeAssetsConfig(
-    ExtensionBuildContext context,
-  ) async {
-    return ExtensionNativeAssetsConfig(
-      targetArchitecture: 'arm64',
-      targetOs: 'linux',
-      cCompilerConfig: ExtensionCCompilerConfig(
-        ar: Uri.parse('file:///opt/${context.buildMode.cliName}-sdk/bin/llvm-ar'),
-        cc: Uri.parse('file:///opt/${context.buildMode.cliName}-sdk/bin/clang'),
-        ld: Uri.parse('file:///opt/${context.buildMode.cliName}-sdk/bin/ld.lld'),
-      ),
-    );
-  }
-
-  @override
-  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
-    return const ExtensionBuildResult(success: true);
-  }
-}
-
-final class _CustomNativeAssetsBuildService extends BuildService {
-  @override
-  List<BuildTarget> get buildTargets => const <BuildTarget>[_CustomNativeAssetsBuildTarget()];
 }

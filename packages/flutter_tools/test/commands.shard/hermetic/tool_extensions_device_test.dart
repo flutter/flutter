@@ -23,7 +23,6 @@ import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart'
     show
@@ -228,22 +227,6 @@ void _fakeAppLaunchExtensionEntryPoint(SendPort sendPort) {
   );
 }
 
-ExtensionBuildManager _createTestBuildManager({
-  required ExtensionManager extensionManager,
-  required FeatureFlags featureFlags,
-  required Logger logger,
-  FileSystem? fileSystem,
-}) {
-  final FileSystem fs = fileSystem ?? MemoryFileSystem.test();
-  return ExtensionBuildManager(
-    extensionManager: extensionManager,
-    featureFlags: featureFlags,
-    fileSystem: fs,
-    logger: logger,
-    projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
-  );
-}
-
 void main() {
   setUpAll(() {
     Cache.disableLocking();
@@ -259,15 +242,17 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
+      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
-        extensionBuildManager: _createTestBuildManager(
+        extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
           logger: logger,
         ),
         extensionManager: manager,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
       );
 
       final List<Device> devices = await discovery.devices();
@@ -287,18 +272,24 @@ void main() {
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
+        final fs = MemoryFileSystem.test();
         final testDeviceManager = TestDeviceManager(
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
-              extensionBuildManager: _createTestBuildManager(
+              extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,
                 logger: logger,
               ),
               extensionManager: manager,
-              fileSystem: MemoryFileSystem.test(),
+              fileSystem: fs,
               logger: logger,
+              projectFactory: FlutterProjectFactory(
+                config: FakeConfig(),
+                fileSystem: fs,
+                logger: logger,
+              ),
             ),
           ],
         );
@@ -387,15 +378,17 @@ flutter:
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
+      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
-        extensionBuildManager: _createTestBuildManager(
+        extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
           logger: logger,
         ),
         extensionManager: manager,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
       );
 
       final List<Device> devices = await discovery.devices();
@@ -427,18 +420,24 @@ flutter:
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
+        final fs = MemoryFileSystem.test();
         final testDeviceManager = TestDeviceManager(
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
-              extensionBuildManager: _createTestBuildManager(
+              extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,
                 logger: logger,
               ),
               extensionManager: manager,
-              fileSystem: MemoryFileSystem.test(),
+              fileSystem: fs,
               logger: logger,
+              projectFactory: FlutterProjectFactory(
+                config: FakeConfig(),
+                fileSystem: fs,
+                logger: logger,
+              ),
             ),
           ],
         );
@@ -473,18 +472,24 @@ flutter:
           hostPlatform: HostPlatform.linux_x64,
           logger: extensionLogger,
         );
+        final fs = MemoryFileSystem.test();
         final deviceManager = TestDeviceManager(
           logger: extensionLogger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
-              extensionBuildManager: _createTestBuildManager(
+              extensionBuildManager: ExtensionBuildManager(
                 extensionManager: logsExtensionManager!,
                 featureFlags: featureFlags,
                 logger: extensionLogger,
               ),
               extensionManager: logsExtensionManager!,
-              fileSystem: MemoryFileSystem.test(),
+              fileSystem: fs,
               logger: extensionLogger,
+              projectFactory: FlutterProjectFactory(
+                config: FakeConfig(),
+                fileSystem: fs,
+                logger: extensionLogger,
+              ),
             ),
           ],
         );
@@ -537,15 +542,19 @@ flutter:
         addTearDown(manager.dispose);
 
         final discovery = ExtensionDevices(
-          extensionBuildManager: _createTestBuildManager(
+          extensionBuildManager: ExtensionBuildManager(
             extensionManager: manager,
             featureFlags: featureFlags,
-            fileSystem: fileSystem,
             logger: logger,
           ),
           extensionManager: manager,
           fileSystem: fileSystem,
           logger: logger,
+          projectFactory: FlutterProjectFactory(
+            config: FakeConfig(),
+            fileSystem: fileSystem,
+            logger: logger,
+          ),
         );
         final List<Device> devices = await discovery.devices();
         return (manager, logger, fileSystem, devices);

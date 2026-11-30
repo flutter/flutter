@@ -22,7 +22,7 @@ import '../exceptions.dart';
 import '../tools/shader_compiler.dart';
 import 'assets.dart';
 import 'dart_plugin_registrant.dart';
-import 'extension.dart' show hasExtensionPlatformDefines;
+import 'extension.dart' show hasExtensionPlatformDefines, resolveTargetPlatform;
 import 'icon_tree_shaker.dart';
 import 'localizations.dart';
 import 'native_assets.dart';
@@ -209,17 +209,16 @@ class KernelSnapshot extends Target {
     // TargetPlatform.unsupported and resolve Artifact.flutterPatchedSdkPath
     // against the host engine (platform: null) without triggering built-in
     // platform-specific side effects such as Xcode flavor parsing.
-    TargetPlatform targetPlatform;
-    var isExtensionTargetPlatform = false;
-    try {
-      targetPlatform = TargetPlatform.fromName(targetPlatformEnvironment);
-    } on Exception {
-      if (!hasExtensionPlatformDefines(environment.defines)) {
-        rethrow;
-      }
-      isExtensionTargetPlatform = true;
-      targetPlatform = TargetPlatform.unsupported;
-    }
+    final (:TargetPlatform? builtIn, :String? custom) = resolveTargetPlatform(
+      environment.defines,
+      allowCustom: hasExtensionPlatformDefines(environment.defines),
+    );
+    final isExtensionTargetPlatform = custom != null;
+    final TargetPlatform targetPlatform =
+        builtIn ??
+        (isExtensionTargetPlatform
+            ? TargetPlatform.unsupported
+            : TargetPlatform.fromName(targetPlatformEnvironment));
 
     // This configuration is all optional.
     final String? frontendServerStarterPath = environment.defines[kFrontendServerStarterPath];
@@ -276,7 +275,12 @@ class KernelSnapshot extends Target {
     }
 
     final String? targetOS = switch (targetPlatform.os) {
-      .fuchsia || .android || .macos || .ios || .linux || .windows => targetPlatform.os.name,
+      .fuchsia => 'fuchsia',
+      .android => 'android',
+      .macos => 'macos',
+      .ios => 'ios',
+      .linux => 'linux',
+      .windows => 'windows',
       .tester || .web => null,
       .unsupported => isExtensionTargetPlatform ? null : TargetPlatform.throwUnsupportedTarget(),
     };

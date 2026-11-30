@@ -16,7 +16,8 @@ import '../../isolated/mustache_template.dart';
 import '../../plugins.dart' show Plugin;
 import '../../project.dart';
 import '../build_system.dart';
-import 'extension.dart' show hasExtensionPlatformDefines, kExtensionPluginPlatformKey;
+import 'extension.dart'
+    show hasExtensionPlatformDefines, kExtensionPluginPlatformKey, resolveTargetPlatform;
 
 /// Resolves the custom extension plugin platform key from [defines], or returns
 /// `null` if [kExtensionPluginPlatformKey] is unset or matches a built-in
@@ -92,26 +93,16 @@ class DartPluginRegistrantTarget extends Target {
     if (!environment.generateDartPluginRegistry) {
       return true;
     }
-    final String? platformName = environment.defines[kTargetPlatform];
-    TargetPlatform? targetPlatform;
-    if (platformName != null) {
-      try {
-        targetPlatform = TargetPlatform.fromName(platformName);
-      } on Exception {
-        if (!hasExtensionPlatformDefines(environment.defines)) {
-          rethrow;
-        }
-        // Custom extension target platforms are not part of the built-in
-        // TargetPlatform enum and should still generate a Dart plugin
-        // registrant when extension platform defines are present.
-      }
-    }
+    final (:TargetPlatform? builtIn, custom: _) = resolveTargetPlatform(
+      environment.defines,
+      allowCustom: hasExtensionPlatformDefines(environment.defines),
+    );
     // TODO(stuartmorgan): Investigate removing this check entirely; ideally the
     // source generation step shouldn't be platform dependent, and the generated
     // code should just do the right thing on every platform.
     // Failing that, consider throwing if `targetPlatform` isn't set and finding
     // all violations, as it's not consistently set here.
-    return switch (targetPlatform?.os) {
+    return switch (builtIn?.os) {
       .fuchsia || .web => true,
       _ => false,
     };

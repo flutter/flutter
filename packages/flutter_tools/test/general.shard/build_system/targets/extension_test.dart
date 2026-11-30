@@ -13,10 +13,8 @@ import 'package:flutter_tools/src/build_system/exceptions.dart';
 import 'package:flutter_tools/src/build_system/targets/assets.dart';
 import 'package:flutter_tools/src/build_system/targets/common.dart';
 import 'package:flutter_tools/src/build_system/targets/extension.dart';
-import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
-import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode;
 import 'package:test/fake.dart';
 
@@ -31,13 +29,7 @@ final class FakeExtensionBuildManager extends ExtensionBuildManager {
     : super(
         extensionManager: FakeExtensionManager(),
         featureFlags: TestFeatureFlags(),
-        fileSystem: MemoryFileSystem.test(),
         logger: BufferLogger.test(),
-        projectFactory: FlutterProjectFactory(
-          config: FakeConfig(),
-          fileSystem: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-        ),
       );
 
   final ExtensionBuildResult? buildResult;
@@ -63,7 +55,6 @@ final class FakeExtensionBuildManager extends ExtensionBuildManager {
     required Uri projectRoot,
     required Map<String, String> resolvedArtifacts,
     required String targetName,
-    String? pluginPlatformKey,
   }) async {
     assembleCount += 1;
     invokedBuildDir = buildDir;
@@ -992,7 +983,61 @@ void main() {
     expect(resolvedAssemble, equals(resolvedBuild));
 
     expect(BuiltInTargets.copyAssets, equals(const CopyAssets().name));
-    expect(BuiltInTargets.installCodeAssets, equals(const InstallCodeAssets().name));
     expect(BuiltInTargets.kernelSnapshot, equals(const KernelSnapshot().name));
+  });
+
+  group('resolveTargetPlatform and hasExtensionPlatformDefines', () {
+    test('resolveTargetPlatform distinguishes built-in, custom, absent, and empty values', () {
+      expect(
+        resolveTargetPlatform(const <String, String>{kTargetPlatform: 'linux-x64'}),
+        equals((builtIn: TargetPlatform.linux_x64, custom: null)),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{kTargetPlatform: 'custom-arm64'}),
+        equals((builtIn: null, custom: 'custom-arm64')),
+      );
+      expect(
+        () => resolveTargetPlatform(const <String, String>{
+          kTargetPlatform: 'custom-arm64',
+        }, allowCustom: false),
+        throwsA(
+          isA<Exception>().having(
+            (Exception e) => e.toString(),
+            'toString',
+            contains('Unsupported platform name "custom-arm64"'),
+          ),
+        ),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{}, allowCustom: false),
+        equals((builtIn: null, custom: null)),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{kTargetPlatform: ''}, allowCustom: false),
+        equals((builtIn: null, custom: null)),
+      );
+    });
+
+    test('hasExtensionPlatformDefines checks extension target and plugin platform key', () {
+      expect(hasExtensionPlatformDefines(const <String, String>{}), isFalse);
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionBuildTarget: '   '}),
+        isFalse,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionBuildTarget: 'custom-build'}),
+        isTrue,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{
+          kExtensionPluginPlatformKey: 'custom_os',
+        }),
+        isTrue,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionPluginPlatformKey: '   '}),
+        isFalse,
+      );
+    });
   });
 }

@@ -221,12 +221,7 @@ class Plugin {
               defaultPackages[platformKey] = defaultPackage;
             } else if (parsed != null) {
               platforms[platformKey] = parsed;
-              if (extraKeys.contains(platformKey)) {
-                rawPlatformConfigurations[platformKey] = switch (parsed) {
-                  final CustomPlatformPlugin custom => custom.configuration,
-                  _ => yamlMapToPlatformConfiguration(yamlValue),
-                };
-              }
+              rawPlatformConfigurations[platformKey] = yamlMapToPlatformConfiguration(yamlValue);
             } else {
               return .fail(<String>['Invalid "$platformKey" plugin specification.']);
             }

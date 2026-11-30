@@ -9,7 +9,6 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/config.dart';
-import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
@@ -20,8 +19,6 @@ import 'package:flutter_tools/src/commands/build_bundle.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
-import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
@@ -34,22 +31,6 @@ import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
-ExtensionBuildManager _createTestBuildManager({
-  required ExtensionManager extensionManager,
-  required FeatureFlags featureFlags,
-  required Logger logger,
-  FileSystem? fileSystem,
-}) {
-  final FileSystem fs = fileSystem ?? MemoryFileSystem.test();
-  return ExtensionBuildManager(
-    extensionManager: extensionManager,
-    featureFlags: featureFlags,
-    fileSystem: fs,
-    logger: logger,
-    projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
-  );
-}
-
 final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
   _RecordingExtensionBuildManager()
     : super(
@@ -59,13 +40,7 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
           logger: BufferLogger.test(),
         ),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        fileSystem: MemoryFileSystem.test(),
         logger: BufferLogger.test(),
-        projectFactory: FlutterProjectFactory(
-          config: FakeConfig(),
-          fileSystem: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-        ),
       );
 
   Map<String, Object?>? lastBuildArgs;
@@ -79,6 +54,7 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
     required Uri projectRoot,
     required Map<String, String> resolvedArtifacts,
     required String targetName,
+    List<ExtensionPlugin> plugins = const <ExtensionPlugin>[],
   }) async {
     lastBuildArgs = <String, Object?>{
       'buildMode': buildMode,
@@ -383,7 +359,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
         logger: logger,
@@ -408,7 +384,7 @@ void main() {
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
-        final ExtensionBuildManager buildManager = _createTestBuildManager(
+        final buildManager = ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
           logger: logger,
@@ -452,7 +428,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
         logger: logger,
@@ -508,7 +484,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
         logger: logger,
@@ -544,7 +520,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[_throwingQueryExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
         logger: logger,
@@ -576,7 +552,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
         logger: logger,
@@ -663,7 +639,7 @@ void main() {
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
-        final ExtensionBuildManager buildManager = _createTestBuildManager(
+        final buildManager = ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
           logger: logger,
@@ -718,7 +694,7 @@ void main() {
           ],
           featureFlags: featureFlags,
         );
-        final ExtensionBuildManager buildManager = _createTestBuildManager(
+        final buildManager = ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
           logger: logger,
@@ -787,7 +763,7 @@ void main() {
           entryPoints: <ExtensionEntryPoint>[_invalidTargetBuildExtensionEntryPoint],
           featureFlags: featureFlags,
         );
-        final ExtensionBuildManager buildManager = _createTestBuildManager(
+        final buildManager = ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
           logger: logger,
@@ -817,7 +793,7 @@ void main() {
           entryPoints: <ExtensionEntryPoint>[_succeedingBuildExtensionEntryPoint],
           featureFlags: featureFlags,
         );
-        final ExtensionBuildManager buildManager = _createTestBuildManager(
+        final buildManager = ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
           logger: logger,
@@ -867,10 +843,9 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
-        fileSystem: fs,
         logger: logger,
       );
 
@@ -952,10 +927,9 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[_succeedingBuildExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
-        fileSystem: fs,
         logger: logger,
       );
       final buildSystem = FlutterBuildSystem(
@@ -1089,7 +1063,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[_failingBuildExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
         logger: logger,
@@ -1216,7 +1190,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
         logger: logger,
@@ -1264,7 +1238,7 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      final ExtensionBuildManager buildManager = _createTestBuildManager(
+      final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
         logger: logger,
