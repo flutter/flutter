@@ -29,6 +29,7 @@ import '../test/test_wrapper.dart';
 import '../test/watcher.dart';
 import '../web/compile.dart';
 import '../web/web_constants.dart';
+import '../web/web_debug_config.dart';
 import '../web/web_options.dart';
 
 /// The name of the directory where Integration Tests are placed.
@@ -558,11 +559,13 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       enableImpeller: ImpellerStatus.fromBool(getValue(DebuggingOptionDescriptors.enableImpeller)),
       enableFlutterGpu: getValue(DebuggingOptionDescriptors.enableFlutterGpu) ?? false,
       debugLogsDirectoryPath: debugLogsDirectoryPath,
-      webConfig: WebDebugConfig(
-        renderer: webRenderer,
-        crossOriginIsolation: getValue(WebOptions.crossOriginIsolation),
-        useWasm: useWasm,
-      ),
+      platformOptions: <PlatformDebuggingOptions>[
+        WebDebugConfig(
+          renderer: webRenderer,
+          crossOriginIsolation: getValue(WebOptions.crossOriginIsolation),
+          useWasm: useWasm,
+        ),
+      ],
       printDtd: getValue(CommonOptions.printDtd),
       enableHcpp: explicitEnableHcpp,
       uninstallApp: getValue(_uninstall),
@@ -847,11 +850,14 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       return rootProject;
     }
     final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
-    final String rootDir = fs.path.normalize(rootProject.directory.absolute.path);
+    final String rootDir = rootProject.directory.absolute.path;
     final testPaths = <String>[for (final Uri uri in _testFileUris) fs.path.fromUri(uri)];
 
     String? bestPackageDir;
     for (final Package package in packageConfig.packages) {
+      if (!package.root.isScheme('file')) {
+        continue;
+      }
       final String packageDir = fs.path.normalize(fs.path.fromUri(package.root));
       if (!fs.path.isWithin(rootDir, packageDir)) {
         continue;
