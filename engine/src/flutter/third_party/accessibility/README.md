@@ -21,15 +21,5 @@ If you do need to make such change, please log the change at the end of this fil
 
 Changes
 ==============
-* `ax/ax_tree.cc` (`AXTree::RelativeToTreeBoundsInternal`,
-  https://github.com/flutter/flutter/issues/196135):
-  * Stopped offsetting child bounds by `container_bounds.origin()` to match
-    Flutter's semantics coordinate model (children are relative to their
-    parent's `(0, 0)` origin; non-empty input `bounds` passed directly for a
-    node still offset by that node's own origin).
-  * Skipped clipping and offscreen marking when either `bounds` or
-    `container_bounds` is empty, and fixed offscreen clamping against
-    non-zero-origin, partially-overlapping, and sub-1px `container_bounds`.
-  * Clamped non-zero-origin zero-size fallback rects to `ancestor_bounds`,
-    skipped 1D-empty ancestors, guarded null `node`, and avoided uninitialized
-    `offscreen` reads (`*offscreen = true`).
+* `ax/ax_tree.cc`: Removed `container_bounds.origin()` offsetting for child bounds,
+  skipped clipping on empty rects, and fixed offscreen clamping and zero-size fallback bounds.
