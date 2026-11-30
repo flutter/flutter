@@ -87,6 +87,10 @@ class IconTreeShaker {
   Future<void>? _iconDataProcessing;
   Map<String, _IconTreeShakerData>? _iconData;
 
+  /// The asset paths of fonts in the font manifest whose family is not used by
+  /// any recorded `IconData`, so they are left whole.
+  Set<String> _skippedFontAssets = const <String>{};
+
   final ProcessManager _processManager;
   final Logger _logger;
   final FileSystem _fs;
@@ -98,20 +102,6 @@ class IconTreeShaker {
       _fontManifest != null &&
       _environment.defines[kIconTreeShakerFlag] == 'true' &&
       _environment.defines[kBuildMode] != 'debug';
-
-  /// The asset paths of every font in the font manifest.
-  ///
-  /// [subsetFont] is also called for files that are not fonts in the manifest
-  /// (for example, plain assets of deferred components), so this is used to
-  /// only report skipped fonts. Entries that do not match the expected shape
-  /// are skipped; [_parseFontJson] validates the entries it uses.
-  late final Set<String> _fontManifestAssets = <String>{
-    if (json.decode(_fontManifest!) case final List<Object?> families)
-      for (final Object? family in families)
-        if (family case {'fonts': final List<Object?> fonts})
-          for (final Object? font in fonts)
-            if (font case {'asset': final String asset}) asset,
-  };
 
   // Fills the [_iconData] map.
   Future<void> _getIconData(Environment environment) async {
@@ -147,7 +137,7 @@ class IconTreeShaker {
     final Map<String, List<int>> iconData = _parseRecordings(combinedRecordings!);
     final Set<String> familyKeys = iconData.keys.toSet();
 
-    final Map<String, String> fonts = await _parseFontJson(
+    final (:Map<String, String> fonts, :Set<String> skippedAssets) = await _parseFontJson(
       _fontManifest!, // Guarded by `enabled`.
       familyKeys,
     );
@@ -190,6 +180,7 @@ class IconTreeShaker {
       );
     }
     _iconData = result;
+    _skippedFontAssets = skippedAssets;
   }
 
   /// Calls font-subset, which transforms the [input] font file to a
@@ -223,9 +214,11 @@ class IconTreeShaker {
 
     final _IconTreeShakerData? iconTreeShakerData = _iconData![relativePath];
     if (iconTreeShakerData == null) {
-      if (_fontManifestAssets.contains(relativePath)) {
+      // Only report fonts from the font manifest. Deferred components also
+      // pass plain assets that happen to be font files.
+      if (_skippedFontAssets.contains(relativePath)) {
         _logger.printTrace(
-          'Font asset "${input.basename}" was not tree-shaken because no IconData in the '
+          'Skipping tree-shaking for font asset "$relativePath": no IconData in the '
           'compiled app uses its font family.',
         );
       }
@@ -299,9 +292,14 @@ class IconTreeShaker {
     'packages/cupertino_icons/CupertinoIcons': 62418, // 0xf3d2, CupertinoIcons.chevron_left
   };
 
-  /// Returns a map of { fontFamily: relativePath } pairs.
-  Future<Map<String, String>> _parseFontJson(String fontManifestData, Set<String> families) async {
+  /// Returns a map of { fontFamily: relativePath } pairs for the icon fonts to
+  /// subset, and the asset paths of the fonts in all other families.
+  Future<({Map<String, String> fonts, Set<String> skippedAssets})> _parseFontJson(
+    String fontManifestData,
+    Set<String> families,
+  ) async {
     final result = <String, String>{};
+    final skippedAssets = <String>{};
     final List<Map<String, Object?>> fontList = _getList(
       json.decode(fontManifestData),
       'FontManifest.json invalid: expected top level to be a list of objects.',
@@ -317,6 +315,13 @@ class IconTreeShaker {
       }
       if (!families.contains(familyKey) &&
           !_kKnownIconFontFallbackCodePoints.containsKey(familyKey)) {
+        if (map['fonts'] case final List<Object?> familyFonts) {
+          for (final font in familyFonts) {
+            if (font case {'asset': final String asset}) {
+              skippedAssets.add(asset);
+            }
+          }
+        }
         continue;
       }
       final List<Map<String, Object?>> fonts = _getList(
@@ -338,7 +343,7 @@ class IconTreeShaker {
       }
       result[familyKey] = asset;
     }
-    return result;
+    return (fonts: result, skippedAssets: skippedAssets);
   }
 
   Future<Recordings> _readRecordings(File recordedUsesFile) async {
