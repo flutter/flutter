@@ -594,6 +594,11 @@ needs to be wrapped.
       ]);
       expect(lines, <String>['café\n']);
     });
+
+    test('does not emit bytes after the last line feed', () async {
+      final List<String> lines = await splitLines(<List<int>>[utf8.encode('foo\nbar')]);
+      expect(lines, <String>['foo\n']);
+    });
   });
 
   test('formatTable', () {
