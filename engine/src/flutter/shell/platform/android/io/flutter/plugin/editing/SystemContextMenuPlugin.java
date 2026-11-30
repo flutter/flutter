@@ -146,7 +146,22 @@ public class SystemContextMenuPlugin implements PlatformChannel.SystemContextMen
          */
         @Override
         public boolean onActionItemClicked(ActionMode mode, MenuItem menuItem) {
-          return false;
+          final SystemContextMenuItem item = itemForMenuId(menuItem.getItemId());
+          if (item == null) {
+            return false;
+          }
+          if ("custom".equals(item.type)) {
+            if (item.callbackId != null) {
+              platformChannel.systemContextMenuCustomActionPerformed(item.callbackId);
+            }
+            return true;
+          }
+          if ("paste".equals(item.type)) {
+            // Paste clipboard handling is added separately.
+            return false;
+          }
+          platformChannel.systemContextMenuActionPerformed(item.type);
+          return true;
         }
 
         /**
@@ -161,6 +176,7 @@ public class SystemContextMenuPlugin implements PlatformChannel.SystemContextMen
             return;
           }
           actionMode = null;
+          platformChannel.systemContextMenuDismissed();
         }
       };
 
@@ -204,6 +220,16 @@ public class SystemContextMenuPlugin implements PlatformChannel.SystemContextMen
       default:
         return FIRST_OTHER_ITEM_ID + position;
     }
+  }
+
+  @Nullable
+  private SystemContextMenuItem itemForMenuId(int id) {
+    for (int i = 0; i < items.size(); i++) {
+      if (menuIdFor(items.get(i), i) == id) {
+        return items.get(i);
+      }
+    }
+    return null;
   }
 
   @Nullable

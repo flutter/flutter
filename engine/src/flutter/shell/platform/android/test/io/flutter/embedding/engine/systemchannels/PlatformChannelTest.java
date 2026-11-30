@@ -19,8 +19,10 @@ import android.content.res.AssetManager;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
 import io.flutter.embedding.engine.dart.DartExecutor;
+import io.flutter.plugin.common.JSONMethodCodec;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
+import java.nio.ByteBuffer;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -172,5 +174,41 @@ public class PlatformChannelTest {
         new MethodCall("ContextMenu.showSystemContextMenu", new JSONObject()), errorResult);
 
     verify(errorResult).error(eq("error"), any(String.class), isNull());
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  // DartExecutor.send is deprecated.
+  public void platformChannel_sendsDismissActionAndCustomActionEvents() throws JSONException {
+    DartExecutor mockExecutor = mock(DartExecutor.class);
+    PlatformChannel platformChannel = new PlatformChannel(mockExecutor);
+
+    platformChannel.systemContextMenuDismissed();
+    platformChannel.systemContextMenuActionPerformed("copy");
+    platformChannel.systemContextMenuCustomActionPerformed("42");
+
+    ArgumentCaptor<ByteBuffer> payloadCaptor = ArgumentCaptor.forClass(ByteBuffer.class);
+    verify(mockExecutor, org.mockito.Mockito.times(3))
+        .send(eq("flutter/platform"), payloadCaptor.capture(), isNull());
+
+    java.util.List<ByteBuffer> sent = payloadCaptor.getAllValues();
+    for (ByteBuffer buf : sent) {
+      if (buf.remaining() == 0) {
+        buf.rewind();
+      }
+    }
+
+    MethodCall dismissCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(0));
+    assertEquals("ContextMenu.onDismissSystemContextMenu", dismissCall.method);
+
+    MethodCall actionCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(1));
+    assertEquals("ContextMenu.onPerformAction", actionCall.method);
+    assertEquals("copy", ((JSONObject) actionCall.arguments).getString("type"));
+
+    MethodCall customCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(2));
+    assertEquals("ContextMenu.onPerformCustomAction", customCall.method);
+    JSONArray customArgs = (JSONArray) customCall.arguments;
+    assertEquals(0, customArgs.getInt(0));
+    assertEquals("42", customArgs.getString(1));
   }
 }

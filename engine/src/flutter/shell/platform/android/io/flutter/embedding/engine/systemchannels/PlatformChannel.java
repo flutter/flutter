@@ -15,7 +15,9 @@ import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -266,6 +268,41 @@ public class PlatformChannel {
   public void setSystemContextMenuHandler(
       @Nullable SystemContextMenuHandler systemContextMenuHandler) {
     this.systemContextMenuHandler = systemContextMenuHandler;
+  }
+
+  /**
+   * Notifies Flutter that the system context menu was dismissed externally, such as by tapping
+   * outside the toolbar.
+   *
+   * <p>Do not call this after {@link SystemContextMenuHandler#hideSystemContextMenu()}, because the
+   * framework has already detached the active menu client.
+   */
+  public void systemContextMenuDismissed() {
+    Log.v(TAG, "Sending 'onDismissSystemContextMenu' message.");
+    channel.invokeMethod("ContextMenu.onDismissSystemContextMenu", null);
+  }
+
+  /**
+   * Notifies Flutter that the user tapped a built-in item of the system context menu.
+   *
+   * @param type the item's type string from the show request (e.g., {@code "cut"}, {@code "copy"},
+   *     {@code "selectAll"}, {@code "share"}).
+   */
+  public void systemContextMenuActionPerformed(@NonNull String type) {
+    Log.v(TAG, "Sending 'onPerformAction' message.");
+    Map<String, Object> args = new HashMap<>();
+    args.put("type", type);
+    channel.invokeMethod("ContextMenu.onPerformAction", args);
+  }
+
+  /**
+   * Notifies Flutter that the user tapped a developer-defined custom menu item.
+   *
+   * @param callbackId the identifier supplied with the item in the show request.
+   */
+  public void systemContextMenuCustomActionPerformed(@NonNull String callbackId) {
+    Log.v(TAG, "Sending 'onPerformCustomAction' message.");
+    channel.invokeMethod("ContextMenu.onPerformCustomAction", Arrays.asList(0, callbackId));
   }
 
   @NonNull

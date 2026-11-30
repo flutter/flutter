@@ -1247,4 +1247,89 @@ void main() {
     skip: kIsWeb, // [intended]
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  testWidgets(
+    'Android handles cut, copy, selectAll, and share actions via platform channel',
+    (WidgetTester tester) async {
+      final platformCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall methodCall) async {
+          platformCalls.add(methodCall);
+          return null;
+        },
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
+
+      final controller = TextEditingController(text: 'Hello world');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _buildSystemContextMenuTestApp(
+          supportsShowingSystemContextMenu: true,
+          child: Center(
+            child: TestTextField(
+              controller: controller,
+              contextMenuBuilder: (BuildContext context, EditableTextState editableTextState) {
+                return SystemContextMenu.editableText(editableTextState: editableTextState);
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(TestTextField));
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      await tester.pump();
+      final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+
+      Future<void> sendAction(String type) async {
+        final ByteData bytes = const JSONMethodCodec().encodeMethodCall(
+          MethodCall('ContextMenu.onPerformAction', <String, dynamic>{'type': type}),
+        );
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage('flutter/platform', bytes, (_) {});
+        await tester.pump();
+      }
+
+      await sendAction('copy');
+      expect(
+        platformCalls.where((MethodCall c) => c.method == 'Clipboard.setData').last.arguments,
+        <String, dynamic>{'text': 'Hello'},
+      );
+      // Copying hides the toolbar on Flutter's side.
+      expect(find.byType(SystemContextMenu), findsNothing);
+
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+
+      await sendAction('selectAll');
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 11));
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+
+      await sendAction('share');
+      expect(
+        platformCalls.where((MethodCall c) => c.method == 'Share.invoke').last.arguments,
+        'Hello world',
+      );
+
+      await sendAction('cut');
+      expect(controller.text, '');
+      expect(
+        platformCalls.where((MethodCall c) => c.method == 'Clipboard.setData').last.arguments,
+        <String, dynamic>{'text': 'Hello world'},
+      );
+      expect(find.byType(SystemContextMenu), findsNothing);
+    },
+    skip: kIsWeb, // [intended]
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }

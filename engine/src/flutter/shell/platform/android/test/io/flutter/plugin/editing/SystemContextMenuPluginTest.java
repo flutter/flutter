@@ -132,6 +132,65 @@ public class SystemContextMenuPluginTest {
   }
 
   @Test
+  public void onActionItemClicked_dispatchesActionsAndCustomCallbacks() {
+    List<SystemContextMenuItem> items =
+        Arrays.asList(
+            new SystemContextMenuItem("cut", null, null),
+            new SystemContextMenuItem("copy", null, null),
+            new SystemContextMenuItem("selectAll", null, null),
+            new SystemContextMenuItem("share", "Share", null),
+            new SystemContextMenuItem("custom", "Translate", "7"));
+    plugin.showSystemContextMenu(new SystemContextMenuRequest(0, 0, 100, 40, items));
+
+    Menu menu = new PopupMenu(ctx, spiedView).getMenu();
+    assertTrue(plugin.callback.onCreateActionMode(mockActionMode, menu));
+
+    assertTrue(
+        plugin.callback.onActionItemClicked(mockActionMode, menu.findItem(android.R.id.cut)));
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("cut");
+
+    assertTrue(
+        plugin.callback.onActionItemClicked(mockActionMode, menu.findItem(android.R.id.copy)));
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("copy");
+
+    assertTrue(
+        plugin.callback.onActionItemClicked(mockActionMode, menu.findItem(android.R.id.selectAll)));
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("selectAll");
+
+    // Share (index 3) and custom (index 4).
+    assertTrue(plugin.callback.onActionItemClicked(mockActionMode, menu.getItem(3)));
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("share");
+
+    assertTrue(plugin.callback.onActionItemClicked(mockActionMode, menu.getItem(4)));
+    verify(mockPlatformChannel).systemContextMenuCustomActionPerformed("7");
+  }
+
+  @Test
+  public void onDestroyActionMode_reportsExternalDismissOnly() {
+    plugin.showSystemContextMenu(
+        new SystemContextMenuRequest(
+            0,
+            0,
+            50,
+            20,
+            Collections.singletonList(new SystemContextMenuItem("copy", null, null))));
+    plugin.callback.onDestroyActionMode(mockActionMode);
+    verify(mockPlatformChannel, times(1)).systemContextMenuDismissed();
+
+    // Framework hide clears active mode before finish(), so onDestroyActionMode does not echo.
+    plugin.showSystemContextMenu(
+        new SystemContextMenuRequest(
+            0,
+            0,
+            50,
+            20,
+            Collections.singletonList(new SystemContextMenuItem("copy", null, null))));
+    plugin.hideSystemContextMenu();
+    plugin.callback.onDestroyActionMode(mockActionMode);
+    verify(mockPlatformChannel, times(1)).systemContextMenuDismissed();
+  }
+
+  @Test
   public void showSystemContextMenu_hidesWhenOnlyUnmappedItemsProvided() {
     List<SystemContextMenuItem> unmappedOnly =
         Arrays.asList(

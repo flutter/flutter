@@ -820,4 +820,40 @@ void main() {
     expect(newActionCalled, isTrue);
     expect(oldActionCalled, isFalse);
   });
+
+  test('onPerformAction dispatches to onSystemAction while visible and ignores stale taps', () async {
+    final client = FakeTextInputClient(const TextEditingValue(text: 'test'));
+    final TextInputConnection connection = TextInput.attach(client, client.configuration);
+    addTearDown(connection.close);
+
+    final actions = <SystemContextMenuAction>[];
+    final controller = SystemContextMenuController(
+      onSystemAction: actions.add,
+    );
+    addTearDown(controller.dispose);
+
+    const rect = Rect.fromLTWH(0.0, 0.0, 100.0, 100.0);
+    controller.showWithItems(rect, <IOSSystemContextMenuItemData>[
+      const IOSSystemContextMenuItemDataCopy(),
+    ]);
+
+    final ByteData copyCall = const JSONMethodCodec().encodeMethodCall(
+      const MethodCall('ContextMenu.onPerformAction', <String, dynamic>{'type': 'copy'}),
+    );
+    await binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/platform',
+      copyCall,
+      (_) {},
+    );
+    expect(actions, <SystemContextMenuAction>[SystemContextMenuAction.copy]);
+
+    // Hide the menu before a late tap arrives ("hide while tap in flight").
+    await controller.hide();
+    await binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/platform',
+      copyCall,
+      (_) {},
+    );
+    expect(actions, <SystemContextMenuAction>[SystemContextMenuAction.copy]);
+  });
 }

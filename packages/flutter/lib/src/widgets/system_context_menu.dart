@@ -62,6 +62,7 @@ class SystemContextMenu extends StatefulWidget {
     required this.anchor,
     required this.items,
     this.onSystemHide,
+    this.onSystemAction,
   });
 
   /// Creates an instance of [SystemContextMenu] for the field indicated by the
@@ -86,7 +87,29 @@ class SystemContextMenu extends StatefulWidget {
       ),
       items: items ?? getDefaultItems(editableTextState),
       onSystemHide: () => editableTextState.hideToolbar(false),
+      onSystemAction: (SystemContextMenuAction action) {
+        _performActionOnField(editableTextState, action);
+      },
     );
+  }
+
+  static void _performActionOnField(
+    EditableTextState editableTextState,
+    SystemContextMenuAction action,
+  ) {
+    switch (action) {
+      case SystemContextMenuAction.paste:
+        // Clipboard text delivery for system paste is wired separately.
+        break;
+      case SystemContextMenuAction.cut:
+        editableTextState.cutSelection(SelectionChangedCause.toolbar);
+      case SystemContextMenuAction.copy:
+        editableTextState.copySelection(SelectionChangedCause.toolbar);
+      case SystemContextMenuAction.selectAll:
+        editableTextState.selectAll(SelectionChangedCause.toolbar);
+      case SystemContextMenuAction.share:
+        editableTextState.shareSelection(SelectionChangedCause.toolbar);
+    }
   }
 
   /// The [Rect] that the context menu should point to.
@@ -118,6 +141,10 @@ class SystemContextMenu extends StatefulWidget {
   /// This is not called when showing a new system context menu causes another
   /// to be hidden.
   final VoidCallback? onSystemHide;
+
+  /// Called when the platform delegates a built-in system menu action back to
+  /// Flutter.
+  final SystemContextMenuActionCallback? onSystemAction;
 
   /// Whether the current device supports showing the system context menu.
   ///
@@ -207,7 +234,12 @@ class _SystemContextMenuState extends State<SystemContextMenu> {
   @override
   void initState() {
     super.initState();
-    _systemContextMenuController = SystemContextMenuController(onSystemHide: widget.onSystemHide);
+    _systemContextMenuController = SystemContextMenuController(
+      onSystemHide: widget.onSystemHide,
+      onSystemAction: (SystemContextMenuAction action) {
+        widget.onSystemAction?.call(action);
+      },
+    );
   }
 
   @override
