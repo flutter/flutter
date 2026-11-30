@@ -2,10 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:typed_data';
+
 import 'package:dwds/dwds.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/compile.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/isolated/web_expression_compiler.dart';
 import 'package:test/fake.dart';
 
@@ -88,6 +91,36 @@ void main() {
     );
 
     expectResult(result, true, "InternalError: frontend server failed to compile 'a'");
+  });
+
+  test('WebExpressionCompiler prefers expressionData over outputFilename', () async {
+    fileSystem.file('compilerOutput').writeAsStringSync('overwritten');
+    final ResidentCompiler residentCompiler = FakeResidentCompiler(
+      CompilerOutput(
+        'compilerOutput',
+        0,
+        const <Uri>[],
+        expressionData: Uint8List.fromList(utf8.encode('a')),
+      ),
+    );
+    final ExpressionCompiler expressionCompiler = WebExpressionCompiler(
+      residentCompiler,
+      fileSystem: fileSystem,
+    );
+
+    final ExpressionCompilationResult result = await expressionCompiler.compileExpressionToJs(
+      '',
+      '',
+      '',
+      1,
+      1,
+      <String, String>{},
+      <String, String>{},
+      '',
+      '',
+    );
+
+    expectResult(result, false, 'a');
   });
 }
 

@@ -45,7 +45,8 @@ class WebExpressionCompiler implements ExpressionCompiler {
 
     if (compilerOutput != null) {
       final String content = utf8.decode(
-        _fileSystem.file(compilerOutput.outputFilename).readAsBytesSync(),
+        compilerOutput.expressionData ??
+            _fileSystem.file(compilerOutput.outputFilename).readAsBytesSync(),
       );
       return ExpressionCompilationResult(content, compilerOutput.errorCount > 0);
     }

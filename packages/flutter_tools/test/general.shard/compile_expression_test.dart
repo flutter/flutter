@@ -4,15 +4,18 @@
 
 import 'dart:async';
 
+import 'package:dwds/dwds.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/convert.dart';
+import 'package:flutter_tools/src/isolated/web_expression_compiler.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
 import 'package:test/fake.dart';
@@ -288,6 +291,84 @@ void main() {
     );
 
     expect(await lastExpressionCompleted.future, isTrue);
+  });
+
+  test('concurrent compileExpressionToJs calls do not race on shared output file', () async {
+    final stdoutController = StreamController<List<int>>();
+    final stdinController = StreamController<List<int>>(sync: true);
+    processManager.process.stdout = stdoutController.stream;
+    processManager.process.stdin = IOSink(stdinController.sink);
+
+    final File outputFile = fileSystem.file('/path/to/main.dart.dill.incremental')
+      ..createSync(recursive: true);
+
+    // Simulate frontend_server overwriting the shared output file as soon as
+    // each COMPILE_EXPRESSION_JS command arrives on stdin.
+    stdinController.stream.listen((List<int> bytes) {
+      for (final String line in utf8.decode(bytes).split('\n')) {
+        if (!line.startsWith('{')) {
+          continue;
+        }
+        final decoded = json.decode(line) as Map<String, Object?>;
+        if (decoded['type'] != 'COMPILE_EXPRESSION_JS') {
+          continue;
+        }
+        final data = decoded['data']! as Map<String, Object?>;
+        final expression = data['expression']! as String;
+        outputFile.writeAsStringSync('js:$expression');
+        stdoutController.add(utf8.encode('result def\ndef ${outputFile.path} 0\n'));
+      }
+    });
+
+    final Future<CompilerOutput?> compileFuture = generator.recompile(
+      Uri.file('/path/to/main.dart'),
+      null,
+      /* invalidatedFiles */
+      outputPath: '/build/',
+      packageConfig: PackageConfig.empty,
+      projectRootPath: '',
+      fs: fileSystem,
+    );
+    stdoutController.add(
+      utf8.encode('result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0\n'),
+    );
+    await compileFuture;
+
+    final expressionCompiler = WebExpressionCompiler(generator, fileSystem: fileSystem);
+    final List<ExpressionCompilationResult> results = await Future.wait(
+      <Future<ExpressionCompilationResult>>[
+        expressionCompiler.compileExpressionToJs(
+          '1',
+          'package:foo/main.dart',
+          'package:foo/main.dart',
+          1,
+          1,
+          <String, String>{},
+          <String, String>{},
+          'packages/foo/main',
+          'expr1',
+        ),
+        expressionCompiler.compileExpressionToJs(
+          '1',
+          'package:foo/main.dart',
+          'package:foo/main.dart',
+          1,
+          1,
+          <String, String>{},
+          <String, String>{},
+          'packages/foo/main',
+          'expr2',
+        ),
+      ],
+    );
+
+    expect(results[0].isError, isFalse);
+    expect(results[0].result, 'js:expr1');
+    expect(results[1].isError, isFalse);
+    expect(results[1].result, 'js:expr2');
+
+    await stdoutController.close();
+    await processManager.process.stdin.close();
   });
 }
 
