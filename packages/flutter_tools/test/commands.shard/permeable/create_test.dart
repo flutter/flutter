@@ -1033,6 +1033,37 @@ void main() {
     expect(logger.errorText, isNot(contains(_kNoPlatformsMessage)));
   });
 
+  test('app supports linux_next if requested', () async {
+    final CreateCommand command = createCreateCommand(
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+    );
+    final CommandRunner<void> runner = _createCommandRunner(command);
+
+    await runner.run(<String>[
+      'create',
+      '--no-pub',
+      '--platform=linux',
+      '--platform=linux_next',
+      projectDir.path,
+    ]);
+
+    expect(projectDir.childDirectory('linux').childFile('CMakeLists.txt'), exists);
+    expect(projectDir.childDirectory('linux_next').childFile('CMakeLists.txt'), exists);
+    expect(projectDir.childDirectory('linux_next').childDirectory('runner'), exists);
+  });
+
+  test('app does not include linux_next unless requested', () async {
+    final CreateCommand command = createCreateCommand(
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+    );
+    final CommandRunner<void> runner = _createCommandRunner(command);
+
+    await runner.run(<String>['create', '--no-pub', projectDir.path]);
+
+    expect(projectDir.childDirectory('linux'), exists);
+    expect(projectDir.childDirectory('linux_next'), isNot(exists));
+  });
+
   const descPluginLinux = 'plugin supports Linux if requested';
   test(descPluginLinux, () async {
     final CreateCommand command = createCreateCommand(
