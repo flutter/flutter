@@ -177,22 +177,10 @@ public class InputConnectionAdaptor extends BaseInputConnection
   }
 
   /**
-   * The {@link TextAttribute} passed with the IME call currently being handled, or null if the IME
-   * called a method that does not take one.
-   *
-   * <p>Only set for the duration of a single {@code commitText} or {@code setComposingText} call.
-   */
-  @Nullable private TextAttribute mCurrentTextAttribute = null;
-
-  /**
    * Whether the text in the composing region is a conversion suggestion the user selected, e.g. 漢字
    * picked from the IME's candidate list for かんじ.
    *
-   * <p>Unlike {@link #mCurrentTextAttribute}, this outlives a single IME call: it is set when the
-   * composing text is set and read when that text is later committed. Gboard, for example, selects
-   * a candidate with {@code setComposingText(text, 1, TextAttribute)} but commits it with {@code
-   * commitText(text, 1)}, which has no {@code TextAttribute}. A platform {@code EditText} still
-   * reports that commit as a selected suggestion, and so do we.
+   * <p>This is set when the composing text is set and read when that text is later committed.
    */
   private boolean mIsComposingTextSelectedSuggestion = false;
 
@@ -217,30 +205,30 @@ public class InputConnectionAdaptor extends BaseInputConnection
 
   @Override
   public boolean commitText(CharSequence text, int newCursorPosition) {
-    final boolean result = super.commitText(text, newCursorPosition);
-    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
-      recordImeTextChange(getCommittedTextChangeTypes());
-    }
-    // Committing ends the composition, so there is no longer a composing suggestion.
-    mIsComposingTextSelectedSuggestion = false;
-    return result;
+    return commitTextInternal(text, newCursorPosition, null);
   }
 
   @Override
   @RequiresApi(API_LEVELS.API_33)
   public boolean commitText(
       @NonNull CharSequence text, int newCursorPosition, @Nullable TextAttribute textAttribute) {
-    final TextAttribute previous = mCurrentTextAttribute;
-    mCurrentTextAttribute = textAttribute;
-    try {
-      // BaseInputConnection does not override this overload, so this calls
-      // InputConnection#commitText(CharSequence, int, TextAttribute), whose default
-      // implementation calls commitText(CharSequence, int) above. That method records the
-      // change type using mCurrentTextAttribute.
-      return super.commitText(text, newCursorPosition, textAttribute);
-    } finally {
-      mCurrentTextAttribute = previous;
+    return commitTextInternal(text, newCursorPosition, textAttribute);
+  }
+
+  /**
+   * Shared implementation of both {@code commitText} overloads.
+   *
+   * @param textAttribute the {@link TextAttribute} passed by the IME, or null if it called the
+   *     overload without one.
+   */
+  private boolean commitTextInternal(
+      CharSequence text, int newCursorPosition, @Nullable TextAttribute textAttribute) {
+    final boolean result = super.commitText(text, newCursorPosition);
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
+      recordImeTextChange(getCommittedTextChangeTypes(textAttribute));
     }
+    mIsComposingTextSelectedSuggestion = false;
+    return result;
   }
 
   @Override
@@ -267,6 +255,24 @@ public class InputConnectionAdaptor extends BaseInputConnection
 
   @Override
   public boolean setComposingText(CharSequence text, int newCursorPosition) {
+    return setComposingTextInternal(text, newCursorPosition, null);
+  }
+
+  @Override
+  @RequiresApi(API_LEVELS.API_33)
+  public boolean setComposingText(
+      @NonNull CharSequence text, int newCursorPosition, @Nullable TextAttribute textAttribute) {
+    return setComposingTextInternal(text, newCursorPosition, textAttribute);
+  }
+
+  /**
+   * Shared implementation of both {@code setComposingText} overloads.
+   *
+   * @param textAttribute the {@link TextAttribute} passed by the IME, or null if it called the
+   *     overload without one.
+   */
+  private boolean setComposingTextInternal(
+      CharSequence text, int newCursorPosition, @Nullable TextAttribute textAttribute) {
     boolean result;
     beginBatchEdit();
     if (text.length() == 0) {
@@ -274,15 +280,14 @@ public class InputConnectionAdaptor extends BaseInputConnection
     } else {
       result = super.setComposingText(text, newCursorPosition);
     }
-    final boolean isSelectedSuggestion = isTextSuggestionSelected(mCurrentTextAttribute);
+    final boolean isSelectedSuggestion = isTextSuggestionSelected(textAttribute);
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
       int changeTypes;
       if (text.length() == 0) {
-        changeTypes = getCommittedTextChangeTypes();
+        changeTypes = getCommittedTextChangeTypes(textAttribute);
       } else {
         changeTypes = AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION;
         if (isSelectedSuggestion) {
-          // Matches what a platform EditText reports when a candidate is selected.
           changeTypes |= AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
         }
       }
@@ -291,23 +296,6 @@ public class InputConnectionAdaptor extends BaseInputConnection
     mIsComposingTextSelectedSuggestion = text.length() != 0 && isSelectedSuggestion;
     endBatchEdit();
     return result;
-  }
-
-  @Override
-  @RequiresApi(API_LEVELS.API_33)
-  public boolean setComposingText(
-      @NonNull CharSequence text, int newCursorPosition, @Nullable TextAttribute textAttribute) {
-    final TextAttribute previous = mCurrentTextAttribute;
-    mCurrentTextAttribute = textAttribute;
-    try {
-      // BaseInputConnection does not override this overload, so this calls
-      // InputConnection#setComposingText(CharSequence, int, TextAttribute), whose default
-      // implementation calls setComposingText(CharSequence, int) above. That method records the
-      // change type using mCurrentTextAttribute.
-      return super.setComposingText(text, newCursorPosition, textAttribute);
-    } finally {
-      mCurrentTextAttribute = previous;
-    }
   }
 
   /** Whether {@code textAttribute} says the IME's text is a conversion suggestion it selected. */
@@ -324,10 +312,10 @@ public class InputConnectionAdaptor extends BaseInputConnection
    * commit without one reports the state of the composing text it commits; see {@link
    * #mIsComposingTextSelectedSuggestion}.
    */
-  private int getCommittedTextChangeTypes() {
+  private int getCommittedTextChangeTypes(@Nullable TextAttribute textAttribute) {
     final boolean isSelectedSuggestion =
-        mCurrentTextAttribute != null
-            ? isTextSuggestionSelected(mCurrentTextAttribute)
+        textAttribute != null
+            ? isTextSuggestionSelected(textAttribute)
             : mIsComposingTextSelectedSuggestion;
     int types = AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME;
     if (isSelectedSuggestion) {
@@ -339,7 +327,6 @@ public class InputConnectionAdaptor extends BaseInputConnection
   @Override
   public boolean finishComposingText() {
     final boolean result = super.finishComposingText();
-    // Finishing ends the composition, so there is no longer a composing suggestion.
     mIsComposingTextSelectedSuggestion = false;
     return result;
   }
