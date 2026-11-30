@@ -582,22 +582,22 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
                 toolContext: toolContext,
               ) ??
               (nativeAssetsManifest: null, flutterHookResult: null));
-    final FlutterProject assetProject = _resolveAssetProject(
-      flutterProject,
-      buildInfo.packageConfig,
-    );
     String? testAssetPath;
-    if (buildTestAssets) {
-      await _buildTestAsset(
-        flavor: buildInfo.flavor,
-        flutterProject: assetProject,
-        impellerStatus: debuggingOptions.enableImpeller,
-        buildMode: debuggingOptions.buildInfo.mode,
-        packageConfigPath: buildInfo.packageConfigPath,
-        flutterHookResult: flutterHookResult,
-      );
-    }
     if (buildTestAssets || nativeAssetsManifest != null) {
+      final FlutterProject assetProject = _resolveAssetProject(
+        flutterProject,
+        buildInfo.packageConfig,
+      );
+      if (buildTestAssets) {
+        await _buildTestAsset(
+          flavor: buildInfo.flavor,
+          flutterProject: assetProject,
+          impellerStatus: debuggingOptions.enableImpeller,
+          buildMode: debuggingOptions.buildInfo.mode,
+          packageConfigPath: buildInfo.packageConfigPath,
+          flutterHookResult: flutterHookResult,
+        );
+      }
       testAssetPath = assetProject.buildDirectory.childDirectory(_kUnitTestAssetsDirectory).path;
     }
     if (nativeAssetsManifest != null) {

@@ -1951,7 +1951,7 @@ resolution: workspace
   });
 
   group('pub workspace test asset bundling', () {
-    Directory createWorkspace() {
+    Directory createWorkspace({Map<String, String> extraPackages = const <String, String>{}}) {
       final String root = fs.path.rootPrefix(fs.currentDirectory.absolute.path);
       final Directory workspaceRoot = fs.directory('${root}workspace_root').absolute
         ..createSync(recursive: true);
@@ -2033,6 +2033,7 @@ workspace:
           'asset_pkg': 'asset_pkg',
           'my_plugin': 'packages/my_plugin',
           'my_plugin_example': 'packages/my_plugin/example',
+          ...extraPackages,
           'test_api': 'file:///path/to/pubcache/.pub-cache/hosted/pub.dartlang.org/test_api-0.2.19',
           'flutter_test': 'file:///path/to/flutter/packages/flutter_test',
         },
@@ -2170,6 +2171,22 @@ workspace:
         );
       },
     );
+
+    test('ignores non-file package root URIs when resolving workspace member', () async {
+      final Directory workspaceRoot = createWorkspace(
+        extraPackages: const <String, String>{'non_file_pkg': 'http://example.com/non_file_pkg'},
+      );
+      final Directory memberDir = workspaceRoot.childDirectory('member');
+
+      final FakeFlutterTestRunner testRunner = await runWorkspaceTest(const <String>[
+        'member/test/member_test.dart',
+      ]);
+
+      expect(
+        testRunner.lastExecutionSpec?.testAssetDirectory,
+        fs.path.join(memberDir.path, 'build', 'unit_test_assets'),
+      );
+    });
 
     test('honors custom build-dir config for workspace member test assets', () async {
       final Directory workspaceRoot = createWorkspace();
