@@ -17,7 +17,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
-import 'package:meta/meta.dart' show experimental;
 
 import 'debug.dart';
 import 'mouse_tracker.dart';
