@@ -535,14 +535,14 @@ void main() {
   Future<Map<String, VersionConstraint?>> createAndReadFlutterBounds(
     String frameworkVersion,
   ) async {
-    final CreateCommand command = createCreateCommand(
-      toolContext: _createToolContext(
-        flutterVersion: FakeFlutterVersion(frameworkVersion: frameworkVersion),
-      ),
-    );
-    final CommandRunner<void> runner = _createCommandRunner(command);
     final boundsByTemplate = <String, VersionConstraint?>{};
     for (final template in const <String>['package', 'plugin']) {
+      final CreateCommand command = createCreateCommand(
+        toolContext: _createToolContext(
+          flutterVersion: FakeFlutterVersion(frameworkVersion: frameworkVersion),
+        ),
+      );
+      final CommandRunner<void> runner = _createCommandRunner(command);
       final Directory targetDir = projectDir.childDirectory(template);
       await runner.run(<String>['create', '--template=$template', '--no-pub', targetDir.path]);
       final String rawPubspec = await targetDir.childFile('pubspec.yaml').readAsString();

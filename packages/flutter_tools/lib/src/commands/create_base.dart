@@ -45,9 +45,9 @@ const _kDefaultPlatformArgumentHelp =
     'Platform folders (e.g. android/) will be generated in the target project. '
     'Adding desktop platforms requires the corresponding desktop config setting to be enabled.';
 
-// Strip the `-<commits>` count suffix from untagged pre-release versions (e.g.
-// `3.28.0-1.0.pre-42` -> `3.28.0-1.0.pre`) because `pub_semver` compares
-// alphanumeric pre-release identifiers lexicographically (`pre-100` < `pre-42`).
+/// Strip the `-<commits>` count suffix from untagged pre-release versions (e.g.
+/// `3.28.0-1.0.pre-42` -> `3.28.0-1.0.pre`) because `pub_semver` compares
+/// alphanumeric pre-release identifiers lexicographically (`pre-100` < `pre-42`).
 final _kPreReleaseCommitSuffix = RegExp(r'\.pre-\d+$');
 
 /// Common behavior for `flutter create` and `flutter widget-preview start` commands.
