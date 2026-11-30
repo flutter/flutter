@@ -73,7 +73,8 @@ also update
 [template_dependency_version_migration.dart](migrations/template_dependency_version_migration.dart),
 which upgrades projects created with older templates.
 `template_dependency_version_migration_test.dart` fails until the targets match.
-No test checks the `template*VersionsToUpgrade` sets, so update them by hand.
+No test checks that the `template*VersionsToUpgrade` sets include the template
+versions that are now below the warn versions, so add them by hand.
 - Set its `template*UpgradeTarget` constants to the new `warn*Version` values,
   and `minimumAgpUpgradeTarget` to the new `errorAGPVersion`.
 - Add the template versions that are now below the warn versions to its
