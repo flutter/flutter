@@ -7,6 +7,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
+import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
 import 'common.dart';
@@ -18,12 +19,12 @@ void main() {
 /// Intercepts `flutterCanvasKit.ContourMeasure.prototype.getSegment` to record
 /// every WASM-heap `SkPath` returned during the current test, restoring the
 /// original prototype method in [addTearDown].
-List<JSObject> _spyOnGetSegment() {
+List<SkDeletable> _spyOnGetSegment() {
   final canvasKit = globalContext['flutterCanvasKit']! as JSObject;
   final contourMeasure = canvasKit['ContourMeasure']! as JSObject;
   final prototype = contourMeasure['prototype']! as JSObject;
   final originalGetSegment = prototype['getSegment']! as JSFunction;
-  final segments = <JSObject>[];
+  final segments = <SkDeletable>[];
 
   JSObject wrappedGetSegment(
     JSObject self,
@@ -32,7 +33,7 @@ List<JSObject> _spyOnGetSegment() {
     JSBoolean startWithMoveTo,
   ) {
     final segment =
-        originalGetSegment.callAsFunction(self, start, end, startWithMoveTo)! as JSObject;
+        originalGetSegment.callAsFunction(self, start, end, startWithMoveTo)! as SkDeletable;
     segments.add(segment);
     return segment;
   }
@@ -44,17 +45,12 @@ List<JSObject> _spyOnGetSegment() {
   return segments;
 }
 
-/// Returns whether Emscripten's `isDeleted()` reports [skObject] as freed.
-bool _isDeleted(JSObject skObject) {
-  return skObject.callMethod<JSBoolean>('isDeleted'.toJS).toDart;
-}
-
 void testMain() {
   group('CkContourMeasure', () {
     setUpCanvasKitTest();
 
     test('extractPath deletes temporary SkPath and preserves extracted segment', () {
-      final List<JSObject> segments = _spyOnGetSegment();
+      final List<SkDeletable> segments = _spyOnGetSegment();
 
       final path = ui.Path()
         ..fillType = ui.PathFillType.evenOdd
@@ -67,7 +63,7 @@ void testMain() {
 
       final ui.Rect bounds = extracted.getBounds();
       expect(segments, hasLength(1));
-      expect(_isDeleted(segments.single), isTrue);
+      expect(segments.single.isDeleted(), isTrue);
 
       expect(bounds, const ui.Rect.fromLTRB(15, 10, 20, 15));
       expect(extracted.fillType, ui.PathFillType.evenOdd);
@@ -77,7 +73,7 @@ void testMain() {
     });
 
     test('repeated extractPath calls over varied ranges delete every temporary SkPath', () {
-      final List<JSObject> segments = _spyOnGetSegment();
+      final List<SkDeletable> segments = _spyOnGetSegment();
 
       final path = ui.Path()
         ..moveTo(0, 0)
@@ -96,7 +92,7 @@ void testMain() {
 
       expect(segments, hasLength(dashCount));
       for (var i = 0; i < segments.length; i++) {
-        expect(_isDeleted(segments[i]), isTrue, reason: 'Segment $i was not deleted.');
+        expect(segments[i].isDeleted(), isTrue, reason: 'Segment $i was not deleted.');
       }
     });
   });
