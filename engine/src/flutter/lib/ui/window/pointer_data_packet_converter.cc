@@ -453,7 +453,9 @@ void PointerDataPacketConverter::UpdateDeltaAndState(PointerData& pointer_data,
 bool PointerDataPacketConverter::SanitizeNonFinitePosition(
     PointerData& pointer_data) {
   // Unoptimized builds fail on the first non-finite event, instead of on a
-  // later event of the same pointer. Other builds drop or sanitize the event.
+  // later event of the same pointer. Because of this, the state checks in
+  // ConvertPointerData cannot fail due to a dropped non-finite event. Other
+  // builds, including the prebuilt debug engines, drop or sanitize the event.
   FML_DCHECK(std::isfinite(pointer_data.physical_x) &&
              std::isfinite(pointer_data.physical_y));
   FML_DCHECK(pointer_data.change != PointerData::Change::kPanZoomUpdate ||
