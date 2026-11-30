@@ -52,6 +52,7 @@ class TargetDevice {
     this.ephemeral = true,
     this.isSupported = true,
     this.sdkNameAndVersion,
+    this.supportsScreenshot = false,
     this.targetPlatform,
   });
 
@@ -67,6 +68,7 @@ class TargetDevice {
       ephemeral: json.optionalField<bool>(ephemeralKey, defaultValue: true),
       isSupported: json.optionalField<bool>(isSupportedKey, defaultValue: true),
       sdkNameAndVersion: json.nullableField<String>(sdkNameAndVersionKey),
+      supportsScreenshot: json.optionalField<bool>(supportsScreenshotKey, defaultValue: false),
       targetPlatform: json.nullableField<String>(targetPlatformKey),
     );
   }
@@ -91,6 +93,9 @@ class TargetDevice {
 
   /// Map key for [sdkNameAndVersion].
   static const String sdkNameAndVersionKey = 'sdkNameAndVersion';
+
+  /// Map key for [supportsScreenshot].
+  static const String supportsScreenshotKey = 'supportsScreenshot';
 
   /// Map key for [targetPlatform].
   static const String targetPlatformKey = 'targetPlatform';
@@ -137,6 +142,9 @@ class TargetDevice {
   /// Operating system SDK name and version string (e.g. `'Custom Linux 1.0.0'`).
   final String? sdkNameAndVersion;
 
+  /// Whether the device supports capturing screenshots via `device.takeScreenshot`.
+  final bool supportsScreenshot;
+
   /// Target platform identifier string (e.g. `'linux-x64'`, `'linux-arm64'`, `'android-arm64'`).
   final String? targetPlatform;
 
@@ -149,6 +157,7 @@ class TargetDevice {
     ephemeralKey: ephemeral,
     isSupportedKey: isSupported,
     sdkNameAndVersionKey: ?sdkNameAndVersion,
+    supportsScreenshotKey: supportsScreenshot,
     targetPlatformKey: ?targetPlatform,
   };
 
@@ -157,7 +166,7 @@ class TargetDevice {
       'TargetDevice(id: $id, name: $name, category: $category, '
       'targetPlatform: $targetPlatform, sdkNameAndVersion: $sdkNameAndVersion, '
       'ephemeral: $ephemeral, isSupported: $isSupported, '
-      'buildTarget: $buildTarget)';
+      'supportsScreenshot: $supportsScreenshot, buildTarget: $buildTarget)';
 
   @override
   bool operator ==(Object other) {
@@ -170,6 +179,7 @@ class TargetDevice {
             other.ephemeral == ephemeral &&
             other.isSupported == isSupported &&
             other.sdkNameAndVersion == sdkNameAndVersion &&
+            other.supportsScreenshot == supportsScreenshot &&
             other.targetPlatform == targetPlatform);
   }
 
@@ -182,6 +192,7 @@ class TargetDevice {
     ephemeral,
     isSupported,
     sdkNameAndVersion,
+    supportsScreenshot,
     targetPlatform,
   );
 }

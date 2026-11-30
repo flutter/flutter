@@ -10,6 +10,7 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
+import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
@@ -215,6 +216,22 @@ final class ExtensionDeviceClient extends DeviceService {
     await connection.sendRequest(
       DeviceService.stopLogStreamMethod,
       params: <String, Object?>{DeviceService.deviceIdParam: deviceId},
+    );
+  }
+
+  @override
+  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient taking screenshot on "$deviceId" to "$outputFileUri" via RPC '
+      '("${DeviceService.takeScreenshotMethod}")...',
+    );
+    await connection.sendRequest(
+      DeviceService.takeScreenshotMethod,
+      params: <String, Object?>{
+        DeviceService.deviceIdParam: deviceId,
+        DeviceService.outputFileUriParam: outputFileUri.toString(),
+      },
+      timeout: null,
     );
   }
 }
@@ -735,6 +752,23 @@ class ExtensionBackedDevice extends Device {
     }
 
     return LaunchResult.succeeded();
+  }
+
+  @override
+  bool get supportsScreenshot => _targetDevice.supportsScreenshot;
+
+  @override
+  Future<void> takeScreenshot(File outputFile) async {
+    try {
+      await _deviceService.takeScreenshot(deviceId: id, outputFileUri: outputFile.absolute.uri);
+    } on ToolExtensionException catch (error) {
+      throwToolExit('Extension "${connection.extensionName}": ${error.message}');
+    } on Object catch (error, stackTrace) {
+      logger.printTrace(
+        'ExtensionBackedDevice failed to take screenshot on "$id": $error\n$stackTrace',
+      );
+      throwToolExit('Failed to take screenshot on $name: $error');
+    }
   }
 
   @override
