@@ -756,6 +756,9 @@ gfx::RectF AXTree::RelativeToTreeBoundsInternal(const AXNode* node,
                                                 bool* offscreen,
                                                 bool clip_bounds,
                                                 bool allow_recursion) const {
+  if (!node) {
+    return gfx::RectF();
+  }
   // If |bounds| is uninitialized, which is not the same as empty,
   // start with the node bounds.
   if (bounds.width() == 0 && bounds.height() == 0) {
@@ -770,9 +773,8 @@ gfx::RectF AXTree::RelativeToTreeBoundsInternal(const AXNode* node,
       for (size_t i = 0; i < node->children().size(); i++) {
         ui::AXNode* child = node->children()[i];
 
-        bool ignore_offscreen;
         gfx::RectF child_bounds = RelativeToTreeBoundsInternal(
-            child, gfx::RectF(), &ignore_offscreen, clip_bounds,
+            child, gfx::RectF(), /*offscreen=*/nullptr, clip_bounds,
             /* allow_recursion = */ false);
         bounds.Union(child_bounds);
       }
@@ -800,7 +802,8 @@ gfx::RectF AXTree::RelativeToTreeBoundsInternal(const AXNode* node,
       break;
 
     gfx::RectF container_bounds = container->data().relative_bounds.bounds;
-    bounds.Offset(container_bounds.x(), container_bounds.y());
+    // In Flutter's semantics tree, a child's rect and transform are relative to
+    // its container's (0, 0) origin rather than `container_bounds.origin()`.
 
     int scroll_x = 0;
     int scroll_y = 0;
@@ -811,53 +814,49 @@ gfx::RectF AXTree::RelativeToTreeBoundsInternal(const AXNode* node,
       bounds.Offset(-scroll_x, -scroll_y);
     }
 
-    // Get the intersection between the bounds and the container.
-    gfx::RectF intersection = bounds;
-    intersection.Intersect(container_bounds);
-
-    // Calculate the clipped bounds to determine offscreen state.
-    gfx::RectF clipped = bounds;
-    // If this node has the kClipsChildren attribute set, clip the rect to fit.
-    if (container->data().GetBoolAttribute(
-            ax::mojom::BoolAttribute::kClipsChildren)) {
-      if (!intersection.IsEmpty()) {
-        // We can simply clip it to the container.
-        clipped = intersection;
-      } else {
-        // Totally offscreen. Find the nearest edge or corner.
-        // Make the minimum dimension 1 instead of 0.
-        if (clipped.x() >= container_bounds.width()) {
-          clipped.set_x(container_bounds.right() - 1);
-          clipped.set_width(1);
-        } else if (clipped.x() + clipped.width() <= 0) {
-          clipped.set_x(container_bounds.x());
-          clipped.set_width(1);
-        }
-        if (clipped.y() >= container_bounds.height()) {
-          clipped.set_y(container_bounds.bottom() - 1);
-          clipped.set_height(1);
-        } else if (clipped.y() + clipped.height() <= 0) {
-          clipped.set_y(container_bounds.y());
-          clipped.set_height(1);
+    const bool clips_children = container->data().GetBoolAttribute(
+        ax::mojom::BoolAttribute::kClipsChildren);
+    if (clips_children && !bounds.IsEmpty() && !container_bounds.IsEmpty()) {
+      gfx::RectF intersection = bounds;
+      intersection.Intersect(container_bounds);
+      if (intersection.IsEmpty() && offscreen != nullptr) {
+        *offscreen = true;
+      }
+      if (clip_bounds) {
+        if (!intersection.IsEmpty()) {
+          bounds = intersection;
+        } else {
+          // Totally offscreen: clamp each offscreen axis to at most 1px
+          // (never wider than the container) at the nearest edge, and clip
+          // any overlapping axis.
+          if (bounds.x() >= container_bounds.right()) {
+            bounds.set_x(
+                std::max(container_bounds.x(), container_bounds.right() - 1));
+            bounds.set_width(std::min(1.0f, container_bounds.width()));
+          } else if (bounds.right() <= container_bounds.x()) {
+            bounds.set_x(container_bounds.x());
+            bounds.set_width(std::min(1.0f, container_bounds.width()));
+          } else {
+            float left = std::max(bounds.x(), container_bounds.x());
+            float right = std::min(bounds.right(), container_bounds.right());
+            bounds.set_x(left);
+            bounds.set_width(right - left);
+          }
+          if (bounds.y() >= container_bounds.bottom()) {
+            bounds.set_y(
+                std::max(container_bounds.y(), container_bounds.bottom() - 1));
+            bounds.set_height(std::min(1.0f, container_bounds.height()));
+          } else if (bounds.bottom() <= container_bounds.y()) {
+            bounds.set_y(container_bounds.y());
+            bounds.set_height(std::min(1.0f, container_bounds.height()));
+          } else {
+            float top = std::max(bounds.y(), container_bounds.y());
+            float bottom = std::min(bounds.bottom(), container_bounds.bottom());
+            bounds.set_y(top);
+            bounds.set_height(bottom - top);
+          }
         }
       }
-    }
-
-    if (clip_bounds)
-      bounds = clipped;
-
-    if (container->data().GetBoolAttribute(
-            ax::mojom::BoolAttribute::kClipsChildren) &&
-        intersection.IsEmpty() && !clipped.IsEmpty()) {
-      // If it is offscreen with respect to its parent, and the node itself is
-      // not empty, label it offscreen.
-      // Here we are extending the definition of offscreen to include elements
-      // that are clipped by their parents in addition to those clipped by
-      // the rootWebArea.
-      // No need to update |offscreen| if |intersection| is not empty, because
-      // it should be false by default.
-      if (offscreen != nullptr)
-        *offscreen |= true;
     }
 
     node = container;
@@ -876,28 +875,28 @@ gfx::RectF AXTree::RelativeToTreeBoundsInternal(const AXNode* node,
     gfx::RectF ancestor_bounds;
     while (ancestor) {
       ancestor_bounds = ancestor->data().relative_bounds.bounds;
-      if (ancestor_bounds.width() > 0 || ancestor_bounds.height() > 0)
+      if (!ancestor_bounds.IsEmpty())
         break;
       ancestor = ancestor->parent();
     }
 
     if (ancestor && allow_recursion) {
-      bool ignore_offscreen;
       bool allow_recursion = false;
       ancestor_bounds = RelativeToTreeBoundsInternal(
-          ancestor, gfx::RectF(), &ignore_offscreen, clip_bounds,
+          ancestor, gfx::RectF(), /*offscreen=*/nullptr, clip_bounds,
           allow_recursion);
 
       gfx::RectF original_bounds = original_node->data().relative_bounds.bounds;
       if (original_bounds.x() == 0 && original_bounds.y() == 0) {
         bounds = ancestor_bounds;
       } else {
-        bounds.set_width(std::max(0.0f, ancestor_bounds.right() - bounds.x()));
-        bounds.set_height(
-            std::max(0.0f, ancestor_bounds.bottom() - bounds.y()));
+        float x = std::max(bounds.x(), ancestor_bounds.x());
+        float y = std::max(bounds.y(), ancestor_bounds.y());
+        bounds.SetRect(x, y, std::max(0.0f, ancestor_bounds.right() - x),
+                       std::max(0.0f, ancestor_bounds.bottom() - y));
       }
       if (offscreen != nullptr)
-        *offscreen |= true;
+        *offscreen = true;
     }
   }
 
