@@ -53,6 +53,7 @@ class FlGtkFramePacerTest : public ::testing::Test {
           EXPECT_GT(start, 0u);
           EXPECT_GT(target, start);
           self->batons.push_back(baton);
+          self->starts.push_back(start);
           if (self->stop_on_delivery) {
             fl_gtk_frame_pacer_stop(self->pacer);
           }
@@ -79,6 +80,14 @@ class FlGtkFramePacerTest : public ::testing::Test {
                                  nullptr, widget);
   }
 
+  static void RequestDuringPaint(GdkFrameClock*, gpointer data) {
+    auto* self = static_cast<FlGtkFramePacerTest*>(data);
+    if (self->batons.empty()) {
+      self->Arm(1);
+      self->Arm(2);
+    }
+  }
+
   void Tick() { g_signal_emit_by_name(clock, "update"); }
 
   void WaitForDelivery() {
@@ -96,6 +105,7 @@ class FlGtkFramePacerTest : public ::testing::Test {
   GdkFrameClock* clock = nullptr;
   GThread* thread = g_thread_self();
   std::vector<intptr_t> batons;
+  std::vector<uint64_t> starts;
   int releases = 0;
   bool stop_on_delivery = false;
   bool stop_on_release = false;
@@ -168,6 +178,22 @@ TEST_F(FlGtkFramePacerTest, IdleStartReturnsToTicksForAnimation) {
   EXPECT_EQ(batons.size(), 3u);
   Tick();
   EXPECT_EQ(batons, std::vector<intptr_t>({1, 2, 3, 4}));
+}
+
+TEST_F(FlGtkFramePacerTest, FirstClockTickAfterIdleStartIsMonotonic) {
+  fl_gtk_frame_pacer_enable_idle_start(widget);
+  // During a paint cycle, GDK's frame time is fixed. Deliver an idle start
+  // after the cycle begins, then request the tick for that same frame.
+  const gulong handler = g_signal_connect(clock, "before-paint",
+                                          G_CALLBACK(RequestDuringPaint), this);
+  gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_UPDATE);
+  const gint64 deadline = g_get_monotonic_time() + G_USEC_PER_SEC;
+  while (batons.size() < 2 && g_get_monotonic_time() < deadline) {
+    g_main_context_iteration(nullptr, FALSE);
+  }
+  g_signal_handler_disconnect(clock, handler);
+  ASSERT_EQ(batons, std::vector<intptr_t>({1, 2}));
+  EXPECT_GE(starts[1], starts[0]);
 }
 
 TEST_F(FlGtkFramePacerTest, IdleDeliveryCanStopPacerReentrantly) {

@@ -18,6 +18,7 @@ struct _FlGtkFramePacer {
   // GTK-thread state, including the extra idle tick after regular delivery.
   guint active_ticks;
   guint64 active_until_ns;
+  guint64 last_start_ns;
   gboolean stopped;
 };
 
@@ -82,6 +83,17 @@ static void complete(VsyncRequest* request, uint64_t start, uint64_t target) {
   GDestroyNotify destroy_notify = request->destroy_notify;
   request->user_data = nullptr;
   request->destroy_notify = nullptr;
+  // An idle start uses the current time, while a tick in the same paint
+  // cycle uses the earlier, fixed GDK frame time. Keep the predicted
+  // presentation target whenever it is still ahead of the delivered start.
+  if (start < request->pacer->last_start_ns) {
+    const uint64_t duration = target - start;
+    start = request->pacer->last_start_ns;
+    if (target <= start) {
+      target = start + duration;
+    }
+  }
+  request->pacer->last_start_ns = start;
   request->callback(request->baton, start, target, user_data);
   // The view itself can own an engine. Retained idle ticks must not keep either
   // the recipient or the widget alive after delivery. Widget destruction
