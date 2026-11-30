@@ -20,7 +20,6 @@
 namespace flutter {
 
 namespace {
-
 // Reads and discards the counter from an eventfd or timerfd.
 void DrainFd(int fd) {
   uint64_t value;
