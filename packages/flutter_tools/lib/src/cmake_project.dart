@@ -101,8 +101,7 @@ class LinuxProject extends FlutterProjectPlatform implements CmakeBasedProject {
   @override
   final FlutterProject parent;
 
-  /// The name of the project directory, which is `linux_next` for the next
-  /// Linux embedder.
+  /// The name of the project directory.
   final String directoryName;
 
   /// Whether this project uses the next Linux embedder.
