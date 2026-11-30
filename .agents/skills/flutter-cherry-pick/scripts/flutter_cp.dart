@@ -8,21 +8,7 @@ import 'dart:io';
 /// A helper class to orchestrate the Flutter cherry-pick (CP) process.
 class CherryPickHelper {
   /// Creates a new [CherryPickHelper] instance.
-  CherryPickHelper({
-    required this.pr,
-    required this.channel,
-    required this.repoPath,
-    Future<ProcessResult> Function(List<String> cmd, {String? workingDirectory})? processRunner,
-    void Function(Object? message)? onInfo,
-    void Function(Object? message)? onError,
-  }) : _processRunner = processRunner ?? _defaultProcessRunner,
-       _onInfo = onInfo ?? _info,
-       _onError = onError ?? _error;
-
-  static Future<ProcessResult> _defaultProcessRunner(
-    List<String> cmd, {
-    String? workingDirectory,
-  }) => Process.run(cmd[0], cmd.sublist(1), workingDirectory: workingDirectory);
+  CherryPickHelper({required this.pr, required this.channel, required this.repoPath});
 
   /// The original PR number on the master branch.
   final int pr;
@@ -33,10 +19,6 @@ class CherryPickHelper {
   /// The path to the local Flutter repository.
   final String repoPath;
 
-  final Future<ProcessResult> Function(List<String> cmd, {String? workingDirectory}) _processRunner;
-  final void Function(Object? message) _onInfo;
-  final void Function(Object? message) _onError;
-
   /// Detailed data about the original PR, fetched from GitHub.
   Map<String, Object?>? originalPrData;
 
@@ -45,11 +27,15 @@ class CherryPickHelper {
   /// Throws an error and exits with code 1 if the command fails, unless
   /// [allowFailure] is set to true.
   Future<ProcessResult> runCmd(List<String> cmd, {bool allowFailure = false}) async {
-    final ProcessResult result = await _processRunner(cmd, workingDirectory: repoPath);
+    final ProcessResult result = await Process.run(
+      cmd[0],
+      cmd.sublist(1),
+      workingDirectory: repoPath,
+    );
     if (result.exitCode != 0 && !allowFailure) {
-      _onError('Command failed: ${cmd.join(' ')}');
-      _onError('Stdout: ${result.stdout}');
-      _onError('Stderr: ${result.stderr}');
+      _error('Command failed: ${cmd.join(' ')}');
+      _error('Stdout: ${result.stdout}');
+      _error('Stderr: ${result.stderr}');
       exit(1);
     }
     return result;
@@ -432,10 +418,10 @@ class CherryPickHelper {
 
     final List<String> reviewers = reviewersByLower.values.toList();
     if (reviewers.isEmpty) {
-      _onInfo('No reviewers to request on PR #$cpPr.');
+      _info('No reviewers to request on PR #$cpPr.');
       return;
     }
-    _onInfo('Requesting reviews on PR #$cpPr from ${reviewers.join(', ')}...');
+    _info('Requesting reviews on PR #$cpPr from ${reviewers.join(', ')}...');
     final ProcessResult batchResult = await _postReviewers(cpPr, reviewers);
     if (batchResult.exitCode == 0) {
       return;
@@ -471,7 +457,7 @@ class CherryPickHelper {
   }
 
   void _warnFailedReviewers(int cpPr, List<String> failed, Object? stderrText) {
-    _onError(
+    _error(
       'WARNING: Could not request reviews from ${failed.join(', ')} on PR #$cpPr: '
       '$stderrText. Mention them on the PR instead.',
     );
@@ -482,13 +468,18 @@ class CherryPickHelper {
   /// Pre-fills `.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md` so automation
   /// does not close the PR for an empty description before Phase 4 fills it in.
   String initialPrBody() {
-    final summary = 'Cherry-pick of #$pr to $channel.';
     final template = File('$repoPath/.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md');
     if (!template.existsSync()) {
-      _onError('Warning: Cherry-pick template not found at ${template.path}.');
-      return summary;
+      _error('Warning: Cherry-pick template not found at ${template.path}.');
+      return 'Cherry-pick of #$pr to $channel.';
     }
-    return '$summary\n\n${template.readAsStringSync()}';
+    // The template's "created by automatic cherry pick workflow" line is false
+    // for a manual cherry-pick.
+    return template
+        .readAsLinesSync()
+        .where((String line) => !line.contains('automatic cherry pick workflow'))
+        .join('\n')
+        .replaceAll('<ORIGINAL_PR_NUMBER>', '$pr');
   }
 
   /// Pushes the local cherry-pick branch and creates a pull request targeting [candidateBranch].
