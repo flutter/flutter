@@ -150,6 +150,17 @@ abstract base class BuildTarget {
   /// used to resolve plugins for this target (e.g. `'linux'`, `'custom_platform'`).
   String? get pluginPlatformKey => null;
 
+  /// Resolves the cross-compilation configurations passed to Dart build and
+  /// link hooks (`package:code_assets`) for the current build [context].
+  ///
+  /// [ExtensionBuildContext.plugins] is always empty for this call.
+  ///
+  /// Return an empty list when this target does not configure native code
+  /// assets.
+  Future<List<ExtensionNativeAssetsConfig>> resolveNativeAssetsConfig(
+    ExtensionBuildContext context,
+  ) async => const <ExtensionNativeAssetsConfig>[];
+
   /// Performs the actual compilation/build steps in the extension process/isolate.
   ///
   /// Access resolved artifact paths from [ExtensionBuildContext.resolvedArtifacts] using
@@ -236,6 +247,10 @@ abstract base class BuildService extends ToolExtensionService {
   /// RPC method identifier to query contributed `flutter assemble` targets.
   static const String getAssembleTargetsMethod = 'build.getAssembleTargets';
 
+  /// RPC method identifier to dynamically resolve native assets hook
+  /// configurations for a contributed `flutter build` target.
+  static const String resolveNativeAssetsConfigMethod = 'build.resolveNativeAssetsConfig';
+
   /// RPC method identifier to trigger a custom `flutter build` target.
   static const String buildMethod = 'build.build';
 
@@ -271,6 +286,7 @@ abstract base class BuildService extends ToolExtensionService {
 
   static const String _getBuildTargetsRpcMethod = 'getBuildTargets';
   static const String _getAssembleTargetsRpcMethod = 'getAssembleTargets';
+  static const String _resolveNativeAssetsConfigRpcMethod = 'resolveNativeAssetsConfig';
   static const String _buildRpcMethod = 'build';
   static const String _assembleRpcMethod = 'assemble';
 
@@ -288,6 +304,7 @@ abstract base class BuildService extends ToolExtensionService {
     return <String, ExtensionRpcHandler>{
       _getBuildTargetsRpcMethod: _getBuildTargetsRpc,
       _getAssembleTargetsRpcMethod: _getAssembleTargetsRpc,
+      _resolveNativeAssetsConfigRpcMethod: _resolveNativeAssetsConfigRpc,
       _buildRpcMethod: _buildRpc,
       _assembleRpcMethod: _assembleRpc,
     };
@@ -434,6 +451,22 @@ abstract base class BuildService extends ToolExtensionService {
       resolvedArtifacts: common.resolvedArtifacts,
     );
     return (common.targetName, context);
+  }
+
+  Future<List<Map<String, Object?>>> _resolveNativeAssetsConfigRpc(
+    Map<String, Object?> params,
+  ) async {
+    final (String targetName, ExtensionBuildContext context) = _parseBuildRequest(params);
+    final BuildTarget? target = buildTargets
+        .where((BuildTarget t) => t.name == targetName)
+        .firstOrNull;
+    if (target == null) {
+      throw RpcException.invalidParams('Unknown build target: $targetName');
+    }
+    final List<ExtensionNativeAssetsConfig> configs = await target.resolveNativeAssetsConfig(
+      context,
+    );
+    return configs.map((ExtensionNativeAssetsConfig config) => config.toMap()).toList();
   }
 
   Future<Map<String, Object?>> _buildRpc(Map<String, Object?> params) async {

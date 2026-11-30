@@ -4,10 +4,17 @@
 
 import 'package:code_assets/code_assets.dart';
 import 'package:data_assets/data_assets.dart';
-import 'package:file/file.dart' show Directory, FileSystem;
+import 'package:flutter_tools_core/flutter_tools_core.dart'
+    show
+        ExtensionCCompilerConfig,
+        ExtensionDeveloperCommandPrompt,
+        ExtensionLinkModePreference,
+        ExtensionNativeAssetsConfig,
+        ExtensionWindowsCCompilerConfig;
 import 'package:hooks/hooks.dart';
 
 import '../../base/common.dart' show throwToolExit;
+import '../../base/file_system.dart' show Directory, FileSystem;
 import '../../base/process.dart' show ProcessUtils;
 import '../../build_info.dart'
     show
@@ -19,8 +26,14 @@ import '../../build_info.dart'
         getCpuArchsFromEnv,
         kAndroidArchs,
         kIosArchs,
-        kSdkRoot;
+        kSdkRoot,
+        kTargetPlatform;
 import '../../build_system/exceptions.dart' show MissingDefineException;
+import '../../build_system/targets/extension.dart'
+    show
+        hasExtensionPlatformDefines,
+        kExtensionNativeAssetsConfigs,
+        parseExtensionNativeAssetsConfigs;
 import '../../context/android_context.dart' show AndroidSdkProvider;
 import '../../macos/xcode.dart' as xcode show environmentTypeFromSdkroot;
 import '../../windows/visual_studio.dart';
@@ -72,6 +85,27 @@ sealed class AssetBuildTarget {
     required AndroidSdkProvider? androidSdkProvider,
     required VisualStudio? visualStudio,
   }) {
+    final List<CustomNativeAssetTargetConfig> customConfigs = resolveCustomNativeAssetConfigs(
+      environmentDefines,
+    );
+    if (customConfigs.isNotEmpty) {
+      return <AssetBuildTarget>[
+        for (final CustomNativeAssetTargetConfig(
+              :Architecture architecture,
+              :ExtensionNativeAssetsConfig config,
+              :OS os,
+            )
+            in customConfigs)
+          CustomCodeAssetTarget(
+            architecture: architecture,
+            cCompilerConfig: _toCodeAssetsCCompilerConfig(config.cCompilerConfig, targetOs: os),
+            linkModePreference: _toCodeAssetsLinkModePreference(config.linkModePreference),
+            os: os,
+            supportedAssetTypes: supportedAssetTypes,
+          ),
+      ];
+    }
+
     switch (targetPlatform) {
       case TargetPlatform.windows_x64:
         return _windowsTarget(supportedAssetTypes, Architecture.x64, visualStudio: visualStudio);
@@ -103,7 +137,22 @@ sealed class AssetBuildTarget {
         return _flutterTesterTarget(supportedAssetTypes, visualStudio: visualStudio);
       case TargetPlatform.fuchsia_arm64:
       case TargetPlatform.fuchsia_x64:
+        throwToolExit('No targets defined for target platform $targetPlatform.');
       case TargetPlatform.unsupported:
+        // Allow custom extension platforms (which default to data-assets-only
+        // hooks when no CodeAsset configs are provided) and data-asset-only
+        // hook runs (such as `FlutterHookRunnerNative.runHooks` during
+        // `flutter run` DevFS sync on an `ExtensionBackedDevice`).
+        if (hasExtensionPlatformDefines(environmentDefines) ||
+            !supportedAssetTypes.contains(SupportedAssetTypes.codeAssets)) {
+          return <AssetBuildTarget>[
+            CustomDataAssetTarget(
+              supportedAssetTypes: supportedAssetTypes,
+              targetString:
+                  _emptyToNull(environmentDefines[kTargetPlatform]) ?? targetPlatform.name,
+            ),
+          ];
+        }
         throwToolExit('No targets defined for target platform $targetPlatform.');
     }
   }
@@ -227,6 +276,19 @@ final class WebAssetTarget extends AssetBuildTarget {
   String get targetString => 'web';
 }
 
+/// Data-assets-only [AssetBuildTarget] used for custom extension target
+/// platforms that do not configure `CodeAsset` cross-compilation via
+/// `BuildTarget.resolveNativeAssetsConfig`.
+final class CustomDataAssetTarget extends AssetBuildTarget {
+  CustomDataAssetTarget({required super.supportedAssetTypes, required this.targetString});
+
+  @override
+  List<ProtocolExtension> get extensions => <ProtocolExtension>[...dataAssetExtensions];
+
+  @override
+  final String targetString;
+}
+
 sealed class CodeAssetTarget extends AssetBuildTarget {
   CodeAssetTarget({
     required super.supportedAssetTypes,
@@ -238,6 +300,9 @@ sealed class CodeAssetTarget extends AssetBuildTarget {
   final OS os;
 
   late final CCompilerConfig? cCompilerConfigSync;
+
+  /// Preferred link mode passed to `CodeAssetExtension`.
+  LinkModePreference get linkModePreference => LinkModePreference.dynamic;
 
   /// On platforms where the Flutter app is compiled with a native toolchain, configures this target
   /// to contain a [CCompilerConfig] matching that toolchain.
@@ -261,7 +326,7 @@ sealed class CodeAssetTarget extends AssetBuildTarget {
       if (supportedAssetTypes.contains(SupportedAssetTypes.codeAssets))
         CodeAssetExtension(
           targetArchitecture: architecture,
-          linkModePreference: LinkModePreference.dynamic,
+          linkModePreference: linkModePreference,
           cCompiler: cCompilerConfigSync,
           targetOS: os,
         ),
@@ -270,6 +335,37 @@ sealed class CodeAssetTarget extends AssetBuildTarget {
 
   @override
   String get targetString => '${os.name}_${architecture.name}';
+}
+
+/// [CodeAssetTarget] for extension build targets configured via
+/// [kExtensionNativeAssetsConfigs].
+final class CustomCodeAssetTarget extends CodeAssetTarget {
+  CustomCodeAssetTarget({
+    required super.architecture,
+    required this.cCompilerConfig,
+    required this.linkModePreference,
+    required super.os,
+    required super.supportedAssetTypes,
+  });
+
+  final CCompilerConfig? cCompilerConfig;
+
+  @override
+  final LinkModePreference linkModePreference;
+
+  @override
+  List<ProtocolExtension> get extensions => <ProtocolExtension>[
+    ...codeAssetExtensions,
+    ...dataAssetExtensions,
+  ];
+
+  @override
+  Future<void> setCCompilerConfig({
+    required ProcessUtils processUtils,
+    bool mustMatchAppBuild = true,
+  }) async {
+    cCompilerConfigSync = cCompilerConfig;
+  }
 }
 
 class WindowsAssetTarget extends CodeAssetTarget {
@@ -528,4 +624,113 @@ String? _emptyToNull(String? input) {
     return null;
   }
   return input;
+}
+
+/// A validated custom extension native assets target configuration resolved
+/// from [kExtensionNativeAssetsConfigs].
+typedef CustomNativeAssetTargetConfig = ({
+  Architecture architecture,
+  ExtensionNativeAssetsConfig config,
+  OS os,
+});
+
+/// Parses and validates all [ExtensionNativeAssetsConfig] entries from
+/// [kExtensionNativeAssetsConfigs] in [environmentDefines].
+///
+/// Rejects duplicate `(targetOs, targetArchitecture)` pairs and target OSes
+/// (`android`, `ios`, `macos`) that require platform SDK version configuration
+/// on `CodeConfig` and must use built-in target platforms.
+List<CustomNativeAssetTargetConfig> resolveCustomNativeAssetConfigs(
+  Map<String, String> environmentDefines,
+) {
+  final List<ExtensionNativeAssetsConfig> configs = parseExtensionNativeAssetsConfigs(
+    environmentDefines,
+  );
+  if (configs.isEmpty) {
+    return const <CustomNativeAssetTargetConfig>[];
+  }
+  final seen = <(OS, Architecture)>{};
+  final resolved = <CustomNativeAssetTargetConfig>[];
+  for (final config in configs) {
+    final OS os = _parseNativeOS(config.targetOs);
+    final Architecture architecture = _parseNativeArchitecture(config.targetArchitecture);
+    if (!seen.add((os, architecture))) {
+      throwToolExit(
+        'Duplicate native assets configuration for target "${os.name}_${architecture.name}" '
+        'in "$kExtensionNativeAssetsConfigs".',
+      );
+    }
+    if (os == OS.android || os == OS.iOS || os == OS.macOS) {
+      throwToolExit(
+        'Custom native assets configuration for target OS "${os.name}" is not '
+        'supported because "${os.name}" code assets require platform SDK version '
+        'configuration on CodeConfig; use a built-in target platform instead.',
+      );
+    }
+    resolved.add((architecture: architecture, config: config, os: os));
+  }
+  return resolved;
+}
+
+OS _parseNativeOS(String rawOs) {
+  final String normalized = rawOs.trim().toLowerCase();
+  for (final OS builtinOs in OS.values) {
+    if (builtinOs.name == normalized) {
+      return builtinOs;
+    }
+  }
+  throwToolExit(
+    'Unsupported native assets target OS "$rawOs". '
+    'Supported values are: ${OS.values.map((OS os) => os.name).join(', ')}.',
+  );
+}
+
+Architecture _parseNativeArchitecture(String rawArch) {
+  final String normalized = rawArch.trim().toLowerCase();
+  for (final Architecture builtinArch in Architecture.values) {
+    if (builtinArch.name == normalized) {
+      return builtinArch;
+    }
+  }
+  throwToolExit(
+    'Unsupported native assets target architecture "$rawArch". '
+    'Supported values are: ${Architecture.values.map((Architecture arch) => arch.name).join(', ')}.',
+  );
+}
+
+LinkModePreference _toCodeAssetsLinkModePreference(ExtensionLinkModePreference preference) =>
+    switch (preference) {
+      ExtensionLinkModePreference.dynamic => LinkModePreference.dynamic,
+      ExtensionLinkModePreference.static => LinkModePreference.static,
+      ExtensionLinkModePreference.preferDynamic => LinkModePreference.preferDynamic,
+      ExtensionLinkModePreference.preferStatic => LinkModePreference.preferStatic,
+    };
+
+CCompilerConfig? _toCodeAssetsCCompilerConfig(
+  ExtensionCCompilerConfig? config, {
+  required OS targetOs,
+}) {
+  if (config == null) {
+    return null;
+  }
+  final ExtensionWindowsCCompilerConfig? windows = config.windows;
+  final WindowsCCompilerConfig? resolvedWindows;
+  if (windows != null) {
+    final ExtensionDeveloperCommandPrompt? prompt = windows.developerCommandPrompt;
+    resolvedWindows = WindowsCCompilerConfig(
+      developerCommandPrompt: prompt != null
+          ? DeveloperCommandPrompt(script: prompt.script, arguments: prompt.arguments)
+          : null,
+    );
+  } else if (targetOs == OS.windows) {
+    resolvedWindows = WindowsCCompilerConfig();
+  } else {
+    resolvedWindows = null;
+  }
+  return CCompilerConfig(
+    archiver: config.ar,
+    compiler: config.cc,
+    linker: config.ld,
+    windows: resolvedWindows,
+  );
 }

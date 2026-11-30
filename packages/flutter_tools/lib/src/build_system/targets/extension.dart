@@ -10,6 +10,7 @@ import '../../base/error_handling_io.dart';
 import '../../base/file_system.dart';
 import '../../base/logger.dart';
 import '../../build_info.dart';
+import '../../convert.dart';
 import '../../experimental/extension_build_manager.dart';
 import '../../flutter_plugins.dart';
 import '../../plugins.dart';
@@ -29,15 +30,58 @@ const kExtensionPluginPlatformKey = 'ExtensionPluginPlatformKey';
 /// plugin defines in `flutter assemble`.
 const kExtensionBuildTarget = 'ExtensionBuildTarget';
 
-/// Whether [defines] contains custom platform configuration from a tool
-/// extension ([kExtensionBuildTarget] or [kExtensionPluginPlatformKey]).
-bool hasExtensionPlatformDefines(Map<String, String> defines) {
-  final String? extensionBuildTarget = defines[kExtensionBuildTarget];
-  if (extensionBuildTarget != null && extensionBuildTarget.trim().isNotEmpty) {
-    return true;
+/// Base64-encoded UTF-8 JSON list of [ExtensionNativeAssetsConfig] maps
+/// specifying target operating systems, architectures, link mode preferences,
+/// and optional C compiler configurations for Dart build and link hooks
+/// (`package:code_assets`).
+///
+/// Base64 encoding prevents comma-splitting when passed via `flutter assemble -d`.
+const kExtensionNativeAssetsConfigs = 'ExtensionNativeAssetsConfigs';
+
+/// Encodes [configs] as a base64-encoded UTF-8 JSON string suitable for
+/// [kExtensionNativeAssetsConfigs].
+String encodeExtensionNativeAssetsConfigs(List<ExtensionNativeAssetsConfig> configs) =>
+    base64.encode(
+      utf8.encode(
+        json.encode(<Map<String, Object?>>[
+          for (final ExtensionNativeAssetsConfig config in configs) config.toMap(),
+        ]),
+      ),
+    );
+
+/// Parses [kExtensionNativeAssetsConfigs] from [defines], returning an empty
+/// list when the define is absent or blank.
+///
+/// Throws a [ToolExit] if the define value is not valid base64, UTF-8, or JSON,
+/// or does not match the [ExtensionNativeAssetsConfig] schema.
+List<ExtensionNativeAssetsConfig> parseExtensionNativeAssetsConfigs(Map<String, String> defines) {
+  final String? raw = defines[kExtensionNativeAssetsConfigs]?.trim();
+  if (raw == null || raw.isEmpty) {
+    return const <ExtensionNativeAssetsConfig>[];
   }
-  final String? extensionPluginPlatformKey = defines[kExtensionPluginPlatformKey];
-  return extensionPluginPlatformKey != null && extensionPluginPlatformKey.trim().isNotEmpty;
+  try {
+    final Object? decoded = json.decode(utf8.decode(base64.decode(raw)));
+    return ExtensionNativeAssetsConfig.listFromJson(decoded);
+  } on FormatException catch (e) {
+    throwToolExit('Invalid "$kExtensionNativeAssetsConfigs" define: ${e.message}');
+  }
+}
+
+/// Whether [defines] contains custom platform configuration from a tool
+/// extension ([kExtensionBuildTarget], [kExtensionNativeAssetsConfigs], or
+/// [kExtensionPluginPlatformKey]).
+bool hasExtensionPlatformDefines(Map<String, String> defines) {
+  for (final key in const <String>[
+    kExtensionBuildTarget,
+    kExtensionNativeAssetsConfigs,
+    kExtensionPluginPlatformKey,
+  ]) {
+    final String? value = defines[key];
+    if (value != null && value.trim().isNotEmpty) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// Resolves [kTargetPlatform] from [defines] into either a built-in
