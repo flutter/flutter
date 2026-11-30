@@ -116,8 +116,9 @@ GetActualRenderingAPIForImpeller(
 
   if (vendor_api_level < kMinimumAndroidApiLevelForMediaTekVulkan &&
       __system_property_find("ro.vendor.mediatek.platform") != nullptr) {
-    // Probably MediaTek. Avoid Vulkan if older than 32 to work around
-    // crashes when importing AHB.
+    // Probably MediaTek. Avoid Vulkan if older than
+    // kMinimumAndroidApiLevelForMediaTekVulkan to work around crashes when
+    // importing AHB.
     __system_property_get("ro.vendor.mediatek.platform", property);
     FML_LOG(INFO) << "MediaTek vendor API level " << vendor_api_level
                   << " is below " << kMinimumAndroidApiLevelForMediaTekVulkan
