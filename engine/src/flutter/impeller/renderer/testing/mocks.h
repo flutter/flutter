@@ -19,6 +19,8 @@
 #include "impeller/renderer/render_pass.h"
 #include "impeller/renderer/render_target.h"
 #include "impeller/renderer/sampler_library.h"
+#include "impeller/renderer/shader_function.h"
+#include "impeller/renderer/shader_library.h"
 
 #define FLT_FORWARD(mock, real, method) \
   EXPECT_CALL(*mock, method())          \
@@ -305,6 +307,10 @@ class MockCapabilities : public Capabilities {
               SupportsTextureCompression,
               (CompressedTextureFamily),
               (const override));
+  MOCK_METHOD(bool,
+              SupportsVertexFormat,
+              (VertexAttributeFormat),
+              (const override));
   MOCK_METHOD(PixelFormat, GetDefaultColorFormat, (), (const, override));
   MOCK_METHOD(PixelFormat, GetDefaultStencilFormat, (), (const, override));
   MOCK_METHOD(PixelFormat, GetDefaultDepthStencilFormat, (), (const, override));
@@ -341,6 +347,25 @@ class MockSamplerLibrary : public SamplerLibrary {
 class MockSampler : public Sampler {
  public:
   explicit MockSampler(const SamplerDescriptor& desc) : Sampler(desc) {}
+};
+
+class MockShaderFunction : public ShaderFunction {
+ public:
+  MockShaderFunction(std::string name, ShaderStage stage)
+      : ShaderFunction(UniqueID{}, std::move(name), stage) {}
+};
+
+class MockShaderLibrary : public ShaderLibrary {
+ public:
+  MOCK_METHOD(bool, IsValid, (), (const, override));
+  MOCK_METHOD(std::shared_ptr<const ShaderFunction>,
+              GetFunction,
+              (std::string_view name, ShaderStage stage),
+              (override));
+  MOCK_METHOD(void,
+              UnregisterFunction,
+              (std::string name, ShaderStage stage),
+              (override));
 };
 
 }  // namespace testing
