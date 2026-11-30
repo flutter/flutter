@@ -430,12 +430,12 @@ Future<void> testMain() async {
   test(
     'EngineCodec.staticImage balances onCreate and onDispose in either disposal order',
     () async {
+      addTearDown(() {
+        ui.Image.onCreate = null;
+        ui.Image.onDispose = null;
+      });
       for (final disposeCodecFirst in <bool>[true, false]) {
         final activeImages = <ui.Image>{};
-        addTearDown(() {
-          ui.Image.onCreate = null;
-          ui.Image.onDispose = null;
-        });
         ui.Image.onCreate = activeImages.add;
         ui.Image.onDispose = activeImages.remove;
 
