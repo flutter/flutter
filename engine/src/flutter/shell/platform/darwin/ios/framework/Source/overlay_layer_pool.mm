@@ -4,19 +4,41 @@
 
 #include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
 
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterOverlayView.h"
+#include "flutter/fml/platform/darwin/cf_utils.h"
 #import "flutter/shell/platform/darwin/ios/ios_surface.h"
+#import "flutter/shell/platform/darwin/ios/rendering_api_selection.h"
 
 namespace flutter {
 
-OverlayLayer::OverlayLayer(UIView* overlay_view,
-                           UIView* overlay_view_wrapper,
+CALayer* CreateOverlayCALayer(CGFloat contents_scale, MTLPixelFormat pixel_format) {
+  // Use an explicit transaction, since this may be called on a thread other than the main thread.
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  CALayer* layer = [[GetCoreAnimationLayerClass() alloc] init];
+  layer.opaque = NO;
+  layer.allowsGroupOpacity = NO;
+  layer.contentsScale = contents_scale;
+  layer.rasterizationScale = contents_scale;
+  if ([layer isKindOfClass:[CAMetalLayer class]]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+    CAMetalLayer* metal_layer = (CAMetalLayer*)layer;
+#pragma clang diagnostic pop
+    metal_layer.pixelFormat = pixel_format;
+    if (pixel_format == MTLPixelFormatRGBA16Float || pixel_format == MTLPixelFormatBGRA10_XR) {
+      fml::CFRef<CGColorSpaceRef> color_space(
+          CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB));
+      metal_layer.colorspace = color_space;
+    }
+  }
+  [CATransaction commit];
+  return layer;
+}
+
+OverlayLayer::OverlayLayer(CALayer* ca_layer,
                            std::unique_ptr<IOSSurface> ios_surface,
                            std::unique_ptr<Surface> surface)
-    : overlay_view(overlay_view),
-      overlay_view_wrapper(overlay_view_wrapper),
-      ios_surface(std::move(ios_surface)),
-      surface(std::move(surface)) {};
+    : ca_layer(ca_layer), ios_surface(std::move(ios_surface)), surface(std::move(surface)) {};
 
 // OverlayLayerPool
 ////////////////////////////////////////////////////////
@@ -32,43 +54,14 @@ std::shared_ptr<OverlayLayer> OverlayLayerPool::GetNextLayer() {
 }
 
 void OverlayLayerPool::CreateLayer(const std::shared_ptr<IOSContext>& ios_context,
+                                   CGFloat contents_scale,
                                    MTLPixelFormat pixel_format) {
   FML_DCHECK([[NSThread currentThread] isMainThread]);
-  std::shared_ptr<OverlayLayer> layer;
-  UIView* overlay_view;
-  UIView* overlay_view_wrapper;
-
-  CGFloat screenScale = [UIScreen mainScreen].scale;
-  overlay_view = [[FlutterOverlayView alloc] initWithContentsScale:screenScale
-                                                       pixelFormat:pixel_format];
-  overlay_view_wrapper = [[FlutterOverlayView alloc] initWithContentsScale:screenScale
-                                                               pixelFormat:pixel_format];
-
-  CALayer* ca_layer = overlay_view.layer;
+  CALayer* ca_layer = CreateOverlayCALayer(contents_scale, pixel_format);
   std::unique_ptr<IOSSurface> ios_surface = IOSSurface::Create(ios_context, ca_layer);
   std::unique_ptr<Surface> surface = ios_surface->CreateGPUSurface();
-
-  layer = std::make_shared<OverlayLayer>(overlay_view, overlay_view_wrapper, std::move(ios_surface),
-                                         std::move(surface));
-
-  // The overlay view wrapper masks the overlay view.
-  // This is required to keep the backing surface size unchanged between frames.
-  //
-  // Otherwise, changing the size of the overlay would require a new surface,
-  // which can be very expensive.
-  //
-  // This is the case of an animation in which the overlay size is changing in every frame.
-  //
-  // +------------------------+
-  // |   overlay_view         |
-  // |    +--------------+    |              +--------------+
-  // |    |    wrapper   |    |  == mask =>  | overlay_view |
-  // |    +--------------+    |              +--------------+
-  // +------------------------+
-  layer->overlay_view_wrapper.clipsToBounds = YES;
-  [layer->overlay_view_wrapper addSubview:layer->overlay_view];
-
-  layers_.push_back(layer);
+  layers_.push_back(
+      std::make_shared<OverlayLayer>(ca_layer, std::move(ios_surface), std::move(surface)));
 }
 
 void OverlayLayerPool::RecycleLayers() {
