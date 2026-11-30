@@ -16,6 +16,7 @@ import io.flutter.plugin.common.MethodChannel;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -29,6 +30,7 @@ public class PlatformChannel {
 
   @NonNull public final MethodChannel channel;
   @Nullable private PlatformMessageHandler platformMessageHandler;
+  @Nullable private SystemContextMenuHandler systemContextMenuHandler;
   // This state belongs to the FlutterEngine, so retain it while Activities attach and detach.
   @Nullable private Boolean frameworkHandlesBack;
 
@@ -40,6 +42,33 @@ public class PlatformChannel {
           String method = call.method;
           Object arguments = call.arguments;
           Log.v(TAG, "Received '" + method + "' message.");
+
+          // Handled before the platformMessageHandler guard because the system context menu is
+          // hosted by FlutterView and works even without an Activity-bound PlatformPlugin.
+          if (method.equals("ContextMenu.showSystemContextMenu")) {
+            if (!(arguments instanceof JSONObject)) {
+              result.error("error", "Expected JSONObject arguments.", null);
+              return;
+            }
+            try {
+              SystemContextMenuRequest request =
+                  decodeSystemContextMenuRequest((JSONObject) arguments);
+              if (systemContextMenuHandler != null) {
+                systemContextMenuHandler.showSystemContextMenu(request);
+              }
+              result.success(null);
+            } catch (JSONException exception) {
+              result.error("error", exception.getMessage(), null);
+            }
+            return;
+          }
+          if (method.equals("ContextMenu.hideSystemContextMenu")) {
+            if (systemContextMenuHandler != null) {
+              systemContextMenuHandler.hideSystemContextMenu();
+            }
+            result.success(null);
+            return;
+          }
 
           if (platformMessageHandler == null
               && !method.equals("SystemNavigator.setFrameworkHandlesBack")) {
@@ -228,6 +257,39 @@ public class PlatformChannel {
     if (platformMessageHandler != null && frameworkHandlesBack != null) {
       platformMessageHandler.setFrameworkHandlesBack(frameworkHandlesBack);
     }
+  }
+
+  /**
+   * Sets the {@link SystemContextMenuHandler} that shows and hides Android's floating text toolbar
+   * when requested by the framework. Pass null to clear the handler.
+   */
+  public void setSystemContextMenuHandler(
+      @Nullable SystemContextMenuHandler systemContextMenuHandler) {
+    this.systemContextMenuHandler = systemContextMenuHandler;
+  }
+
+  @NonNull
+  private SystemContextMenuRequest decodeSystemContextMenuRequest(@NonNull JSONObject arguments)
+      throws JSONException {
+    JSONObject rect = arguments.getJSONObject("targetRect");
+    double x = rect.getDouble("x");
+    double y = rect.getDouble("y");
+    double width = rect.getDouble("width");
+    double height = rect.getDouble("height");
+
+    List<SystemContextMenuItem> items = new ArrayList<>();
+    JSONArray encodedItems = arguments.optJSONArray("items");
+    if (encodedItems != null) {
+      for (int i = 0; i < encodedItems.length(); i++) {
+        JSONObject encodedItem = encodedItems.getJSONObject(i);
+        items.add(
+            new SystemContextMenuItem(
+                encodedItem.getString("type"),
+                encodedItem.isNull("title") ? null : encodedItem.getString("title"),
+                encodedItem.isNull("id") ? null : encodedItem.getString("id")));
+      }
+    }
+    return new SystemContextMenuRequest(x, y, width, height, items);
   }
 
   /** Informs Flutter of a change in the SystemUI overlays. */
@@ -568,6 +630,89 @@ public class PlatformChannel {
      * https://developer.android.com/reference/android/content/Intent.html#ACTION_SEND
      */
     void share(@NonNull String text);
+  }
+
+  /**
+   * Handles framework requests to display or dismiss Android's floating text selection toolbar.
+   *
+   * <p>Kept separate from {@link PlatformMessageHandler} because showing an {@link
+   * android.view.ActionMode} requires a {@link android.view.View} rather than an {@link
+   * android.app.Activity}.
+   */
+  public interface SystemContextMenuHandler {
+    /** Shows the system context menu, or updates its position and items if already visible. */
+    void showSystemContextMenu(@NonNull SystemContextMenuRequest request);
+
+    /** Hides the system context menu if currently visible. */
+    void hideSystemContextMenu();
+  }
+
+  /** Decoded payload of a {@code ContextMenu.showSystemContextMenu} call. */
+  public static class SystemContextMenuRequest {
+    /** Target bounds x-coordinate in logical pixels relative to the Flutter view. */
+    public final double x;
+
+    /** Target bounds y-coordinate in logical pixels relative to the Flutter view. */
+    public final double y;
+
+    /** Target bounds width in logical pixels. */
+    public final double width;
+
+    /** Target bounds height in logical pixels. */
+    public final double height;
+
+    /** Items to display in order. */
+    @NonNull public final List<SystemContextMenuItem> items;
+
+    public SystemContextMenuRequest(
+        double x,
+        double y,
+        double width,
+        double height,
+        @NonNull List<SystemContextMenuItem> items) {
+      this.x = x;
+      this.y = y;
+      this.width = width;
+      this.height = height;
+      this.items = items;
+    }
+  }
+
+  /** A single item in a {@link SystemContextMenuRequest}. */
+  public static class SystemContextMenuItem {
+    /**
+     * Item type sent by the framework, such as {@code "paste"}, {@code "cut"}, or {@code "custom"}.
+     */
+    @NonNull public final String type;
+
+    /** Optional label provided by the framework, or null to use Android's default label. */
+    @Nullable public final String title;
+
+    /** Callback identifier for {@code "custom"} items, or null otherwise. */
+    @Nullable public final String callbackId;
+
+    public SystemContextMenuItem(
+        @NonNull String type, @Nullable String title, @Nullable String callbackId) {
+      this.type = type;
+      this.title = title;
+      this.callbackId = callbackId;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      if (!(other instanceof SystemContextMenuItem)) {
+        return false;
+      }
+      SystemContextMenuItem item = (SystemContextMenuItem) other;
+      return type.equals(item.type)
+          && Objects.equals(title, item.title)
+          && Objects.equals(callbackId, item.callbackId);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(type, title, callbackId);
+    }
   }
 
   /** Types of sounds the Android OS can play on behalf of an application. */
