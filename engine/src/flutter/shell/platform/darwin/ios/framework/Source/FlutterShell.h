@@ -8,13 +8,42 @@
 #import <Foundation/Foundation.h>
 
 @class FlutterFMLTaskRunner;
+@class FlutterPlatformViewsController;
 
 NS_ASSUME_NONNULL_BEGIN
+
+/// Callbacks the engine backend uses to reach engine-owned state while creating a shell.
+///
+/// Implemented by `FlutterEngine`. Named for the role rather than for the shell because the
+/// embedder-API-backed backend will need the same callbacks.
+@protocol FlutterEngineBackendDelegate <NSObject>
+
+/// The label prefix used to name this engine's threads.
+@property(nonatomic, readonly, copy) NSString* labelPrefix;
+
+/// Whether the GPU is currently unavailable. Read when the shell is created, never cached.
+@property(nonatomic, readonly) BOOL isGpuDisabled;
+
+/// The engine's platform views controller.
+@property(nonatomic, readonly) FlutterPlatformViewsController* platformViewsController;
+
+/// Replaces the engine's platform views controller with a new instance.
+- (void)recreatePlatformViewsController;
+
+@end
 
 /// The shell-backed implementation of the engine backend.
 @interface FlutterShell : NSObject
 
 - (instancetype)init NS_DESIGNATED_INITIALIZER;
+
+/// The engine this backend creates shells for.
+@property(nonatomic, weak, nullable) id<FlutterEngineBackendDelegate> delegate;
+
+/// Whether this backend currently owns a shell.
+///
+/// NO before `adoptShell:` and after `destroyShell`. A failed shell creation leaves this NO.
+@property(nonatomic, readonly) BOOL isShellRunning;
 
 /// The label used for this backend's threads and task runners, or nil before a thread host
 /// exists.
@@ -52,6 +81,15 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// The shell using these threads must be destroyed before calling this method.
 - (void)destroyThreadHost;
+
+/// Destroys the shell, then the profiler and thread host.
+///
+/// No-op if there is no shell. The shell must be destroyed before the threads it posts to during
+/// teardown, so callers should use this rather than `destroyThreadHost` once a shell exists.
+///
+/// @see `createShellWithSettings:platformData:entrypoint:libraryURI:` and `adoptShell:` in
+/// FlutterShell_Internal.h.
+- (void)destroyShell;
 
 /// Releases the task runner wrappers.
 ///
