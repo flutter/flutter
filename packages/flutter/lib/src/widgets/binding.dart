@@ -787,7 +787,7 @@ mixin WidgetsBinding
               }) {
                 final double normalRatio = double.parse(minNormalTextContrastRatio);
                 final double largeRatio = double.parse(minLargeTextContrastRatio);
-                final EvaluationResult result = await MinimumTextContrastEvaluation(
+                final AccessibilityEvaluationResult result = await MinimumTextContrastEvaluation(
                   targetContrastRatio: (double? fontSize, {required bool bold}) {
                     final double size = fontSize ?? 12.0;
                     if ((bold && size >= MinimumTextContrastEvaluation.kBoldTextMinimumSize) ||
@@ -802,16 +802,15 @@ mixin WidgetsBinding
               throw Exception('Invalid arguments');
             case AccessibilityEvaluationType.minimumTapTarget:
               if (parameters case {'targetSize': final String targetSize}) {
-                final EvaluationResult result = await MinimumTapTargetEvaluation(
+                final AccessibilityEvaluationResult result = await MinimumTapTargetEvaluation(
                   size: Size.square(double.parse(targetSize)),
                 ).evaluate(this);
                 return _formatEvaluationResult(result.violations);
               }
               throw Exception('Invalid arguments');
             case AccessibilityEvaluationType.labeledTapTarget:
-              final EvaluationResult result = await const LabeledTapTargetEvaluation().evaluate(
-                this,
-              );
+              final AccessibilityEvaluationResult result = await const LabeledTapTargetEvaluation()
+                  .evaluate(this);
               return _formatEvaluationResult(result.violations);
             case AccessibilityEvaluationType.minimumNonTextContrast:
             case AccessibilityEvaluationType.unlabeledLeafNode:
@@ -842,9 +841,11 @@ mixin WidgetsBinding
     }());
   }
 
-  Map<String, List<Map<String, String>>> _formatEvaluationResult(List<Violation> violations) {
+  Map<String, List<Map<String, String>>> _formatEvaluationResult(
+    List<AccessibilityViolation> violations,
+  ) {
     return <String, List<Map<String, String>>>{
-      'result': violations.map((Violation violation) {
+      'result': violations.map((AccessibilityViolation violation) {
         return <String, String>{
           'nodeId': violation.node.id.toString(),
           'message': violation.reason,

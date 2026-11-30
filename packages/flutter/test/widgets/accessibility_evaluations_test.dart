@@ -9,8 +9,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('EvaluationResult supports const construction', () {
-    const result = EvaluationResult(<Violation>[]);
+  test('AccessibilityEvaluationResult supports const construction', () {
+    const result = AccessibilityEvaluationResult(<AccessibilityViolation>[]);
     expect(result.violations, isEmpty);
   });
 
@@ -27,7 +27,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -44,7 +44,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -63,7 +63,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -96,7 +96,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await customEvaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await customEvaluation.evaluate(tester.binding);
       expect(result.violations, hasLength(1));
       expect(result.violations.single.node.tooltip, 'Required');
       handle.dispose();
@@ -125,10 +125,12 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult defaultResult = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult defaultResult = await evaluation.evaluate(tester.binding);
       expect(defaultResult.violations, isEmpty);
 
-      final EvaluationResult customResult = await includeLinksEvaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult customResult = await includeLinksEvaluation.evaluate(
+        tester.binding,
+      );
       expect(customResult.violations, hasLength(1));
       handle.dispose();
     });
@@ -147,7 +149,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -159,7 +161,7 @@ void main() {
           home: SizedBox(width: 48.0, height: 48.0, child: Semantics(onTap: () {})),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -187,9 +189,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, isEmpty);
       handle.dispose();
     });
@@ -209,9 +212,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(1));
       expect(result.violations.first.reason, contains('Expected contrast ratio of at least 4.5'));
       handle.dispose();
@@ -231,9 +235,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, isEmpty);
       handle.dispose();
     });
@@ -269,9 +274,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(1));
       expect(result.violations.first.reason, contains('Expected contrast ratio of at least 4.5'));
       handle.dispose();
@@ -317,11 +323,12 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(2));
-      expect(result.violations.map((Violation v) => v.node.label), <String>[
+      expect(result.violations.map((AccessibilityViolation v) => v.node.label), <String>[
         'child text',
         'parent text',
       ]);
@@ -373,15 +380,19 @@ void main() {
         ),
       );
 
-      final EvaluationResult? defaultResult = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
-      expect(defaultResult!.violations.map((Violation v) => v.node.label), <String>['exempt']);
+      final AccessibilityEvaluationResult? defaultResult = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
+      expect(defaultResult!.violations.map((AccessibilityViolation v) => v.node.label), <String>[
+        'exempt',
+      ]);
 
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return customEvaluation.evaluate(tester.binding);
-      });
-      expect(result!.violations.map((Violation v) => v.node.label), <String>[
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return customEvaluation.evaluate(tester.binding);
+          });
+      expect(result!.violations.map((AccessibilityViolation v) => v.node.label), <String>[
         'medium',
         'partially offscreen',
       ]);
@@ -403,7 +414,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -419,7 +430,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -435,7 +446,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -452,7 +463,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -468,7 +479,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -488,7 +499,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -508,7 +519,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -529,7 +540,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -543,7 +554,7 @@ void main() {
           home: Semantics(container: true, child: const SizedBox(width: 10.0, height: 10.0)),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -567,7 +578,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty);
       handle.dispose();
     });
@@ -589,7 +600,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, isEmpty); // merged node has label from child.
       handle.dispose();
     });
@@ -607,7 +618,7 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
       expect(result.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -642,9 +653,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, isEmpty);
       handle.dispose();
     });
@@ -671,9 +683,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -701,9 +714,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, isEmpty);
       handle.dispose();
     });
@@ -730,9 +744,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -763,9 +778,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, isEmpty);
       handle.dispose();
     });
@@ -792,9 +808,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -842,9 +859,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -887,14 +905,15 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(2));
-      expect(result.violations.map((Violation v) => v.node.flagsCollection.isButton), <bool>[
-        true,
-        false,
-      ]);
+      expect(
+        result.violations.map((AccessibilityViolation v) => v.node.flagsCollection.isButton),
+        <bool>[true, false],
+      );
       handle.dispose();
     });
 
@@ -963,15 +982,19 @@ void main() {
         ),
       );
 
-      final EvaluationResult? defaultResult = await tester.runAsync<EvaluationResult>(() async {
-        return evaluation.evaluate(tester.binding);
-      });
-      expect(defaultResult!.violations.map((Violation v) => v.node.tooltip), <String>['exempt']);
+      final AccessibilityEvaluationResult? defaultResult = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
+      expect(defaultResult!.violations.map((AccessibilityViolation v) => v.node.tooltip), <String>[
+        'exempt',
+      ]);
 
-      final EvaluationResult? customResult = await tester.runAsync<EvaluationResult>(() async {
-        return customEvaluation.evaluate(tester.binding);
-      });
-      expect(customResult!.violations.map((Violation v) => v.node.tooltip), <String>[
+      final AccessibilityEvaluationResult? customResult = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return customEvaluation.evaluate(tester.binding);
+          });
+      expect(customResult!.violations.map((AccessibilityViolation v) => v.node.tooltip), <String>[
         'medium',
         'offscreen',
       ]);
@@ -989,9 +1012,10 @@ void main() {
           home: Title(title: 'Title', color: const Color(0xFF000000), child: const SizedBox()),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return await evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return await evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, isEmpty);
       handle.dispose();
     });
@@ -1016,9 +1040,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return await evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return await evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, isEmpty);
       handle.dispose();
     });
@@ -1028,9 +1053,10 @@ void main() {
       await tester.pumpWidget(
         const Directionality(textDirection: TextDirection.ltr, child: SizedBox()),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return await evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return await evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(1));
       expect(
         result.violations.first.reason,
@@ -1054,9 +1080,10 @@ void main() {
           ),
         ),
       );
-      final EvaluationResult? result = await tester.runAsync<EvaluationResult>(() async {
-        return await evaluation.evaluate(tester.binding);
-      });
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return await evaluation.evaluate(tester.binding);
+          });
       expect(result!.violations, hasLength(1));
       expect(
         result.violations.first.reason,

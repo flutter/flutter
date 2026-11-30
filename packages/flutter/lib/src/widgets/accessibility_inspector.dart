@@ -32,7 +32,7 @@ abstract final class AccessibilityInspectorKeys {
   /// violated accessibility rule.
   static const String rule = 'rule';
 
-  /// Issue map key containing the human-readable [Violation.reason] describing
+  /// Issue map key containing the human-readable [AccessibilityViolation.reason] describing
   /// why the rule was violated.
   static const String description = 'description';
 }
@@ -185,8 +185,10 @@ class AccessibilityInspector {
     ];
 
     for (final evaluation in evaluations) {
-      final EvaluationResult result = await evaluation.evaluate(WidgetsBinding.instance);
-      for (final Violation violation in result.violations) {
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(
+        WidgetsBinding.instance,
+      );
+      for (final AccessibilityViolation violation in result.violations) {
         if (violation.node.owner == semanticsOwner) {
           issues.add(<String, Object?>{
             AccessibilityInspectorKeys.nodeId: violation.node.id,
