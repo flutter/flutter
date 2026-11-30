@@ -2961,12 +2961,12 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   }
 
   @override
-  void handleSystemContextMenuAction(SystemContextMenuAction action) {
+  void handleSystemContextMenuAction(SystemContextMenuAction action, String? text) {
     assert(!_isDisposed);
     if (_isDisposed || !isVisible) {
       return;
     }
-    onSystemAction?.call(action);
+    onSystemAction?.call(action, text);
   }
   // End SystemContextMenuClient.
 

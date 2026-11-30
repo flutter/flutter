@@ -446,7 +446,7 @@ mixin ServicesBinding on BindingBase, SchedulerBinding {
         if (action == null) {
           return;
         }
-        _systemContextMenuClient!.handleSystemContextMenuAction(action);
+        _systemContextMenuClient!.handleSystemContextMenuAction(action, args['text'] as String?);
       case 'SystemChrome.systemUIChange':
         final args = methodCall.arguments as List<dynamic>;
         await _systemUiChangeCallback?.call(args[0] as bool);
@@ -719,7 +719,10 @@ mixin SystemContextMenuClient {
 
   /// Called when a built-in system context menu action is tapped and the
   /// platform delegates execution back to Flutter.
-  void handleSystemContextMenuAction(SystemContextMenuAction action) {}
+  ///
+  /// For [SystemContextMenuAction.paste], `text` is the plain-text clipboard
+  /// content read by the platform during the tap, or null if unavailable.
+  void handleSystemContextMenuAction(SystemContextMenuAction action, String? text) {}
 }
 
 /// Built-in items of a system context menu whose action can be delegated back
@@ -743,4 +746,10 @@ enum SystemContextMenuAction {
 
 /// Signature of a callback invoked when the platform delegates a built-in
 /// [SystemContextMenuAction] back to Flutter.
-typedef SystemContextMenuActionCallback = void Function(SystemContextMenuAction action);
+///
+/// For [SystemContextMenuAction.paste], `text` holds the plain-text clipboard
+/// content supplied by the platform during the tap, or null if unavailable.
+typedef SystemContextMenuActionCallback = void Function(
+  SystemContextMenuAction action,
+  String? text,
+);

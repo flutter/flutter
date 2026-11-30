@@ -15,8 +15,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.view.ActionMode;
 import android.view.Menu;
 import android.view.View;
@@ -147,22 +150,45 @@ public class SystemContextMenuPluginTest {
 
     assertTrue(
         plugin.callback.onActionItemClicked(mockActionMode, menu.findItem(android.R.id.cut)));
-    verify(mockPlatformChannel).systemContextMenuActionPerformed("cut");
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("cut", null);
 
     assertTrue(
         plugin.callback.onActionItemClicked(mockActionMode, menu.findItem(android.R.id.copy)));
-    verify(mockPlatformChannel).systemContextMenuActionPerformed("copy");
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("copy", null);
 
     assertTrue(
         plugin.callback.onActionItemClicked(mockActionMode, menu.findItem(android.R.id.selectAll)));
-    verify(mockPlatformChannel).systemContextMenuActionPerformed("selectAll");
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("selectAll", null);
 
     // Share (index 3) and custom (index 4).
     assertTrue(plugin.callback.onActionItemClicked(mockActionMode, menu.getItem(3)));
-    verify(mockPlatformChannel).systemContextMenuActionPerformed("share");
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("share", null);
 
     assertTrue(plugin.callback.onActionItemClicked(mockActionMode, menu.getItem(4)));
     verify(mockPlatformChannel).systemContextMenuCustomActionPerformed("7");
+  }
+
+  @Test
+  public void onActionItemClicked_pasteReadsPlainTextAndIgnoresNonContentUri() {
+    ClipboardManager clipboard = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+    clipboard.setPrimaryClip(ClipData.newPlainText("label", "Copied text"));
+
+    List<SystemContextMenuItem> items =
+        Collections.singletonList(new SystemContextMenuItem("paste", null, null));
+    plugin.showSystemContextMenu(new SystemContextMenuRequest(0, 0, 100, 40, items));
+
+    Menu menu = new PopupMenu(ctx, spiedView).getMenu();
+    assertTrue(plugin.callback.onCreateActionMode(mockActionMode, menu));
+
+    assertTrue(
+        plugin.callback.onActionItemClicked(mockActionMode, menu.findItem(android.R.id.paste)));
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("paste", "Copied text");
+
+    clipboard.setPrimaryClip(
+        ClipData.newUri(ctx.getContentResolver(), "URI", Uri.parse("file:///image.png")));
+    assertTrue(
+        plugin.callback.onActionItemClicked(mockActionMode, menu.findItem(android.R.id.paste)));
+    verify(mockPlatformChannel).systemContextMenuActionPerformed("paste", null);
   }
 
   @Test

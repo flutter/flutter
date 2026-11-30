@@ -87,8 +87,8 @@ class SystemContextMenu extends StatefulWidget {
       ),
       items: items ?? getDefaultItems(editableTextState),
       onSystemHide: () => editableTextState.hideToolbar(false),
-      onSystemAction: (SystemContextMenuAction action) {
-        _performActionOnField(editableTextState, action);
+      onSystemAction: (SystemContextMenuAction action, String? text) {
+        _performActionOnField(editableTextState, action, text);
       },
     );
   }
@@ -96,11 +96,15 @@ class SystemContextMenu extends StatefulWidget {
   static void _performActionOnField(
     EditableTextState editableTextState,
     SystemContextMenuAction action,
+    String? text,
   ) {
     switch (action) {
       case SystemContextMenuAction.paste:
-        // Clipboard text delivery for system paste is wired separately.
-        break;
+        if (text != null) {
+          editableTextState.pasteProvidedText(SelectionChangedCause.toolbar, text);
+        } else {
+          editableTextState.hideToolbar();
+        }
       case SystemContextMenuAction.cut:
         editableTextState.cutSelection(SelectionChangedCause.toolbar);
       case SystemContextMenuAction.copy:
@@ -236,8 +240,8 @@ class _SystemContextMenuState extends State<SystemContextMenu> {
     super.initState();
     _systemContextMenuController = SystemContextMenuController(
       onSystemHide: widget.onSystemHide,
-      onSystemAction: (SystemContextMenuAction action) {
-        widget.onSystemAction?.call(action);
+      onSystemAction: (SystemContextMenuAction action, String? text) {
+        widget.onSystemAction?.call(action, text);
       },
     );
   }

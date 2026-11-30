@@ -821,39 +821,64 @@ void main() {
     expect(oldActionCalled, isFalse);
   });
 
-  test('onPerformAction dispatches to onSystemAction while visible and ignores stale taps', () async {
-    final client = FakeTextInputClient(const TextEditingValue(text: 'test'));
-    final TextInputConnection connection = TextInput.attach(client, client.configuration);
-    addTearDown(connection.close);
+  test(
+    'onPerformAction dispatches to onSystemAction while visible and ignores stale taps',
+    () async {
+      final client = FakeTextInputClient(const TextEditingValue(text: 'test'));
+      final TextInputConnection connection = TextInput.attach(client, client.configuration);
+      addTearDown(connection.close);
 
-    final actions = <SystemContextMenuAction>[];
-    final controller = SystemContextMenuController(
-      onSystemAction: actions.add,
-    );
-    addTearDown(controller.dispose);
+      final actions = <(SystemContextMenuAction, String?)>[];
+      final controller = SystemContextMenuController(
+        onSystemAction: (SystemContextMenuAction action, String? text) {
+          actions.add((action, text));
+        },
+      );
+      addTearDown(controller.dispose);
 
-    const rect = Rect.fromLTWH(0.0, 0.0, 100.0, 100.0);
-    controller.showWithItems(rect, <IOSSystemContextMenuItemData>[
-      const IOSSystemContextMenuItemDataCopy(),
-    ]);
+      const rect = Rect.fromLTWH(0.0, 0.0, 100.0, 100.0);
+      controller.showWithItems(rect, <IOSSystemContextMenuItemData>[
+        const IOSSystemContextMenuItemDataCopy(),
+        const IOSSystemContextMenuItemDataPaste(),
+      ]);
 
-    final ByteData copyCall = const JSONMethodCodec().encodeMethodCall(
-      const MethodCall('ContextMenu.onPerformAction', <String, dynamic>{'type': 'copy'}),
-    );
-    await binding.defaultBinaryMessenger.handlePlatformMessage(
-      'flutter/platform',
-      copyCall,
-      (_) {},
-    );
-    expect(actions, <SystemContextMenuAction>[SystemContextMenuAction.copy]);
+      final ByteData copyCall = const JSONMethodCodec().encodeMethodCall(
+        const MethodCall('ContextMenu.onPerformAction', <String, dynamic>{'type': 'copy'}),
+      );
+      await binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/platform',
+        copyCall,
+        (_) {},
+      );
+      expect(actions, <(SystemContextMenuAction, String?)>[(SystemContextMenuAction.copy, null)]);
 
-    // Hide the menu before a late tap arrives ("hide while tap in flight").
-    await controller.hide();
-    await binding.defaultBinaryMessenger.handlePlatformMessage(
-      'flutter/platform',
-      copyCall,
-      (_) {},
-    );
-    expect(actions, <SystemContextMenuAction>[SystemContextMenuAction.copy]);
-  });
+      final ByteData pasteCall = const JSONMethodCodec().encodeMethodCall(
+        const MethodCall('ContextMenu.onPerformAction', <String, dynamic>{
+          'type': 'paste',
+          'text': 'pasted hello',
+        }),
+      );
+      await binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/platform',
+        pasteCall,
+        (_) {},
+      );
+      expect(actions, <(SystemContextMenuAction, String?)>[
+        (SystemContextMenuAction.copy, null),
+        (SystemContextMenuAction.paste, 'pasted hello'),
+      ]);
+
+      // Hide the menu before a late tap arrives ("hide while tap in flight").
+      await controller.hide();
+      await binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/platform',
+        copyCall,
+        (_) {},
+      );
+      expect(actions, <(SystemContextMenuAction, String?)>[
+        (SystemContextMenuAction.copy, null),
+        (SystemContextMenuAction.paste, 'pasted hello'),
+      ]);
+    },
+  );
 }

@@ -285,13 +285,19 @@ public class PlatformChannel {
   /**
    * Notifies Flutter that the user tapped a built-in item of the system context menu.
    *
-   * @param type the item's type string from the show request (e.g., {@code "cut"}, {@code "copy"},
-   *     {@code "selectAll"}, {@code "share"}).
+   * @param type the item's type string from the show request (e.g., {@code "paste"}, {@code "cut"},
+   *     {@code "copy"}, {@code "selectAll"}, {@code "share"}).
+   * @param pastedText for {@code "paste"}, plain text read synchronously from the clipboard during
+   *     the tap, or {@code null} if unavailable or not applicable.
    */
-  public void systemContextMenuActionPerformed(@NonNull String type) {
+  public void systemContextMenuActionPerformed(
+      @NonNull String type, @Nullable CharSequence pastedText) {
     Log.v(TAG, "Sending 'onPerformAction' message.");
     Map<String, Object> args = new HashMap<>();
     args.put("type", type);
+    if (pastedText != null) {
+      args.put("text", pastedText.toString());
+    }
     channel.invokeMethod("ContextMenu.onPerformAction", args);
   }
 

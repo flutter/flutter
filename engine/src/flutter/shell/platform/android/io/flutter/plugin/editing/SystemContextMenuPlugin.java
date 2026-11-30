@@ -16,6 +16,7 @@ import androidx.annotation.VisibleForTesting;
 import io.flutter.embedding.engine.systemchannels.PlatformChannel;
 import io.flutter.embedding.engine.systemchannels.PlatformChannel.SystemContextMenuItem;
 import io.flutter.embedding.engine.systemchannels.PlatformChannel.SystemContextMenuRequest;
+import io.flutter.plugin.platform.PlatformPlugin;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -156,11 +157,13 @@ public class SystemContextMenuPlugin implements PlatformChannel.SystemContextMen
             }
             return true;
           }
-          if ("paste".equals(item.type)) {
-            // Paste clipboard handling is added separately.
-            return false;
-          }
-          platformChannel.systemContextMenuActionPerformed(item.type);
+          // Read clipboard synchronously inside the trusted Paste tap callback so Android's
+          // floating toolbar attribution applies without triggering a paste notification.
+          final CharSequence pastedText =
+              "paste".equals(item.type)
+                  ? PlatformPlugin.getClipboardPlainText(view.getContext())
+                  : null;
+          platformChannel.systemContextMenuActionPerformed(item.type, pastedText);
           return true;
         }
 

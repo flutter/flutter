@@ -1290,9 +1290,12 @@ void main() {
       await tester.pump();
       expect(find.byType(SystemContextMenu), findsOneWidget);
 
-      Future<void> sendAction(String type) async {
+      Future<void> sendAction(String type, {String? text}) async {
         final ByteData bytes = const JSONMethodCodec().encodeMethodCall(
-          MethodCall('ContextMenu.onPerformAction', <String, dynamic>{'type': type}),
+          MethodCall('ContextMenu.onPerformAction', <String, dynamic>{
+            'type': type,
+            if (text != null) 'text': text,
+          }),
         );
         await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .handlePlatformMessage('flutter/platform', bytes, (_) {});
@@ -1311,21 +1314,40 @@ void main() {
       expect(state.showToolbar(), isTrue);
       await tester.pump();
 
+      await sendAction('paste', text: 'Hi');
+      expect(controller.text, 'Hi world');
+      expect(platformCalls.where((MethodCall c) => c.method == 'Clipboard.getData'), isEmpty);
+      expect(find.byType(SystemContextMenu), findsNothing);
+
+      controller.selection = const TextSelection.collapsed(offset: 2);
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+
+      // Null clipboard text hides the menu without mutating text or calling Clipboard.getData.
+      await sendAction('paste');
+      expect(controller.text, 'Hi world');
+      expect(platformCalls.where((MethodCall c) => c.method == 'Clipboard.getData'), isEmpty);
+      expect(find.byType(SystemContextMenu), findsNothing);
+
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 2);
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+
       await sendAction('selectAll');
-      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 11));
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 8));
       expect(find.byType(SystemContextMenu), findsOneWidget);
 
       await sendAction('share');
       expect(
         platformCalls.where((MethodCall c) => c.method == 'Share.invoke').last.arguments,
-        'Hello world',
+        'Hi world',
       );
 
       await sendAction('cut');
       expect(controller.text, '');
       expect(
         platformCalls.where((MethodCall c) => c.method == 'Clipboard.setData').last.arguments,
-        <String, dynamic>{'text': 'Hello world'},
+        <String, dynamic>{'text': 'Hi world'},
       );
       expect(find.byType(SystemContextMenu), findsNothing);
     },

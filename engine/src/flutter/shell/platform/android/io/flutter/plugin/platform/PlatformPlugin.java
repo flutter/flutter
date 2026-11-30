@@ -625,52 +625,60 @@ public class PlatformPlugin {
   }
 
   private CharSequence getClipboardData(PlatformChannel.ClipboardContentFormat format) {
-    ClipboardManager clipboard =
-        (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+    if (format == null || format == PlatformChannel.ClipboardContentFormat.PLAIN_TEXT) {
+      return getClipboardPlainText(activity);
+    }
+    return null;
+  }
 
-    if (!clipboard.hasPrimaryClip()) return null;
+  /**
+   * Reads plain text from the primary clipboard clip, coercing {@code content:} URIs that provide
+   * {@code text/*} data and returning {@code null} otherwise.
+   */
+  @Nullable
+  public static CharSequence getClipboardPlainText(@NonNull Context context) {
+    ClipboardManager clipboard =
+        (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+
+    if (clipboard == null || !clipboard.hasPrimaryClip()) return null;
 
     CharSequence itemText = null;
     try {
       ClipData clip = clipboard.getPrimaryClip();
-      if (clip == null) return null;
-      if (format == null || format == PlatformChannel.ClipboardContentFormat.PLAIN_TEXT) {
-        ClipData.Item item = clip.getItemAt(0);
-        // First, try getting clipboard data as text; no further processing
-        // required if so.
-        itemText = item.getText();
-        if (itemText == null) {
-          // Clipboard data does not contain text, so check whether or not it
-          // contains a URI to extract text from.
-          Uri itemUri = item.getUri();
+      if (clip == null || clip.getItemCount() == 0) return null;
+      ClipData.Item item = clip.getItemAt(0);
+      // First, try getting clipboard data as text; no further processing required if so.
+      itemText = item.getText();
+      if (itemText == null) {
+        // Clipboard data does not contain text, so check whether or not it contains a URI to
+        // extract text from.
+        Uri itemUri = item.getUri();
 
-          if (itemUri == null) {
-            Log.w(
-                TAG, "Clipboard item contained no textual content nor a URI to retrieve it from.");
-            return null;
-          }
-
-          // Will only try to extract text from URI if it has the content scheme.
-          String uriScheme = itemUri.getScheme();
-
-          if (!uriScheme.equals("content")) {
-            Log.w(
-                TAG,
-                "Clipboard item contains a Uri with scheme '" + uriScheme + "'that is unhandled.");
-            return null;
-          }
-
-          AssetFileDescriptor assetFileDescriptor =
-              activity.getContentResolver().openTypedAssetFileDescriptor(itemUri, "text/*", null);
-
-          // Safely return clipboard data coerced into text; will return either
-          // itemText or text retrieved from its URI.
-          itemText = item.coerceToText(activity);
-          if (assetFileDescriptor != null) assetFileDescriptor.close();
+        if (itemUri == null) {
+          Log.w(TAG, "Clipboard item contained no textual content nor a URI to retrieve it from.");
+          return null;
         }
 
-        return itemText;
+        // Will only try to extract text from URI if it has the content scheme.
+        String uriScheme = itemUri.getScheme();
+
+        if (!"content".equals(uriScheme)) {
+          Log.w(
+              TAG,
+              "Clipboard item contains a Uri with scheme '" + uriScheme + "'that is unhandled.");
+          return null;
+        }
+
+        AssetFileDescriptor assetFileDescriptor =
+            context.getContentResolver().openTypedAssetFileDescriptor(itemUri, "text/*", null);
+
+        // Safely return clipboard data coerced into text; will return either itemText or text
+        // retrieved from its URI.
+        itemText = item.coerceToText(context);
+        if (assetFileDescriptor != null) assetFileDescriptor.close();
       }
+
+      return itemText;
     } catch (SecurityException e) {
       Log.w(
           TAG,
@@ -686,8 +694,6 @@ public class PlatformPlugin {
       Log.w(TAG, "Failed to close AssetFileDescriptor while trying to read text from URI.", e);
       return itemText;
     }
-
-    return null;
   }
 
   private void setClipboardData(String text) {

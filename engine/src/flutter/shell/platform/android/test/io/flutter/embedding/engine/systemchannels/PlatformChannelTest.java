@@ -5,6 +5,7 @@
 package io.flutter.embedding.engine.systemchannels;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -184,11 +185,12 @@ public class PlatformChannelTest {
     PlatformChannel platformChannel = new PlatformChannel(mockExecutor);
 
     platformChannel.systemContextMenuDismissed();
-    platformChannel.systemContextMenuActionPerformed("copy");
+    platformChannel.systemContextMenuActionPerformed("copy", null);
+    platformChannel.systemContextMenuActionPerformed("paste", "hello");
     platformChannel.systemContextMenuCustomActionPerformed("42");
 
     ArgumentCaptor<ByteBuffer> payloadCaptor = ArgumentCaptor.forClass(ByteBuffer.class);
-    verify(mockExecutor, org.mockito.Mockito.times(3))
+    verify(mockExecutor, org.mockito.Mockito.times(4))
         .send(eq("flutter/platform"), payloadCaptor.capture(), isNull());
 
     java.util.List<ByteBuffer> sent = payloadCaptor.getAllValues();
@@ -201,11 +203,19 @@ public class PlatformChannelTest {
     MethodCall dismissCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(0));
     assertEquals("ContextMenu.onDismissSystemContextMenu", dismissCall.method);
 
-    MethodCall actionCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(1));
-    assertEquals("ContextMenu.onPerformAction", actionCall.method);
-    assertEquals("copy", ((JSONObject) actionCall.arguments).getString("type"));
+    MethodCall copyCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(1));
+    assertEquals("ContextMenu.onPerformAction", copyCall.method);
+    JSONObject copyArgs = (JSONObject) copyCall.arguments;
+    assertEquals("copy", copyArgs.getString("type"));
+    assertFalse(copyArgs.has("text"));
 
-    MethodCall customCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(2));
+    MethodCall pasteCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(2));
+    assertEquals("ContextMenu.onPerformAction", pasteCall.method);
+    JSONObject pasteArgs = (JSONObject) pasteCall.arguments;
+    assertEquals("paste", pasteArgs.getString("type"));
+    assertEquals("hello", pasteArgs.getString("text"));
+
+    MethodCall customCall = JSONMethodCodec.INSTANCE.decodeMethodCall(sent.get(3));
     assertEquals("ContextMenu.onPerformCustomAction", customCall.method);
     JSONArray customArgs = (JSONArray) customCall.arguments;
     assertEquals(0, customArgs.getInt(0));
