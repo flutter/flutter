@@ -9,7 +9,7 @@
 namespace flutter {
 namespace testing {
 
-TEST(FlutterLinuxTest, ApplicationQuitBeforeRun) {
+TEST(FlutterLinuxTest, ApplicationRunReturnsIfQuit) {
   std::shared_ptr<FlutterDesktopApplication> application =
       FlutterDesktopApplication::create();
   ASSERT_NE(application, nullptr);
