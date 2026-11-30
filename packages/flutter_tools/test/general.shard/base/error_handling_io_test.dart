@@ -1979,22 +1979,25 @@ Please ensure that the SDK and/or project is installed in a location that has re
     });
 
     test('copy handles error if create on destination file fails', () async {
-      fileSystem.file('source').createSync();
+      final File source = fileSystem.file('source')..createSync();
       final File dest = fileSystem.file('dest');
 
-      exceptionHandler.addError(
-        dest,
-        FileSystemOp.create,
-        FileSystemException('', dest.path, const OSError('', eaccess)),
-      );
+      exceptionHandler
+        ..addError(
+          source,
+          FileSystemOp.copy,
+          FileSystemException('', dest.path, const OSError('', eaccess)),
+        )
+        ..addError(
+          dest,
+          FileSystemOp.create,
+          FileSystemException('', dest.path, const OSError('', eaccess)),
+        );
 
       const expectedMessage =
           'Flutter failed to create file at "dest".\n'
           'Please ensure that the SDK and/or project is installed in a location that has read/write permissions for the current user.';
-      await expectLater(
-        () => fileSystem.file('source').copy('dest'),
-        throwsToolExit(message: expectedMessage),
-      );
+      await expectLater(() => source.copy('dest'), throwsToolExit(message: expectedMessage));
     });
 
     // dart:io is able to clobber read-only files.
@@ -2020,6 +2023,37 @@ Please ensure that the SDK and/or project is installed in a location that has re
       expect(dest, isNot(exists));
       await fileSystem.file('source').copy('dest');
       expect(dest, exists);
+    });
+
+    test('copy avoids source open and destination create on the happy path', () async {
+      final File source = fileSystem.file('source')..writeAsStringSync('contents');
+      final File dest = fileSystem.file('dest');
+
+      exceptionHandler
+        ..addError(
+          source,
+          FileSystemOp.open,
+          FileSystemException('', source.path, const OSError('', eaccess)),
+        )
+        ..addError(
+          dest,
+          FileSystemOp.create,
+          FileSystemException('', dest.path, const OSError('', eaccess)),
+        );
+
+      await source.copy(dest.path);
+      expect(dest, exists);
+      expect(dest.readAsStringSync(), 'contents');
+    });
+
+    test('copy creates missing parent directories when initial copy fails', () async {
+      final File source = fileSystem.file('source')..writeAsStringSync('contents');
+      final File dest = fileSystem.file('nested/dir/dest');
+
+      expect(dest, isNot(exists));
+      await source.copy(dest.path);
+      expect(dest, exists);
+      expect(dest.readAsStringSync(), 'contents');
     });
 
     test('copy can directly copy bytes if both files can be opened but copy fails', () async {

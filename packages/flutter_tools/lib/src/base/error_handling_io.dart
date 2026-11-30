@@ -599,6 +599,13 @@ class ErrorHandlingFile extends ForwardingFileSystemEntity<File, io.File> with F
   /// and writing the copied file.
   @override
   Future<File> copy(String newPath) async {
+    // Attempt the copy directly first to avoid extra file I/O on the common
+    // path.
+    try {
+      return wrapFile(await delegate.copy(newPath));
+    } on FileSystemException {
+      // Proceed below
+    }
     final File resultFile = fileSystem.file(newPath);
     // First check if the source file can be read. If not, bail through error
     // handling.
@@ -615,8 +622,8 @@ class ErrorHandlingFile extends ForwardingFileSystemEntity<File, io.File> with F
       platform: _platform,
       failureMessage: 'Flutter failed to copy $path to $newPath due to destination location error',
     );
-    // If both of the above checks passed, attempt to copy the file and catch
-    // any thrown errors.
+    // If both of the above checks passed, attempt to copy the file again (for
+    // example, if create(recursive: true) created missing parent directories).
     try {
       return wrapFile(await delegate.copy(newPath));
     } on FileSystemException {
