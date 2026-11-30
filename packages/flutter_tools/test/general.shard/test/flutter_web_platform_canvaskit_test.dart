@@ -118,6 +118,7 @@ void main() {
           'canvaskit/',
           'canvaskit/chromium',
           'canvaskit/missing.js',
+          'canvaskit/canvaskit.js%00.js',
           'canvaskit-other/canvaskit.js',
           'canvaskit/../canvaskit.js',
           'canvaskit/%2e%2e/canvaskit.js',

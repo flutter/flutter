@@ -103,6 +103,27 @@ Other JSON data after the initial data
         '{"imageFile":"test_image_file","key":"file://golden_key/","update":false}\n',
       );
     });
+
+    test('generateBootstrap encodes testUri and testConfigFile URI literals', () {
+      final fileSystem = MemoryFileSystem.test();
+      final Directory dir = fileSystem.directory(r"/tmp/dir'with$chars")
+        ..createSync(recursive: true);
+      final File configFile = dir.childFile('flutter_test_config.dart')..createSync();
+      final File testFile = dir.childFile("sample'test.dart")..createSync();
+      final Uri testUri = Uri.parse(r"file:///tmp/dir'with$chars/sample');print($x);('.dart");
+
+      final String bootstrap = TestGoldenComparatorProcess.generateBootstrap(
+        testFile,
+        testUri,
+        logger: BufferLogger.test(),
+      );
+
+      final String expectedConfigLiteral = jsonEncode(configFile.uri.toString())
+          .replaceAll(r'$', r'\$');
+      final String expectedTestUriLiteral = jsonEncode(testUri.toString()).replaceAll(r'$', r'\$');
+      expect(bootstrap, contains('import $expectedConfigLiteral as test_config;'));
+      expect(bootstrap, contains('LocalFileComparator(Uri.parse($expectedTestUriLiteral));'));
+    });
   });
 }
 
