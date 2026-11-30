@@ -63,8 +63,6 @@ class UnpackLinux extends Target {
       mode: buildMode,
       platform: targetPlatform,
     );
-    // The next Linux embedder publishes headers with the same names, so they
-    // are in a separate directory.
     final String headersPath = linuxNext
         ? environment.fileSystem.path.join(engineSourcePath, 'linux_next', 'flutter_linux')
         : environment.artifacts.getArtifactPath(
