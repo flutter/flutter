@@ -498,8 +498,10 @@ gboolean fl_vulkan_manager_initialize(FlVulkanManager* self,
   if (!initialize_device(self, false, error))
     return FALSE;
   if (!*self->snapshots) {
+    const bool spare_slot =
+        g_strcmp0(g_getenv("FLUTTER_GTK4_VULKAN_TEST_SPARE_SLOT"), "1") == 0;
     *self->snapshots = flutter::FlVulkanSnapshotPool::Create(
-        fl_vulkan_manager_get_device_context(self));
+        fl_vulkan_manager_get_device_context(self), spare_slot ? 5 : 4);
   }
   auto& state = **self->state;
   *config = {};
