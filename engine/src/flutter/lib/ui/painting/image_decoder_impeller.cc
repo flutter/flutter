@@ -5,8 +5,8 @@
 #include "flutter/lib/ui/painting/image_decoder_impeller.h"
 
 #include <cmath>
-#include <format>
 #include <memory>
+#include <string>
 
 #include "flutter/fml/closure.h"
 #include "flutter/fml/make_copyable.h"
@@ -21,6 +21,7 @@
 #include "impeller/core/texture_descriptor.h"
 #include "impeller/display_list/skia_conversions.h"
 #include "impeller/geometry/size.h"
+#include "third_party/abseil-cpp/absl/strings/str_cat.h"
 #include "third_party/skia/include/core/SkAlphaType.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkColorSpace.h"
@@ -94,9 +95,9 @@ absl::StatusOr<ImageDecoderImpeller::ImageInfo> ToImageInfo(
   const std::optional<impeller::PixelFormat> pixel_format =
       ImageDecoderImpeller::ToPixelFormat(sk_image_format.colorType());
   if (!pixel_format.has_value()) {
-    std::string decode_error(
-        std::format("Codec pixel format is not supported (SkColorType={})",
-                    static_cast<int>(sk_image_format.colorType())));
+    std::string decode_error =
+        absl::StrCat("Codec pixel format is not supported (SkColorType=",
+                     static_cast<int>(sk_image_format.colorType()), ")");
     return absl::InvalidArgumentError(decode_error);
   }
   return {{
@@ -430,8 +431,8 @@ ImageDecoderImpeller::DecompressTexture(
 
   if (!ToPixelFormat(image_info.value().colorType()).has_value()) {
     std::string decode_error =
-        std::format("Codec pixel format is not supported (SkColorType={})",
-                    static_cast<int>(image_info.value().colorType()));
+        absl::StrCat("Codec pixel format is not supported (SkColorType=",
+                     static_cast<int>(image_info.value().colorType()), ")");
     FML_DLOG(ERROR) << decode_error;
     return absl::InvalidArgumentError(decode_error);
   }
@@ -493,13 +494,10 @@ ImageDecoderImpeller::UnsafeUploadTextureToPrivate(
   texture_descriptor.storage_mode = impeller::StorageMode::kDevicePrivate;
   texture_descriptor.format = image_info.format;
   texture_descriptor.size = {image_info.size.width, image_info.size.height};
-  texture_descriptor.mip_count = texture_descriptor.size.MipCount();
-  if (context->GetBackendType() == impeller::Context::BackendType::kMetal &&
-      resize_info.has_value()) {
-    // The MPS used to resize images on iOS does not require mip generation.
-    // Remove mip count if we are resizing the image on the GPU.
-    texture_descriptor.mip_count = 1;
-  }
+  // A texture that is resized below is only read by the resize blit, which
+  // doesn't use mipmaps.
+  texture_descriptor.mip_count =
+      resize_info.has_value() ? 1u : texture_descriptor.size.MipCount();
 
   auto dest_texture =
       context->GetResourceAllocator()->CreateTexture(texture_descriptor);
@@ -510,8 +508,7 @@ ImageDecoderImpeller::UnsafeUploadTextureToPrivate(
   }
 
   dest_texture->SetLabel(
-      std::format("ui.Image({})", static_cast<const void*>(dest_texture.get()))
-          .c_str());
+      absl::StrCat("ui.Image(0x", absl::Hex(dest_texture.get()), ")"));
 
   auto command_buffer = context->CreateCommandBuffer();
   if (!command_buffer) {
@@ -665,9 +662,9 @@ ImageDecoderImpeller::UploadTextureToStorage(
   const auto image_info = bitmap->info();
   const auto pixel_format = ToPixelFormat(image_info.colorType());
   if (!pixel_format) {
-    std::string decode_error(
-        std::format("Unsupported pixel format (SkColorType={})",
-                    static_cast<int>(image_info.colorType())));
+    std::string decode_error =
+        absl::StrCat("Unsupported pixel format (SkColorType=",
+                     static_cast<int>(image_info.colorType()), ")");
     FML_DLOG(ERROR) << decode_error;
     return std::make_pair(nullptr, decode_error);
   }
@@ -698,9 +695,7 @@ ImageDecoderImpeller::UploadTextureToStorage(
     return std::make_pair(nullptr, decode_error);
   }
 
-  texture->SetLabel(
-      std::format("ui.Image({})", static_cast<const void*>(texture.get()))
-          .c_str());
+  texture->SetLabel(absl::StrCat("ui.Image(0x", absl::Hex(texture.get()), ")"));
 
   context->DisposeThreadLocalCachedResources();
 

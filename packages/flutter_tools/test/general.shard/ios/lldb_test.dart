@@ -20,16 +20,15 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' show FakeToolContext, FakeXcode;
+import '../../src/fakes.dart' show FakeToolContext, FakeXcode, FakeXcodeProjectInterpreter;
 
 const _deviceId = '123';
 const _appProcessId = 5678;
 const _breakpointId = 123;
 
 void main() {
-  testWithoutContext('attachAndStart fails if lldb fails', () async {
+  test('attachAndStart fails if lldb fails', () async {
     final processCompleter = Completer<void>();
     final lldbCommand = FakeLLDBCommand(
       command: const <String>['xcrun', 'lldb'],
@@ -49,7 +48,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -69,7 +68,7 @@ void main() {
     expect(logger.traceText, contains('Process exception running lldb'));
   });
 
-  testWithoutContext('attachAndStart returns true on success', () async {
+  test('attachAndStart returns true on success', () async {
     final breakPointCompleter = Completer<List<int>>();
     final processAttachCompleter = Completer<List<int>>();
     final setupStopHooksCompleter = Completer<List<int>>();
@@ -103,7 +102,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -145,7 +144,7 @@ void main() {
     expect(logger.errorText, isEmpty);
   });
 
-  testWithoutContext('attachAndStart returns true on success for profile mode', () async {
+  test('attachAndStart returns true on success for profile mode', () async {
     final processAttachCompleter = Completer<List<int>>();
     final setupStopHooksCompleter = Completer<List<int>>();
     final platformStatusCompleter = Completer<List<int>>();
@@ -177,7 +176,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(27, 0, 0),
@@ -219,7 +218,7 @@ void main() {
     expect(logger.errorText, isEmpty);
   });
 
-  testWithoutContext('attachAndStart returns false when stderr during log waiter', () async {
+  test('attachAndStart returns false when stderr during log waiter', () async {
     final breakPointCompleter = Completer<List<int>>();
     final errorCompleter = Completer<List<int>>();
 
@@ -246,7 +245,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -281,7 +280,7 @@ void main() {
     expect(logger.traceText, contains(errorText));
   });
 
-  testWithoutContext('attachAndStart returns false when stderr not during log waiter', () async {
+  test('attachAndStart returns false when stderr not during log waiter', () async {
     final breakPointCompleter = Completer<List<int>>();
     final errorCompleter = Completer<List<int>>();
 
@@ -308,7 +307,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -343,7 +342,7 @@ void main() {
     expect(logger.traceText, contains(errorText));
   });
 
-  testWithoutContext('attachAndStart prints warning if takes too long', () async {
+  test('attachAndStart prints warning if takes too long', () async {
     final stdinController = StreamController<List<int>>();
 
     final processCompleter = Completer<void>();
@@ -363,7 +362,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -398,7 +397,7 @@ void main() {
     );
   });
 
-  testWithoutContext('attachAndStart streams logs to LLDBLogForwarder', () async {
+  test('attachAndStart streams logs to LLDBLogForwarder', () async {
     final breakPointCompleter = Completer<List<int>>();
     final processAttachCompleter = Completer<List<int>>();
     final setupStopHooksCompleter = Completer<List<int>>();
@@ -434,7 +433,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -486,7 +485,7 @@ void main() {
     expect(lldbLogForwarder.logs, contains(expectedForwardedLog));
   });
 
-  testWithoutContext('exit returns true and kills process', () async {
+  test('exit returns true and kills process', () async {
     final stdinController = StreamController<List<int>>();
 
     final processCompleter = Completer<void>();
@@ -506,7 +505,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -541,7 +540,7 @@ void main() {
     expect(processManager.hasRemainingExpectations, isFalse);
   });
 
-  testWithoutContext('exit returns true if process not running', () {
+  test('exit returns true if process not running', () {
     final logger = BufferLogger.test();
 
     final processManager = FakeLLDBProcessManager([]);
@@ -550,7 +549,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -563,7 +562,7 @@ void main() {
   });
 
   group('addSymbolSearchPaths', () {
-    testWithoutContext('sends platform select remote-ios sysroot for arch symbol directory', () async {
+    test('sends platform select remote-ios sysroot for arch symbol directory', () async {
       final fileSystem = MemoryFileSystem.test();
       final Directory homeDir = fileSystem.directory('/Users/username');
       final Directory archSymbols =
@@ -610,7 +609,7 @@ void main() {
         logger: logger,
         processUtils: processUtils,
         xcode: Xcode.test(
-          processManager: FakeProcessManager.any(),
+          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         ),
         deviceVersion: Version(16, 0, 0),
@@ -655,7 +654,7 @@ void main() {
       expect(inputsAndOutputs, isEmpty);
     });
 
-    testWithoutContext('sends platform select remote-ios sysroot for non-arch symbol directory', () async {
+    test('sends platform select remote-ios sysroot for non-arch symbol directory', () async {
       final fileSystem = MemoryFileSystem.test();
       final Directory homeDir = fileSystem.directory('/Users/username');
       final Directory symbols =
@@ -701,7 +700,7 @@ void main() {
         logger: logger,
         processUtils: processUtils,
         xcode: Xcode.test(
-          processManager: FakeProcessManager.any(),
+          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         ),
         deviceVersion: Version(16, 0, 0),
@@ -748,7 +747,7 @@ void main() {
   });
 
   group('LLDBLogForwarder', () {
-    testWithoutContext('addLog', () async {
+    test('addLog', () async {
       const expectedLog = 'hello world';
       final expectedLogCompleter = Completer<void>();
       final lldbLogForwarder = LLDBLogForwarder();
@@ -760,7 +759,7 @@ void main() {
       await expectedLogCompleter.future;
     });
 
-    testWithoutContext('exit', () async {
+    test('exit', () async {
       final exitCompleter = Completer<void>();
       final lldbLogForwarder = LLDBLogForwarder();
       lldbLogForwarder.logLines.listen((String line) => line).onDone(() {
@@ -770,7 +769,7 @@ void main() {
       await exitCompleter.future;
     });
 
-    testWithoutContext('addLog after exit', () async {
+    test('addLog after exit', () async {
       final exitCompleter = Completer<void>();
       final lldbLogForwarder = LLDBLogForwarder();
       lldbLogForwarder.logLines.listen((String line) => line).onDone(() {
@@ -782,7 +781,7 @@ void main() {
     });
   });
 
-  testWithoutContext('Stops are handled manually for iOS 27+', () async {
+  test('Stops are handled manually for iOS 27+', () async {
     final breakPointCompleter = Completer<List<int>>();
     final processAttachCompleter = Completer<List<int>>();
     final platformStatusCompleter = Completer<List<int>>();
@@ -826,7 +825,7 @@ void main() {
       logger: logger,
       processUtils: processUtils,
       xcode: Xcode.test(
-        processManager: FakeProcessManager.any(),
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(27, 0, 0),
