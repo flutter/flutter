@@ -566,6 +566,36 @@ needs to be wrapped.
     await errorCompleter.future;
   });
 
+  group('Utf8AllowMalformedByteToLineTransformer', () {
+    Future<List<String>> splitLines(List<List<int>> chunks) {
+      final stream = Stream<List<int>>.fromIterable(chunks);
+      return stream.transform(const Utf8AllowMalformedByteToLineTransformer()).toList();
+    }
+
+    test('splits on line feeds and keeps line terminators', () async {
+      final List<String> lines = await splitLines(<List<int>>[
+        utf8.encode('foo\nba'),
+        utf8.encode('r\r\nbaz\n'),
+      ]);
+      expect(lines, <String>['foo\n', 'bar\r\n', 'baz\n']);
+    });
+
+    test('decodes malformed UTF-8 to replacement characters', () async {
+      // In Latin-1, 'é' is 0xE9, a UTF-8 lead byte that is not followed by a
+      // continuation byte here.
+      final List<String> lines = await splitLines(<List<int>>[latin1.encode('café\n')]);
+      expect(lines, <String>['caf\uFFFD\n']);
+    });
+
+    test('decodes multi-byte characters split across chunks', () async {
+      final List<String> lines = await splitLines(<List<int>>[
+        <int>[0x63, 0x61, 0x66, 0xC3],
+        <int>[0xA9, 0x0A],
+      ]);
+      expect(lines, <String>['café\n']);
+    });
+  });
+
   test('formatTable', () {
     expect(formatTable(<List<String>>[]), isEmpty);
 

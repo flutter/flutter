@@ -615,6 +615,36 @@ final utf8AllowMalformedLineDecoder = StreamTransformer<List<int>, String>.fromB
       stream.transformWithCallSite(utf8AllowMalformed.decoder).transform(const LineSplitter()),
 );
 
+/// Splits a byte stream into lines at each line feed (`\n`) and decodes each
+/// line with [utf8AllowMalformed].
+///
+/// Unlike [utf8AllowMalformedLineDecoder], each emitted line keeps its line
+/// terminator, and bytes after the last line feed are not emitted. This matches
+/// `ByteToLineTransformer` from `package:dap_adapters`, except that malformed
+/// UTF-8 is decoded to replacement characters (U+FFFD) instead of throwing a
+/// [FormatException].
+class Utf8AllowMalformedByteToLineTransformer extends StreamTransformerBase<List<int>, String> {
+  const Utf8AllowMalformedByteToLineTransformer();
+
+  @override
+  Stream<String> bind(Stream<List<int>> stream) {
+    final buffer = <int>[];
+    return stream.transform(
+      StreamTransformer<List<int>, String>.fromHandlers(
+        handleData: (bytes, sink) {
+          for (final byte in bytes) {
+            buffer.add(byte);
+            if (byte == 0x0A) {
+              sink.add(utf8AllowMalformed.decode(buffer));
+              buffer.clear();
+            }
+          }
+        },
+      ),
+    );
+  }
+}
+
 /// Formats a list of rows into a table with aligned columns.
 ///
 /// [table] is a list of rows, where each row is a list of strings.
