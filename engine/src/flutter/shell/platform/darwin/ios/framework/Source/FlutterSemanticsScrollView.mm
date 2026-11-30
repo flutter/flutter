@@ -39,10 +39,7 @@ FLUTTER_ASSERT_ARC
     CGPoint pointInBridgeView = [self convertPoint:point toView:bridgeView];
     return [semanticsObject _accessibilityHitTest:pointInBridgeView withEvent:event];
   }
-  if ([UIScrollView instancesRespondToSelector:_cmd]) {
-    return [super _accessibilityHitTest:point withEvent:event];
-  }
-  return nil;
+  return [super _accessibilityHitTest:point withEvent:event];
 }
 
 // The following methods are explicitly forwarded to the wrapped SemanticsObject because the

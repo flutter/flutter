@@ -1132,10 +1132,7 @@ int ScrollableSemanticsActions() {
   if (@available(iOS 27.0, *)) {
     return [self.semanticsObject _accessibilityHitTest:point withEvent:event];
   }
-  if ([UIAccessibilityElement instancesRespondToSelector:_cmd]) {
-    return [super _accessibilityHitTest:point withEvent:event];
-  }
-  return nil;
+  return [super _accessibilityHitTest:point withEvent:event];
 }
 
 @end
