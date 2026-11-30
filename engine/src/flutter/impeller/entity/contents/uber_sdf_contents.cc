@@ -5,6 +5,7 @@
 #include "impeller/entity/contents/uber_sdf_contents.h"
 
 #include <cmath>
+#include <cstring>
 
 #include "flutter/fml/logging.h"
 #include "impeller/entity/contents/color_source_contents.h"
@@ -12,6 +13,7 @@
 #include "impeller/entity/contents/gradient_generator.h"
 #include "impeller/entity/contents/pipelines.h"
 #include "impeller/entity/contents/uber_sdf_parameters.h"
+#include "impeller/entity/geometry/uber_sdf_geometry.h"
 #include "impeller/geometry/stroke_parameters.h"
 
 namespace impeller {
@@ -255,6 +257,51 @@ bool UberSDFContents::RenderSSBO(const ContentContext& renderer,
         pass.SetCommandLabel("UberSDFSSBO");
         return true;
       });
+}
+
+bool UberSDFContents::CanRenderInstanced() const {
+  return !params_.gradient.has_value();
+}
+
+void UberSDFContents::WriteInstance(const Entity& entity,
+                                    const RenderPass& pass,
+                                    UberSDFInstanceData& instance) const {
+  FML_DCHECK(CanRenderInstanced());
+  const Matrix& transform = entity.GetTransform();
+  Matrix mvp = entity.GetShaderTransform(pass);
+  std::memcpy(instance.mvp.data(), mvp.m, sizeof(instance.mvp));
+
+  Rect bounds = UberSDFGeometry::ComputeExpandedBounds(params_, transform);
+  instance.bounds = {bounds.GetLeft(), bounds.GetTop(), bounds.GetRight(),
+                     bounds.GetBottom()};
+
+  Color color =
+      params_.color.WithAlpha(params_.color.alpha * GetOpacityFactor());
+  instance.color = {color.red, color.green, color.blue, color.alpha};
+
+  Vector4 radii = params_.radii;
+  if (params_.type == UberSDFParameters::Type::kRoundedSuperellipseSymmetric) {
+    // See SetupCommonFragInfo.
+    radii.z = std::cos(params_.angle_span.x);
+    radii.w = std::cos(params_.angle_span.y);
+  }
+  instance.radii = {radii.x, radii.y, radii.z, radii.w};
+
+  Vector2 pixel_size = transform.GetTransformedPixelSize();
+  instance.size_pixel = {params_.size.x, params_.size.y, pixel_size.x,
+                         pixel_size.y};
+  instance.superellipse = {
+      params_.superellipse_degree.x, params_.superellipse_degree.y,
+      params_.circle_center_top.x, params_.circle_center_top.y};
+  instance.center_right = {params_.circle_center_right.x,
+                           params_.circle_center_right.y, params_.center.x,
+                           params_.center.y};
+  instance.flags = {
+      ToShaderType(params_.type),
+      params_.stroke ? 1.0f : 0.0f,
+      params_.stroke ? params_.stroke->width : 0.0f,
+      params_.stroke ? ToShaderStrokeJoin(params_.stroke->join) : 0.0f,
+  };
 }
 
 std::optional<Rect> UberSDFContents::GetCoverage(const Entity& entity) const {

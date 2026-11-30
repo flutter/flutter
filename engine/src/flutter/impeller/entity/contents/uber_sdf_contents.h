@@ -10,6 +10,7 @@
 
 #include "flutter/impeller/entity/contents/color_source_contents.h"
 #include "flutter/impeller/entity/contents/contents.h"
+#include "impeller/entity/contents/uber_sdf_batch.h"
 #include "impeller/entity/contents/uber_sdf_parameters.h"
 #include "impeller/entity/geometry/geometry.h"
 #include "impeller/geometry/color.h"
@@ -39,6 +40,16 @@ class UberSDFContents : public ColorSourceContents {
 
   std::optional<Color> AsBackgroundColor(const Entity& entity,
                                          ISize target_size) const override;
+
+  /// Whether this shape can be drawn by the instanced UberSDF pipeline (see
+  /// `UberSDFInstanceBatch`). Only solid colors are supported.
+  bool CanRenderInstanced() const;
+
+  /// Fills `instance` with the per-instance data for drawing this shape with
+  /// `entity` into `pass` using the instanced UberSDF pipeline.
+  void WriteInstance(const Entity& entity,
+                     const RenderPass& pass,
+                     UberSDFInstanceData& instance) const;
 
  private:
   explicit UberSDFContents(const UberSDFParameters& params,
