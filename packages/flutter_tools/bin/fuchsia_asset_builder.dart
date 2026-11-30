@@ -30,12 +30,18 @@ const _kRequiredOptions = <String>[
   _kOptionComponentName,
 ];
 
+/// Entry-point dependency wrapper exposing [ToolDependencies] as a
+/// [BuildAssetsContext].
+class _FuchsiaAssetBuilderDependencies extends ToolDependencies implements BuildAssetsContext {
+  _FuchsiaAssetBuilderDependencies(super.other) : super.from();
+}
+
 Future<void> main(List<String> args) async {
   final ToolDependencies toolDeps = await ToolDependencies.bootstrap(
     analytics: const NoOpAnalytics(),
     templateRenderer: const MustacheTemplateRenderer(),
   );
-  await run(args, context: toolDeps);
+  await run(args, context: _FuchsiaAssetBuilderDependencies(toolDeps));
 }
 
 Future<void> writeAssetFile(libfs.File outputFile, AssetBundleEntry asset) async {

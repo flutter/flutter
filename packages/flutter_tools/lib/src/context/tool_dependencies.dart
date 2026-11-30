@@ -15,10 +15,7 @@ import '../android/android_builder.dart';
 import '../android/android_sdk.dart';
 import '../android/android_studio.dart';
 import '../android/android_workflow.dart';
-import '../android/application_package.dart';
-import '../android/deferred_components_prebuild_validator.dart';
 import '../android/gradle.dart';
-import '../android/gradle_errors.dart';
 import '../android/gradle_utils.dart';
 import '../android/java.dart';
 import '../application_package.dart';
@@ -39,23 +36,14 @@ import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
-import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
-import '../bundle_builder.dart';
 import '../cache.dart';
-import '../custom_devices/custom_device.dart';
 import '../custom_devices/custom_devices_config.dart';
-import '../dart/analysis.dart';
-import '../dart/package_map.dart';
 import '../dart/pub.dart';
-import '../desktop_device.dart';
-import '../devfs.dart';
 import '../device.dart';
 import '../devtools_launcher.dart';
 import '../doctor.dart';
-import '../drive/drive_service.dart';
-import '../drive/web_driver_service.dart';
 import '../emulator.dart';
 import '../experimental/extension_build_manager.dart';
 import '../experimental/extension_clean_manager.dart';
@@ -68,61 +56,31 @@ import '../flutter_device_manager.dart';
 import '../flutter_features.dart';
 import '../flutter_features_config.dart';
 import '../flutter_manifest.dart';
-import '../flutter_plugins.dart';
 import '../git.dart';
 import '../hook_runner.dart';
-import '../ios/application_package.dart';
-import '../ios/code_signing.dart';
-import '../ios/core_devices.dart';
-import '../ios/device_support.dart';
-import '../ios/devices.dart';
-import '../ios/ios_deploy.dart';
-import '../ios/ios_emulators.dart';
 import '../ios/ios_workflow.dart';
 import '../ios/iproxy.dart';
-import '../ios/mac.dart';
 import '../ios/plist_parser.dart';
 import '../ios/simulators.dart';
-import '../ios/xcode_build_settings.dart';
 import '../ios/xcodeproj.dart';
-import '../linux/build_linux.dart';
-import '../linux/linux_device.dart';
-import '../macos/application_package.dart';
-import '../macos/build_macos.dart';
-import '../macos/cocoapod_utils.dart';
 import '../macos/cocoapods.dart';
 import '../macos/cocoapods_validator.dart';
-import '../macos/macos_device.dart';
-import '../macos/macos_ipad_device.dart';
 import '../macos/macos_workflow.dart';
-import '../macos/swift_package_manager.dart';
 import '../macos/xcdevice.dart';
 import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
-import '../migrations/swift_package_manager_integration_migration.dart';
 import '../native_assets.dart';
 import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
-import '../project_validator.dart';
-import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import '../reporting/unified_analytics.dart';
 import '../resident_runner.dart';
-import '../runner/flutter_command.dart';
-import '../runner/flutter_command_runner.dart';
 import '../runner/local_engine.dart';
-import '../runner/target_devices.dart';
 import '../template.dart';
-import '../tester/flutter_tester.dart';
 import '../version.dart';
-import '../web/compile.dart';
 import '../web/web_runner.dart';
-import '../widget_preview/lsp_preview_detector.dart';
-import '../windows/application_package.dart';
-import '../windows/build_windows.dart';
 import '../windows/visual_studio.dart';
-import '../windows/windows_device.dart';
 import '../windows/windows_workflow.dart';
 
 /// The root of the Flutter tool's dependency graph.
@@ -131,155 +89,29 @@ import '../windows/windows_workflow.dart';
 /// command runs, and constructs the tool's long-lived services in dependency
 /// order.
 ///
-/// [ToolDependencies] implements the narrow service `*Context` and `*Provider`
-/// interfaces used across `lib/src/`, and is only passed at the composition
-/// root: [generateCommands] (via [ExecutableToolDependencies]) passes each
-/// command only the narrow command context it requires. Passing
-/// [ToolDependencies] itself into commands or services would expose the whole
-/// graph to every component and turn it into a service locator.
+/// [ToolDependencies] implements only the narrow service `*Context` interfaces
+/// required to construct its own bootstrap-owned services. Entry points expose
+/// the command/tool contexts they need via thin wrappers (such as
+/// [ExecutableToolDependencies] in `executable.dart`), passing each command
+/// only the narrow context it requires. Passing [ToolDependencies] itself into
+/// commands or services would expose the whole graph to every component and
+/// turn it into a service locator.
 class ToolDependencies
     implements
-        AnalysisServerContext,
-        AnalyticsProvider,
-        AndroidApkContext,
-        AndroidBuilderProvider,
         AndroidGradleBuilderContext,
-        AndroidProjectToolingContext,
         AndroidSdkContext,
-        AndroidSdkProvider,
         AndroidStudioContext,
-        AndroidStudioProvider,
-        AndroidWorkflowProvider,
-        ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
-        AssetBundleFactoryProvider,
-        BotDetectorProvider,
-        BuildAssetsContext,
-        BuildDirectoryContext,
-        BuildIOSContext,
-        BuildLinuxContext,
-        BuildMacosContext,
-        BuildSystemProvider,
-        BuildTargetsProvider,
-        BuildWindowsContext,
-        BundleBuilderContext,
-        CacheProvider,
         CocoaPodsContext,
-        CocoaPodsProvider,
-        CocoaPodsValidatorProvider,
-        CodeSigningContext,
-        ConfigProvider,
-        CrashReporterProvider,
-        CustomDeviceContext,
-        CustomDevicesConfigProvider,
-        CustomDevicesContext,
-        DeferredComponentsPrebuildValidatorContext,
-        DesktopDeviceContext,
-        DevFSContext,
-        DeviceManagerProvider,
-        DeviceSupportContext,
-        DevtoolsLauncherProvider,
-        DoctorProvider,
         DoctorValidatorsContext,
-        DriverServiceContext,
         EmulatorManagerContext,
-        EmulatorManagerProvider,
-        ExtensionBuildManagerProvider,
-        ExtensionCleanManagerProvider,
-        ExtensionManagerProvider,
-        FeatureFlagsProvider,
-        FileSystemProvider,
-        FileSystemUtilsProvider,
         FlutterApplicationPackageFactoryContext,
-        FlutterCommandContext,
-        FlutterCommandRunnerContext,
-        FlutterDeviceContext,
         FlutterDeviceManagerContext,
-        FlutterDriverServiceContext,
-        FlutterHookRunnerProvider,
-        FlutterPluginsContext,
-        FlutterProjectFactoryProvider,
-        FlutterTesterDeviceContext,
-        FlutterVersionProvider,
-        GitProvider,
-        GradleErrorHandlerContext,
-        GradleUtilsProvider,
-        IOSAppContext,
-        IOSCoreDeviceControlContext,
-        IOSCoreDeviceLauncherContext,
-        IOSDeployContext,
-        IOSDeviceContext,
-        IOSEmulatorContext,
-        IOSEmulatorsContext,
-        IOSSimulatorContext,
         IOSSimulatorUtilsContext,
-        IOSSimulatorUtilsProvider,
-        IOSWorkflowProvider,
-        IosProjectToolingContext,
-        JavaProvider,
-        LinuxDeviceContext,
-        LocalEngineArtifactsContext,
-        LocalEngineLocatorProvider,
-        LoggerProvider,
-        LspPreviewDetectorContext,
-        MDnsVmServiceDiscoveryProvider,
-        MacOSAppContext,
-        MacOSDesignedForIPadDeviceContext,
-        MacOSDesignedForIPadDevicesContext,
-        MacOSDeviceContext,
-        MacOSDevicesContext,
-        MacOSWorkflowProvider,
-        NativeAssetsBuilderProvider,
-        OperatingSystemUtilsProvider,
-        OutputPreferencesProvider,
-        PackageConfigContext,
-        PersistentToolStateProvider,
-        PlatformProvider,
-        PlistParserProvider,
-        PreRunValidatorProvider,
-        ProcessInfoProvider,
-        ProcessManagerProvider,
-        ProcessPodsContext,
-        ProcessUtilsProvider,
-        ProjectToolingContext,
-        ProjectValidatorContext,
-        PubProvider,
         PubServiceContext,
-        RemoveExtendedAttributesContext,
-        ResidentRunnerContext,
-        ShutdownHooksProvider,
-        SignalsProvider,
-        StdioProvider,
-        SwiftPackageManagerContext,
-        SwiftPackageManagerIntegrationMigrationContext,
-        SystemClockProvider,
-        TargetDevicesContext,
-        TemplatePathProviderProvider,
-        TemplateRendererProvider,
-        TerminalProvider,
-        TestCompilerNativeAssetsContext,
-        UserMessagesProvider,
         VisualStudioContext,
-        VisualStudioProvider,
-        WebAssetServerContext,
-        WebCompileContext,
-        WebDevFSContext,
-        WebDriverServiceContext,
-        WebRunnerContext,
-        WebRunnerFactoryProvider,
-        WindowsAppContext,
-        WindowsBuildDirectoryContext,
-        WindowsDeviceContext,
-        WindowsDevicesContext,
-        WindowsWorkflowProvider,
-        WriteBundleContext,
         XCDeviceContext,
-        XCDeviceProvider,
-        XcodeBuildSettingsContext,
         XcodeContext,
-        XcodeProjectInterpreterContext,
-        XcodeProjectInterpreterProvider,
-        XcodeProvider {
+        XcodeProjectInterpreterContext {
   ToolDependencies({
     required this.analytics,
     required this._androidBuilderBuilder,
@@ -463,7 +295,6 @@ class ToolDependencies
   final Artifacts artifacts;
 
   /// Factory for creating [AssetBundle] instances.
-  @override
   final AssetBundleFactory assetBundleFactory;
 
   /// Detects whether the tool is running in a CI/bot environment.
@@ -495,7 +326,6 @@ class ToolDependencies
   final Config config;
 
   /// Captures and submits unhandled tool crash reports and stack traces.
-  @override
   final CrashReporter crashReporter;
 
   /// Persistent configuration for user-defined custom devices.
@@ -507,15 +337,12 @@ class ToolDependencies
   late final DeviceManager deviceManager = _deviceManagerBuilder();
 
   /// Launcher for the Dart DevTools debugger and analysis server.
-  @override
   final DevtoolsLauncher devtoolsLauncher;
 
   /// System health diagnostics and toolchain validator.
-  @override
   final Doctor doctor;
 
   /// Manager for discovering, launching, and creating emulators.
-  @override
   late final EmulatorManager emulatorManager = _emulatorManagerBuilder();
 
   /// Manager for querying custom build targets and executing builds via tool extensions.
@@ -523,7 +350,6 @@ class ToolDependencies
   final ExtensionBuildManager extensionBuildManager;
 
   /// Manager for delegating project-specific clean operations to tool extensions.
-  @override
   final ExtensionCleanManager extensionCleanManager;
 
   /// Manager for discovering and communicating with active tool extensions.
@@ -539,7 +365,6 @@ class ToolDependencies
   FileSystemUtils get fileSystemUtils => FileSystemUtils(fileSystem: fs, platform: platform);
 
   /// Runner for Dart build and link hooks when supported by the embedder.
-  @override
   final FlutterHookRunner? flutterHookRunner;
 
   /// Current Flutter SDK version and channel metadata.
@@ -551,7 +376,6 @@ class ToolDependencies
   final FileSystem fs;
 
   /// Wrapper for invoking the local `git` executable.
-  @override
   final Git git;
 
   /// Utilities for locating and invoking Gradle in Android projects.
@@ -571,7 +395,6 @@ class ToolDependencies
   late final Java? java = _javaBuilder();
 
   /// Locates local Flutter engine build outputs when `--local-engine` is used.
-  @override
   final LocalEngineLocator localEngineLocator;
 
   /// Primary logger for CLI status, trace, and error output.
@@ -595,11 +418,9 @@ class ToolDependencies
   final OperatingSystemUtils os;
 
   /// Formatting preferences for CLI output (wrapping, color).
-  @override
   final OutputPreferences outputPreferences;
 
   /// Persistent state stored across CLI invocations.
-  @override
   final PersistentToolState persistentToolState;
 
   /// Host platform metadata and environment variables.
@@ -611,11 +432,9 @@ class ToolDependencies
   late final PlistParser plistParser = _plistParserBuilder();
 
   /// Validates the Flutter SDK installation before running commands.
-  @override
   final PreRunValidator preRunValidator;
 
   /// Inspects host process memory and CPU metrics.
-  @override
   final ProcessInfo processInfo;
 
   /// Spawns and manages host subprocesses.
@@ -631,7 +450,6 @@ class ToolDependencies
   final FlutterProjectFactory projectFactory;
 
   /// Interface for interacting with the `pub` package manager.
-  @override
   late final Pub pub = _pubBuilder();
 
   /// Registry of cleanup callbacks executed before tool exit.
@@ -639,7 +457,6 @@ class ToolDependencies
   final ShutdownHooks shutdownHooks;
 
   /// OS signal handler abstraction.
-  @override
   final Signals signals;
 
   /// Standard I/O streams abstraction.
@@ -672,7 +489,6 @@ class ToolDependencies
       _visualStudioBuilder?.call() ?? VisualStudio(context: this);
 
   /// Factory for creating web resident runners when supported by the embedder.
-  @override
   final WebRunnerFactory? webRunnerFactory;
 
   /// Evaluates host readiness and toolchain requirements for Windows workflows.

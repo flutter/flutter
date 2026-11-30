@@ -8,6 +8,7 @@ import 'dart:io' as io;
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/executable.dart' show ExecutableToolDependencies;
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
@@ -330,15 +331,17 @@ void main() {
     });
 
     test('uses the error handling file system', () async {
-      final ToolDependencies toolDependencies = await ToolDependencies.bootstrap(
-        analytics: fakeAnalytics,
-        cache: cache,
-        flutterVersion: FakeFlutterVersion(),
-        fs: fileSystem,
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
-        templateRenderer: const MustacheTemplateRenderer(),
+      final toolDependencies = ExecutableToolDependencies(
+        await ToolDependencies.bootstrap(
+          analytics: fakeAnalytics,
+          cache: cache,
+          flutterVersion: FakeFlutterVersion(),
+          fs: fileSystem,
+          logger: logger,
+          platform: platform,
+          processManager: processManager,
+          templateRenderer: const MustacheTemplateRenderer(),
+        ),
       );
       late final DummyFlutterCommand flutterCommand;
       flutterCommand = DummyFlutterCommand(
