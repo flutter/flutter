@@ -148,7 +148,7 @@ ffi_callback_stub("ffi_callback_stub_product") {
 
 dart_kernel("vmservice_jit_kernel") {
   kernel_platform_files = ":kernel_platform_files"
-  platform_name = "flutter_runner"
+  kernel_platform = "flutter_runner"
   main_dart =
       "$dart_src/pkg/dart_runtime_service_vm/bin/vm_service_entrypoint.dart"
   product = false
@@ -157,7 +157,7 @@ dart_kernel("vmservice_jit_kernel") {
 
 dart_kernel("vmservice_aot_kernel") {
   kernel_platform_files = ":kernel_platform_files"
-  platform_name = "flutter_runner"
+  kernel_platform = "flutter_runner"
   main_dart =
       "$dart_src/pkg/dart_runtime_service_vm/bin/vm_service_entrypoint.dart"
   product = false
