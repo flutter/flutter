@@ -1645,7 +1645,7 @@ org.gradle.api.plugins.InvalidPluginException: An exception occurred applying pl
 Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated_Decorated cannot be cast to class com.android.build.gradle.BaseExtension
 ''';
 
-    testWithoutContext('matches Kotlin Gradle plugin incompatibility with AGP new DSL', () {
+    test('matches Kotlin Gradle plugin incompatibility with AGP new DSL', () {
       expect(
         formatTestErrorMessage(
           kotlinAndroidWithNewDslStacktraceExample,
@@ -1662,7 +1662,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
     });
 
-    testWithoutContext('does not match built-in Kotlin duplicate plugin error', () {
+    test('does not match built-in Kotlin duplicate plugin error', () {
       const builtInKotlinErrorExample = r'''
 > Failed to apply plugin 'kotlin-android'.
    > ⛔ Failed to apply plugin 'com.jetbrains.kotlin.android'
@@ -1677,7 +1677,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
     });
 
-    testWithoutContext('prioritizes kotlinAndroidPluginWithNewDslErrorHandler ahead of legacyVariantApiErrorHandler on stacktraces with BaseExtension cast', () {
+    test('prioritizes kotlinAndroidPluginWithNewDslErrorHandler ahead of legacyVariantApiErrorHandler on stacktraces with BaseExtension cast', () {
       GradleHandledError? firstMatchedLineHandler;
       for (final String line in kotlinAndroidWithNewDslStacktraceExample.split('\n')) {
         for (final GradleHandledError error in gradleErrors) {
@@ -1698,7 +1698,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(combinedChunkHandler, same(kotlinAndroidPluginWithNewDslErrorHandler));
     });
 
-    testWithoutContext('prints android.newDsl=false workaround, automatic builtInKotlin=false context, and migration guidance', () async {
+    test('prints android.newDsl=false workaround, automatic builtInKotlin=false context, and migration guidance', () async {
       final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
       final GradleBuildStatus status = await kotlinAndroidPluginWithNewDslErrorHandler.handler(
         gradleUtils: FakeGradleUtils(),
@@ -1773,7 +1773,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(testLogger.statusText, contains(kMigrateToBuiltInKotlinDocsUrl));
     });
 
-    testWithoutContext('points add-to-app module projects to .android/gradle.properties', () async {
+    test('points add-to-app module projects to .android/gradle.properties', () async {
       fileSystem.currentDirectory
           .childFile('pubspec.yaml')
           .writeAsStringSync('name: my_module\nflutter:\n  module:\n    androidX: true\n');
@@ -1804,7 +1804,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(unwrappedBox, isNot(contains('in android/gradle.properties')));
     });
 
-    testWithoutContext('notes external override without redundant set instruction when gradle.properties already sets android.newDsl=false', () async {
+    test('notes external override without redundant set instruction when gradle.properties already sets android.newDsl=false', () async {
       fileSystem.currentDirectory
           .childDirectory('android')
           .childFile('gradle.properties')
@@ -1860,46 +1860,40 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
   });
 
   group('legacy AGP variant and extension API errors with new DSL', () {
-    testWithoutContext(
-      'matches Groovy unknown variant properties on AGP ExtensionImpl objects',
-      () {
-        const groovyVariantPropertyExamples = <String>[
-          r"> Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
-          r"> Could not get unknown property 'libraryVariants' for object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.",
-          r"> Could not get unknown property 'testVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
-          r"> Could not get unknown property 'unitTestVariants' for object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.",
-        ];
-        for (final example in groovyVariantPropertyExamples) {
-          expect(
-            formatTestErrorMessage(example, legacyVariantApiErrorHandler),
-            isTrue,
-            reason: example,
-          );
-        }
-      },
-    );
+    test('matches Groovy unknown variant properties on AGP ExtensionImpl objects', () {
+      const groovyVariantPropertyExamples = <String>[
+        r"> Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
+        r"> Could not get unknown property 'libraryVariants' for object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.",
+        r"> Could not get unknown property 'testVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
+        r"> Could not get unknown property 'unitTestVariants' for object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.",
+      ];
+      for (final example in groovyVariantPropertyExamples) {
+        expect(
+          formatTestErrorMessage(example, legacyVariantApiErrorHandler),
+          isTrue,
+          reason: example,
+        );
+      }
+    });
 
-    testWithoutContext(
-      'matches Groovy variantFilter and variant closure calls on AGP ExtensionImpl objects',
-      () {
-        const groovyVariantMethodExamples = <String>[
-          r'> Could not find method variantFilter() for arguments [build_abc123$_run_closure1$_closure2@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
-          r'> Could not find method applicationVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
-          r'> Could not find method libraryVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.',
-          r'> Could not find method testVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
-          r'> Could not find method unitTestVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.',
-        ];
-        for (final example in groovyVariantMethodExamples) {
-          expect(
-            formatTestErrorMessage(example, legacyVariantApiErrorHandler),
-            isTrue,
-            reason: example,
-          );
-        }
-      },
-    );
+    test('matches Groovy variantFilter and variant closure calls on AGP ExtensionImpl objects', () {
+      const groovyVariantMethodExamples = <String>[
+        r'> Could not find method variantFilter() for arguments [build_abc123$_run_closure1$_closure2@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
+        r'> Could not find method applicationVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
+        r'> Could not find method libraryVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.',
+        r'> Could not find method testVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
+        r'> Could not find method unitTestVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.',
+      ];
+      for (final example in groovyVariantMethodExamples) {
+        expect(
+          formatTestErrorMessage(example, legacyVariantApiErrorHandler),
+          isTrue,
+          reason: example,
+        );
+      }
+    });
 
-    testWithoutContext('matches Groovy variant containers nested inside sourceSets', () {
+    test('matches Groovy variant containers nested inside sourceSets', () {
       const sourceSetVariantExamples = <String>[
         r'> Could not find method all() for arguments [build_abc123$_run_closure1$_closure2$_closure3@6b68870d] on source set application variants of type com.android.build.gradle.internal.api.DefaultAndroidSourceSet.',
         r'> Could not find method all() for arguments [build_abc123$_run_closure1$_closure2$_closure3@208dfc0] on source set library variants of type com.android.build.gradle.internal.api.DefaultAndroidLibrarySourceSet.',
@@ -1913,51 +1907,45 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext(
-      'matches Kotlin build script .gradle.kts unresolved variant API references',
-      () {
-        const kotlinDslVariantExamples = <String>[
-          "e: file:///path/to/my_app/android/app/build.gradle.kts:5:5: Unresolved reference 'applicationVariants'.",
-          "e: file:///path/to/plugin/android/build.gradle.kts:8:5: Unresolved reference 'libraryVariants'.",
-          "e: file:///path/to/my_app/android/app/build.gradle.kts:9:5: Unresolved reference 'testVariants'.",
-          "e: file:///path/to/my_app/android/app/build.gradle.kts:10:5: Unresolved reference 'unitTestVariants'.",
-          "e: file:///path/to/my_app/android/app/build.gradle.kts:11:5: Unresolved reference 'variantFilter'.",
-        ];
-        for (final example in kotlinDslVariantExamples) {
-          expect(
-            formatTestErrorMessage(example, legacyVariantApiErrorHandler),
-            isTrue,
-            reason: example,
-          );
-        }
-      },
-    );
+    test('matches Kotlin build script .gradle.kts unresolved variant API references', () {
+      const kotlinDslVariantExamples = <String>[
+        "e: file:///path/to/my_app/android/app/build.gradle.kts:5:5: Unresolved reference 'applicationVariants'.",
+        "e: file:///path/to/plugin/android/build.gradle.kts:8:5: Unresolved reference 'libraryVariants'.",
+        "e: file:///path/to/my_app/android/app/build.gradle.kts:9:5: Unresolved reference 'testVariants'.",
+        "e: file:///path/to/my_app/android/app/build.gradle.kts:10:5: Unresolved reference 'unitTestVariants'.",
+        "e: file:///path/to/my_app/android/app/build.gradle.kts:11:5: Unresolved reference 'variantFilter'.",
+      ];
+      for (final example in kotlinDslVariantExamples) {
+        expect(
+          formatTestErrorMessage(example, legacyVariantApiErrorHandler),
+          isTrue,
+          reason: example,
+        );
+      }
+    });
 
-    testWithoutContext(
-      'matches missing legacy extension types when AGP 9 new DSL types are registered',
-      () {
-        const missingExtensionExamples = <String>[
-          "Extension of type 'LibraryExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, VersionCatalogsExtension, BasePluginExtension, SourceSetContainer, ReportingExtension, JavaToolchainService, JavaPluginExtension, KotlinAndroidProjectExtension, LibraryExtensionImpl, LibraryAndroidComponentsExtension, LintLifecycleExtension]",
-          "Extension of type 'com.android.build.gradle.LibraryExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, LibraryExtensionImpl, LibraryAndroidComponentsExtension]",
-          "Extension of type 'AppExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, ApplicationExtension, ApplicationAndroidComponentsExtension, LintLifecycleExtension]",
-          "Extension of type 'BaseAppModuleExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, ApplicationExtension, ApplicationAndroidComponentsExtension, LintLifecycleExtension]",
-          "Extension of type 'com.android.build.gradle.internal.dsl.BaseAppModuleExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, ApplicationExtension, ApplicationAndroidComponentsExtension]",
-          "Extension of type 'BaseExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, ApplicationExtension, ApplicationAndroidComponentsExtension]",
-          "Extension of type 'BaseExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, DynamicFeatureExtensionImpl]",
-          "Extension of type 'TestedExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, TestExtensionImpl]",
-          "Extension of type 'TestExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, TestExtensionImpl]",
-        ];
-        for (final example in missingExtensionExamples) {
-          expect(
-            formatTestErrorMessage(example, legacyVariantApiErrorHandler),
-            isTrue,
-            reason: example,
-          );
-        }
-      },
-    );
+    test('matches missing legacy extension types when AGP 9 new DSL types are registered', () {
+      const missingExtensionExamples = <String>[
+        "Extension of type 'LibraryExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, VersionCatalogsExtension, BasePluginExtension, SourceSetContainer, ReportingExtension, JavaToolchainService, JavaPluginExtension, KotlinAndroidProjectExtension, LibraryExtensionImpl, LibraryAndroidComponentsExtension, LintLifecycleExtension]",
+        "Extension of type 'com.android.build.gradle.LibraryExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, LibraryExtensionImpl, LibraryAndroidComponentsExtension]",
+        "Extension of type 'AppExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, ApplicationExtension, ApplicationAndroidComponentsExtension, LintLifecycleExtension]",
+        "Extension of type 'BaseAppModuleExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, ApplicationExtension, ApplicationAndroidComponentsExtension, LintLifecycleExtension]",
+        "Extension of type 'com.android.build.gradle.internal.dsl.BaseAppModuleExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, ApplicationExtension, ApplicationAndroidComponentsExtension]",
+        "Extension of type 'BaseExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, ApplicationExtension, ApplicationAndroidComponentsExtension]",
+        "Extension of type 'BaseExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, DynamicFeatureExtensionImpl]",
+        "Extension of type 'TestedExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, TestExtensionImpl]",
+        "Extension of type 'TestExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, TestExtensionImpl]",
+      ];
+      for (final example in missingExtensionExamples) {
+        expect(
+          formatTestErrorMessage(example, legacyVariantApiErrorHandler),
+          isTrue,
+          reason: example,
+        );
+      }
+    });
 
-    testWithoutContext('matches JVM ClassCastException and GroovyCastException from ExtensionImpl to legacy AGP extension types', () {
+    test('matches JVM ClassCastException and GroovyCastException from ExtensionImpl to legacy AGP extension types', () {
       const castExamples = <String>[
         r'> class com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated_Decorated cannot be cast to class com.android.build.gradle.BaseExtension (com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated_Decorated and com.android.build.gradle.BaseExtension are in unnamed module of loader org.gradle.internal.classloader.VisitableURLClassLoader$InstrumentingVisitableURLClassLoader @1a2b3c4d)',
         r'Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated_Decorated cannot be cast to class com.android.build.gradle.AppExtension',
@@ -1979,7 +1967,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext('does not match kotlinOptions errors caused by built-in Kotlin', () {
+    test('does not match kotlinOptions errors caused by built-in Kotlin', () {
       const kotlinOptionsExamples = <String>[
         r"> Could not get unknown property 'kotlinOptions' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
         r'> Could not find method kotlinOptions() for arguments [build_abc123$_run_closure1@1234] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
@@ -1994,7 +1982,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext('does not match Kotlin app or plugin .kt source compilation errors or unrelated Gradle properties', () {
+    test('does not match Kotlin app or plugin .kt source compilation errors or unrelated Gradle properties', () {
       const unrelatedExamples = <String>[
         "e: file:///path/to/my_app/android/app/src/main/kotlin/com/example/MainActivity.kt:10:5: Unresolved reference 'testVariants'.",
         "e: file:///path/to/plugin/android/src/main/kotlin/com/example/Plugin.kt:4:12: Unresolved reference 'applicationVariants'.",
@@ -2014,7 +2002,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext('does not match wrong-module extension lookups when android.newDsl is false', () {
+    test('does not match wrong-module extension lookups when android.newDsl is false', () {
       const wrongExtensionInLibraryUnderLegacyDsl =
           "Extension of type 'AppExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, VersionCatalogsExtension, BasePluginExtension, SourceSetContainer, ReportingExtension, JavaToolchainService, JavaPluginExtension, KotlinAndroidProjectExtension, LibraryExtension, LibraryAndroidComponentsExtension, LintLifecycleExtension, NamedDomainObjectContainer<BaseVariantOutput>]";
       expect(
@@ -2031,7 +2019,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
     });
 
-    testWithoutContext('does not match unrelated or legacy-DSL cast exceptions', () {
+    test('does not match unrelated or legacy-DSL cast exceptions', () {
       const unrelatedClassCastExamples = <String>[
         'java.lang.ClassCastException: class java.lang.String cannot be cast to class java.lang.Integer',
         r'Caused by: java.lang.ClassCastException: class com.android.build.gradle.LibraryExtension$AgpDecorated_Decorated cannot be cast to class com.android.build.gradle.AppExtension',
@@ -2047,7 +2035,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext('suppresses Flutter Fix box for ambiguous .gradle.kts or sourceSets errors when gradle.properties already sets android.newDsl=false', () async {
+    test('suppresses Flutter Fix box for ambiguous .gradle.kts or sourceSets errors when gradle.properties already sets android.newDsl=false', () async {
       fileSystem.currentDirectory
           .childDirectory('android')
           .childFile('gradle.properties')
@@ -2079,7 +2067,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(testLogger.statusText, isEmpty);
     });
 
-    testWithoutContext('prints box with external override note and omits redundant set instruction when runtime ExtensionImpl error occurs despite android.newDsl=false in gradle.properties', () async {
+    test('prints box with external override note and omits redundant set instruction when runtime ExtensionImpl error occurs despite android.newDsl=false in gradle.properties', () async {
       fileSystem.currentDirectory
           .childDirectory('android')
           .childFile('gradle.properties')
@@ -2110,7 +2098,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(unwrappedBox, isNot(contains('To build now, set android.newDsl=false')));
     });
 
-    testWithoutContext('handles invalid UTF-8 bytes or FormatException when reading gradle.properties without crashing', () async {
+    test('handles invalid UTF-8 bytes or FormatException when reading gradle.properties without crashing', () async {
       final File invalidUtf8Properties =
           fileSystem.currentDirectory.childDirectory('android').childFile('gradle.properties')
             ..createSync(recursive: true)
@@ -2167,7 +2155,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
     });
 
-    testWithoutContext('echoes only the matching line when multi-line ProcessException text is passed and resolves module .android/gradle.properties', () async {
+    test('echoes only the matching line when multi-line ProcessException text is passed and resolves module .android/gradle.properties', () async {
       fileSystem.currentDirectory
           .childFile('pubspec.yaml')
           .writeAsStringSync('name: my_module\nflutter:\n  module:\n    androidX: true\n');
@@ -2206,7 +2194,7 @@ FAILURE: Build failed with an exception.
       expect(unwrappedBox, isNot(contains('in android/gradle.properties')));
     });
 
-    testWithoutContext('prints matched error line, android.newDsl=false workaround, and variant API migration link', () async {
+    test('prints matched error line, android.newDsl=false workaround, and variant API migration link', () async {
       const matchedLine =
           r"   > Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.   ";
       final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
