@@ -8,7 +8,7 @@ import '../../src/common.dart';
 
 void main() {
   group('GradleNewDslScanner.blocksNewDsl', () {
-    testWithoutContext('returns false for empty or migrated build files', () {
+    test('returns false for empty or migrated build files', () {
       expect(GradleNewDslScanner.blocksNewDsl('', isKotlinDsl: false), isFalse);
       expect(
         GradleNewDslScanner.blocksNewDsl('''
@@ -26,7 +26,7 @@ androidComponents {
       );
     });
 
-    testWithoutContext('blocks unconditional legacy variant and extension identifiers', () {
+    test('blocks unconditional legacy variant and extension identifiers', () {
       const blockingSnippets = <String, String>{
         'applicationVariants': 'android { applicationVariants.all {} }',
         'libraryVariants': 'android.libraryVariants.all { v -> }',
@@ -47,7 +47,7 @@ androidComponents {
       }
     });
 
-    testWithoutContext('distinguishes com.android.build.api.dsl vs legacy LibraryExtension, TestedExtension, and TestExtension', () {
+    test('distinguishes com.android.build.api.dsl vs legacy LibraryExtension, TestedExtension, and TestExtension', () {
       for (final extensionName in <String>[
         'LibraryExtension',
         'TestedExtension',
@@ -129,7 +129,7 @@ extensions.configure<TestedExtension> {}
       );
     });
 
-    testWithoutContext('blocks declarative plugins {} applications without apply false', () {
+    test('blocks declarative plugins {} applications without apply false', () {
       const blockingDeclarations = <String>[
         'plugins { id "kotlin-android" }',
         'plugins { id("org.jetbrains.kotlin.android") }',
@@ -157,7 +157,7 @@ plugins {
       }
     });
 
-    testWithoutContext(
+    test(
       'allows apply false declarations, non-kotlin-android catalog aliases, and reactive queries',
       () {
         const allowedSnippets = <String>[
@@ -191,7 +191,7 @@ val found = plugins.findPlugin("kotlin-android")
       },
     );
 
-    testWithoutContext(
+    test(
       'allows imperative kotlin-android when guarded by AGP or newDsl/builtInKotlin signals',
       () {
         const guardedGroovySnippets = <String>[
@@ -300,7 +300,7 @@ when (agpMajor < 9) {
       },
     );
 
-    testWithoutContext('blocks imperative kotlin-android in unrelated conditionals even when file checks AGP version elsewhere', () {
+    test('blocks imperative kotlin-android in unrelated conditionals even when file checks AGP version elsewhere', () {
       expect(
         GradleNewDslScanner.blocksNewDsl('''
 def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger()
@@ -326,98 +326,93 @@ when {
       );
     });
 
-    testWithoutContext(
-      'blocks multiline Groovy apply, typed Kotlin plugin variables, and map apply forms',
-      () {
-        expect(
-          GradleNewDslScanner.blocksNewDsl('''
+    test('blocks multiline Groovy apply, typed Kotlin plugin variables, and map apply forms', () {
+      expect(
+        GradleNewDslScanner.blocksNewDsl('''
 apply plugin:
     'kotlin-android'
 ''', isKotlinDsl: false),
-          isTrue,
-        );
+        isTrue,
+      );
 
-        expect(
-          GradleNewDslScanner.blocksNewDsl('''
+      expect(
+        GradleNewDslScanner.blocksNewDsl('''
 apply from: 'other.gradle',
     plugin: 'kotlin-android'
 ''', isKotlinDsl: false),
-          isTrue,
-        );
+        isTrue,
+      );
 
-        expect(
-          GradleNewDslScanner.blocksNewDsl('''
+      expect(
+        GradleNewDslScanner.blocksNewDsl('''
 val pluginId: String = "org.jetbrains.kotlin.android"
 apply(plugin = pluginId)
 ''', isKotlinDsl: true),
-          isTrue,
-        );
+        isTrue,
+      );
 
-        expect(
-          GradleNewDslScanner.blocksNewDsl(
-            'apply(mapOf("plugin" to "org.jetbrains.kotlin.android"))',
-            isKotlinDsl: true,
-          ),
-          isTrue,
-        );
-      },
-    );
+      expect(
+        GradleNewDslScanner.blocksNewDsl(
+          'apply(mapOf("plugin" to "org.jetbrains.kotlin.android"))',
+          isKotlinDsl: true,
+        ),
+        isTrue,
+      );
+    });
 
-    testWithoutContext(
-      'respects comments, string literals, Groovy slashy strings, and division',
-      () {
-        // Dollar-slashy string containing `/*` does not hide subsequent legacy API.
-        expect(
-          GradleNewDslScanner.blocksNewDsl(r'''
+    test('respects comments, string literals, Groovy slashy strings, and division', () {
+      // Dollar-slashy string containing `/*` does not hide subsequent legacy API.
+      expect(
+        GradleNewDslScanner.blocksNewDsl(r'''
 def pattern = $/foo/*bar/$
 android.libraryVariants.all {}
 ''', isKotlinDsl: false),
-          isTrue,
-        );
+        isTrue,
+      );
 
-        // Slashy regex containing `"` or `/*` does not hide subsequent legacy API or apply.
-        expect(
-          GradleNewDslScanner.blocksNewDsl('''
+      // Slashy regex containing `"` or `/*` does not hide subsequent legacy API or apply.
+      expect(
+        GradleNewDslScanner.blocksNewDsl('''
 def cleaned = name.replaceAll(/"/, '')
 android.libraryVariants.all {}
 ''', isKotlinDsl: false),
-          isTrue,
-        );
-        expect(
-          GradleNewDslScanner.blocksNewDsl('''
+        isTrue,
+      );
+      expect(
+        GradleNewDslScanner.blocksNewDsl('''
 if (name =~ /foo/*bar/) { println("matched") }
 apply plugin: 'kotlin-android'
 ''', isKotlinDsl: false),
-          isTrue,
-        );
+        isTrue,
+      );
 
-        // Arithmetic division on the same line is not misread as a slashy string.
-        expect(
-          GradleNewDslScanner.blocksNewDsl('''
+      // Arithmetic division on the same line is not misread as a slashy string.
+      expect(
+        GradleNewDslScanner.blocksNewDsl('''
 def ratio = width / height + extra / 2
 ''', isKotlinDsl: false),
-          isFalse,
-        );
-        expect(
-          GradleNewDslScanner.blocksNewDsl('''
+        isFalse,
+      );
+      expect(
+        GradleNewDslScanner.blocksNewDsl('''
 def ratio = width / height; def half = ratio / 2
 android.libraryVariants.all {}
 ''', isKotlinDsl: false),
-          isTrue,
-        );
+        isTrue,
+      );
 
-        // URL string before legacy API on the same line still blocks.
-        expect(
-          GradleNewDslScanner.blocksNewDsl(
-            'def repo = "https://example.com"; android.libraryVariants.all {}\n',
-            isKotlinDsl: false,
-          ),
-          isTrue,
-        );
+      // URL string before legacy API on the same line still blocks.
+      expect(
+        GradleNewDslScanner.blocksNewDsl(
+          'def repo = "https://example.com"; android.libraryVariants.all {}\n',
+          isKotlinDsl: false,
+        ),
+        isTrue,
+      );
 
-        // Legacy API names and closing braces inside strings or comments do not block.
-        expect(
-          GradleNewDslScanner.blocksNewDsl(r'''
+      // Legacy API names and closing braces inside strings or comments do not block.
+      expect(
+        GradleNewDslScanner.blocksNewDsl(r'''
 /* Outer Kotlin block comment
    /* Nested block comment: id("kotlin-android") */
    android.applicationVariants.all {}
@@ -431,19 +426,18 @@ if (!builtInKotlin) {
     apply(plugin = "kotlin-android")
 }
 ''', isKotlinDsl: true),
-          isFalse,
-        );
+        isFalse,
+      );
 
-        // Unclosed guarded brace fails closed and blocks.
-        expect(
-          GradleNewDslScanner.blocksNewDsl('''
+      // Unclosed guarded brace fails closed and blocks.
+      expect(
+        GradleNewDslScanner.blocksNewDsl('''
 val builtInKotlin = providers.gradleProperty("android.builtInKotlin").orNull == "true"
 if (!builtInKotlin) {
     apply(plugin = "kotlin-android")
 ''', isKotlinDsl: true),
-          isTrue,
-        );
-      },
-    );
+        isTrue,
+      );
+    });
   });
 }

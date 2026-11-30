@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
 import 'dart:math' as math;
 
 import 'package:ui/ui.dart' as ui;
@@ -481,6 +482,43 @@ class SemanticTextField extends SemanticRole {
     _updateHintDescription();
 
     _updateInputType();
+
+    _updateValue();
+  }
+
+  /// Copies the framework's value into [editableElement] while this field is
+  /// not being edited.
+  ///
+  /// Without this, a field that has never been focused, such as a disabled
+  /// field, exposes an empty value to assistive technologies.
+  ///
+  /// While this field is the active editing element, the text editing strategy
+  /// owns the element's value and selection, so they are left alone. Obscured
+  /// fields are skipped because their semantics value is masked, and fields
+  /// owned by an autofill group are skipped because the group manages their
+  /// value.
+  void _updateValue() {
+    if (!semanticsObject.isValueDirty) {
+      return;
+    }
+    if (SemanticsTextEditingStrategy._instance?.activeTextField == this) {
+      return;
+    }
+    if (semanticsObject.flags.isObscured || _isAutofillOwned) {
+      return;
+    }
+    final String value = semanticsObject.value ?? '';
+    if (editableElement.isA<DomHTMLInputElement>()) {
+      final input = editableElement as DomHTMLInputElement;
+      if (input.value != value) {
+        input.value = value;
+      }
+    } else if (editableElement.isA<DomHTMLTextAreaElement>()) {
+      final textArea = editableElement as DomHTMLTextAreaElement;
+      if (textArea.value != value) {
+        textArea.value = value;
+      }
+    }
   }
 
   void _updateHintDescription() {
@@ -516,12 +554,16 @@ class SemanticTextField extends SemanticRole {
     if (semanticsObject.flags.isObscured) {
       input.type = 'password';
     } else {
-      // For email inputs, prefer type="text" with inputmode="email" so that
-      // browsers keep selection APIs enabled while still providing email
-      // keyboards and hints. This avoids InvalidStateError and enables
-      // proper selection/cursor operations.
-      input.removeAttribute('inputmode');
-      input.removeAttribute('autocapitalize');
+      // While this field is the active editor, [SemanticsTextEditingStrategy]
+      // owns `inputmode` and `autocapitalize` via [applyConfiguration] (e.g.
+      // `numeric`, `decimal`, or `none`, which `SemanticsInputType` does not
+      // distinguish, and `TextCapitalization`). Do not strip or overwrite them
+      // during a semantics update.
+      final isActiveEditor = SemanticsTextEditingStrategy._instance?.activeTextField == this;
+      if (!isActiveEditor) {
+        input.removeAttribute('inputmode');
+        input.removeAttribute('autocapitalize');
+      }
       if (!_isAutofillOwned) {
         input.autocomplete = 'off';
       }
@@ -535,8 +577,14 @@ class SemanticTextField extends SemanticRole {
         case ui.SemanticsInputType.phone:
           input.type = 'tel';
         case ui.SemanticsInputType.email:
-          input.setAttribute('inputmode', 'email');
-          input.setAttribute('autocapitalize', 'none');
+          // For email inputs, prefer type="text" with inputmode="email" so that
+          // browsers keep selection APIs enabled while still providing email
+          // keyboards and hints. This avoids InvalidStateError and enables
+          // proper selection/cursor operations.
+          if (!isActiveEditor) {
+            input.setAttribute('inputmode', 'email');
+            input.setAttribute('autocapitalize', 'none');
+          }
           if (!_isAutofillOwned) {
             input.autocomplete = 'email';
           }

@@ -39,7 +39,7 @@ void main() {
   });
 
   group('gradleErrors', () {
-    testWithoutContext('list of errors', () {
+    test('list of errors', () {
       // If you added a new Gradle error, please update this test.
       expect(
         gradleErrors,
@@ -76,7 +76,7 @@ void main() {
   });
 
   group('network errors', () {
-    testWithoutContext('retries if gradle fails while downloading', () async {
+    test('retries if gradle fails while downloading', () async {
       const errorMessage = r'''
 Exception in thread "main" java.io.FileNotFoundException: https://downloads.gradle.org/distributions/gradle-4.1.1-all.zip
 at sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1872)
@@ -109,7 +109,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
       );
     });
 
-    testWithoutContext('retries if remote host terminated ssl handshake', () async {
+    test('retries if remote host terminated ssl handshake', () async {
       const errorMessage = r'''
 Exception in thread "main" javax.net.ssl.SSLHandshakeException: Remote host terminated the handshake
 	at java.base/sun.security.ssl.SSLSocketImpl.handleEOF(SSLSocketImpl.java:1696)
@@ -157,7 +157,7 @@ Caused by: java.io.EOFException: SSL peer shut down incorrectly
       );
     });
 
-    testWithoutContext('retries if gradle fails downloading with proxy error', () async {
+    test('retries if gradle fails downloading with proxy error', () async {
       const errorMessage = r'''
 Exception in thread "main" java.io.IOException: Unable to tunnel through proxy. Proxy returns "HTTP/1.1 400 Bad Request"
 at sun.net.www.protocol.http.HttpURLConnection.doTunneling(HttpURLConnection.java:2124)
@@ -192,7 +192,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
       );
     });
 
-    testWithoutContext('retries if gradle fails downloading with bad gateway error', () async {
+    test('retries if gradle fails downloading with bad gateway error', () async {
       const errorMessage = r'''
 Exception in thread "main" java.io.IOException: Server returned HTTP response code: 502 for URL: https://objects.githubusercontent.com/github-production-release-asset-2e65be/696192900/1e77bbfb-4cde-4376-92ea-fc4ff57b8362?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=FFFF%2F20231220%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20231220T160553Z&X-Amz-Expires=300&X-Amz-Signature=ffff&X-Amz-SignedHeaders=host&actor_id=0&key_id=0&repo_id=696192900&response-content-disposition=attachment%3B%20filename%3Dgradle-8.2.1-all.zip&response-content-type=application%2Foctet-stream
 at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1997)
@@ -225,7 +225,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)''';
       );
     });
 
-    testWithoutContext('retries if gradle times out waiting for exclusive access to zip', () async {
+    test('retries if gradle times out waiting for exclusive access to zip', () async {
       const errorMessage = '''
 Exception in thread "main" java.lang.RuntimeException: Timeout of 120000 reached waiting for exclusive access to file: /User/documents/gradle-5.6.2-all.zip
 	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:61)
@@ -251,7 +251,7 @@ Exception in thread "main" java.lang.RuntimeException: Timeout of 120000 reached
       );
     });
 
-    testWithoutContext('retries if remote host closes connection', () async {
+    test('retries if remote host closes connection', () async {
       const errorMessage = r'''
 Downloading https://services.gradle.org/distributions/gradle-5.6.2-all.zip
 Exception in thread "main" javax.net.ssl.SSLHandshakeException: Remote host closed connection during handshake
@@ -293,7 +293,7 @@ Exception in thread "main" javax.net.ssl.SSLHandshakeException: Remote host clos
       );
     });
 
-    testWithoutContext('retries if file opening fails', () async {
+    test('retries if file opening fails', () async {
       const errorMessage = r'''
 Downloading https://services.gradle.org/distributions/gradle-3.5.0-all.zip
 Exception in thread "main" java.io.FileNotFoundException: https://downloads.gradle-dn.com/distributions/gradle-3.5.0-all.zip
@@ -327,7 +327,7 @@ Exception in thread "main" java.io.FileNotFoundException: https://downloads.grad
       );
     });
 
-    testWithoutContext('retries if the connection is reset', () async {
+    test('retries if the connection is reset', () async {
       const errorMessage = r'''
 Downloading https://services.gradle.org/distributions/gradle-5.6.2-all.zip
 Exception in thread "main" java.net.SocketException: Connection reset
@@ -372,7 +372,7 @@ Exception in thread "main" java.net.SocketException: Connection reset
       );
     });
 
-    testWithoutContext('retries if Gradle could not get a resource', () async {
+    test('retries if Gradle could not get a resource', () async {
       const errorMessage = '''
 A problem occurred configuring root project 'android'.
 > Could not resolve all artifacts for configuration ':classpath'.
@@ -404,7 +404,7 @@ A problem occurred configuring root project 'android'.
       );
     });
 
-    testWithoutContext('retries if Gradle could not get a resource (non-Gateway)', () async {
+    test('retries if Gradle could not get a resource (non-Gateway)', () async {
       const errorMessage = '''
 * Error running Gradle:
 Exit code 1 from: /home/travis/build/flutter/flutter sdk/examples/flutter_gallery/android/gradlew app:properties:
@@ -440,7 +440,7 @@ A problem occurred configuring root project 'android'.
       );
     });
 
-    testWithoutContext('retries if connection times out', () async {
+    test('retries if connection times out', () async {
       const errorMessage = r'''
 Exception in thread "main" java.net.ConnectException: Connection timed out
 java.base/sun.nio.ch.Net.connect0(Native Method)
@@ -477,7 +477,7 @@ java.base/sun.nio.ch.Net.connect0(Native Method)
   });
 
   group('permission errors', () {
-    testWithoutContext('throws toolExit if gradle is missing execute permissions', () async {
+    test('throws toolExit if gradle is missing execute permissions', () async {
       const errorMessage = '''
 Permission denied
 Command: /home/android/gradlew assembleRelease
@@ -508,7 +508,7 @@ Command: /home/android/gradlew assembleRelease
       );
     });
 
-    testWithoutContext('pattern', () async {
+    test('pattern', () async {
       const errorMessage = '''
 Permission denied
 Command: /home/android/gradlew assembleRelease
@@ -516,7 +516,7 @@ Command: /home/android/gradlew assembleRelease
       expect(formatTestErrorMessage(errorMessage, permissionDeniedErrorHandler), isTrue);
     });
 
-    testWithoutContext('handler', () async {
+    test('handler', () async {
       expect(
         await permissionDeniedErrorHandler.handler(
           gradleUtils: FakeGradleUtils(),
@@ -544,7 +544,7 @@ Command: /home/android/gradlew assembleRelease
   });
 
   group('license not accepted', () {
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(
         licenseNotAcceptedHandler.test(
           'You have not accepted the license agreements of the following SDK components',
@@ -553,7 +553,7 @@ Command: /home/android/gradlew assembleRelease
       );
     });
 
-    testWithoutContext('handler', () async {
+    test('handler', () async {
       await licenseNotAcceptedHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: 'You have not accepted the license agreements of the following SDK components: [foo, bar]',
@@ -579,7 +579,7 @@ Command: /home/android/gradlew assembleRelease
   });
 
   group('flavor undefined', () {
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(
         flavorUndefinedHandler.test('Task assembleFooRelease not found in root project.'),
         isTrue,
@@ -595,7 +595,7 @@ Command: /home/android/gradlew assembleRelease
       );
     });
 
-    testWithoutContext('handler - with flavor', () async {
+    test('handler - with flavor', () async {
       processManager.addCommand(
         const FakeCommand(
           command: <String>['gradlew', 'app:tasks', '--all', '--console=auto'],
@@ -644,7 +644,7 @@ assembleFooTest
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('handler - without flavor', () async {
+    test('handler - without flavor', () async {
       processManager.addCommand(
         const FakeCommand(
           command: <String>['gradlew', 'app:tasks', '--all', '--console=auto'],
@@ -685,11 +685,11 @@ assembleProfile
     const stdoutLine =
         'uses-sdk:minSdkVersion 16 cannot be smaller than version 21 declared in library [:webview_flutter] /tmp/cirrus-ci-build/all_plugins/build/webview_flutter/intermediates/library_manifest/release/AndroidManifest.xml as the library might be using APIs not available in 21';
 
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(minSdkVersionHandler.test(stdoutLine), isTrue);
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       await minSdkVersionHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: stdoutLine,
@@ -723,14 +723,14 @@ assembleProfile
 
   // https://issuetracker.google.com/issues/141126614
   group('transform input issue', () {
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(
         transformInputIssueHandler.test('https://issuetracker.google.com/issues/158753935'),
         isTrue,
       );
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       await transformInputIssueHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: '',
@@ -758,12 +758,12 @@ assembleProfile
   });
 
   group('java heap space', () {
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(javaHeapSpaceHandler.test('> Java heap space'), isTrue);
       expect(javaHeapSpaceHandler.test('java.lang.OutOfMemoryError: Java heap space'), isTrue);
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       final GradleBuildStatus status = await javaHeapSpaceHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: '> Java heap space',
@@ -784,7 +784,7 @@ assembleProfile
   });
 
   group('Dependency mismatch', () {
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(
         lockFileDepMissingHandler.test(
           '''
@@ -798,7 +798,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
       );
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       await lockFileDepMissingHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: '',
@@ -826,7 +826,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
     });
   });
 
-  testWithoutContext('generates correct gradle command for Unix-like environment', () async {
+  test('generates correct gradle command for Unix-like environment', () async {
     await lockFileDepMissingHandler.handler(
       gradleUtils: FakeGradleUtils(),
       line: '',
@@ -854,7 +854,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
     );
   });
 
-  testWithoutContext('generates correct gradle command for windows environment', () async {
+  test('generates correct gradle command for windows environment', () async {
     await lockFileDepMissingHandler.handler(
       gradleUtils: FakeGradleUtils(),
       line: '',
@@ -882,7 +882,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
   });
 
   group('Incompatible Kotlin version', () {
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(
         incompatibleKotlinVersionHandler.test(
           'Module was compiled with an incompatible version of Kotlin. The binary version of its metadata is 1.5.1, expected version is 1.1.15.',
@@ -897,7 +897,7 @@ Execution failed for task ':app:generateDebugFeatureTransitiveDeps'.
       );
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       await incompatibleKotlinVersionHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: '',
@@ -933,11 +933,11 @@ A problem occurred evaluating project ':app'.
    > The current Gradle version 4.10.2 is not compatible with the Kotlin Gradle plugin. Please use Gradle 6.1.1 or newer, or the previous version of the Kotlin plugin.
 ''';
 
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(outdatedGradleHandler.test(errorMessage), isTrue);
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       await outdatedGradleHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: errorMessage,
@@ -985,11 +985,11 @@ Execution failed for task ':app:checkDebugAarMetadata'.
      AAR metadata file: ~/.gradle/caches/transforms-3/88f7e476ef68cecca729426edff955b5/transformed/jetified-window-1.0.0-beta04/META-INF/com/android/build/gradle/aar-metadata.properties.
 ''';
 
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(minCompileSdkVersionHandler.test(errorMessage), isTrue);
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       await minCompileSdkVersionHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: errorMessage,
@@ -1026,11 +1026,11 @@ An exception occurred applying plugin request [id: 'com.android.application']
        - changing `org.gradle.java.home` in `gradle.properties`.
 ''';
 
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(incompatibleJavaAndAgpVersionsHandler.test(errorMessage), isTrue);
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       await incompatibleJavaAndAgpVersionsHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: errorMessage,
@@ -1053,7 +1053,7 @@ An exception occurred applying plugin request [id: 'com.android.application']
   });
 
   group('SSLException', () {
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(
         sslExceptionHandler.test(r'''
 Exception in thread "main" javax.net.ssl.SSLException: Tag mismatch!
@@ -1100,7 +1100,7 @@ at java.base/sun.security.ssl.SSLTransport.decode(SSLTransport.java:108)'''),
       );
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       final GradleBuildStatus status = await sslExceptionHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: '',
@@ -1118,7 +1118,7 @@ at java.base/sun.security.ssl.SSLTransport.decode(SSLTransport.java:108)'''),
   });
 
   group('Zip exception', () {
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(
         zipExceptionHandler.test(r'''
 Exception in thread "main" java.util.zip.ZipException: error in opening zip file
@@ -1138,7 +1138,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
       );
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       fileSystem.file('foo/.gradle/fizz.zip').createSync(recursive: true);
 
       final GradleBuildStatus result = await zipExceptionHandler.handler(
@@ -1164,7 +1164,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
       expect(testLogger.statusText, '');
     });
 
-    testWithoutContext('suggestion if running as bot', () async {
+    test('suggestion if running as bot', () async {
       fileSystem.file('foo/.gradle/fizz.zip').createSync(recursive: true);
 
       final GradleBuildStatus result = await zipExceptionHandler.handler(
@@ -1191,7 +1191,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
       expect(testLogger.statusText, contains('Deleting foo/.gradle\n'));
     });
 
-    testWithoutContext('suggestion if stdin has terminal and user entered y', () async {
+    test('suggestion if stdin has terminal and user entered y', () async {
       fileSystem.file('foo/.gradle/fizz.zip').createSync(recursive: true);
       final promptLogger = BufferLogger.test(terminal: _TestPromptTerminal('y'));
 
@@ -1218,7 +1218,7 @@ at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:61)'''),
       expect(promptLogger.statusText, contains('Deleting foo/.gradle\n'));
     });
 
-    testWithoutContext('suggestion if stdin has terminal and user entered n', () async {
+    test('suggestion if stdin has terminal and user entered n', () async {
       fileSystem.file('foo/.gradle/fizz.zip').createSync(recursive: true);
       final promptLogger = BufferLogger.test(terminal: _TestPromptTerminal('n'));
 
@@ -1254,11 +1254,11 @@ Could not compile build file '…/example/android/build.gradle'.
   java.lang.IllegalArgumentException: Unsupported class file major version 61
 ''';
 
-    testWithoutContext('pattern', () {
+    test('pattern', () {
       expect(incompatibleJavaAndGradleVersionsHandler.test(errorMessage), isTrue);
     });
 
-    testWithoutContext('suggestion', () async {
+    test('suggestion', () async {
       await incompatibleJavaAndGradleVersionsHandler.handler(
         gradleUtils: FakeGradleUtils(),
         line: errorMessage,
@@ -1281,7 +1281,7 @@ Could not compile build file '…/example/android/build.gradle'.
     });
   });
 
-  testWithoutContext('couldNotOpenCacheDirectoryHandler', () async {
+  test('couldNotOpenCacheDirectoryHandler', () async {
     final GradleBuildStatus status = await couldNotOpenCacheDirectoryHandler.handler(
       gradleUtils: FakeGradleUtils(),
       line: '''
@@ -1303,7 +1303,7 @@ A problem occurred evaluating script.
     expect(status, GradleBuildStatus.retry);
   });
 
-  testWithoutContext('compileSdk 35 and AGP < 8.1', () async {
+  test('compileSdk 35 and AGP < 8.1', () async {
     const errorExample = r'''
 Execution failed for task ':app:bundleReleaseResources'.
 > A failure occurred while executing com.android.build.gradle.internal.res.Aapt2ProcessResourcesRunnable
@@ -1345,7 +1345,7 @@ Execution failed for task ':app:bundleReleaseResources'.
     );
   });
 
-  testWithoutContext('AGP 7.3.0 R8 bug', () async {
+  test('AGP 7.3.0 R8 bug', () async {
     const errorExample = r'''
 ERROR:/Users/mackall/.gradle/caches/transforms-3/bd2c84591857c6d4c308221ffece862e/transformed/jetified-media3-exoplayer-dash-1.4.0-runtime.jar: R8: com.android.tools.r8.internal.Y10: Unused argument with users in androidx
     ''';
@@ -1380,7 +1380,7 @@ ERROR:/Users/mackall/.gradle/caches/transforms-3/bd2c84591857c6d4c308221ffece862
     );
   });
 
-  testWithoutContext('Usage of removed v1 embedding references', () async {
+  test('Usage of removed v1 embedding references', () async {
     const errorExample = r'''
 /Users/jesswon/.pub-cache/hosted/pub.dev/video_player_android-2.5.0/android/src/main/java/io/flutter/plugins/videoplayer/VideoPlayerPlugin.java:42: error: cannot find symbol
   private VideoPlayerPlugin(io.flutter.plugin.common.PluginRegistry.Registrar registrar) {
@@ -1417,7 +1417,7 @@ FAILURE: Build failed with an exception.
     expect(testLogger.statusText, contains('https://github.com/flutter/flutter/issues'));
   });
 
-  testWithoutContext('Java 21 and jlink bug', () async {
+  test('Java 21 and jlink bug', () async {
     const errorExample = r'''
 * What went wrong:
 Execution failed for task ':shared_preferences_android:compileReleaseJavaWithJavac'.
@@ -1449,7 +1449,7 @@ Execution failed for task ':shared_preferences_android:compileReleaseJavaWithJav
     expect(testLogger.statusText, contains('https://github.com/flutter/flutter/issues/156304'));
   });
 
-  testWithoutContext('Missing NDK source.properties file', () async {
+  test('Missing NDK source.properties file', () async {
     const unixErrorExample = r'''
 * What went wrong:
 A problem occurred configuring project ':app'.
@@ -1488,7 +1488,7 @@ A problem occurred configuring project ':app'.
     );
   });
 
-  testWithoutContext('Failure to apply kotlin-android plugin', () async {
+  test('Failure to apply kotlin-android plugin', () async {
     const applyingKotlinAndroidPluginErrorExample = r'''
 FAILURE: Build failed with an exception.
 
@@ -1540,11 +1540,11 @@ An exception occurred applying plugin request [id: 'dev.flutter.flutter-gradle-p
    > java.lang.NullPointerException (no error message)
 ''';
 
-    testWithoutContext('matches the new AGP DSL failure', () {
+    test('matches the new AGP DSL failure', () {
       expect(formatTestErrorMessage(useNewAgpDslErrorExample, useNewAgpDslErrorHandler), isTrue);
     });
 
-    testWithoutContext('does not match unsupported dependency version errors', () {
+    test('does not match unsupported dependency version errors', () {
       const unsupportedAgpVersionErrorExample = r'''
 FAILURE: Build failed with an exception.
 
@@ -1563,7 +1563,7 @@ An exception occurred applying plugin request [id: 'dev.flutter.flutter-gradle-p
       );
     });
 
-    testWithoutContext('does not match other errors thrown while applying the plugin', () {
+    test('does not match other errors thrown while applying the plugin', () {
       const minimumGradleVersionErrorExample = r'''
 FAILURE: Build failed with an exception.
 
@@ -1579,7 +1579,7 @@ An exception occurred applying plugin request [id: 'dev.flutter.flutter-gradle-p
     });
   });
 
-  testWithoutContext('Failure to apply Flutter Gradle plugin with the new AGP DSL', () async {
+  test('Failure to apply Flutter Gradle plugin with the new AGP DSL', () async {
     const useNewAgpDslErrorHandlerExample = r'''
 FAILURE: Build failed with an exception.
 
@@ -1638,7 +1638,7 @@ org.gradle.api.plugins.InvalidPluginException: An exception occurred applying pl
 Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated_Decorated cannot be cast to class com.android.build.gradle.BaseExtension
 ''';
 
-    testWithoutContext('matches Kotlin Gradle plugin incompatibility with AGP new DSL', () {
+    test('matches Kotlin Gradle plugin incompatibility with AGP new DSL', () {
       expect(
         formatTestErrorMessage(
           kotlinAndroidWithNewDslStacktraceExample,
@@ -1655,7 +1655,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
     });
 
-    testWithoutContext('does not match built-in Kotlin duplicate plugin error', () {
+    test('does not match built-in Kotlin duplicate plugin error', () {
       const builtInKotlinErrorExample = r'''
 > Failed to apply plugin 'kotlin-android'.
    > ⛔ Failed to apply plugin 'com.jetbrains.kotlin.android'
@@ -1670,7 +1670,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
     });
 
-    testWithoutContext('prioritizes kotlinAndroidPluginWithNewDslErrorHandler ahead of legacyVariantApiErrorHandler on stacktraces with BaseExtension cast', () {
+    test('prioritizes kotlinAndroidPluginWithNewDslErrorHandler ahead of legacyVariantApiErrorHandler on stacktraces with BaseExtension cast', () {
       GradleHandledError? firstMatchedLineHandler;
       for (final String line in kotlinAndroidWithNewDslStacktraceExample.split('\n')) {
         for (final GradleHandledError error in gradleErrors) {
@@ -1691,7 +1691,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(combinedChunkHandler, same(kotlinAndroidPluginWithNewDslErrorHandler));
     });
 
-    testWithoutContext('prints android.newDsl=false workaround, marker warning, automatic builtInKotlin=false context, and migration guidance', () async {
+    test('prints android.newDsl=false workaround, marker warning, automatic builtInKotlin=false context, and migration guidance', () async {
       final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
       final GradleBuildStatus status = await kotlinAndroidPluginWithNewDslErrorHandler.handler(
         gradleUtils: FakeGradleUtils(),
@@ -1763,7 +1763,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(testLogger.statusText, contains(kMigrateToBuiltInKotlinDocsUrl));
     });
 
-    testWithoutContext('points add-to-app module projects to .android/gradle.properties', () async {
+    test('points add-to-app module projects to .android/gradle.properties', () async {
       fileSystem.currentDirectory
           .childFile('pubspec.yaml')
           .writeAsStringSync('name: my_module\nflutter:\n  module:\n    androidX: true\n');
@@ -1790,7 +1790,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(testLogger.statusText, isNot(contains('in android/gradle.properties')));
     });
 
-    testWithoutContext('notes external override without redundant set or marker instructions when gradle.properties already sets android.newDsl=false', () async {
+    test('notes external override without redundant set or marker instructions when gradle.properties already sets android.newDsl=false', () async {
       fileSystem.currentDirectory
           .childDirectory('android')
           .childFile('gradle.properties')
@@ -1824,46 +1824,40 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
   });
 
   group('legacy AGP variant and extension API errors with new DSL', () {
-    testWithoutContext(
-      'matches Groovy unknown variant properties on AGP ExtensionImpl objects',
-      () {
-        const groovyVariantPropertyExamples = <String>[
-          r"> Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
-          r"> Could not get unknown property 'libraryVariants' for object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.",
-          r"> Could not get unknown property 'testVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
-          r"> Could not get unknown property 'unitTestVariants' for object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.",
-        ];
-        for (final example in groovyVariantPropertyExamples) {
-          expect(
-            formatTestErrorMessage(example, legacyVariantApiErrorHandler),
-            isTrue,
-            reason: example,
-          );
-        }
-      },
-    );
+    test('matches Groovy unknown variant properties on AGP ExtensionImpl objects', () {
+      const groovyVariantPropertyExamples = <String>[
+        r"> Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
+        r"> Could not get unknown property 'libraryVariants' for object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.",
+        r"> Could not get unknown property 'testVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
+        r"> Could not get unknown property 'unitTestVariants' for object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.",
+      ];
+      for (final example in groovyVariantPropertyExamples) {
+        expect(
+          formatTestErrorMessage(example, legacyVariantApiErrorHandler),
+          isTrue,
+          reason: example,
+        );
+      }
+    });
 
-    testWithoutContext(
-      'matches Groovy variantFilter and variant closure calls on AGP ExtensionImpl objects',
-      () {
-        const groovyVariantMethodExamples = <String>[
-          r'> Could not find method variantFilter() for arguments [build_abc123$_run_closure1$_closure2@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
-          r'> Could not find method applicationVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
-          r'> Could not find method libraryVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.',
-          r'> Could not find method testVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
-          r'> Could not find method unitTestVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.',
-        ];
-        for (final example in groovyVariantMethodExamples) {
-          expect(
-            formatTestErrorMessage(example, legacyVariantApiErrorHandler),
-            isTrue,
-            reason: example,
-          );
-        }
-      },
-    );
+    test('matches Groovy variantFilter and variant closure calls on AGP ExtensionImpl objects', () {
+      const groovyVariantMethodExamples = <String>[
+        r'> Could not find method variantFilter() for arguments [build_abc123$_run_closure1$_closure2@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
+        r'> Could not find method applicationVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
+        r'> Could not find method libraryVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.',
+        r'> Could not find method testVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
+        r'> Could not find method unitTestVariants() for arguments [build_abc123$_run_closure1@25d18118] on object of type com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated.',
+      ];
+      for (final example in groovyVariantMethodExamples) {
+        expect(
+          formatTestErrorMessage(example, legacyVariantApiErrorHandler),
+          isTrue,
+          reason: example,
+        );
+      }
+    });
 
-    testWithoutContext('matches Groovy variant containers nested inside sourceSets', () {
+    test('matches Groovy variant containers nested inside sourceSets', () {
       const sourceSetVariantExamples = <String>[
         r'> Could not find method all() for arguments [build_abc123$_run_closure1$_closure2$_closure3@6b68870d] on source set application variants of type com.android.build.gradle.internal.api.DefaultAndroidSourceSet.',
         r'> Could not find method all() for arguments [build_abc123$_run_closure1$_closure2$_closure3@208dfc0] on source set library variants of type com.android.build.gradle.internal.api.DefaultAndroidLibrarySourceSet.',
@@ -1877,51 +1871,45 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext(
-      'matches Kotlin build script .gradle.kts unresolved variant API references',
-      () {
-        const kotlinDslVariantExamples = <String>[
-          "e: file:///path/to/my_app/android/app/build.gradle.kts:5:5: Unresolved reference 'applicationVariants'.",
-          "e: file:///path/to/plugin/android/build.gradle.kts:8:5: Unresolved reference 'libraryVariants'.",
-          "e: file:///path/to/my_app/android/app/build.gradle.kts:9:5: Unresolved reference 'testVariants'.",
-          "e: file:///path/to/my_app/android/app/build.gradle.kts:10:5: Unresolved reference 'unitTestVariants'.",
-          "e: file:///path/to/my_app/android/app/build.gradle.kts:11:5: Unresolved reference 'variantFilter'.",
-        ];
-        for (final example in kotlinDslVariantExamples) {
-          expect(
-            formatTestErrorMessage(example, legacyVariantApiErrorHandler),
-            isTrue,
-            reason: example,
-          );
-        }
-      },
-    );
+    test('matches Kotlin build script .gradle.kts unresolved variant API references', () {
+      const kotlinDslVariantExamples = <String>[
+        "e: file:///path/to/my_app/android/app/build.gradle.kts:5:5: Unresolved reference 'applicationVariants'.",
+        "e: file:///path/to/plugin/android/build.gradle.kts:8:5: Unresolved reference 'libraryVariants'.",
+        "e: file:///path/to/my_app/android/app/build.gradle.kts:9:5: Unresolved reference 'testVariants'.",
+        "e: file:///path/to/my_app/android/app/build.gradle.kts:10:5: Unresolved reference 'unitTestVariants'.",
+        "e: file:///path/to/my_app/android/app/build.gradle.kts:11:5: Unresolved reference 'variantFilter'.",
+      ];
+      for (final example in kotlinDslVariantExamples) {
+        expect(
+          formatTestErrorMessage(example, legacyVariantApiErrorHandler),
+          isTrue,
+          reason: example,
+        );
+      }
+    });
 
-    testWithoutContext(
-      'matches missing legacy extension types when AGP 9 new DSL types are registered',
-      () {
-        const missingExtensionExamples = <String>[
-          "Extension of type 'LibraryExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, VersionCatalogsExtension, BasePluginExtension, SourceSetContainer, ReportingExtension, JavaToolchainService, JavaPluginExtension, KotlinAndroidProjectExtension, LibraryExtensionImpl, LibraryAndroidComponentsExtension, LintLifecycleExtension]",
-          "Extension of type 'com.android.build.gradle.LibraryExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, LibraryExtensionImpl, LibraryAndroidComponentsExtension]",
-          "Extension of type 'AppExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, ApplicationExtension, ApplicationAndroidComponentsExtension, LintLifecycleExtension]",
-          "Extension of type 'BaseAppModuleExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, ApplicationExtension, ApplicationAndroidComponentsExtension, LintLifecycleExtension]",
-          "Extension of type 'com.android.build.gradle.internal.dsl.BaseAppModuleExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, ApplicationExtension, ApplicationAndroidComponentsExtension]",
-          "Extension of type 'BaseExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, ApplicationExtension, ApplicationAndroidComponentsExtension]",
-          "Extension of type 'BaseExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, DynamicFeatureExtensionImpl]",
-          "Extension of type 'TestedExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, TestExtensionImpl]",
-          "Extension of type 'TestExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, TestExtensionImpl]",
-        ];
-        for (final example in missingExtensionExamples) {
-          expect(
-            formatTestErrorMessage(example, legacyVariantApiErrorHandler),
-            isTrue,
-            reason: example,
-          );
-        }
-      },
-    );
+    test('matches missing legacy extension types when AGP 9 new DSL types are registered', () {
+      const missingExtensionExamples = <String>[
+        "Extension of type 'LibraryExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, VersionCatalogsExtension, BasePluginExtension, SourceSetContainer, ReportingExtension, JavaToolchainService, JavaPluginExtension, KotlinAndroidProjectExtension, LibraryExtensionImpl, LibraryAndroidComponentsExtension, LintLifecycleExtension]",
+        "Extension of type 'com.android.build.gradle.LibraryExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, LibraryExtensionImpl, LibraryAndroidComponentsExtension]",
+        "Extension of type 'AppExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, ApplicationExtension, ApplicationAndroidComponentsExtension, LintLifecycleExtension]",
+        "Extension of type 'BaseAppModuleExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, FlutterExtension, ApplicationExtension, ApplicationAndroidComponentsExtension, LintLifecycleExtension]",
+        "Extension of type 'com.android.build.gradle.internal.dsl.BaseAppModuleExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, ApplicationExtension, ApplicationAndroidComponentsExtension]",
+        "Extension of type 'BaseExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, ApplicationExtension, ApplicationAndroidComponentsExtension]",
+        "Extension of type 'BaseExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, DynamicFeatureExtensionImpl]",
+        "Extension of type 'TestedExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, TestExtensionImpl]",
+        "Extension of type 'TestExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, TestExtensionImpl]",
+      ];
+      for (final example in missingExtensionExamples) {
+        expect(
+          formatTestErrorMessage(example, legacyVariantApiErrorHandler),
+          isTrue,
+          reason: example,
+        );
+      }
+    });
 
-    testWithoutContext('matches JVM ClassCastException and GroovyCastException from ExtensionImpl to legacy AGP extension types', () {
+    test('matches JVM ClassCastException and GroovyCastException from ExtensionImpl to legacy AGP extension types', () {
       const castExamples = <String>[
         r'> class com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated_Decorated cannot be cast to class com.android.build.gradle.BaseExtension (com.android.build.gradle.internal.dsl.LibraryExtensionImpl$AgpDecorated_Decorated and com.android.build.gradle.BaseExtension are in unnamed module of loader org.gradle.internal.classloader.VisitableURLClassLoader$InstrumentingVisitableURLClassLoader @1a2b3c4d)',
         r'Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated_Decorated cannot be cast to class com.android.build.gradle.AppExtension',
@@ -1943,7 +1931,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext('does not match kotlinOptions errors caused by built-in Kotlin', () {
+    test('does not match kotlinOptions errors caused by built-in Kotlin', () {
       const kotlinOptionsExamples = <String>[
         r"> Could not get unknown property 'kotlinOptions' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
         r'> Could not find method kotlinOptions() for arguments [build_abc123$_run_closure1@1234] on object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.',
@@ -1958,7 +1946,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext('does not match Kotlin app or plugin .kt source compilation errors or unrelated Gradle properties', () {
+    test('does not match Kotlin app or plugin .kt source compilation errors or unrelated Gradle properties', () {
       const unrelatedExamples = <String>[
         "e: file:///path/to/my_app/android/app/src/main/kotlin/com/example/MainActivity.kt:10:5: Unresolved reference 'testVariants'.",
         "e: file:///path/to/plugin/android/src/main/kotlin/com/example/Plugin.kt:4:12: Unresolved reference 'applicationVariants'.",
@@ -1978,7 +1966,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext('does not match wrong-module extension lookups when android.newDsl is false', () {
+    test('does not match wrong-module extension lookups when android.newDsl is false', () {
       const wrongExtensionInLibraryUnderLegacyDsl =
           "Extension of type 'AppExtension' does not exist. Currently registered extension types: [ExtraPropertiesExtension, VersionCatalogsExtension, BasePluginExtension, SourceSetContainer, ReportingExtension, JavaToolchainService, JavaPluginExtension, KotlinAndroidProjectExtension, LibraryExtension, LibraryAndroidComponentsExtension, LintLifecycleExtension, NamedDomainObjectContainer<BaseVariantOutput>]";
       expect(
@@ -1995,7 +1983,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
     });
 
-    testWithoutContext('does not match unrelated or legacy-DSL cast exceptions', () {
+    test('does not match unrelated or legacy-DSL cast exceptions', () {
       const unrelatedClassCastExamples = <String>[
         'java.lang.ClassCastException: class java.lang.String cannot be cast to class java.lang.Integer',
         r'Caused by: java.lang.ClassCastException: class com.android.build.gradle.LibraryExtension$AgpDecorated_Decorated cannot be cast to class com.android.build.gradle.AppExtension',
@@ -2011,7 +1999,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       }
     });
 
-    testWithoutContext('suppresses Flutter Fix box for ambiguous .gradle.kts or sourceSets errors when gradle.properties already sets android.newDsl=false', () async {
+    test('suppresses Flutter Fix box for ambiguous .gradle.kts or sourceSets errors when gradle.properties already sets android.newDsl=false', () async {
       fileSystem.currentDirectory
           .childDirectory('android')
           .childFile('gradle.properties')
@@ -2043,7 +2031,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(testLogger.statusText, isEmpty);
     });
 
-    testWithoutContext('prints box with external override note and omits redundant set instruction when runtime ExtensionImpl error occurs despite android.newDsl=false in gradle.properties', () async {
+    test('prints box with external override note and omits redundant set instruction when runtime ExtensionImpl error occurs despite android.newDsl=false in gradle.properties', () async {
       fileSystem.currentDirectory
           .childDirectory('android')
           .childFile('gradle.properties')
@@ -2075,7 +2063,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(unwrappedBox, isNot(contains(kNewDslTemplateMarker)));
     });
 
-    testWithoutContext(
+    test(
       'treats bare android.newDsl line after android.newDsl=false as overriding the false setting',
       () async {
         fileSystem.currentDirectory.childDirectory('android').childFile('gradle.properties')
@@ -2103,7 +2091,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       },
     );
 
-    testWithoutContext('handles invalid UTF-8 bytes or FormatException when reading gradle.properties without crashing', () async {
+    test('handles invalid UTF-8 bytes or FormatException when reading gradle.properties without crashing', () async {
       final File invalidUtf8Properties =
           fileSystem.currentDirectory.childDirectory('android').childFile('gradle.properties')
             ..createSync(recursive: true)
@@ -2160,7 +2148,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
     });
 
-    testWithoutContext('echoes only the matching line when multi-line ProcessException text is passed and resolves module .android/gradle.properties', () async {
+    test('echoes only the matching line when multi-line ProcessException text is passed and resolves module .android/gradle.properties', () async {
       fileSystem.currentDirectory
           .childFile('pubspec.yaml')
           .writeAsStringSync('name: my_module\nflutter:\n  module:\n    androidX: true\n');
@@ -2197,7 +2185,7 @@ FAILURE: Build failed with an exception.
       );
     });
 
-    testWithoutContext('prints matched error line, android.newDsl=false workaround, marker warning, and variant API migration link', () async {
+    test('prints matched error line, android.newDsl=false workaround, marker warning, and variant API migration link', () async {
       const matchedLine =
           r"   > Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.   ";
       final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
