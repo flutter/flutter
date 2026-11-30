@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include "flutter/fml/file.h"
 #include "flutter/fml/mapping.h"
+#include "flutter/fml/paths.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/lib/ui/window/platform_message.h"
@@ -1149,6 +1151,25 @@ TEST_F(DartIsolateTest, RootIsolateIsOwnedByMainThread) {
   ASSERT_TRUE(root_isolate->Shutdown());
 
   ASSERT_FALSE(Dart_GetCurrentThreadOwnsIsolate(main_port));
+}
+
+TEST(DartIsolateVMServiceKernelTest,
+     ResolvesFromVmSnapshotDataDirectoryWhenKernelAssetEmpty) {
+  static constexpr uint8_t kVmServiceBytes[] = {0x90, 0xab, 0xcd, 0xef};
+  fml::ScopedTemporaryDirectory temp_dir;
+  ASSERT_TRUE(fml::WriteAtomically(
+      temp_dir.fd(), "vmservice_snapshot.dill",
+      fml::NonOwnedMapping(kVmServiceBytes, sizeof(kVmServiceBytes))));
+
+  Settings settings;
+  settings.vm_snapshot_data_path =
+      fml::paths::JoinPaths({temp_dir.path(), "vm_snapshot_data"});
+  auto mapping = DartIsolate::ResolveVMServiceKernelForTesting(settings);
+  ASSERT_NE(mapping, nullptr);
+  ASSERT_EQ(mapping->GetSize(), sizeof(kVmServiceBytes));
+  EXPECT_EQ(std::memcmp(mapping->GetMapping(), kVmServiceBytes,
+                        sizeof(kVmServiceBytes)),
+            0);
 }
 
 }  // namespace testing

@@ -222,6 +222,10 @@ class DartIsolate : public UIDartState {
   // |UIDartState|
   ~DartIsolate() override;
 
+  // Visible for testing.
+  static std::unique_ptr<fml::Mapping> ResolveVMServiceKernelForTesting(
+      const Settings& settings);
+
   //----------------------------------------------------------------------------
   /// @brief      The current phase of the isolate. The engine represents all
   ///             dart isolates as being in one of the known phases. By invoking

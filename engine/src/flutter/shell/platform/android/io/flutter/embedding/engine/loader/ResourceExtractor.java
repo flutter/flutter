@@ -40,25 +40,29 @@ class ResourceExtractor {
     @NonNull private final AssetManager mAssetManager;
     @NonNull private final String mPackageName;
     @NonNull private final PackageManager mPackageManager;
+    @NonNull private final String mTimestampSuffix;
 
     ExtractTask(
         @NonNull String dataDirPath,
         @NonNull HashSet<String> resources,
         @NonNull String packageName,
         @NonNull PackageManager packageManager,
-        @NonNull AssetManager assetManager) {
+        @NonNull AssetManager assetManager,
+        @NonNull String timestampSuffix) {
       mDataDirPath = dataDirPath;
       mResources = resources;
       mAssetManager = assetManager;
       mPackageName = packageName;
       mPackageManager = packageManager;
+      mTimestampSuffix = timestampSuffix;
     }
 
     @Override
     public Void call() {
       final File dataDir = new File(mDataDirPath);
 
-      final String timestamp = checkTimestamp(dataDir, mPackageManager, mPackageName);
+      final String timestamp =
+          checkTimestamp(dataDir, mPackageManager, mPackageName, mTimestampSuffix);
       if (timestamp == null) {
         return null;
       }
@@ -117,6 +121,7 @@ class ResourceExtractor {
   @NonNull private final String mPackageName;
   @NonNull private final PackageManager mPackageManager;
   @NonNull private final AssetManager mAssetManager;
+  @NonNull private final String mTimestampSuffix;
   @NonNull private final HashSet<String> mResources;
   private Future<Void> mExtractFuture;
 
@@ -125,10 +130,20 @@ class ResourceExtractor {
       @NonNull String packageName,
       @NonNull PackageManager packageManager,
       @NonNull AssetManager assetManager) {
+    this(dataDirPath, packageName, packageManager, assetManager, "");
+  }
+
+  ResourceExtractor(
+      @NonNull String dataDirPath,
+      @NonNull String packageName,
+      @NonNull PackageManager packageManager,
+      @NonNull AssetManager assetManager,
+      @NonNull String timestampSuffix) {
     mDataDirPath = dataDirPath;
     mPackageName = packageName;
     mPackageManager = packageManager;
     mAssetManager = assetManager;
+    mTimestampSuffix = timestampSuffix;
     mResources = new HashSet<>();
   }
 
@@ -151,7 +166,12 @@ class ResourceExtractor {
     mExtractFuture =
         EXECUTOR.submit(
             new ExtractTask(
-                mDataDirPath, mResources, mPackageName, mPackageManager, mAssetManager));
+                mDataDirPath,
+                mResources,
+                mPackageName,
+                mPackageManager,
+                mAssetManager,
+                mTimestampSuffix));
 
     return this;
   }
@@ -198,7 +218,10 @@ class ResourceExtractor {
   // Returns null if extracted resources are found and match the current APK version
   // and update version if any, otherwise returns the current APK and update version.
   private static String checkTimestamp(
-      @NonNull File dataDir, @NonNull PackageManager packageManager, @NonNull String packageName) {
+      @NonNull File dataDir,
+      @NonNull PackageManager packageManager,
+      @NonNull String packageName,
+      @NonNull String timestampSuffix) {
     PackageInfo packageInfo = null;
 
     try {
@@ -212,7 +235,11 @@ class ResourceExtractor {
     }
 
     String expectedTimestamp =
-        TIMESTAMP_PREFIX + getVersionCode(packageInfo) + "-" + packageInfo.lastUpdateTime;
+        TIMESTAMP_PREFIX
+            + getVersionCode(packageInfo)
+            + "-"
+            + packageInfo.lastUpdateTime
+            + timestampSuffix;
 
     final String[] existingTimestamps = getExistingTimestamps(dataDir);
 

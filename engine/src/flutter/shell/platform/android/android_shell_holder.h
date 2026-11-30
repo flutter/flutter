@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "flutter/fml/macros.h"
+#include "flutter/fml/mapping.h"
 #include "flutter/shell/common/run_configuration.h"
 #include "flutter/shell/common/shell.h"
 #include "flutter/shell/common/thread_host.h"
@@ -39,7 +40,8 @@ class AndroidShellHolder {
  public:
   AndroidShellHolder(const flutter::Settings& settings,
                      std::shared_ptr<PlatformViewAndroidJNI> jni_facade,
-                     AndroidRenderingAPI android_rendering_api);
+                     AndroidRenderingAPI android_rendering_api,
+                     std::string apk_kernel_asset_path = "");
 
   ~AndroidShellHolder();
 
@@ -109,6 +111,16 @@ class AndroidShellHolder {
   // Visible for testing.
   const std::unique_ptr<Shell>& GetShellForTesting() const { return shell_; }
 
+  // Visible for testing.
+  // Resolves the Dart kernel blob mapping for JIT/debug execution: uses the
+  // configured filesystem path when non-empty, or maps apk_kernel_asset_path
+  // directly from the APK asset provider when application_kernel_asset is
+  // empty.
+  static std::unique_ptr<fml::Mapping> ResolveKernelBlob(
+      const flutter::Settings& settings,
+      const APKAssetProvider* apk_asset_provider,
+      const std::string& apk_kernel_asset_path);
+
  private:
   const flutter::Settings settings_;
   const std::shared_ptr<PlatformViewAndroidJNI> jni_facade_;
@@ -119,6 +131,7 @@ class AndroidShellHolder {
   uint64_t next_pointer_flow_id_ = 0;
   std::unique_ptr<APKAssetProvider> apk_asset_provider_;
   const AndroidRenderingAPI android_rendering_api_;
+  const std::string apk_kernel_asset_path_;
 
   //----------------------------------------------------------------------------
   /// @brief      Constructor with its components injected.
@@ -137,7 +150,8 @@ class AndroidShellHolder {
                      std::unique_ptr<Shell> shell,
                      std::unique_ptr<APKAssetProvider> apk_asset_provider,
                      const fml::WeakPtr<PlatformViewAndroid>& platform_view,
-                     AndroidRenderingAPI rendering_api);
+                     AndroidRenderingAPI rendering_api,
+                     std::string apk_kernel_asset_path);
   static void ThreadDestructCallback(void* value);
   std::optional<RunConfiguration> BuildRunConfiguration(
       const std::string& entrypoint,

@@ -13,7 +13,6 @@
 
 #include "common/settings.h"
 #include "flutter/fml/command_line.h"
-#include "flutter/fml/file.h"
 #include "flutter/fml/logging.h"
 #include "flutter/fml/message_loop.h"
 #include "flutter/fml/platform/android/jni_util.h"
@@ -65,8 +64,11 @@ bool IsVivante() {
 }  // anonymous namespace
 
 FlutterMain::FlutterMain(const flutter::Settings& settings,
-                         flutter::AndroidRenderingAPI android_rendering_api)
-    : settings_(settings), android_rendering_api_(android_rendering_api) {}
+                         flutter::AndroidRenderingAPI android_rendering_api,
+                         std::string apk_kernel_asset_path)
+    : settings_(settings),
+      android_rendering_api_(android_rendering_api),
+      apk_kernel_asset_path_(std::move(apk_kernel_asset_path)) {}
 
 FlutterMain::~FlutterMain() = default;
 
@@ -84,6 +86,10 @@ const flutter::Settings& FlutterMain::GetSettings() const {
 
 flutter::AndroidRenderingAPI FlutterMain::GetAndroidRenderingAPI() {
   return android_rendering_api_;
+}
+
+const std::string& FlutterMain::GetApkKernelAssetPath() const {
+  return apk_kernel_asset_path_;
 }
 
 void FlutterMain::Init(JNIEnv* env,
@@ -156,14 +162,17 @@ void FlutterMain::Init(JNIEnv* env,
 
   flutter::DartCallbackCache::LoadCacheFromDisk();
 
-  if (!flutter::DartVM::IsRunningPrecompiledCode() && kernelPath) {
-    // Check to see if the appropriate kernel files are present and configure
-    // settings accordingly.
-    auto application_kernel_path =
-        fml::jni::JavaStringToString(env, kernelPath);
-
-    if (fml::IsFile(application_kernel_path)) {
-      settings.application_kernel_asset = application_kernel_path;
+  std::string apk_kernel_asset_path;
+  if (!flutter::DartVM::IsRunningPrecompiledCode()) {
+    if (kernelPath) {
+      auto application_kernel_path =
+          fml::jni::JavaStringToString(env, kernelPath);
+      if (!application_kernel_path.empty()) {
+        settings.application_kernel_asset = application_kernel_path;
+      }
+    } else {
+      command_line.GetOptionValue("apk-kernel-asset-path",
+                                  &apk_kernel_asset_path);
     }
   }
 
@@ -202,7 +211,8 @@ void FlutterMain::Init(JNIEnv* env,
 
   // Not thread safe. Will be removed when FlutterMain is refactored to no
   // longer be a singleton.
-  g_flutter_main.reset(new FlutterMain(settings, android_rendering_api));
+  g_flutter_main.reset(new FlutterMain(settings, android_rendering_api,
+                                       std::move(apk_kernel_asset_path)));
   g_flutter_main->SetupDartVMServiceUriCallback(env);
 }
 

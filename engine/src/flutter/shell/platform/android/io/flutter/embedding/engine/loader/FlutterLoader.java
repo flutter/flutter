@@ -8,6 +8,7 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -43,8 +44,10 @@ public class FlutterLoader {
 
   // Flags to only be set internally by default. Match values in flutter::switches.
   private static final String SNAPSHOT_ASSET_PATH_KEY = "snapshot-asset-path";
+  private static final String APK_KERNEL_ASSET_PATH_KEY = "apk-kernel-asset-path";
   private static final String AOT_VMSERVICE_SHARED_LIBRARY_NAME =
       "aot-vmservice-shared-library-name";
+  private static final String APK_KERNEL_TIMESTAMP_SUFFIX = "-apk-kernel";
 
   // Resource names used for components of the precompiled snapshot.
   private static final String DEFAULT_LIBRARY = "libflutter.so";
@@ -141,11 +144,17 @@ public class FlutterLoader {
     final String appStoragePath;
     final String engineCachesPath;
     final String dataDirPath;
+    final boolean mapKernelBlobFromApk;
 
-    private InitResult(String appStoragePath, String engineCachesPath, String dataDirPath) {
+    private InitResult(
+        String appStoragePath,
+        String engineCachesPath,
+        String dataDirPath,
+        boolean mapKernelBlobFromApk) {
       this.appStoragePath = appStoragePath;
       this.engineCachesPath = engineCachesPath;
       this.dataDirPath = dataDirPath;
+      this.mapKernelBlobFromApk = mapKernelBlobFromApk;
     }
   }
 
@@ -200,7 +209,15 @@ public class FlutterLoader {
             @Override
             public InitResult call() {
               try (TraceSection e = TraceSection.scoped("FlutterLoader initTask")) {
-                ResourceExtractor resourceExtractor = initResources(appContext);
+                boolean mapKernelBlobFromApk = false;
+                ResourceExtractor resourceExtractor = null;
+                if (BuildConfig.DEBUG || BuildConfig.JIT_RELEASE) {
+                  final AssetManager assetManager = appContext.getResources().getAssets();
+                  mapKernelBlobFromApk =
+                      isAssetUncompressedInApk(
+                          assetManager, fullAssetPathFrom(DEFAULT_KERNEL_BLOB));
+                  resourceExtractor = initResources(appContext, assetManager, mapKernelBlobFromApk);
+                }
 
                 try {
                   flutterJNI.loadLibrary(appContext);
@@ -285,7 +302,8 @@ public class FlutterLoader {
                 return new InitResult(
                     PathUtils.getFilesDir(appContext),
                     PathUtils.getCacheDirectory(appContext),
-                    PathUtils.getDataDirectory(appContext));
+                    PathUtils.getDataDirectory(appContext),
+                    mapKernelBlobFromApk);
               }
             }
           };
@@ -533,7 +551,12 @@ public class FlutterLoader {
       if (BuildConfig.DEBUG || BuildConfig.JIT_RELEASE) {
         String snapshotAssetPath =
             result.dataDirPath + File.separator + flutterApplicationInfo.flutterAssetsDir;
-        kernelPath = snapshotAssetPath + File.separator + DEFAULT_KERNEL_BLOB;
+        if (result.mapKernelBlobFromApk) {
+          shellArgs.add(
+              "--" + APK_KERNEL_ASSET_PATH_KEY + "=" + fullAssetPathFrom(DEFAULT_KERNEL_BLOB));
+        } else {
+          kernelPath = snapshotAssetPath + File.separator + DEFAULT_KERNEL_BLOB;
+        }
         shellArgs.add("--" + SNAPSHOT_ASSET_PATH_KEY + "=" + snapshotAssetPath);
         shellArgs.add(
             FlutterEngineFlags.VM_SNAPSHOT_DATA.engineArgument
@@ -760,27 +783,55 @@ public class FlutterLoader {
     return initialized;
   }
 
-  /** Extract assets out of the APK that need to be cached as uncompressed files on disk. */
-  private ResourceExtractor initResources(@NonNull Context applicationContext) {
-    ResourceExtractor resourceExtractor = null;
-    if (BuildConfig.DEBUG || BuildConfig.JIT_RELEASE) {
-      final String dataDirPath = PathUtils.getDataDirectory(applicationContext);
-      final String packageName = applicationContext.getPackageName();
-      final PackageManager packageManager = applicationContext.getPackageManager();
-      final AssetManager assetManager = applicationContext.getResources().getAssets();
-      resourceExtractor =
-          new ResourceExtractor(dataDirPath, packageName, packageManager, assetManager);
-
-      // In debug/JIT mode these assets will be written to disk and then
-      // mapped into memory so they can be provided to the Dart VM.
-      resourceExtractor
-          .addResource(fullAssetPathFrom(flutterApplicationInfo.vmSnapshotData))
-          .addResource(fullAssetPathFrom(flutterApplicationInfo.isolateSnapshotData))
-          .addResource(fullAssetPathFrom(DEFAULT_KERNEL_BLOB))
-          .addResource(fullAssetPathFrom(VMSERVICE_SNAPSHOT_KERNEL));
-
-      resourceExtractor.start();
+  /**
+   * Returns true if {@code assetPath} is stored uncompressed in the APK and non-empty so it can be
+   * mapped directly via {@link AssetManager} without extracting to internal storage.
+   */
+  @VisibleForTesting
+  boolean isAssetUncompressedInApk(@NonNull AssetManager assetManager, @NonNull String assetPath) {
+    try (AssetFileDescriptor afd = assetManager.openFd(assetPath)) {
+      return afd != null && afd.getLength() > 0;
+    } catch (IOException e) {
+      // AssetManager.openFd throws FileNotFoundException if the asset is compressed or absent.
+      return false;
     }
+  }
+
+  /** Extract assets out of the APK that need to be cached as uncompressed files on disk. */
+  private ResourceExtractor initResources(
+      @NonNull Context applicationContext,
+      @NonNull AssetManager assetManager,
+      boolean mapKernelBlobFromApk) {
+    final String dataDirPath = PathUtils.getDataDirectory(applicationContext);
+    final String packageName = applicationContext.getPackageName();
+    final PackageManager packageManager = applicationContext.getPackageManager();
+    ResourceExtractor resourceExtractor =
+        new ResourceExtractor(
+            dataDirPath,
+            packageName,
+            packageManager,
+            assetManager,
+            mapKernelBlobFromApk ? APK_KERNEL_TIMESTAMP_SUFFIX : "");
+
+    // In debug/JIT mode these assets will be written to disk and then
+    // mapped into memory so they can be provided to the Dart VM.
+    resourceExtractor
+        .addResource(fullAssetPathFrom(flutterApplicationInfo.vmSnapshotData))
+        .addResource(fullAssetPathFrom(flutterApplicationInfo.isolateSnapshotData))
+        .addResource(fullAssetPathFrom(VMSERVICE_SNAPSHOT_KERNEL));
+    final String kernelBlobAssetPath = fullAssetPathFrom(DEFAULT_KERNEL_BLOB);
+    if (mapKernelBlobFromApk) {
+      // Delete any stale extracted kernel_blob.bin left over from a previous install where the
+      // asset was compressed in the APK.
+      File staleKernelBlob = getFileFromPath(dataDirPath + File.separator + kernelBlobAssetPath);
+      if (staleKernelBlob.exists() && !staleKernelBlob.delete()) {
+        Log.w(TAG, "Failed to delete stale extracted kernel blob: " + staleKernelBlob.getPath());
+      }
+    } else {
+      resourceExtractor.addResource(kernelBlobAssetPath);
+    }
+
+    resourceExtractor.start();
     return resourceExtractor;
   }
 

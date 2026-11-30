@@ -18,6 +18,7 @@ import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -28,12 +29,19 @@ import static org.robolectric.shadows.ShadowLooper.shadowMainLooper;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.res.AssetFileDescriptor;
+import android.content.res.AssetManager;
+import android.content.res.Resources;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.util.PathUtils;
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1722,6 +1730,272 @@ public class FlutterLoaderTest {
               + expectedArg
               + "' was found in the arguments passed to FlutterJNI.init",
           arguments.contains(expectedArg));
+    }
+  }
+
+  @Test
+  public void isAssetUncompressedInApk_returnsTrueForNonEmptyOpenFdAndClosesFd()
+      throws IOException {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+    AssetManager mockAssetManager = mock(AssetManager.class);
+    AssetFileDescriptor mockAfd = mock(AssetFileDescriptor.class);
+    when(mockAfd.getLength()).thenReturn(1024L);
+    when(mockAssetManager.openFd("flutter_assets/kernel_blob.bin")).thenReturn(mockAfd);
+
+    assertTrue(
+        flutterLoader.isAssetUncompressedInApk(mockAssetManager, "flutter_assets/kernel_blob.bin"));
+    verify(mockAfd, times(1)).close();
+  }
+
+  @Test
+  public void isAssetUncompressedInApk_returnsFalseWhenCompressedMissingEmptyOrUnknownLength()
+      throws IOException {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+    AssetManager mockAssetManager = mock(AssetManager.class);
+
+    when(mockAssetManager.openFd("flutter_assets/compressed.bin"))
+        .thenThrow(new FileNotFoundException("compressed"));
+    assertFalse(
+        flutterLoader.isAssetUncompressedInApk(mockAssetManager, "flutter_assets/compressed.bin"));
+
+    when(mockAssetManager.openFd("flutter_assets/io_error.bin"))
+        .thenThrow(new IOException("io error"));
+    assertFalse(
+        flutterLoader.isAssetUncompressedInApk(mockAssetManager, "flutter_assets/io_error.bin"));
+
+    when(mockAssetManager.openFd("flutter_assets/null_fd.bin")).thenReturn(null);
+    assertFalse(
+        flutterLoader.isAssetUncompressedInApk(mockAssetManager, "flutter_assets/null_fd.bin"));
+
+    AssetFileDescriptor emptyAfd = mock(AssetFileDescriptor.class);
+    when(emptyAfd.getLength()).thenReturn(0L);
+    when(mockAssetManager.openFd("flutter_assets/empty.bin")).thenReturn(emptyAfd);
+    assertFalse(
+        flutterLoader.isAssetUncompressedInApk(mockAssetManager, "flutter_assets/empty.bin"));
+    verify(emptyAfd, times(1)).close();
+
+    AssetFileDescriptor unknownLengthAfd = mock(AssetFileDescriptor.class);
+    when(unknownLengthAfd.getLength()).thenReturn(AssetFileDescriptor.UNKNOWN_LENGTH);
+    when(mockAssetManager.openFd("flutter_assets/unknown.bin")).thenReturn(unknownLengthAfd);
+    assertFalse(
+        flutterLoader.isAssetUncompressedInApk(mockAssetManager, "flutter_assets/unknown.bin"));
+    verify(unknownLengthAfd, times(1)).close();
+  }
+
+  @Test
+  public void uncompressedKernelBlobSkipsExtractionPassesNullKernelPathAndDeletesStaleFile()
+      throws Exception {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+
+    // Pre-populate a matching uncompressed ResourceExtractor timestamp AND a stale kernel_blob.bin
+    // so ResourceExtractor skips deleteFiles(), proving FlutterLoader itself deletes the stale
+    // file.
+    File dataDir = new File(PathUtils.getDataDirectory(ctx));
+    PackageInfo packageInfo = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+    String timestampName =
+        "res_timestamp-"
+            + ResourceExtractor.getVersionCode(packageInfo)
+            + "-"
+            + packageInfo.lastUpdateTime
+            + "-apk-kernel";
+    File timestampFile = new File(dataDir, timestampName);
+    File staleKernelBlob = new File(dataDir, "flutter_assets" + File.separator + "kernel_blob.bin");
+    try {
+      dataDir.mkdirs();
+      assertTrue(timestampFile.createNewFile() || timestampFile.exists());
+      staleKernelBlob.getParentFile().mkdirs();
+      assertTrue(staleKernelBlob.createNewFile() || staleKernelBlob.exists());
+
+      Context spyCtx = spy(ctx);
+      Resources mockResources = mock(Resources.class);
+      AssetManager mockAssetManager = mock(AssetManager.class);
+      AssetFileDescriptor mockAfd = mock(AssetFileDescriptor.class);
+      when(mockAfd.getLength()).thenReturn(4096L);
+      when(mockAssetManager.openFd("flutter_assets/kernel_blob.bin")).thenReturn(mockAfd);
+      when(mockAssetManager.open("flutter_assets/kernel_blob.bin"))
+          .thenReturn(new ByteArrayInputStream(new byte[] {1, 2, 3, 4}));
+      when(mockResources.getAssets()).thenReturn(mockAssetManager);
+      when(mockResources.getDisplayMetrics()).thenReturn(ctx.getResources().getDisplayMetrics());
+      when(spyCtx.getApplicationContext()).thenReturn(spyCtx);
+      when(spyCtx.getResources()).thenReturn(mockResources);
+
+      flutterLoader.startInitialization(spyCtx);
+      flutterLoader.ensureInitializationComplete(spyCtx, null);
+      shadowMainLooper().idle();
+
+      assertFalse(staleKernelBlob.exists());
+      verify(mockAssetManager, never()).open("flutter_assets/kernel_blob.bin");
+      ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
+      verify(mockFlutterJNI, times(1))
+          .init(
+              eq(spyCtx),
+              shellArgsCaptor.capture(),
+              isNull(),
+              anyString(),
+              anyString(),
+              anyLong(),
+              anyInt());
+      assertTrue(
+          Arrays.asList(shellArgsCaptor.getValue())
+              .contains("--apk-kernel-asset-path=flutter_assets/kernel_blob.bin"));
+    } finally {
+      timestampFile.delete();
+      staleKernelBlob.delete();
+    }
+  }
+
+  @Test
+  public void uncompressedKernelBlobDoesNotExtractWhenTimestampMissing() throws Exception {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+
+    File dataDir = new File(PathUtils.getDataDirectory(ctx));
+    PackageInfo packageInfo = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+    String expectedTimestampName =
+        "res_timestamp-"
+            + ResourceExtractor.getVersionCode(packageInfo)
+            + "-"
+            + packageInfo.lastUpdateTime
+            + "-apk-kernel";
+    File expectedTimestampFile = new File(dataDir, expectedTimestampName);
+    File extractedKernelBlob =
+        new File(dataDir, "flutter_assets" + File.separator + "kernel_blob.bin");
+    try {
+      File[] existingTimestamps =
+          dataDir.listFiles((dir, name) -> name.startsWith("res_timestamp-"));
+      if (existingTimestamps != null) {
+        for (File ts : existingTimestamps) {
+          assertTrue(ts.delete());
+        }
+      }
+      if (extractedKernelBlob.exists()) {
+        assertTrue(extractedKernelBlob.delete());
+      }
+
+      Context spyCtx = spy(ctx);
+      Resources mockResources = mock(Resources.class);
+      AssetManager mockAssetManager = mock(AssetManager.class);
+      AssetFileDescriptor mockAfd = mock(AssetFileDescriptor.class);
+      when(mockAfd.getLength()).thenReturn(4096L);
+      when(mockAssetManager.openFd("flutter_assets/kernel_blob.bin")).thenReturn(mockAfd);
+      when(mockAssetManager.open(anyString()))
+          .thenAnswer(
+              invocation -> {
+                String asset = invocation.getArgument(0);
+                if ("flutter_assets/kernel_blob.bin".equals(asset)) {
+                  return new ByteArrayInputStream(new byte[] {1, 2, 3, 4});
+                }
+                throw new FileNotFoundException(asset);
+              });
+      when(mockResources.getAssets()).thenReturn(mockAssetManager);
+      when(mockResources.getDisplayMetrics()).thenReturn(ctx.getResources().getDisplayMetrics());
+      when(spyCtx.getApplicationContext()).thenReturn(spyCtx);
+      when(spyCtx.getResources()).thenReturn(mockResources);
+
+      flutterLoader.startInitialization(spyCtx);
+      flutterLoader.ensureInitializationComplete(spyCtx, null);
+      shadowMainLooper().idle();
+
+      assertFalse(extractedKernelBlob.exists());
+      assertTrue(expectedTimestampFile.exists());
+      // Prove ResourceExtractor actually ran extractAPK() for snapshot assets while skipping
+      // kernel_blob.bin.
+      verify(mockAssetManager, times(1)).open("flutter_assets/vm_snapshot_data");
+      verify(mockAssetManager, never()).open("flutter_assets/kernel_blob.bin");
+      ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
+      verify(mockFlutterJNI, times(1))
+          .init(
+              eq(spyCtx),
+              shellArgsCaptor.capture(),
+              isNull(),
+              anyString(),
+              anyString(),
+              anyLong(),
+              anyInt());
+      assertTrue(
+          Arrays.asList(shellArgsCaptor.getValue())
+              .contains("--apk-kernel-asset-path=flutter_assets/kernel_blob.bin"));
+    } finally {
+      expectedTimestampFile.delete();
+      extractedKernelBlob.delete();
+    }
+  }
+
+  @Test
+  public void compressedKernelBlobExtractsAndPassesKernelPathEvenAfterUncompressedTimestamp()
+      throws Exception {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+
+    File dataDir = new File(PathUtils.getDataDirectory(ctx));
+    PackageInfo packageInfo = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+    String baseTimestampName =
+        "res_timestamp-"
+            + ResourceExtractor.getVersionCode(packageInfo)
+            + "-"
+            + packageInfo.lastUpdateTime;
+    File apkKernelTimestampFile = new File(dataDir, baseTimestampName + "-apk-kernel");
+    File compressedTimestampFile = new File(dataDir, baseTimestampName);
+    File extractedKernelBlob =
+        new File(dataDir, "flutter_assets" + File.separator + "kernel_blob.bin");
+    try {
+      dataDir.mkdirs();
+      assertTrue(apkKernelTimestampFile.createNewFile() || apkKernelTimestampFile.exists());
+      if (compressedTimestampFile.exists()) {
+        assertTrue(compressedTimestampFile.delete());
+      }
+      if (extractedKernelBlob.exists()) {
+        assertTrue(extractedKernelBlob.delete());
+      }
+
+      Context spyCtx = spy(ctx);
+      Resources mockResources = mock(Resources.class);
+      AssetManager mockAssetManager = mock(AssetManager.class);
+      when(mockAssetManager.openFd("flutter_assets/kernel_blob.bin"))
+          .thenThrow(new FileNotFoundException("compressed"));
+      when(mockAssetManager.open(anyString()))
+          .thenAnswer(
+              invocation -> {
+                String asset = invocation.getArgument(0);
+                if ("flutter_assets/kernel_blob.bin".equals(asset)) {
+                  return new ByteArrayInputStream(new byte[] {1, 2, 3, 4});
+                }
+                throw new FileNotFoundException(asset);
+              });
+      when(mockResources.getAssets()).thenReturn(mockAssetManager);
+      when(mockResources.getDisplayMetrics()).thenReturn(ctx.getResources().getDisplayMetrics());
+      when(spyCtx.getApplicationContext()).thenReturn(spyCtx);
+      when(spyCtx.getResources()).thenReturn(mockResources);
+
+      flutterLoader.startInitialization(spyCtx);
+      flutterLoader.ensureInitializationComplete(spyCtx, null);
+      shadowMainLooper().idle();
+
+      assertTrue(extractedKernelBlob.exists());
+      assertTrue(compressedTimestampFile.exists());
+      assertFalse(apkKernelTimestampFile.exists());
+      verify(mockAssetManager, times(1)).open("flutter_assets/kernel_blob.bin");
+      String expectedKernelPath = extractedKernelBlob.getPath();
+      ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
+      verify(mockFlutterJNI, times(1))
+          .init(
+              eq(spyCtx),
+              shellArgsCaptor.capture(),
+              eq(expectedKernelPath),
+              anyString(),
+              anyString(),
+              anyLong(),
+              anyInt());
+      for (String arg : shellArgsCaptor.getValue()) {
+        assertFalse(arg.startsWith("--apk-kernel-asset-path="));
+      }
+    } finally {
+      apkKernelTimestampFile.delete();
+      compressedTimestampFile.delete();
+      extractedKernelBlob.delete();
     }
   }
 }

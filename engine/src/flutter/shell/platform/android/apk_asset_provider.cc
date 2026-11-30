@@ -7,6 +7,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <sstream>
 #include <utility>
 
@@ -17,11 +19,24 @@ namespace flutter {
 
 class APKAssetMapping : public fml::Mapping {
  public:
-  explicit APKAssetMapping(AAsset* asset) : asset_(asset) {}
+  explicit APKAssetMapping(AAsset* asset) : asset_(asset) {
+    FML_DCHECK(asset_ != nullptr);
+  }
 
   ~APKAssetMapping() override { AAsset_close(asset_); }
 
-  size_t GetSize() const override { return AAsset_getLength(asset_); }
+  size_t GetSize() const override {
+    const off64_t length = AAsset_getLength64(asset_);
+    if (length <= 0) {
+      return 0;
+    }
+    if constexpr (sizeof(uint64_t) > sizeof(size_t)) {
+      if (static_cast<uint64_t>(length) > std::numeric_limits<size_t>::max()) {
+        return 0;
+      }
+    }
+    return static_cast<size_t>(length);
+  }
 
   const uint8_t* GetMapping() const override {
     return reinterpret_cast<const uint8_t*>(AAsset_getBuffer(asset_));
@@ -51,14 +66,19 @@ class APKAssetProviderImpl : public APKAssetProviderInternal {
       const std::string& asset_name) const override {
     std::stringstream ss;
     ss << directory_.c_str() << "/" << asset_name;
-    AAsset* asset = AAssetManager_open(asset_manager_, ss.str().c_str(),
+    return GetAsMappingForAssetPath(ss.str());
+  }
+
+  std::unique_ptr<fml::Mapping> GetAsMappingForAssetPath(
+      const std::string& asset_path) const override {
+    AAsset* asset = AAssetManager_open(asset_manager_, asset_path.c_str(),
                                        AASSET_MODE_BUFFER);
     if (!asset) {
       return nullptr;
     }
 
     return std::make_unique<APKAssetMapping>(asset);
-  };
+  }
 
  private:
   fml::jni::ScopedJavaGlobalRef<jobject> java_asset_manager_;
@@ -98,6 +118,11 @@ AssetResolver::AssetResolverType APKAssetProvider::GetType() const {
 std::unique_ptr<fml::Mapping> APKAssetProvider::GetAsMapping(
     const std::string& asset_name) const {
   return impl_->GetAsMapping(asset_name);
+}
+
+std::unique_ptr<fml::Mapping> APKAssetProvider::GetAsMappingForAssetPath(
+    const std::string& asset_path) const {
+  return impl_->GetAsMappingForAssetPath(asset_path);
 }
 
 std::unique_ptr<APKAssetProvider> APKAssetProvider::Clone() const {
