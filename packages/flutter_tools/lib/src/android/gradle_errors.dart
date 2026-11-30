@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import '../base/bot_detector.dart';
@@ -968,18 +969,14 @@ For instructions on how to opt out, see: $kOptOutOfNewDslDocsUrl
 final _newDslPropertyPattern = RegExp(r'^android\.newDsl(?:\s*[=:]\s*|\s+)(\S.*?)\s*$');
 
 String _gradlePropertiesDisplayPath(FlutterProject project) {
-  try {
-    final File propertiesFile = project.android.hostAppGradleRoot.childFile('gradle.properties');
-    final FileSystem fs = project.directory.fileSystem;
-    if (fs.path.isWithin(project.directory.path, propertiesFile.path)) {
-      return fs.path
-          .relative(propertiesFile.path, from: project.directory.path)
-          .replaceAll(r'\', '/');
-    }
-    return propertiesFile.path;
-  } on UnimplementedError {
-    return 'android/gradle.properties';
+  final File propertiesFile = project.android.hostAppGradleRoot.childFile('gradle.properties');
+  final FileSystem fs = project.directory.fileSystem;
+  if (fs.path.isWithin(project.directory.path, propertiesFile.path)) {
+    return fs.path
+        .relative(propertiesFile.path, from: project.directory.path)
+        .replaceAll(r'\', '/');
   }
+  return propertiesFile.path;
 }
 
 bool _isNewDslDisabledInGradleProperties(FlutterProject project) {
@@ -1000,8 +997,6 @@ bool _isNewDslDisabledInGradleProperties(FlutterProject project) {
       }
     }
     return isDisabled ?? false;
-  } on UnimplementedError {
-    return false;
   } on FileSystemException {
     return false;
   } on FormatException {
@@ -1126,22 +1121,14 @@ final legacyVariantApiErrorHandler = GradleHandledError(
         Java? java,
       }) async {
         final List<String> lines = line.split('\n');
-        String? matchedRuntimeLine;
-        for (final candidate in lines) {
-          if (_matchesAnyPattern(candidate, _runtimeConfirmedNewDslPatterns)) {
-            matchedRuntimeLine = candidate;
-            break;
-          }
-        }
-        String? matchedAmbiguousLine;
-        if (matchedRuntimeLine == null) {
-          for (final candidate in lines) {
-            if (_matchesAnyPattern(candidate, _ambiguousScriptNewDslPatterns)) {
-              matchedAmbiguousLine = candidate;
-              break;
-            }
-          }
-        }
+        final String? matchedRuntimeLine = lines.firstWhereOrNull(
+          (String candidate) => _matchesAnyPattern(candidate, _runtimeConfirmedNewDslPatterns),
+        );
+        final String? matchedAmbiguousLine = matchedRuntimeLine == null
+            ? lines.firstWhereOrNull(
+                (String candidate) => _matchesAnyPattern(candidate, _ambiguousScriptNewDslPatterns),
+              )
+            : null;
         if (matchedRuntimeLine == null &&
             matchedAmbiguousLine != null &&
             _isNewDslDisabledInGradleProperties(project)) {
