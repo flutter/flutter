@@ -66,6 +66,7 @@ import io.flutter.embedding.engine.systemchannels.SettingsChannel;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.editing.ScribePlugin;
 import io.flutter.plugin.editing.SpellCheckPlugin;
+import io.flutter.plugin.editing.SystemContextMenuPlugin;
 import io.flutter.plugin.editing.TextInputPlugin;
 import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.mouse.MouseCursorPlugin;
@@ -146,6 +147,7 @@ public class FlutterView extends FrameLayout
   @Nullable private TextInputPlugin textInputPlugin;
   @Nullable private SpellCheckPlugin spellCheckPlugin;
   @Nullable private ScribePlugin scribePlugin;
+  @Nullable private SystemContextMenuPlugin systemContextMenuPlugin;
   @Nullable private LocalizationPlugin localizationPlugin;
   @Nullable private KeyboardManager keyboardManager;
   @Nullable private AndroidTouchProcessor androidTouchProcessor;
@@ -1225,6 +1227,11 @@ public class FlutterView extends FrameLayout
         new ScribePlugin(
             this, textInputPlugin.getInputMethodManager(), this.flutterEngine.getScribeChannel());
 
+    if (this.flutterEngine.getPlatformChannel() != null) {
+      systemContextMenuPlugin =
+          new SystemContextMenuPlugin(this, this.flutterEngine.getPlatformChannel());
+    }
+
     localizationPlugin = this.flutterEngine.getLocalizationPlugin();
 
     keyboardManager = new KeyboardManager(this);
@@ -1328,6 +1335,10 @@ public class FlutterView extends FrameLayout
     // signifies that this View does not process input (until a new engine is attached).
     // TODO(mattcarroll): once this is proven to work, move this line ot TextInputPlugin
     textInputPlugin.getInputMethodManager().restartInput(this);
+    if (systemContextMenuPlugin != null) {
+      systemContextMenuPlugin.destroy();
+      systemContextMenuPlugin = null;
+    }
     textInputPlugin.destroy();
     keyboardManager.destroy();
     if (spellCheckPlugin != null) {
