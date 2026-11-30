@@ -291,12 +291,46 @@ class PluginHandlerTest {
     fun `configurePlugins warns when a plugin build type cannot copy isDebuggable`(
         @TempDir tempDir: Path
     ) {
+        val logger = configurePluginWithLibraryOnlyBuildType(tempDir, appBuildTypeIsDebuggable = true)
+
+        verify {
+            logger.quiet(
+                match {
+                    it.contains("camera") &&
+                        it.contains("qa") &&
+                        it.contains("debuggable") &&
+                        it.contains("https://github.com/flutter/flutter/issues/new/choose")
+                }
+            )
+        }
+    }
+
+    @Test
+    fun `configurePlugins does not warn when a non-debuggable build type cannot copy isDebuggable`(
+        @TempDir tempDir: Path
+    ) {
+        val logger = configurePluginWithLibraryOnlyBuildType(tempDir, appBuildTypeIsDebuggable = false)
+
+        // A plugin build type is non-debuggable by default, so no value is lost.
+        verify(exactly = 0) { logger.quiet(match { it.contains("debuggable") }) }
+    }
+
+    /**
+     * Copies an app build type named `qa` onto the camera plugin, whose build types
+     * implement only [LibraryBuildType] and so have no isDebuggable setter.
+     *
+     * Returns the app project's logger.
+     */
+    private fun configurePluginWithLibraryOnlyBuildType(
+        tempDir: Path,
+        appBuildTypeIsDebuggable: Boolean
+    ): Logger {
         val project = mockk<Project>()
         val pluginProject = mockk<Project>()
         val appBuildType =
             mockk<ApplicationBuildType> {
                 every { name } returns "qa"
-                every { isDebuggable } returns true
+                every { isDebuggable } returns appBuildTypeIsDebuggable
                 every { matchingFallbacks } returns mutableListOf()
             }
         val mockLogger = mockk<Logger>(relaxed = true)
@@ -314,7 +348,6 @@ class PluginHandlerTest {
         setupMockPluginLoader(project, listOf(cameraDependency))
 
         every { pluginProjectBuildTypes.findByName("qa") } returns null
-        // A build type that implements only LibraryBuildType has no isDebuggable setter.
         val createdBuildType =
             mockk<LibraryBuildType>(relaxed = true) {
                 every { name } returns "qa"
@@ -335,11 +368,7 @@ class PluginHandlerTest {
         capturePluginActionSlot.forEach { it.execute(pluginProject) }
 
         createActionSlot.captured.execute(createdBuildType)
-        verify {
-            mockLogger.quiet(
-                match { it.contains("camera") && it.contains("qa") && it.contains("debuggable") }
-            )
-        }
+        return mockLogger
     }
 
     @Test

@@ -87,6 +87,11 @@ class PluginHandler(
         private const val WEBSITE_DEPLOYMENT_ANDROID_BUILD_CONFIG = "https://flutter.dev/to/review-gradle-config"
 
         /**
+         * Where users report Flutter bugs that they cannot fix in their own project.
+         */
+        private const val FLUTTER_NEW_ISSUE_URL = "https://github.com/flutter/flutter/issues/new/choose"
+
+        /**
          * Performs configuration related to the plugin's Gradle [Project], including
          * 1. Adding the plugin itself as a dependency to the main project.
          * 2. Adding the main project's build types to the plugin's build types.
@@ -187,7 +192,8 @@ class PluginHandler(
                 project.logger.quiet(
                     "Warning: The plugin ${pluginProject.name} cannot be made debuggable for the " +
                         "${libraryBuildType.name} build type with this Android Gradle Plugin version. " +
-                        "The plugin's BuildConfig.DEBUG is false for that build type."
+                        "The plugin's BuildConfig.DEBUG is false for that build type. " +
+                        "Please file an issue at $FLUTTER_NEW_ISSUE_URL."
                 )
             }
         }
