@@ -709,12 +709,20 @@ static void ResetAnchor(CALayer* layer) {
   views.view.accessibilityIdentifier =
       [NSString stringWithFormat:@"platform_view[%lld].overlay_view[%lld]", viewId, overlayId];
 
-  // Make the overlay layer fill the overlay view. The layer isn't the backing layer of a view, so
-  // Core Animation animates changes to it unless actions are disabled.
-  if (!CGRectEqualToRect(overlay.layer.frame, views.view.bounds)) {
+  // Make the overlay layer fill the overlay view, at the frame's scale. `IOSExternalViewEmbedder`
+  // reuses overlay layers across frames, so the device pixel ratio may have changed since the layer
+  // was created.
+  //
+  // The layer isn't the backing layer of a view, so Core Animation animates changes to it unless
+  // actions are disabled.
+  CALayer* layer = overlay.layer;
+  CGRect bounds = views.view.bounds;
+  if (!CGRectEqualToRect(layer.frame, bounds) || layer.contentsScale != devicePixelRatio) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    overlay.layer.frame = views.view.bounds;
+    layer.frame = bounds;
+    layer.contentsScale = devicePixelRatio;
+    layer.rasterizationScale = devicePixelRatio;
     [CATransaction commit];
   }
 }

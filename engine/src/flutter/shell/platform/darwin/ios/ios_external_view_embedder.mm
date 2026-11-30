@@ -189,8 +189,13 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
     required_overlay_layers++;
   }
 
+  // FlutterView sets its pixel format before the engine creates its surface, and doesn't change
+  // it afterwards, so the pooled overlay layers must always match the FlutterView pixel format.
+  MTLPixelFormat pixel_format = [controller flutterViewPixelFormat];
+  FML_DCHECK(layer_pool_.size() == 0 || layer_pool_.pixel_format() == pixel_format);
+
   // Add any overlay layers this frame needs that aren't already in the pool.
-  CreateMissingOverlays(required_overlay_layers);
+  CreateMissingOverlays(required_overlay_layers, pixel_format);
 
   for (int64_t view_id : composition_order_) {
     std::unordered_map<int64_t, DlRect>::const_iterator overlay = overlay_layers.find(view_id);
@@ -269,7 +274,8 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
   }];
 }
 
-void IOSExternalViewEmbedder::CreateMissingOverlays(size_t required_overlay_layers) {
+void IOSExternalViewEmbedder::CreateMissingOverlays(size_t required_overlay_layers,
+                                                    MTLPixelFormat pixel_format) {
   TRACE_EVENT0("flutter", "PlatformViewsController::CreateMissingLayers");
 
   if (required_overlay_layers <= layer_pool_.size()) {
@@ -277,7 +283,6 @@ void IOSExternalViewEmbedder::CreateMissingOverlays(size_t required_overlay_laye
   }
   size_t missing_layer_count = required_overlay_layers - layer_pool_.size();
 
-  MTLPixelFormat pixel_format = [platform_views_controller_ flutterViewPixelFormat];
   for (size_t i = 0; i < missing_layer_count; i++) {
     layer_pool_.CreateLayer(ios_context_, device_pixel_ratio_, pixel_format);
   }
