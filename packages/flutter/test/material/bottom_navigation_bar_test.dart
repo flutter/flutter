@@ -335,6 +335,34 @@ void main() {
     expect(unselectedIcon.fontSize, equals(unselectedIconTheme.size));
   });
 
+  testWidgets('Selected icon theme can set weight and optical size alone', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: BottomNavigationBar(
+            selectedIconTheme: const IconThemeData(weight: 700, opticalSize: 40),
+            items: const <BottomNavigationBarItem>[
+              BottomNavigationBarItem(icon: Icon(Icons.ac_unit), label: 'AC'),
+              BottomNavigationBarItem(icon: Icon(Icons.access_alarm), label: 'Alarm'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(
+      _iconStyle(tester, Icons.ac_unit).fontVariations,
+      containsAll(const <FontVariation>[FontVariation('wght', 700), FontVariation('opsz', 40)]),
+    );
+    expect(
+      _iconStyle(tester, Icons.access_alarm).fontVariations,
+      containsAll(const <FontVariation>[FontVariation('wght', 400), FontVariation('opsz', 48)]),
+    );
+  });
+
   testWidgets('color on icon theme overrides selected and unselected item colors', (
     WidgetTester tester,
   ) async {
