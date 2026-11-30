@@ -20,7 +20,6 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
 import 'package:flutter_tools/src/commands/install.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
-import 'package:flutter_tools/src/commands/screenshot.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
@@ -61,7 +60,7 @@ final class _TestBuildTarget extends BuildTarget {
     this.eventSendPort,
     super.outputDir = '${BuiltInPlaceholders.outputDir}/custom',
     this.shouldSucceed = true,
-  }) : super(targetPlatform: 'custom-embedder-arm64');
+  }) : super(targetPlatform: 'linux-x64');
 
   @override
   final String name;
@@ -128,7 +127,6 @@ final class _FakeTestDeviceService extends DeviceService {
         ephemeral: false,
         sdkNameAndVersion: 'Fake OS 1.0',
         supportsInstall: true,
-        supportsScreenshot: true,
         targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
@@ -136,15 +134,12 @@ final class _FakeTestDeviceService extends DeviceService {
         id: 'no_target_device',
         name: 'No Target Device',
         ephemeral: false,
-        targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
         category: Category.desktop,
         id: 'no_install_device',
         name: 'No Install Device',
-        buildTarget: 'fake-test-build',
         ephemeral: false,
-        targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
         category: Category.desktop,
@@ -152,9 +147,6 @@ final class _FakeTestDeviceService extends DeviceService {
         name: 'Failing Build Device',
         buildTarget: 'fake-failing-build',
         ephemeral: false,
-        supportsInstall: true,
-        supportsScreenshot: true,
-        targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
         category: Category.desktop,
@@ -162,7 +154,6 @@ final class _FakeTestDeviceService extends DeviceService {
         name: 'Failing Launch Device',
         buildTarget: 'fake-test-build',
         ephemeral: false,
-        targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
         category: Category.desktop,
@@ -170,7 +161,6 @@ final class _FakeTestDeviceService extends DeviceService {
         name: 'Missing VM Service Device',
         buildTarget: 'fake-test-build',
         ephemeral: false,
-        targetPlatform: 'custom-embedder-arm64',
       ),
     ];
   }
@@ -229,23 +219,12 @@ final class _FakeTestDeviceService extends DeviceService {
   }
 
   @override
-  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
-    if (deviceId != 'fake_test_device') {
-      throw ToolExtensionException('Simulated screenshot error on $deviceId');
-    }
-    eventSendPort?.send(<String, Object?>{
-      'event': 'screenshot',
-      'outputFileUri': outputFileUri.toString(),
-    });
-  }
-
-  @override
   Future<bool> launchApp({
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
   }) async {
-    if (deviceId == 'fake_test_device' || deviceId == 'no_install_device') {
+    if (deviceId == 'fake_test_device') {
       final bool launched =
           executableUri == Uri.file('/tmp/fake_bundle/debug/app') &&
           debuggingOptions ==
@@ -264,8 +243,7 @@ final class _FakeTestDeviceService extends DeviceService {
 
   @override
   Future<Uri?> getVmServiceUri({required String deviceId}) async {
-    if ((deviceId == 'fake_test_device' || deviceId == 'no_install_device') &&
-        _runningDevices.contains(deviceId)) {
+    if (deviceId == 'fake_test_device' && _runningDevices.contains(deviceId)) {
       return Uri.parse('http://127.0.0.1:8181/abcd=/');
     }
     return null;
@@ -275,11 +253,6 @@ final class _FakeTestDeviceService extends DeviceService {
   Future<bool> stopApp({required String deviceId}) async {
     eventSendPort?.send(<String, Object?>{'event': 'stopApp', 'deviceId': deviceId});
     return _runningDevices.remove(deviceId);
-  }
-
-  @override
-  Future<void> startLogStream({required String deviceId, String? appId}) async {
-    eventSendPort?.send(<String, Object?>{'event': 'startLogStream', 'appId': appId});
   }
 }
 
@@ -327,7 +300,7 @@ final class _CustomLogStreamingDeviceService extends DeviceService {
   Future<bool> stopApp({required String deviceId}) async => false;
 
   @override
-  Future<void> startLogStream({required String deviceId, String? appId}) async {
+  Future<void> startLogStream({required String deviceId}) async {
     emitLogLine(deviceId: deviceId, line: 'Custom device log line 1');
     emitLogLine(deviceId: deviceId, line: 'Custom device log line 2');
   }
@@ -758,7 +731,7 @@ flutter:
       );
     });
 
-    group('InstallCommand, ScreenshotCommand, Drive, and IntegrationTest on ExtensionBackedDevice', () {
+    group('InstallCommand, Drive, and IntegrationTest on ExtensionBackedDevice', () {
       late MemoryFileSystem fileSystem;
       late BufferLogger logger;
       late ReceivePort eventPort;
@@ -991,122 +964,44 @@ flutter:
         );
       });
 
-      test(
-        'ScreenshotCommand captures screenshot and rejects unsupported or failing devices',
-        () async {
-          final File outputFile = fileSystem.file('shot.png')..writeAsBytesSync(<int>[1, 2, 3, 4]);
-          final TestFlutterCommandRunner runner = createRunnerWith(
-            ScreenshotCommand(toolContext: toolContext),
-          );
-
-          await runner.run(<String>[
-            'screenshot',
-            '-d',
-            'fake_test_device',
-            '--out',
-            outputFile.path,
-          ]);
-          await pumpEventQueue();
-          expect(logger.statusText, contains('Screenshot written to shot.png'));
-          expect(
-            recordedEvents,
-            contains(
-              equals(<String, Object?>{
-                'event': 'screenshot',
-                'outputFileUri': outputFile.absolute.uri.toString(),
-              }),
-            ),
-          );
-
-          await expectLater(
-            runner.run(<String>['screenshot', '-d', 'no_install_device', '--out', outputFile.path]),
-            throwsToolExit(message: 'Screenshot not supported for No Install Device.'),
-          );
-          await expectLater(
-            runner.run(<String>[
-              'screenshot',
-              '-d',
-              'failing_build_device',
-              '--out',
-              outputFile.path,
-            ]),
-            throwsToolExit(
-              message:
-                  'Failed to take screenshot on "failing_build_device" '
-                  '("unknown_extension"): Simulated screenshot error on failing_build_device',
-            ),
-          );
-        },
-      );
-
-      test('FlutterDriverService resolves extension package and tears down cleanly regardless of supportsInstall', () async {
+      test('FlutterDriverService resolves extension package and tears down cleanly', () async {
         final List<Device> devices = await deviceManager.getDevices();
-        final Device installableDevice = devices.firstWhere(
-          (Device d) => d.id == 'fake_test_device',
-        );
-        final Device nonInstallableDevice = devices.firstWhere(
-          (Device d) => d.id == 'no_install_device',
+        final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
+        final fakeVmServiceHost = FakeVmServiceHost(requests: const <VmServiceExpectation>[]);
+        final driver = FlutterDriverService(
+          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          dartSdkPath: 'dart',
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          toolContext: toolContext,
+          vmServiceConnector: (
+            Uri httpUri, {
+            ReloadSources? reloadSources,
+            Restart? restart,
+            CompileExpression? compileExpression,
+            FlutterProject? flutterProject,
+            FlutterVersion? flutterVersion,
+            PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
+            CompressionOptions compression = CompressionOptions.compressionDefault,
+            Device? device,
+            required Logger logger,
+          }) async => fakeVmServiceHost.vmService,
         );
 
-        FlutterDriverService createDriverService() {
-          final fakeVmServiceHost = FakeVmServiceHost(requests: const <VmServiceExpectation>[]);
-          return FlutterDriverService(
-            applicationPackageFactory: _FakeApplicationPackageFactory(),
-            dartSdkPath: 'dart',
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            toolContext: toolContext,
-            vmServiceConnector: (
-              Uri httpUri, {
-              ReloadSources? reloadSources,
-              Restart? restart,
-              CompileExpression? compileExpression,
-              FlutterProject? flutterProject,
-              FlutterVersion? flutterVersion,
-              PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
-              CompressionOptions compression = CompressionOptions.compressionDefault,
-              Device? device,
-              required Logger logger,
-            }) async => fakeVmServiceHost.vmService,
-          );
-        }
-
-        final FlutterDriverService driver1 = createDriverService();
-        await driver1.start(
+        await driver.start(
           BuildInfo.debug,
-          installableDevice,
+          device,
           DebuggingOptions.enabled(BuildInfo.debug, enableDds: false),
           mainPath: 'test_driver/app.dart',
         );
-        await driver1.stop();
+        await driver.stop();
         await pumpEventQueue();
         expect(logger.errorText, isEmpty);
         expect(
           recordedEvents,
           containsAll(<Object>[
-            <String, Object?>{
-              'event': 'startLogStream',
-              'appId': _FakeTestDeviceService.resolvedAppId,
-            },
             <String, Object?>{'event': 'stopApp', 'deviceId': 'fake_test_device'},
             <String, Object?>{'event': 'uninstall', 'appId': _FakeTestDeviceService.resolvedAppId},
           ]),
-        );
-
-        recordedEvents.clear();
-        logger.clear();
-        final FlutterDriverService driver2 = createDriverService();
-        await driver2.start(
-          BuildInfo.debug,
-          nonInstallableDevice,
-          DebuggingOptions.enabled(BuildInfo.debug, enableDds: false),
-          mainPath: 'test_driver/app.dart',
-        );
-        await driver2.stop();
-        await pumpEventQueue();
-        expect(logger.errorText, isEmpty);
-        expect(
-          recordedEvents.where((Map<String, Object?> e) => e['event'] == 'uninstall'),
-          isEmpty,
         );
       });
 

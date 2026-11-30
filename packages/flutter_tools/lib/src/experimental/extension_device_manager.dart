@@ -12,7 +12,6 @@ import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 
 import '../application_package.dart';
 import '../artifacts.dart';
-import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
@@ -207,22 +206,6 @@ final class ExtensionDeviceClient extends DeviceService {
   }
 
   @override
-  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
-    _logger.printTrace(
-      'ExtensionDeviceClient taking screenshot on "$deviceId" to "$outputFileUri" via RPC '
-      '("${DeviceService.takeScreenshotMethod}")...',
-    );
-    await connection.sendRequest(
-      DeviceService.takeScreenshotMethod,
-      params: <String, Object?>{
-        DeviceService.deviceIdParam: deviceId,
-        DeviceService.outputFileUriParam: outputFileUri.toString(),
-      },
-      timeout: null,
-    );
-  }
-
-  @override
   Future<bool> launchApp({
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
@@ -330,17 +313,14 @@ final class ExtensionDeviceClient extends DeviceService {
   }
 
   @override
-  Future<void> startLogStream({required String deviceId, String? appId}) async {
+  Future<void> startLogStream({required String deviceId}) async {
     _logger.printTrace(
       'ExtensionDeviceClient starting log stream for "$deviceId" via RPC '
       '("${DeviceService.startLogStreamMethod}")...',
     );
     await connection.sendRequest(
       DeviceService.startLogStreamMethod,
-      params: <String, Object?>{
-        DeviceService.appIdParam: ?appId,
-        DeviceService.deviceIdParam: deviceId,
-      },
+      params: <String, Object?>{DeviceService.deviceIdParam: deviceId},
     );
   }
 
@@ -366,8 +346,6 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
     required this._deviceService,
     required this._logger,
     required this.name,
-    this._appId,
-    this._onDispose,
   }) {
     // Defer flushing buffered lines to a microtask so that if multiple
     // subscribers attach to the broadcast stream in the same synchronous turn,
@@ -386,17 +364,13 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
     required DeviceService deviceService,
     required Logger logger,
     required String name,
-    String? appId,
-    void Function()? onDispose,
   }) async {
     final reader = ExtensionDeviceLogReader._(
-      appId: appId,
       connection: connection,
       deviceId: deviceId,
       deviceService: deviceService,
       logger: logger,
       name: name,
-      onDispose: onDispose,
     );
     await reader._startLogStream();
     return reader;
@@ -404,12 +378,10 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
 
   static const _maxPendingLines = 1000;
 
-  final String? _appId;
   final ExtensionConnection _connection;
   final String _deviceId;
   final DeviceService _deviceService;
   final Logger _logger;
-  final void Function()? _onDispose;
   final _pendingLines = <String>[];
 
   @override
@@ -419,15 +391,6 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
   StreamSubscription<Map<String, Object?>>? _notificationSubscription;
   bool _closeAfterFlush = false;
   bool _isDisposed = false;
-
-  /// Optional application ID filter forwarded to `device.startLogStream`.
-  String? get appId => _appId;
-
-  /// Whether this reader has been disposed.
-  bool get isDisposed => _isDisposed;
-
-  /// Whether at least one listener is currently subscribed to [logLines].
-  bool get hasActiveSubscriber => _logLinesController.hasListener;
 
   @override
   Stream<String> get logLines => _logLinesController.stream;
@@ -475,7 +438,7 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
               }
             },
           );
-      await _deviceService.startLogStream(appId: _appId, deviceId: _deviceId);
+      await _deviceService.startLogStream(deviceId: _deviceId);
     } on ToolExtensionException catch (error) {
       _logger.printWarning('Extension "${_connection.extensionName}": ${error.message}');
       await _cleanupOnStartFailure();
@@ -488,7 +451,6 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
   Future<void> _cleanupOnStartFailure() async {
     if (!_isDisposed) {
       _isDisposed = true;
-      _onDispose?.call();
       await _notificationSubscription?.cancel();
       _notificationSubscription = null;
       if (!_logLinesController.isClosed) {
@@ -506,7 +468,6 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
       return;
     }
     _isDisposed = true;
-    _onDispose?.call();
     _pendingLines.clear();
     await _notificationSubscription?.cancel();
     _notificationSubscription = null;
@@ -515,9 +476,7 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
     } on Object {
       // Ignore errors when stopping log streams during disposal.
     }
-    if (!_logLinesController.isClosed) {
-      await _logLinesController.close();
-    }
+    await _logLinesController.close();
   }
 }
 
@@ -702,7 +661,8 @@ class ExtensionBackedDevice extends Device {
   @override
   String get name => _targetDevice.name;
 
-  @override
+  /// Whether the target device supports standalone application installation
+  /// management.
   bool get supportsInstall => _targetDevice.supportsInstall;
 
   @override
@@ -760,30 +720,22 @@ class ExtensionBackedDevice extends Device {
       logger: logger,
     );
 
-    final Uri? applicationBinaryUri;
-    if (applicationBinary != null) {
-      applicationBinaryUri = _resolveArtifactUri(_fileSystem, applicationBinary);
-      if (!applicationBinaryUri.isValidArtifactUri) {
-        logger.printError('Invalid application binary path: ${applicationBinary.path}');
-        return null;
-      }
-    } else {
-      applicationBinaryUri = null;
-    }
-
+    final Uri? applicationBinaryUri = applicationBinary != null
+        ? _resolveArtifactUri(_fileSystem, applicationBinary)
+        : null;
     final BuildMode buildMode = buildInfo?.mode ?? BuildMode.debug;
     final String? rawFlavor = buildInfo?.flavor;
     final String? flavor = rawFlavor != null && rawFlavor.isNotEmpty ? rawFlavor : null;
-    final context = ExtensionApplicationResolutionContext(
-      applicationBinaryUri: applicationBinaryUri,
-      buildMode: buildMode,
-      deviceId: id,
-      flavor: flavor,
-      project: project.toExtensionProject(),
-    );
 
     ExtensionApplicationPackage? resolved;
     try {
+      final context = ExtensionApplicationResolutionContext(
+        applicationBinaryUri: applicationBinaryUri,
+        buildMode: buildMode,
+        deviceId: id,
+        flavor: flavor,
+        project: project.toExtensionProject(),
+      );
       resolved = await _deviceService.resolveApplication(context);
     } on Object catch (err, stack) {
       if (err is json_rpc.RpcException && err.code == error_code.METHOD_NOT_FOUND) {
@@ -799,6 +751,13 @@ class ExtensionBackedDevice extends Device {
     }
 
     final String appId = resolved?.appId ?? project.manifest.appName;
+    if (appId.isEmpty) {
+      logger.printError(
+        'Could not determine application ID for "$id": extension "${connection.extensionName}" '
+        'did not return an appId and pubspec.yaml has an empty "name".',
+      );
+      return null;
+    }
     final Uri? bundleUri = resolved?.bundleUri ?? applicationBinaryUri;
 
     if (applicationBinary != null) {
@@ -814,60 +773,17 @@ class ExtensionBackedDevice extends Device {
   }
 
   @override
-  Future<DeviceLogReader> getLogReader({
-    ApplicationPackage? app,
-    bool includePastLogs = false,
-  }) async {
+  Future<DeviceLogReader> getLogReader({ApplicationPackage? app, bool includePastLogs = false}) {
     if (_disposed) {
-      return NoOpDeviceLogReader(name);
+      return Future<DeviceLogReader>.value(NoOpDeviceLogReader(name));
     }
-    final String? resolvedAppId = app != null && app.id.isNotEmpty ? app.id : null;
-    while (true) {
-      final Future<ExtensionDeviceLogReader>? existingFuture = _logReader;
-      if (existingFuture == null) {
-        break;
-      }
-      final ExtensionDeviceLogReader existingReader = await existingFuture;
-      if (_disposed) {
-        await existingReader.dispose();
-        return NoOpDeviceLogReader(name);
-      }
-      if (!existingReader.isDisposed) {
-        if (existingReader.appId == resolvedAppId || existingReader.hasActiveSubscriber) {
-          return existingReader;
-        }
-        await existingReader.dispose();
-      }
-      if (identical(_logReader, existingFuture)) {
-        _logReader = null;
-      }
-    }
-
-    var readerDisposed = false;
-    Future<ExtensionDeviceLogReader>? readerFuture;
-    readerFuture = ExtensionDeviceLogReader.create(
-      appId: resolvedAppId,
+    return _logReader ??= ExtensionDeviceLogReader.create(
       connection: connection,
       deviceId: id,
       deviceService: _deviceService,
       logger: logger,
       name: name,
-      onDispose: () {
-        readerDisposed = true;
-        if (readerFuture != null && identical(_logReader, readerFuture)) {
-          _logReader = null;
-        }
-      },
     );
-    if (!readerDisposed) {
-      _logReader = readerFuture;
-    }
-    final ExtensionDeviceLogReader reader = await readerFuture;
-    if (_disposed) {
-      await reader.dispose();
-      return NoOpDeviceLogReader(name);
-    }
-    return reader;
   }
 
   @override
@@ -889,45 +805,34 @@ class ExtensionBackedDevice extends Device {
   @override
   Future<bool> isLatestBuildInstalled(ApplicationPackage app) async => false;
 
-  /// Validates that [app] points to an existing application bundle on disk
-  /// before standalone installation, logging an actionable error if missing.
-  bool hasValidInstallBundle(ApplicationPackage app) => _requireExistingBundleUri(app) != null;
-
-  Uri? _requireExistingBundleUri(ApplicationPackage app) {
+  /// Returns the existing application bundle `file:` [Uri] for [app], or logs
+  /// an actionable error and returns `null` if the bundle does not exist on
+  /// disk.
+  Uri? installBundleUri(ApplicationPackage app) {
     final Uri? bundleUri = app is ExtensionBackedApplicationPackage ? app.bundleUri : null;
     final String? bundlePath = bundleUri != null && bundleUri.isValidArtifactUri
         ? _fileSystem.path.fromUri(bundleUri)
         : null;
-    final bool bundleExists =
-        bundlePath != null &&
-        (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath));
-    if (!bundleExists) {
-      if (app is PrebuiltApplicationPackage) {
-        logger.printError(
-          'Prebuilt application binary does not exist'
-          '${bundlePath != null ? ': $bundlePath' : '.'}',
-        );
-      } else {
-        final String? buildTarget = _targetDevice.buildTarget;
-        final buildHint = buildTarget != null
-            ? 'Run "flutter build $buildTarget" first, or pass "--use-application-binary".'
-            : 'Build the application first, or pass "--use-application-binary".';
-        logger.printError(
-          'Application bundle for "${app.id}" was not found'
-          '${bundlePath != null ? ' at $bundlePath' : ''}. $buildHint',
-        );
-      }
-      return null;
+    if (bundlePath != null &&
+        (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath))) {
+      return bundleUri;
     }
-    return bundleUri;
+    final String? buildTarget = _targetDevice.buildTarget;
+    final buildHint = buildTarget != null
+        ? 'Run "flutter build $buildTarget" first, or pass "--use-application-binary".'
+        : 'Build the application first, or pass "--use-application-binary".';
+    logger.printError(
+      'Application bundle for "${app.id}" was not found'
+      '${bundlePath != null ? ' at $bundlePath' : ''}. $buildHint',
+    );
+    return null;
   }
 
-  static Uri _resolveArtifactUri(FileSystem fs, FileSystemEntity entity) {
+  static Uri _resolveArtifactUri(FileSystem fs, File entity) {
     final String normalizedPath = fs.path.normalize(entity.absolute.path);
-    if (entity is Directory || fs.isDirectorySync(normalizedPath)) {
-      return fs.directory(normalizedPath).uri;
-    }
-    return fs.file(normalizedPath).uri;
+    return fs.isDirectorySync(normalizedPath)
+        ? fs.directory(normalizedPath).uri
+        : fs.file(normalizedPath).uri;
   }
 
   static FileSystemEntity _resolveArtifactEntity(FileSystem fs, Uri uri) {
@@ -952,7 +857,7 @@ class ExtensionBackedDevice extends Device {
     if (!supportsInstall) {
       return true;
     }
-    final Uri? bundleUri = _requireExistingBundleUri(app);
+    final Uri? bundleUri = installBundleUri(app);
     if (bundleUri == null) {
       return false;
     }
@@ -972,11 +877,32 @@ class ExtensionBackedDevice extends Device {
     }
   }
 
-  Future<Uri?> _buildForLaunch({required BuildMode buildMode, String? mainPath}) async {
+  @override
+  Future<LaunchResult> startApp(
+    ApplicationPackage? package, {
+    required DebuggingOptions debuggingOptions,
+    bool ipv6 = false,
+    String? mainPath,
+    Map<String, Object?>? platformArgs,
+    bool prebuiltApplication = false,
+    String? route,
+    String? userIdentifier,
+  }) async {
+    // TODO(bkonyi): Forward additional BuildInfo and DebuggingOptions fields
+    // (e.g. dartDefines, flavor), https://github.com/flutter/flutter/issues/190753.
+    final BuildMode buildMode = debuggingOptions.buildInfo.mode;
+
+    if (prebuiltApplication) {
+      logger.printError(
+        'Prebuilt application bundles are not supported yet for tool extension devices.',
+      );
+      return LaunchResult.failed();
+    }
+
     final String? buildTargetName = _targetDevice.buildTarget;
     if (buildTargetName == null) {
       logger.printError('Device $name does not specify a buildTarget for launching applications.');
-      return null;
+      return LaunchResult.failed();
     }
 
     final String targetMainPath = mainPath ?? 'lib/main.dart';
@@ -988,7 +914,7 @@ class ExtensionBackedDevice extends Device {
         .firstOrNull;
     if (target == null) {
       logger.printError('No tool extension provides build target "$buildTargetName" for $name.');
-      return null;
+      return LaunchResult.failed();
     }
 
     final Directory projectDir = _fileSystem.currentDirectory;
@@ -1034,42 +960,13 @@ class ExtensionBackedDevice extends Device {
             ? 'Build failed: $errorMessage'
             : 'Build failed.',
       );
-      return null;
+      return LaunchResult.failed();
     }
     final Uri? executableUri = result.executableUri;
     if (executableUri == null || !executableUri.isValidFileUri) {
       logger.printError(
         'Extension build target "$buildTargetName" did not return a valid executableUri.',
       );
-      return null;
-    }
-    return executableUri;
-  }
-
-  @override
-  Future<LaunchResult> startApp(
-    ApplicationPackage? package, {
-    required DebuggingOptions debuggingOptions,
-    bool ipv6 = false,
-    String? mainPath,
-    Map<String, Object?>? platformArgs,
-    bool prebuiltApplication = false,
-    String? route,
-    String? userIdentifier,
-  }) async {
-    // TODO(bkonyi): Forward additional BuildInfo and DebuggingOptions fields
-    // (e.g. dartDefines, flavor), https://github.com/flutter/flutter/issues/190753.
-    final BuildMode buildMode = debuggingOptions.buildInfo.mode;
-
-    if (prebuiltApplication) {
-      logger.printError(
-        'Prebuilt application bundles are not supported yet for tool extension devices.',
-      );
-      return LaunchResult.failed();
-    }
-
-    final Uri? executableUri = await _buildForLaunch(buildMode: buildMode, mainPath: mainPath);
-    if (executableUri == null) {
       return LaunchResult.failed();
     }
 
@@ -1109,12 +1006,6 @@ class ExtensionBackedDevice extends Device {
     if (!supportsInstall) {
       return true;
     }
-    if (app.id.isEmpty) {
-      logger.printError(
-        'Cannot uninstall application from "$id": application package ID is empty.',
-      );
-      return false;
-    }
     try {
       await _deviceService.uninstallApp(appId: app.id, deviceId: id);
       return true;
@@ -1132,12 +1023,6 @@ class ExtensionBackedDevice extends Device {
     if (!supportsInstall) {
       return false;
     }
-    if (app.id.isEmpty) {
-      logger.printError(
-        'Cannot check installation status on "$id": application package ID is empty.',
-      );
-      return false;
-    }
     try {
       return await _deviceService.isAppInstalled(appId: app.id, deviceId: id);
     } on Object catch (err, stack) {
@@ -1146,19 +1031,6 @@ class ExtensionBackedDevice extends Device {
       );
       logger.printTrace('$stack');
       return false;
-    }
-  }
-
-  @override
-  bool get supportsScreenshot => _targetDevice.supportsScreenshot;
-
-  @override
-  Future<void> takeScreenshot(File outputFile) async {
-    try {
-      await _deviceService.takeScreenshot(deviceId: id, outputFileUri: outputFile.absolute.uri);
-    } on Object catch (err, stack) {
-      logger.printTrace('$stack');
-      throwToolExit(_formatDeviceError('Failed to take screenshot on "$id"', err));
     }
   }
 }

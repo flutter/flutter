@@ -92,13 +92,12 @@ final class _StreamingTestDeviceService extends DeviceService {
   Future<bool> stopApp({required String deviceId}) async => false;
 
   @override
-  Future<void> startLogStream({required String deviceId, String? appId}) async {
+  Future<void> startLogStream({required String deviceId}) async {
     if (throwOnStart) {
       throw StateError('Simulated startLogStream failure');
     }
     eventSendPort.send(<String, Object?>{
       _eventTypeKey: _startEventType,
-      DeviceService.appIdParam: appId,
       DeviceService.deviceIdParam: deviceId,
     });
     for (final MapEntry(key: String sourceDeviceId, value: List<String> lines)
@@ -126,8 +125,6 @@ final class _TestDeviceService extends DeviceService {
     this.onInstallApp,
     this.onIsAppInstalled,
     this.onResolveApplication,
-    this.onStartLogStream,
-    this.onTakeScreenshot,
     this.onUninstallApp,
   });
 
@@ -138,8 +135,6 @@ final class _TestDeviceService extends DeviceService {
     ExtensionApplicationResolutionContext context,
   )?
   onResolveApplication;
-  final Future<void> Function(String deviceId, String? appId)? onStartLogStream;
-  final Future<void> Function(String deviceId, Uri outputFileUri)? onTakeScreenshot;
   final Future<void> Function(String deviceId, String appId)? onUninstallApp;
 
   @override
@@ -205,22 +200,6 @@ final class _TestDeviceService extends DeviceService {
     }
     return super.isAppInstalled(appId: appId, deviceId: deviceId);
   }
-
-  @override
-  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
-    if (onTakeScreenshot case final callback?) {
-      return callback(deviceId, outputFileUri);
-    }
-    return super.takeScreenshot(deviceId: deviceId, outputFileUri: outputFileUri);
-  }
-
-  @override
-  Future<void> startLogStream({required String deviceId, String? appId}) async {
-    if (onStartLogStream case final callback?) {
-      return callback(deviceId, appId);
-    }
-    return super.startLogStream(deviceId: deviceId, appId: appId);
-  }
 }
 
 final class _FakeExtensionBuildManager extends ExtensionBuildManager {
@@ -228,7 +207,6 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
     required super.extensionManager,
     required super.featureFlags,
     required super.logger,
-    this.buildResult = const ExtensionBuildResult(success: true),
     List<ExtensionBuildTarget>? targets,
   }) : _targets =
            targets ??
@@ -241,9 +219,7 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
              ),
            ];
 
-  final ExtensionBuildResult buildResult;
   final List<ExtensionBuildTarget> _targets;
-  final buildCalls = <({BuildMode buildMode, String targetName, Uri projectRoot})>[];
 
   @override
   Future<List<ExtensionBuildTarget>> getBuildTargets() async => _targets;
@@ -257,15 +233,11 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
     required Uri projectRoot,
     required Map<String, String> resolvedArtifacts,
     required String targetName,
-  }) async {
-    buildCalls.add((buildMode: buildMode, targetName: targetName, projectRoot: projectRoot));
-    return buildResult;
-  }
+  }) async => const ExtensionBuildResult(success: true);
 }
 
-_FakeExtensionBuildManager _createBuildManager({
+ExtensionBuildManager _createBuildManager({
   required Logger logger,
-  ExtensionBuildResult buildResult = const ExtensionBuildResult(success: true),
   ExtensionManager? extensionManager,
   List<ExtensionBuildTarget>? targets,
 }) {
@@ -280,7 +252,6 @@ _FakeExtensionBuildManager _createBuildManager({
     addTearDown(manager.dispose);
   }
   return _FakeExtensionBuildManager(
-    buildResult: buildResult,
     extensionManager: manager,
     featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
     logger: logger,
@@ -302,85 +273,69 @@ void main() {
       logger = BufferLogger.test();
     });
 
-    test(
-      'streams log lines end-to-end, forwards appId, and recreates log reader after dispose',
-      () async {
-        final eventPort = ReceivePort();
-        addTearDown(eventPort.close);
-        final Stream<Map<String, Object?>> events = eventPort
-            .cast<Map<String, Object?>>()
-            .asBroadcastStream();
-        final SendPort eventSendPort = eventPort.sendPort;
+    test('streams log lines end-to-end from extension isolate to ExtensionBackedDevice.getLogReader().logLines', () async {
+      final eventPort = ReceivePort();
+      addTearDown(eventPort.close);
+      final Stream<Map<String, Object?>> events = eventPort
+          .cast<Map<String, Object?>>()
+          .asBroadcastStream();
+      final SendPort eventSendPort = eventPort.sendPort;
 
-        void entryPoint(SendPort sendPort) {
-          unawaited(
-            ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-              _StreamingTestDeviceService(
-                eventSendPort: eventSendPort,
-                linesByDevice: const <String, List<String>>{
-                  _primaryDeviceId: <String>['Booting application...', 'Flutter run key commands.'],
-                },
-              ),
-            ]),
-          );
-        }
-
-        final ExtensionConnection conn = await ExtensionConnection.spawn(
-          entryPoint,
-          logger: logger,
+      void entryPoint(SendPort sendPort) {
+        unawaited(
+          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+            _StreamingTestDeviceService(
+              eventSendPort: eventSendPort,
+              linesByDevice: const <String, List<String>>{
+                _primaryDeviceId: <String>['Booting application...', 'Flutter run key commands.'],
+              },
+            ),
+          ]),
         );
-        addTearDown(conn.dispose);
+      }
 
-        final client = ExtensionDeviceClient(conn, logger: logger);
-        final List<TargetDevice> targetDevices = await client.getDevices();
-        expect(targetDevices, hasLength(2));
+      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
+      addTearDown(conn.dispose);
 
-        final device = ExtensionBackedDevice(
-          buildManager: _createBuildManager(logger: logger),
-          connection: conn,
-          deviceService: client,
-          fileSystem: MemoryFileSystem.test(),
-          logger: logger,
-          targetDevice: targetDevices.first,
-        );
+      final client = ExtensionDeviceClient(conn, logger: logger);
+      final List<TargetDevice> targetDevices = await client.getDevices();
+      expect(targetDevices, hasLength(2));
 
-        final Future<Map<String, Object?>> startEventFuture = events.firstWhere(
-          (Map<String, Object?> event) => event[_eventTypeKey] == _startEventType,
-        );
-        final DeviceLogReader reader = await device.getLogReader();
-        expect(await device.getLogReader(), same(reader));
+      final device = ExtensionBackedDevice(
+        buildManager: _createBuildManager(logger: logger),
+        connection: conn,
+        deviceService: client,
+        fileSystem: MemoryFileSystem.test(),
+        logger: logger,
+        targetDevice: targetDevices.first,
+      );
 
-        final List<String> receivedLines = await reader.logLines.take(2).toList();
-        expect(
-          receivedLines,
-          equals(<String>['Booting application...', 'Flutter run key commands.']),
-        );
+      final Future<Map<String, Object?>> startEventFuture = events.firstWhere(
+        (Map<String, Object?> event) => event[_eventTypeKey] == _startEventType,
+      );
+      final DeviceLogReader reader = await device.getLogReader();
+      expect(await device.getLogReader(), same(reader));
 
-        final Map<String, Object?> startEvent = await startEventFuture;
-        expect(startEvent[DeviceService.deviceIdParam], equals(_primaryDeviceId));
-        expect(startEvent[DeviceService.appIdParam], isNull);
+      final Future<List<String>> receivedLinesFuture = reader.logLines.take(2).toList();
 
-        // Disposing the reader allows getLogReader to create a fresh reader, and passing app forwards appId.
-        await reader.dispose();
-        final Future<Map<String, Object?>> scopedStartEventFuture = events.firstWhere(
-          (Map<String, Object?> event) => event[_eventTypeKey] == _startEventType,
-        );
-        final appPkg = ExtensionBackedApplicationPackage(id: 'com.example.custom_app');
-        final DeviceLogReader scopedReader = await device.getLogReader(app: appPkg);
-        expect(scopedReader, isNot(same(reader)));
-        final Map<String, Object?> scopedStartEvent = await scopedStartEventFuture;
-        expect(scopedStartEvent[DeviceService.appIdParam], 'com.example.custom_app');
+      final List<String> receivedLines = await receivedLinesFuture;
+      expect(
+        receivedLines,
+        equals(<String>['Booting application...', 'Flutter run key commands.']),
+      );
 
-        final Future<Map<String, Object?>> stopEventFuture = events.firstWhere(
-          (Map<String, Object?> event) => event[_eventTypeKey] == _stopEventType,
-        );
-        await device.dispose();
+      final Map<String, Object?> startEvent = await startEventFuture;
+      expect(startEvent[DeviceService.deviceIdParam], equals(_primaryDeviceId));
 
-        final Map<String, Object?> stopEvent = await stopEventFuture;
-        expect(stopEvent[DeviceService.deviceIdParam], equals(_primaryDeviceId));
-        expect(await device.getLogReader(), isA<NoOpDeviceLogReader>());
-      },
-    );
+      final Future<Map<String, Object?>> stopEventFuture = events.firstWhere(
+        (Map<String, Object?> event) => event[_eventTypeKey] == _stopEventType,
+      );
+      await device.dispose();
+
+      final Map<String, Object?> stopEvent = await stopEventFuture;
+      expect(stopEvent[DeviceService.deviceIdParam], equals(_primaryDeviceId));
+      expect(await device.getLogReader(), isA<NoOpDeviceLogReader>());
+    });
 
     test(
       'filters device.logEntry notifications by deviceId so logs from other devices are ignored',
@@ -566,33 +521,47 @@ void main() {
       final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
       addTearDown(conn.dispose);
 
-      for (final (String method, Map<String, Object?> params) in <(String, Map<String, Object?>)>[
-        for (final method in const <String>[
-          DeviceService.startLogStreamMethod,
-          DeviceService.stopLogStreamMethod,
-        ]) ...<(String, Map<String, Object?>)>[
-          (method, const <String, Object?>{}),
-          (method, const <String, Object?>{DeviceService.deviceIdParam: ''}),
-          (method, const <String, Object?>{DeviceService.deviceIdParam: 42}),
-        ],
-        (
-          DeviceService.startLogStreamMethod,
-          const <String, Object?>{
-            DeviceService.deviceIdParam: _primaryDeviceId,
-            DeviceService.appIdParam: '',
-          },
-        ),
-        (
-          DeviceService.startLogStreamMethod,
-          const <String, Object?>{
-            DeviceService.deviceIdParam: _primaryDeviceId,
-            DeviceService.appIdParam: 123,
-          },
-        ),
+      for (final method in <String>[
+        DeviceService.startLogStreamMethod,
+        DeviceService.stopLogStreamMethod,
       ]) {
         await expectLater(
-          conn.sendRequest(method, params: params),
-          throwsA(_isInvalidParamsRpcException()),
+          conn.sendRequest(method, params: const <String, Object?>{}),
+          throwsA(
+            isA<json_rpc.RpcException>().having(
+              (json_rpc.RpcException e) => e.code,
+              'code',
+              error_code.INVALID_PARAMS,
+            ),
+          ),
+        );
+
+        await expectLater(
+          conn.sendRequest(
+            method,
+            params: const <String, Object?>{DeviceService.deviceIdParam: ''},
+          ),
+          throwsA(
+            isA<json_rpc.RpcException>().having(
+              (json_rpc.RpcException e) => e.code,
+              'code',
+              error_code.INVALID_PARAMS,
+            ),
+          ),
+        );
+
+        await expectLater(
+          conn.sendRequest(
+            method,
+            params: const <String, Object?>{DeviceService.deviceIdParam: 42},
+          ),
+          throwsA(
+            isA<json_rpc.RpcException>().having(
+              (json_rpc.RpcException e) => e.code,
+              'code',
+              error_code.INVALID_PARAMS,
+            ),
+          ),
         );
       }
     });
@@ -844,234 +813,126 @@ void main() {
     });
   });
 
-  group('DeviceService RPC resolveApplication, install, and screenshot', () {
+  group('DeviceService RPC resolveApplication and install', () {
     late BufferLogger logger;
 
     setUp(() {
       logger = BufferLogger.test();
     });
 
-    test('handles resolveApplication, installApp, uninstallApp, isAppInstalled, and takeScreenshot over RPC', () async {
-      final events = <Map<String, Object?>>[];
-      final eventsPort = ReceivePort();
-      addTearDown(eventsPort.close);
-      eventsPort.listen((Object? message) {
-        if (message case final Map<String, Object?> map) {
-          events.add(map);
+    test(
+      'handles resolveApplication, installApp, uninstallApp, and isAppInstalled over RPC',
+      () async {
+        final events = <Map<String, Object?>>[];
+        final eventsPort = ReceivePort();
+        addTearDown(eventsPort.close);
+        eventsPort.listen((Object? message) {
+          if (message case final Map<String, Object?> map) {
+            events.add(map);
+          }
+        });
+        final SendPort eventsSendPort = eventsPort.sendPort;
+
+        void entryPoint(SendPort sendPort) {
+          final installedApps = <String>{};
+          unawaited(
+            ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+              _TestDeviceService(
+                onResolveApplication: (ExtensionApplicationResolutionContext context) async {
+                  eventsSendPort.send(<String, Object?>{
+                    'method': 'resolveApplication',
+                    'deviceId': context.deviceId,
+                    'buildMode': context.buildMode.cliName,
+                    'flavor': context.flavor,
+                  });
+                  return ExtensionApplicationPackage(
+                    appId: 'com.example.${context.project.appName}',
+                    bundleUri:
+                        context.applicationBinaryUri ??
+                        context.project.buildDirectory.resolve(
+                          'custom_os/${context.buildMode.cliName}/app.pkg',
+                        ),
+                  );
+                },
+                onInstallApp: (String deviceId, Uri bundleUri, bool prebuiltApplication) async {
+                  eventsSendPort.send(<String, Object?>{
+                    'method': 'installApp',
+                    'bundleUri': bundleUri.toString(),
+                    'prebuiltApplication': prebuiltApplication,
+                  });
+                  installedApps.add('com.example.project_app');
+                },
+                onIsAppInstalled: (String deviceId, String appId) async =>
+                    installedApps.contains(appId),
+                onUninstallApp: (String deviceId, String appId) async {
+                  eventsSendPort.send(<String, Object?>{'method': 'uninstallApp', 'appId': appId});
+                  installedApps.remove(appId);
+                },
+              ),
+            ]),
+          );
         }
-      });
-      final SendPort eventsSendPort = eventsPort.sendPort;
 
-      void entryPoint(SendPort sendPort) {
-        final installedApps = <String>{};
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-            _TestDeviceService(
-              onResolveApplication: (ExtensionApplicationResolutionContext context) async {
-                eventsSendPort.send(<String, Object?>{
-                  'method': 'resolveApplication',
-                  'deviceId': context.deviceId,
-                  'buildMode': context.buildMode.cliName,
-                  'flavor': context.flavor,
-                });
-                return ExtensionApplicationPackage(
-                  appId: 'com.example.${context.project.appName}',
-                  bundleUri:
-                      context.applicationBinaryUri ??
-                      context.project.buildDirectory.resolve(
-                        'custom_os/${context.buildMode.cliName}/app.pkg',
-                      ),
-                );
-              },
-              onInstallApp: (String deviceId, Uri bundleUri, bool prebuiltApplication) async {
-                eventsSendPort.send(<String, Object?>{
-                  'method': 'installApp',
-                  'bundleUri': bundleUri.toString(),
-                  'prebuiltApplication': prebuiltApplication,
-                });
-                installedApps.add('com.example.project_app');
-              },
-              onIsAppInstalled: (String deviceId, String appId) async =>
-                  installedApps.contains(appId),
-              onUninstallApp: (String deviceId, String appId) async {
-                eventsSendPort.send(<String, Object?>{'method': 'uninstallApp', 'appId': appId});
-                installedApps.remove(appId);
-              },
-              onTakeScreenshot: (String deviceId, Uri outputFileUri) async {
-                eventsSendPort.send(<String, Object?>{
-                  'method': 'takeScreenshot',
-                  'outputFileUri': outputFileUri.toString(),
-                });
-              },
-            ),
-          ]),
+        final ExtensionConnection conn = await ExtensionConnection.spawn(
+          entryPoint,
+          logger: logger,
         );
-      }
+        addTearDown(conn.dispose);
+        final client = ExtensionDeviceClient(conn, logger: logger);
 
-      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
-      addTearDown(conn.dispose);
-      final client = ExtensionDeviceClient(conn, logger: logger);
-
-      const deviceId = 'device-1';
-      final project = ExtensionFlutterProject(
-        appName: 'project_app',
-        buildDirectory: Uri.directory('/tmp/project/build/'),
-        directory: Uri.directory('/tmp/project/'),
-      );
-
-      final ExtensionApplicationPackage? resolved = await client.resolveApplication(
-        ExtensionApplicationResolutionContext(
-          buildMode: BuildMode.release,
-          deviceId: deviceId,
-          flavor: 'staging',
-          project: project,
-        ),
-      );
-      expect(
-        resolved,
-        ExtensionApplicationPackage(
-          appId: 'com.example.project_app',
-          bundleUri: Uri.parse('file:///tmp/project/build/custom_os/release/app.pkg'),
-        ),
-      );
-
-      expect(await client.isAppInstalled(appId: resolved!.appId, deviceId: deviceId), isFalse);
-      await client.installApp(
-        bundleUri: resolved.bundleUri!,
-        deviceId: deviceId,
-        prebuiltApplication: true,
-      );
-      expect(await client.isAppInstalled(appId: resolved.appId, deviceId: deviceId), isTrue);
-      await client.uninstallApp(appId: resolved.appId, deviceId: deviceId);
-      expect(await client.isAppInstalled(appId: resolved.appId, deviceId: deviceId), isFalse);
-
-      final screenshotUri = Uri.file('/tmp/screenshot.png');
-      await client.takeScreenshot(deviceId: deviceId, outputFileUri: screenshotUri);
-      await pumpEventQueue();
-
-      expect(
-        events,
-        containsAll(<Object>[
-          <String, Object?>{
-            'method': 'resolveApplication',
-            'deviceId': deviceId,
-            'buildMode': 'release',
-            'flavor': 'staging',
-          },
-          <String, Object?>{
-            'method': 'installApp',
-            'bundleUri': 'file:///tmp/project/build/custom_os/release/app.pkg',
-            'prebuiltApplication': true,
-          },
-          <String, Object?>{'method': 'uninstallApp', 'appId': 'com.example.project_app'},
-          <String, Object?>{'method': 'takeScreenshot', 'outputFileUri': screenshotUri.toString()},
-        ]),
-      );
-    });
-
-    test('default DeviceService returns null from resolveApplication and rejects install and screenshot', () async {
-      void entryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_TestDeviceService()]),
-        );
-      }
-
-      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
-      addTearDown(conn.dispose);
-      final client = ExtensionDeviceClient(conn, logger: logger);
-
-      const deviceId = 'default-device';
-      final project = ExtensionFlutterProject(
-        appName: 'default_app',
-        buildDirectory: Uri.directory('/tmp/project/build/'),
-        directory: Uri.directory('/tmp/project/'),
-      );
-      expect(
-        await client.resolveApplication(
-          ExtensionApplicationResolutionContext(
-            buildMode: BuildMode.debug,
-            deviceId: deviceId,
-            project: project,
-          ),
-        ),
-        isNull,
-      );
-
-      for (final call in <Future<Object?> Function()>[
-        () => client.installApp(bundleUri: Uri.file('/tmp/app.bundle'), deviceId: deviceId),
-        () => client.uninstallApp(appId: 'com.example.app', deviceId: deviceId),
-        () => client.isAppInstalled(appId: 'com.example.app', deviceId: deviceId),
-        () => client.takeScreenshot(deviceId: deviceId, outputFileUri: Uri.file('/tmp/out.png')),
-      ]) {
-        await expectLater(call(), throwsA(isA<json_rpc.RpcException>()));
-      }
-    });
-
-    test('surfaces ToolExtensionException (-32001) across resolveApplication, install, and screenshot RPCs', () async {
-      void entryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-            _TestDeviceService(
-              onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
-                  throw const ToolExtensionException('Invalid platform manifest.'),
-              onInstallApp: (String _, Uri _, bool _) async =>
-                  throw const ToolExtensionException('Insufficient device storage.'),
-              onUninstallApp: (String _, String _) async =>
-                  throw const ToolExtensionException('Package manager locked.'),
-              onIsAppInstalled: (String _, String _) async =>
-                  throw const ToolExtensionException('Cannot query installed packages.'),
-              onTakeScreenshot: (String _, Uri _) async =>
-                  throw const ToolExtensionException('Display output is disabled.'),
-            ),
-          ]),
-        );
-      }
-
-      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
-      addTearDown(conn.dispose);
-      final client = ExtensionDeviceClient(conn, logger: logger);
-      const deviceId = 'device-errors';
-      final resolutionContext = ExtensionApplicationResolutionContext(
-        buildMode: .debug,
-        deviceId: deviceId,
-        project: ExtensionFlutterProject(
-          appName: 'error_app',
+        const deviceId = 'device-1';
+        final project = ExtensionFlutterProject(
+          appName: 'project_app',
           buildDirectory: Uri.directory('/tmp/project/build/'),
           directory: Uri.directory('/tmp/project/'),
-        ),
-      );
+        );
 
-      for (final (call, expectedMessage) in <(Future<Object?> Function(), String)>[
-        (() => client.resolveApplication(resolutionContext), 'Invalid platform manifest.'),
-        (
-          () => client.installApp(bundleUri: Uri.file('/tmp/app.pkg'), deviceId: deviceId),
-          'Insufficient device storage.',
-        ),
-        (
-          () => client.uninstallApp(appId: 'com.example.app', deviceId: deviceId),
-          'Package manager locked.',
-        ),
-        (
-          () => client.isAppInstalled(appId: 'com.example.app', deviceId: deviceId),
-          'Cannot query installed packages.',
-        ),
-        (
-          () => client.takeScreenshot(deviceId: deviceId, outputFileUri: Uri.file('/tmp/out.png')),
-          'Display output is disabled.',
-        ),
-      ]) {
-        await expectLater(
-          call(),
-          throwsA(
-            isA<ToolExtensionException>().having(
-              (ToolExtensionException e) => e.message,
-              'message',
-              expectedMessage,
-            ),
+        final ExtensionApplicationPackage? resolved = await client.resolveApplication(
+          ExtensionApplicationResolutionContext(
+            buildMode: BuildMode.release,
+            deviceId: deviceId,
+            flavor: 'staging',
+            project: project,
           ),
         );
-      }
-    });
+        expect(
+          resolved,
+          ExtensionApplicationPackage(
+            appId: 'com.example.project_app',
+            bundleUri: Uri.parse('file:///tmp/project/build/custom_os/release/app.pkg'),
+          ),
+        );
+
+        expect(await client.isAppInstalled(appId: resolved!.appId, deviceId: deviceId), isFalse);
+        await client.installApp(
+          bundleUri: resolved.bundleUri!,
+          deviceId: deviceId,
+          prebuiltApplication: true,
+        );
+        expect(await client.isAppInstalled(appId: resolved.appId, deviceId: deviceId), isTrue);
+        await client.uninstallApp(appId: resolved.appId, deviceId: deviceId);
+        expect(await client.isAppInstalled(appId: resolved.appId, deviceId: deviceId), isFalse);
+        await pumpEventQueue();
+
+        expect(
+          events,
+          containsAll(<Object>[
+            <String, Object?>{
+              'method': 'resolveApplication',
+              'deviceId': deviceId,
+              'buildMode': 'release',
+              'flavor': 'staging',
+            },
+            <String, Object?>{
+              'method': 'installApp',
+              'bundleUri': 'file:///tmp/project/build/custom_os/release/app.pkg',
+              'prebuiltApplication': true,
+            },
+            <String, Object?>{'method': 'uninstallApp', 'appId': 'com.example.project_app'},
+          ]),
+        );
+      },
+    );
 
     test('returns INVALID_PARAMS (-32602) on missing or invalid RPC parameters', () async {
       void entryPoint(SendPort sendPort) {
@@ -1094,32 +955,6 @@ void main() {
           DeviceService.resolveApplicationMethod,
           <String, Object?>{
             ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-            ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-          },
-        ),
-        (
-          DeviceService.resolveApplicationMethod,
-          <String, Object?>{
-            ExtensionApplicationResolutionContext.buildModeKey: 'invalid_mode',
-            ExtensionApplicationResolutionContext.deviceIdKey: 'device-1',
-            ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-          },
-        ),
-        (
-          DeviceService.resolveApplicationMethod,
-          <String, Object?>{
-            ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'relative/app.pkg',
-            ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-            ExtensionApplicationResolutionContext.deviceIdKey: 'device-1',
-            ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-          },
-        ),
-        (
-          DeviceService.resolveApplicationMethod,
-          <String, Object?>{
-            ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-            ExtensionApplicationResolutionContext.deviceIdKey: 'device-1',
-            ExtensionApplicationResolutionContext.flavorKey: '',
             ExtensionApplicationResolutionContext.projectKey: validProjectMap,
           },
         ),
@@ -1165,13 +1000,6 @@ void main() {
             },
           ),
         ],
-        (
-          DeviceService.takeScreenshotMethod,
-          const <String, Object?>{
-            DeviceService.deviceIdParam: 'device-1',
-            DeviceService.outputFileUriParam: 'relative/screenshot.png',
-          },
-        ),
       ];
 
       for (final (String method, Map<String, Object?> params) in invalidRequests) {
@@ -1193,7 +1021,6 @@ void main() {
       id: 'ext-device-1',
       name: 'Extension Device 1',
       supportsInstall: true,
-      supportsScreenshot: true,
       targetPlatform: 'custom-embedder-arm64',
     );
 
@@ -1203,15 +1030,14 @@ void main() {
       logger = BufferLogger.test();
     });
 
-    Future<(ExtensionConnection, ExtensionBackedDevice, _FakeExtensionBuildManager)> spawnDevice(
+    Future<(ExtensionConnection, ExtensionBackedDevice)> spawnDevice(
       ExtensionEntryPoint entryPoint, {
       TargetDevice target = targetDevice,
     }) async {
       final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
       addTearDown(conn.dispose);
-      final _FakeExtensionBuildManager buildManager = _createBuildManager(logger: logger);
       final device = ExtensionBackedDevice(
-        buildManager: buildManager,
+        buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: ExtensionDeviceClient(conn, logger: logger),
         fileSystem: fs,
@@ -1219,214 +1045,77 @@ void main() {
         targetDevice: target,
       );
       addTearDown(device.dispose);
-      return (conn, device, buildManager);
+      return (conn, device);
     }
 
-    test('resolves prebuilt file and directory packages and delegates install/uninstall/isAppInstalled', () async {
-      final receivedInstalls = <({Uri bundleUri, bool prebuiltApplication})>[];
-      final eventsPort = ReceivePort();
-      addTearDown(eventsPort.close);
-      eventsPort.listen((Object? message) {
-        if (message case {
-          'installUri': final String installUriStr,
-          'prebuilt': final bool prebuilt,
-        }) {
-          receivedInstalls.add((
-            bundleUri: Uri.parse(installUriStr),
-            prebuiltApplication: prebuilt,
-          ));
-        }
-      });
-      final SendPort eventsSendPort = eventsPort.sendPort;
-
-      void entryPoint(SendPort sendPort) {
-        final installedApps = <String>{};
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-            _TestDeviceService(
-              onResolveApplication: (ExtensionApplicationResolutionContext context) async =>
-                  ExtensionApplicationPackage(
-                    appId: 'com.custom.${context.project.appName}',
-                    bundleUri: context.applicationBinaryUri,
-                  ),
-              onInstallApp: (String deviceId, Uri bundleUri, bool prebuiltApplication) async {
-                eventsSendPort.send(<String, Object?>{
-                  'installUri': bundleUri.toString(),
-                  'prebuilt': prebuiltApplication,
-                });
-                installedApps.add('com.custom.test_project_app');
-              },
-              onIsAppInstalled: (String deviceId, String appId) async =>
-                  installedApps.contains(appId),
-              onUninstallApp: (String deviceId, String appId) async => installedApps.remove(appId),
-            ),
-          ]),
-        );
-      }
-
-      final (_, ExtensionBackedDevice device, _) = await spawnDevice(entryPoint);
-      expect(await device.targetPlatform, TargetPlatform.unsupported);
-      expect(device.supportsInstall, isTrue);
-      expect(device.supportsScreenshot, isTrue);
-
-      final File prebuiltFile = fs.file('/prebuilt/custom_archive.pkg')
-        ..createSync(recursive: true);
-      final ApplicationPackage? prebuiltPkg = await device.resolveApplicationPackage(
-        applicationBinary: prebuiltFile,
-        buildInfo: BuildInfo.release,
-      );
-      expect(prebuiltPkg, isA<PrebuiltExtensionBackedApplicationPackage>());
-      expect(prebuiltPkg!.id, 'com.custom.test_project_app');
-      expect(prebuiltPkg.name, 'custom_archive.pkg');
-
-      final Directory prebuiltBundleDir = fs.directory('/prebuilt/MyApp.app')
-        ..createSync(recursive: true);
-      final ApplicationPackage? prebuiltDirPkg = await device.resolveApplicationPackage(
-        applicationBinary: fs.file(prebuiltBundleDir.path),
-        buildInfo: BuildInfo.release,
-      );
-      expect(
-        (prebuiltDirPkg! as PrebuiltExtensionBackedApplicationPackage).applicationPackage,
-        isA<Directory>(),
-      );
-
-      expect(await device.isAppInstalled(prebuiltPkg), isFalse);
-      expect(await device.installApp(prebuiltDirPkg), isTrue);
-      expect(await device.uninstallApp(prebuiltDirPkg), isTrue);
-      expect(await device.installApp(prebuiltPkg), isTrue);
-      expect(await device.isAppInstalled(prebuiltPkg), isTrue);
-      expect(await device.uninstallApp(prebuiltPkg), isTrue);
-      expect(await device.isAppInstalled(prebuiltPkg), isFalse);
-
-      await pumpEventQueue();
-      expect(receivedInstalls, <({Uri bundleUri, bool prebuiltApplication})>[
-        (bundleUri: prebuiltBundleDir.absolute.uri, prebuiltApplication: true),
-        (bundleUri: prebuiltFile.absolute.uri, prebuiltApplication: true),
-      ]);
-    });
-
     test(
-      'fails installApp without building when built bundle is missing, then installs once present',
+      'falls back to pubspec appName on null or -32601 and rejects empty appName or root binary',
       () async {
-        final receivedInstalls = <({Uri bundleUri, bool prebuiltApplication})>[];
-        final eventsPort = ReceivePort();
-        addTearDown(eventsPort.close);
-        eventsPort.listen((Object? message) {
-          if (message case {
-            'installUri': final String installUriStr,
-            'prebuilt': final bool prebuilt,
-          }) {
-            receivedInstalls.add((
-              bundleUri: Uri.parse(installUriStr),
-              prebuiltApplication: prebuilt,
-            ));
-          }
-        });
-        final SendPort eventsSendPort = eventsPort.sendPort;
-
-        void entryPoint(SendPort sendPort) {
+        void nullEntryPoint(SendPort sendPort) {
           unawaited(
-            ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-              _TestDeviceService(
-                onResolveApplication: (ExtensionApplicationResolutionContext context) async =>
-                    ExtensionApplicationPackage(
-                      appId: 'com.custom.${context.project.appName}',
-                      bundleUri: context.project.buildDirectory.resolve(
-                        'custom_os/${context.buildMode.cliName}/app.pkg',
-                      ),
-                    ),
-                onInstallApp: (String deviceId, Uri bundleUri, bool prebuiltApplication) async {
-                  eventsSendPort.send(<String, Object?>{
-                    'installUri': bundleUri.toString(),
-                    'prebuilt': prebuiltApplication,
-                  });
-                },
-              ),
-            ]),
+            ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_TestDeviceService()]),
           );
         }
 
-        final (_, ExtensionBackedDevice device, _FakeExtensionBuildManager buildManager) =
-            await spawnDevice(entryPoint);
-        final ApplicationPackage? builtPkg = await device.resolveApplicationPackage(
-          buildInfo: BuildInfo.release,
+        final (_, ExtensionBackedDevice nullDevice) = await spawnDevice(nullEntryPoint);
+        final ApplicationPackage? fallbackPkg = await nullDevice.resolveApplicationPackage(
+          buildInfo: BuildInfo.debug,
         );
-        expect(builtPkg, isA<ExtensionBackedApplicationPackage>());
-        expect(builtPkg, isNot(isA<PrebuiltApplicationPackage>()));
+        expect(fallbackPkg!.id, 'test_project_app');
+        expect((fallbackPkg as ExtensionBackedApplicationPackage).bundleUri, isNull);
 
-        expect(await device.installApp(builtPkg!), isFalse);
-        expect(buildManager.buildCalls, isEmpty);
-        expect(
-          logger.errorText,
-          contains(
-            'Run "flutter build custom-linux-build" first, or pass "--use-application-binary".',
-          ),
-        );
-
+        // Invalid root applicationBinary logs an error and returns null instead of throwing.
         logger.clear();
-        final Uri expectedBuiltUri = (builtPkg as ExtensionBackedApplicationPackage).bundleUri!;
-        fs.file(expectedBuiltUri).createSync(recursive: true);
-        expect(await device.installApp(builtPkg), isTrue);
-        expect(buildManager.buildCalls, isEmpty);
-        await pumpEventQueue();
-        expect(receivedInstalls, <({Uri bundleUri, bool prebuiltApplication})>[
-          (bundleUri: expectedBuiltUri, prebuiltApplication: false),
-        ]);
+        expect(
+          await nullDevice.resolveApplicationPackage(
+            applicationBinary: fs.file('/'),
+            buildInfo: BuildInfo.debug,
+          ),
+          isNull,
+        );
+        expect(logger.errorText, contains('Failed to resolve application for "ext-device-1"'));
+
+        // Empty pubspec.yaml name returns null with an actionable error instead of synthesizing id: ''.
+        fs.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: ""\n');
+        logger.clear();
+        expect(await nullDevice.resolveApplicationPackage(buildInfo: BuildInfo.debug), isNull);
+        expect(logger.errorText, contains('pubspec.yaml has an empty "name"'));
+        fs.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_project_app\n');
+
+        void legacyEntryPoint(SendPort sendPort) {
+          final channel = IsolateChannel<Object?>.connectSend(sendPort);
+          final peer = json_rpc.Peer.withoutJson(channel)
+            ..registerMethod(ToolExtensionEntryPoint.getCapabilitiesMethod, () {
+              return const ToolExtensionCapabilities(
+                extensionName: 'legacy_device_ext',
+                services: <String>[DeviceService.serviceNamespace],
+                supportedPlatforms: <String>{'linux'},
+              ).toMap();
+            });
+          unawaited(peer.listen());
+        }
+
+        final File prebuiltFile = fs.file('/prebuilt/legacy.pkg')..createSync(recursive: true);
+        final (_, ExtensionBackedDevice legacyDevice) = await spawnDevice(legacyEntryPoint);
+        logger.clear();
+        final ApplicationPackage? legacyFallback = await legacyDevice.resolveApplicationPackage(
+          applicationBinary: prebuiltFile,
+          buildInfo: BuildInfo.debug,
+        );
+        expect(legacyFallback, isA<PrebuiltExtensionBackedApplicationPackage>());
+        expect(legacyFallback!.id, 'test_project_app');
+        expect(logger.errorText, isEmpty);
       },
     );
 
-    test('falls back to pubspec appName when resolveApplication returns null or -32601 (METHOD_NOT_FOUND)', () async {
-      void nullEntryPoint(SendPort sendPort) {
+    test('treats !supportsInstall as no-op', () async {
+      void entryPoint(SendPort sendPort) {
         unawaited(
           ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_TestDeviceService()]),
         );
       }
 
-      final (_, ExtensionBackedDevice nullDevice, _) = await spawnDevice(nullEntryPoint);
-      final ApplicationPackage? fallbackPkg = await nullDevice.resolveApplicationPackage(
-        buildInfo: BuildInfo.debug,
-      );
-      expect(fallbackPkg!.id, 'test_project_app');
-      expect((fallbackPkg as ExtensionBackedApplicationPackage).bundleUri, isNull);
-
-      void legacyEntryPoint(SendPort sendPort) {
-        final channel = IsolateChannel<Object?>.connectSend(sendPort);
-        final peer = json_rpc.Peer.withoutJson(channel)
-          ..registerMethod(ToolExtensionEntryPoint.getCapabilitiesMethod, () {
-            return const ToolExtensionCapabilities(
-              extensionName: 'legacy_device_ext',
-              services: <String>[DeviceService.serviceNamespace],
-              supportedPlatforms: <String>{'linux'},
-            ).toMap();
-          });
-        unawaited(peer.listen());
-      }
-
-      final File prebuiltFile = fs.file('/prebuilt/legacy.pkg')..createSync(recursive: true);
-      final (_, ExtensionBackedDevice legacyDevice, _) = await spawnDevice(legacyEntryPoint);
-      logger.clear();
-      final ApplicationPackage? legacyFallback = await legacyDevice.resolveApplicationPackage(
-        applicationBinary: prebuiltFile,
-        buildInfo: BuildInfo.debug,
-      );
-      expect(legacyFallback, isA<PrebuiltExtensionBackedApplicationPackage>());
-      expect(legacyFallback!.id, 'test_project_app');
-      expect(logger.errorText, isEmpty);
-    });
-
-    test('delegates takeScreenshot and treats !supportsInstall as no-op', () async {
-      void entryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-            _TestDeviceService(onTakeScreenshot: (String _, Uri _) async {}),
-          ]),
-        );
-      }
-
-      final (_, ExtensionBackedDevice screenshotDevice, _) = await spawnDevice(entryPoint);
-      await screenshotDevice.takeScreenshot(fs.file('/captures/screen.png'));
-
-      final (_, ExtensionBackedDevice noInstallDevice, _) = await spawnDevice(
+      final (_, ExtensionBackedDevice noInstallDevice) = await spawnDevice(
         entryPoint,
         target: const TargetDevice(
           category: Category.desktop,
@@ -1442,96 +1131,11 @@ void main() {
         name: 'app.pkg',
       );
       expect(noInstallDevice.supportsInstall, isFalse);
-      expect(noInstallDevice.supportsScreenshot, isFalse);
       expect(await noInstallDevice.isAppInstalled(app), isFalse);
       expect(await noInstallDevice.installApp(app), isTrue);
       expect(await noInstallDevice.uninstallApp(app), isTrue);
       expect(logger.errorText, isEmpty);
     });
-
-    test('getLogReader recreates idle reader on appId change and preserves active subscribers', () async {
-      final startedLogAppIds = <String?>[];
-      final eventsPort = ReceivePort();
-      addTearDown(eventsPort.close);
-      eventsPort.listen((Object? message) {
-        if (message case {'startLogAppId': final String? appId}) {
-          startedLogAppIds.add(appId);
-        }
-      });
-      final SendPort eventsSendPort = eventsPort.sendPort;
-
-      void entryPoint(SendPort sendPort) {
-        late final _TestDeviceService service;
-        service = _TestDeviceService(
-          onStartLogStream: (String deviceId, String? appId) async {
-            eventsSendPort.send(<String, Object?>{'startLogAppId': appId});
-            service.emitLogLine(deviceId: deviceId, line: 'log:${appId ?? '*'}');
-          },
-        );
-        unawaited(ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[service]));
-      }
-
-      final (_, ExtensionBackedDevice device, _) = await spawnDevice(entryPoint);
-      final appPkg = ExtensionBackedApplicationPackage(id: 'com.example.app');
-
-      // Idle reader is recreated when appId scope changes.
-      final DeviceLogReader idleReader = await device.getLogReader();
-      final DeviceLogReader appReader = await device.getLogReader(app: appPkg);
-      expect(identical(idleReader, appReader), isFalse);
-      expect((idleReader as ExtensionDeviceLogReader).isDisposed, isTrue);
-
-      // Active subscriber keeps its fixed stream without silent widening or double startLogStream.
-      var appClosed = false;
-      final StreamSubscription<String> appSub = appReader.logLines.listen(
-        (_) {},
-        onDone: () => appClosed = true,
-      );
-      addTearDown(appSub.cancel);
-      await pumpEventQueue();
-
-      final DeviceLogReader sameReader = await device.getLogReader(
-        app: ExtensionBackedApplicationPackage(id: 'com.example.other_app'),
-      );
-      expect(identical(sameReader, appReader), isTrue);
-      expect(appClosed, isFalse);
-      await appReader.dispose();
-      expect(appClosed, isTrue);
-      await pumpEventQueue();
-      expect(startedLogAppIds, <String?>[null, 'com.example.app']);
-    });
-
-    test(
-      'getLogReader deduplicates concurrent callers after dispose and handles disposed connection',
-      () async {
-        void entryPoint(SendPort sendPort) {
-          unawaited(
-            ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_TestDeviceService()]),
-          );
-        }
-
-        final (ExtensionConnection conn, ExtensionBackedDevice device, _) = await spawnDevice(
-          entryPoint,
-        );
-        final appPkg = ExtensionBackedApplicationPackage(id: 'com.example.app');
-
-        final List<DeviceLogReader> concurrent = await Future.wait(<Future<DeviceLogReader>>[
-          device.getLogReader(app: appPkg),
-          device.getLogReader(app: appPkg),
-        ]);
-        expect(identical(concurrent[0], concurrent[1]), isTrue);
-        await concurrent[0].dispose();
-
-        // Calling getLogReader after connection.dispose() handles synchronous StateError cleanly.
-        await conn.dispose();
-        logger.clear();
-        final DeviceLogReader postCloseReader = await device.getLogReader(app: appPkg);
-        expect((postCloseReader as ExtensionDeviceLogReader).isDisposed, isTrue);
-        expect(
-          logger.warningText,
-          contains('Failed to start log stream for extension device "ext-device-1"'),
-        );
-      },
-    );
 
     test('formats ToolExtensionException (-32001) and default DeviceService UnsupportedError over real RPC', () async {
       void domainErrorEntryPoint(SendPort sendPort) {
@@ -1546,8 +1150,6 @@ void main() {
                   throw const ToolExtensionException('Device offline.'),
               onUninstallApp: (String _, String _) async =>
                   throw const ToolExtensionException('App is system-protected.'),
-              onTakeScreenshot: (String _, Uri _) async =>
-                  throw const ToolExtensionException('Screen is locked.'),
             ),
           ], extensionName: 'domain_error_extension'),
         );
@@ -1561,7 +1163,7 @@ void main() {
         name: 'app.pkg',
       );
 
-      final (_, ExtensionBackedDevice domainDevice, _) = await spawnDevice(domainErrorEntryPoint);
+      final (_, ExtensionBackedDevice domainDevice) = await spawnDevice(domainErrorEntryPoint);
       expect(await domainDevice.resolveApplicationPackage(buildInfo: BuildInfo.debug), isNull);
       expect(
         logger.errorText.trim(),
@@ -1589,14 +1191,6 @@ void main() {
         'Failed to uninstall application "com.example.app" from '
         '"ext-device-1" ("domain_error_extension"): App is system-protected.',
       );
-      await expectLater(
-        domainDevice.takeScreenshot(fs.file('/captures/domain_fail.png')),
-        throwsToolExit(
-          message:
-              'Failed to take screenshot on "ext-device-1" '
-              '("domain_error_extension"): Screen is locked.',
-        ),
-      );
 
       // Default DeviceService throws UnsupportedError across the real isolate RPC boundary.
       void defaultEntryPoint(SendPort sendPort) {
@@ -1607,7 +1201,7 @@ void main() {
         );
       }
 
-      final (_, ExtensionBackedDevice defaultDevice, _) = await spawnDevice(defaultEntryPoint);
+      final (_, ExtensionBackedDevice defaultDevice) = await spawnDevice(defaultEntryPoint);
       logger.clear();
       expect(await defaultDevice.installApp(app), isFalse);
       expect(logger.errorText, contains('App installation is not supported on ext-device-1.'));
@@ -1619,10 +1213,6 @@ void main() {
       expect(
         logger.errorText,
         contains('Checking app installation status is not supported on ext-device-1.'),
-      );
-      await expectLater(
-        defaultDevice.takeScreenshot(fs.file('/captures/default_unsupported.png')),
-        throwsToolExit(message: 'Screenshots are not supported on ext-device-1.'),
       );
     });
 
@@ -1643,7 +1233,7 @@ void main() {
           name: 'app.pkg',
         );
 
-        final (ExtensionConnection conn, ExtensionBackedDevice device, _) = await spawnDevice(
+        final (ExtensionConnection conn, ExtensionBackedDevice device) = await spawnDevice(
           entryPoint,
         );
         await conn.dispose();
@@ -1671,19 +1261,6 @@ void main() {
           isNull,
         );
         expect(logger.errorText, contains('Unsupported operation: Not supported'));
-        logger.clear();
-        expect(await unsupportedDevice.installApp(app), isFalse);
-        expect(logger.errorText, contains('App installation is not supported'));
-        logger.clear();
-        expect(await unsupportedDevice.uninstallApp(app), isFalse);
-        expect(logger.errorText, contains('App uninstallation is not supported'));
-        logger.clear();
-        expect(await unsupportedDevice.isAppInstalled(app), isFalse);
-        expect(logger.errorText, contains('Checking app installation status is not supported'));
-        await expectLater(
-          unsupportedDevice.takeScreenshot(fs.file('/captures/unsupported.png')),
-          throwsToolExit(message: 'Screenshots are not supported on ext-device-1.'),
-        );
       },
     );
   });
@@ -1719,7 +1296,7 @@ final class _DomainErrorDeviceService extends DeviceService {
   }
 
   @override
-  Future<void> startLogStream({required String deviceId, String? appId}) async {}
+  Future<void> startLogStream({required String deviceId}) async {}
 
   @override
   Future<void> stopLogStream({required String deviceId}) async {}

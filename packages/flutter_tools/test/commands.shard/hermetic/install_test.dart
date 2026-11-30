@@ -91,6 +91,15 @@ void main() {
         () => createRunner(command).run(<String>['install', '--use-application-binary', 'bogus']),
         throwsToolExit(message: 'Prebuilt binary bogus does not exist'),
       );
+
+      // Non-extension devices still reject a directory path for --use-application-binary.
+      fileSystem.directory('binary_dir').createSync();
+      await expectLater(
+        () =>
+            createRunner(command)
+                .run(<String>['install', '--use-application-binary', 'binary_dir']),
+        throwsToolExit(message: 'Prebuilt binary binary_dir does not exist'),
+      );
     });
 
     test('succeeds using prebuilt binary', () async {
@@ -177,20 +186,6 @@ void main() {
       expect(testLogger.errorText, contains('Error accessing device throwing-device:'));
       expect(testLogger.errorText, contains('ADB failed'));
     });
-
-    test('throws ToolExit when target device has supportsInstall false', () async {
-      final command = InstallCommand(
-        applicationPackages: FakeApplicationPackageFactory(FakeAndroidApk()),
-        toolContext: toolContext,
-        verboseHelp: false,
-      );
-      deviceManager.addAttachedDevice(_NoInstallDevice());
-
-      await expectLater(
-        createRunner(command).run(<String>['install', '-d', 'no-install-device']),
-        throwsToolExit(message: 'flutter install is not supported on No Install Device'),
-      );
-    });
   });
 }
 
@@ -226,9 +221,6 @@ class FakeIOSDevice extends Fake implements IOSDevice {
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.ios;
 
   @override
-  bool get supportsInstall => true;
-
-  @override
   Future<bool> isAppInstalled(ApplicationPackage app, {String? userIdentifier}) async => false;
 
   @override
@@ -250,9 +242,6 @@ class FakeAndroidDevice extends Fake implements AndroidDevice {
 
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.android_arm;
-
-  @override
-  bool get supportsInstall => true;
 
   @override
   Future<bool> isAppInstalled(ApplicationPackage app, {String? userIdentifier}) async =>
@@ -288,36 +277,4 @@ class _ThrowingDevice extends Fake implements Device {
 
   @override
   Future<bool> installApp(ApplicationPackage app, {String? userIdentifier}) async => true;
-}
-
-class _NoInstallDevice extends Fake implements Device {
-  @override
-  String get id => 'no-install-device';
-
-  @override
-  String get name => 'No Install Device';
-
-  @override
-  String get displayName => name;
-
-  @override
-  bool get ephemeral => true;
-
-  @override
-  Future<bool> get isLocalEmulator async => false;
-
-  @override
-  bool get isConnected => true;
-
-  @override
-  Future<bool> isSupported() async => true;
-
-  @override
-  bool isSupportedForProject(Object flutterProject) => true;
-
-  @override
-  bool get supportsInstall => false;
-
-  @override
-  Future<TargetPlatform> get targetPlatform async => TargetPlatform.unsupported;
 }

@@ -63,15 +63,19 @@ class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts
     if (device == null) {
       throwToolExit('No target device found');
     }
-    if (!device!.supportsInstall) {
+    if (device case ExtensionBackedDevice(supportsInstall: false)) {
       throwToolExit('flutter install is not supported on ${device!.displayName}');
     }
     if (userIdentifier != null && device is! AndroidDevice) {
       throwToolExit('--${FlutterOptions.kDeviceUser} is only supported for Android');
     }
-    if (_applicationBinaryPath case final String binaryPath
-        when toolContext.fs.typeSync(binaryPath) == FileSystemEntityType.notFound) {
-      throwToolExit('Prebuilt binary $binaryPath does not exist');
+    if (_applicationBinaryPath case final String binaryPath) {
+      final bool exists = device is ExtensionBackedDevice
+          ? toolContext.fs.typeSync(binaryPath) != FileSystemEntityType.notFound
+          : _applicationBinary!.existsSync();
+      if (!exists) {
+        throwToolExit('Prebuilt binary $binaryPath does not exist');
+      }
     }
   }
 
@@ -128,7 +132,8 @@ Future<bool> installApp(
   bool uninstall = true,
   String? userIdentifier,
 }) async {
-  if (device is ExtensionBackedDevice && !device.hasValidInstallBundle(package)) {
+  // Verify the bundle exists on disk before uninstalling any already-installed version.
+  if (device is ExtensionBackedDevice && device.installBundleUri(package) == null) {
     return false;
   }
   try {

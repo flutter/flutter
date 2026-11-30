@@ -63,24 +63,10 @@ void main() {
           isNull,
         );
 
-        // Without linux/CMakeLists.txt and without prebuilt binary, returns null.
+        // Without linux/CMakeLists.txt, returns null.
         expect(
           await service.resolveApplication(
             ExtensionApplicationResolutionContext(
-              buildMode: .release,
-              deviceId: LinuxDeviceService.customLinuxDeviceId,
-              project: project,
-            ),
-          ),
-          isNull,
-        );
-
-        // With prebuilt binary and no CMakeLists.txt, returns null so the host falls back to pubspec appName.
-        final Uri prebuiltUri = tempDir.uri.resolve('prebuilt.bin');
-        expect(
-          await service.resolveApplication(
-            ExtensionApplicationResolutionContext(
-              applicationBinaryUri: prebuiltUri,
               buildMode: .release,
               deviceId: LinuxDeviceService.customLinuxDeviceId,
               project: project,
@@ -90,6 +76,7 @@ void main() {
         );
 
         // With linux/CMakeLists.txt defining BINARY_NAME, resolves binaryName and expected bundleUri (or prebuilt URI).
+        final Uri prebuiltUri = tempDir.uri.resolve('prebuilt.bin');
         final linuxDir = Directory.fromUri(tempDir.uri.resolve('linux'))..createSync();
         File('${linuxDir.path}/CMakeLists.txt')
             .writeAsStringSync('set(BINARY_NAME "custom_runner_bin")\n');

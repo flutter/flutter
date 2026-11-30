@@ -131,4 +131,26 @@ extension ExtensionJsonParsing on Map<String, Object?> {
     }
     throw FormatException('Invalid "$key": expected trailing-slash-terminated absolute file: URI.');
   }
+
+  /// Extracts a required non-root absolute `file:` artifact [Uri] (file or
+  /// bundle directory) from this JSON map, throwing a [FormatException] if the
+  /// key is missing, not a [String], or not a valid artifact URI.
+  Uri artifactUri(String key) => _parseArtifactUri(requiredField<String>(key), key);
+
+  /// Extracts an optional non-root absolute `file:` artifact [Uri] (file or
+  /// bundle directory) from this JSON map, returning `null` if the key is
+  /// missing or `null`, or throwing a [FormatException] if a non-null value is
+  /// not a [String] or not a valid artifact URI.
+  Uri? nullableArtifactUri(String key) {
+    final String? rawUri = nullableField<String>(key);
+    return rawUri == null ? null : _parseArtifactUri(rawUri, key);
+  }
+}
+
+Uri _parseArtifactUri(String rawUri, String key) {
+  final Uri? uri = Uri.tryParse(rawUri);
+  if (uri != null && uri.isValidArtifactUri) {
+    return uri;
+  }
+  throw FormatException('Invalid "$key": must be a non-root absolute "file:" URI.');
 }

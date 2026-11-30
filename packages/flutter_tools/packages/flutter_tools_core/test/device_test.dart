@@ -28,7 +28,6 @@ void main() {
         ephemeral: false,
         sdkNameAndVersion: 'Custom Linux 1.0.0',
         supportsInstall: true,
-        supportsScreenshot: true,
         targetPlatform: 'linux-x64',
       );
 
@@ -41,7 +40,6 @@ void main() {
       expect(map['isSupported'], isTrue);
       expect(map['sdkNameAndVersion'], 'Custom Linux 1.0.0');
       expect(map[TargetDevice.supportsInstallKey], isTrue);
-      expect(map[TargetDevice.supportsScreenshotKey], isTrue);
       expect(map['targetPlatform'], 'linux-x64');
 
       final parsed = TargetDevice.fromJson(map);
@@ -50,7 +48,6 @@ void main() {
       expect(parsed.toString(), contains('custom_linux_device'));
       expect(parsed.toString(), contains('custom-linux-build'));
       expect(parsed.toString(), contains('supportsInstall: true'));
-      expect(parsed.toString(), contains('supportsScreenshot: true'));
     });
 
     test('deserializes correctly with minimal fields and default values', () {
@@ -69,14 +66,12 @@ void main() {
       expect(device.isSupported, isTrue);
       expect(device.sdkNameAndVersion, isNull);
       expect(device.supportsInstall, isFalse);
-      expect(device.supportsScreenshot, isFalse);
       expect(device.targetPlatform, isNull);
 
       final Map<String, Object?> map = device.toMap();
       expect(map.containsKey('buildTarget'), isFalse);
       expect(map.containsKey('sdkNameAndVersion'), isFalse);
       expect(map[TargetDevice.supportsInstallKey], isFalse);
-      expect(map[TargetDevice.supportsScreenshotKey], isFalse);
       expect(map.containsKey('targetPlatform'), isFalse);
     });
 
@@ -277,33 +272,6 @@ void main() {
         }),
         throwsFormatException,
       );
-      final validProject = ExtensionFlutterProject.fromJson(validProjectMap);
-      expect(
-        () => ExtensionApplicationResolutionContext(
-          buildMode: .debug,
-          deviceId: '',
-          project: validProject,
-        ),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext(
-          applicationBinaryUri: Uri.parse('relative/app.pkg'),
-          buildMode: .debug,
-          deviceId: 'custom_device_1',
-          project: validProject,
-        ),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext(
-          buildMode: .debug,
-          deviceId: 'custom_device_1',
-          flavor: '',
-          project: validProject,
-        ),
-        throwsFormatException,
-      );
     });
   });
 
@@ -358,14 +326,6 @@ void main() {
           ExtensionApplicationPackage.appIdKey: 'com.example.my_app',
           ExtensionApplicationPackage.bundleUriKey: 'file:///',
         }),
-        throwsFormatException,
-      );
-      expect(() => ExtensionApplicationPackage(appId: ''), throwsFormatException);
-      expect(
-        () => ExtensionApplicationPackage(
-          appId: 'com.example.my_app',
-          bundleUri: Uri.parse('http://example.com/app.pkg'),
-        ),
         throwsFormatException,
       );
     });

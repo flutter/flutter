@@ -54,7 +54,6 @@ class TargetDevice {
     this.isSupported = true,
     this.sdkNameAndVersion,
     this.supportsInstall = false,
-    this.supportsScreenshot = false,
     this.targetPlatform,
   });
 
@@ -71,7 +70,6 @@ class TargetDevice {
       isSupported: json.optionalField<bool>(isSupportedKey, defaultValue: true),
       sdkNameAndVersion: json.nullableField<String>(sdkNameAndVersionKey),
       supportsInstall: json.optionalField<bool>(supportsInstallKey, defaultValue: false),
-      supportsScreenshot: json.optionalField<bool>(supportsScreenshotKey, defaultValue: false),
       targetPlatform: json.nullableField<String>(targetPlatformKey),
     );
   }
@@ -99,9 +97,6 @@ class TargetDevice {
 
   /// Map key for [supportsInstall].
   static const String supportsInstallKey = 'supportsInstall';
-
-  /// Map key for [supportsScreenshot].
-  static const String supportsScreenshotKey = 'supportsScreenshot';
 
   /// Map key for [targetPlatform].
   static const String targetPlatformKey = 'targetPlatform';
@@ -154,9 +149,6 @@ class TargetDevice {
   /// `DeviceService.isAppInstalled`.
   final bool supportsInstall;
 
-  /// Whether the device supports capturing screenshots via `DeviceService.takeScreenshot`.
-  final bool supportsScreenshot;
-
   /// Target platform identifier string (e.g. `'linux-x64'`, `'linux-arm64'`, `'android-arm64'`).
   final String? targetPlatform;
 
@@ -170,7 +162,6 @@ class TargetDevice {
     isSupportedKey: isSupported,
     sdkNameAndVersionKey: ?sdkNameAndVersion,
     supportsInstallKey: supportsInstall,
-    supportsScreenshotKey: supportsScreenshot,
     targetPlatformKey: ?targetPlatform,
   };
 
@@ -180,8 +171,7 @@ class TargetDevice {
       'targetPlatform: $targetPlatform, sdkNameAndVersion: $sdkNameAndVersion, '
       'ephemeral: $ephemeral, isSupported: $isSupported, '
       'buildTarget: $buildTarget, '
-      'supportsInstall: $supportsInstall, '
-      'supportsScreenshot: $supportsScreenshot)';
+      'supportsInstall: $supportsInstall)';
 
   @override
   bool operator ==(Object other) {
@@ -195,7 +185,6 @@ class TargetDevice {
             other.isSupported == isSupported &&
             other.sdkNameAndVersion == sdkNameAndVersion &&
             other.supportsInstall == supportsInstall &&
-            other.supportsScreenshot == supportsScreenshot &&
             other.targetPlatform == targetPlatform);
   }
 
@@ -209,7 +198,6 @@ class TargetDevice {
     isSupported,
     sdkNameAndVersion,
     supportsInstall,
-    supportsScreenshot,
     targetPlatform,
   );
 }
@@ -310,7 +298,7 @@ final class ExtensionApplicationResolutionContext {
     final project = ExtensionFlutterProject.fromJson(
       json.requiredField<Map<String, Object?>>(projectKey),
     );
-    final Uri? applicationBinaryUri = _parseOptionalArtifactUri(json, applicationBinaryUriKey);
+    final Uri? applicationBinaryUri = json.nullableArtifactUri(applicationBinaryUriKey);
     final String? flavor = json.nullableField<String>(flavorKey);
     return ExtensionApplicationResolutionContext(
       applicationBinaryUri: applicationBinaryUri,
@@ -406,7 +394,7 @@ final class ExtensionApplicationPackage {
   /// [bundleUriKey] is not a valid non-root absolute `file:` URI.
   factory ExtensionApplicationPackage.fromJson(Map<String, Object?> json) {
     final String appId = json.requiredField<String>(appIdKey);
-    final Uri? bundleUri = _parseOptionalArtifactUri(json, bundleUriKey);
+    final Uri? bundleUri = json.nullableArtifactUri(bundleUriKey);
     return ExtensionApplicationPackage(appId: appId, bundleUri: bundleUri);
   }
 
@@ -447,16 +435,4 @@ final class ExtensionApplicationPackage {
 
   @override
   int get hashCode => Object.hash(appId, bundleUri);
-}
-
-Uri? _parseOptionalArtifactUri(Map<String, Object?> json, String key) {
-  final String? rawUri = json.nullableField<String>(key);
-  if (rawUri == null) {
-    return null;
-  }
-  final Uri? uri = Uri.tryParse(rawUri);
-  if (uri != null && uri.isValidArtifactUri) {
-    return uri;
-  }
-  throw FormatException('Invalid "$key": must be a non-root absolute "file:" URI.');
 }
