@@ -980,14 +980,20 @@ static std::unique_ptr<fml::Mapping> ResolveVMServiceKernel(
         fml::paths::JoinPaths({settings.assets_path, kKernelFileName}));
   }
   if (!settings.application_kernel_asset.empty()) {
-    search_paths.push_back(fml::paths::JoinPaths(
-        {fml::paths::GetDirectoryName(settings.application_kernel_asset),
-         kKernelFileName}));
+    std::string kernel_dir =
+        fml::paths::GetDirectoryName(settings.application_kernel_asset);
+    if (!kernel_dir.empty()) {
+      search_paths.push_back(
+          fml::paths::JoinPaths({kernel_dir, kKernelFileName}));
+    }
   }
   if (!settings.vm_snapshot_data_path.empty()) {
-    search_paths.push_back(fml::paths::JoinPaths(
-        {fml::paths::GetDirectoryName(settings.vm_snapshot_data_path),
-         kKernelFileName}));
+    std::string vm_snapshot_dir =
+        fml::paths::GetDirectoryName(settings.vm_snapshot_data_path);
+    if (!vm_snapshot_dir.empty()) {
+      search_paths.push_back(
+          fml::paths::JoinPaths({vm_snapshot_dir, kKernelFileName}));
+    }
   }
   if (auto directory = fml::paths::GetExecutableDirectoryPath();
       directory.first) {
@@ -1010,6 +1016,12 @@ static std::unique_ptr<fml::Mapping> ResolveVMServiceKernel(
     }
   }
   return nullptr;
+}
+
+// static
+std::unique_ptr<fml::Mapping> DartIsolate::ResolveVMServiceKernelForTesting(
+    const Settings& settings) {
+  return ResolveVMServiceKernel(settings);
 }
 
 Dart_Isolate DartIsolate::DartCreateAndStartServiceIsolate(

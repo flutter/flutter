@@ -44,8 +44,10 @@ public class FlutterLoader {
 
   // Flags to only be set internally by default. Match values in flutter::switches.
   private static final String SNAPSHOT_ASSET_PATH_KEY = "snapshot-asset-path";
+  private static final String APK_KERNEL_ASSET_PATH_KEY = "apk-kernel-asset-path";
   private static final String AOT_VMSERVICE_SHARED_LIBRARY_NAME =
       "aot-vmservice-shared-library-name";
+  private static final String APK_KERNEL_TIMESTAMP_SUFFIX = "-apk-kernel";
 
   // Resource names used for components of the precompiled snapshot.
   private static final String DEFAULT_LIBRARY = "libflutter.so";
@@ -549,7 +551,10 @@ public class FlutterLoader {
       if (BuildConfig.DEBUG || BuildConfig.JIT_RELEASE) {
         String snapshotAssetPath =
             result.dataDirPath + File.separator + flutterApplicationInfo.flutterAssetsDir;
-        if (!result.mapKernelBlobFromApk) {
+        if (result.mapKernelBlobFromApk) {
+          shellArgs.add(
+              "--" + APK_KERNEL_ASSET_PATH_KEY + "=" + fullAssetPathFrom(DEFAULT_KERNEL_BLOB));
+        } else {
           kernelPath = snapshotAssetPath + File.separator + DEFAULT_KERNEL_BLOB;
         }
         shellArgs.add("--" + SNAPSHOT_ASSET_PATH_KEY + "=" + snapshotAssetPath);
@@ -801,7 +806,12 @@ public class FlutterLoader {
     final String packageName = applicationContext.getPackageName();
     final PackageManager packageManager = applicationContext.getPackageManager();
     ResourceExtractor resourceExtractor =
-        new ResourceExtractor(dataDirPath, packageName, packageManager, assetManager);
+        new ResourceExtractor(
+            dataDirPath,
+            packageName,
+            packageManager,
+            assetManager,
+            mapKernelBlobFromApk ? APK_KERNEL_TIMESTAMP_SUFFIX : "");
 
     // In debug/JIT mode these assets will be written to disk and then
     // mapped into memory so they can be provided to the Dart VM.

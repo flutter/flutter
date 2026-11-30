@@ -87,10 +87,12 @@ static PlatformData GetDefaultPlatformData() {
 AndroidShellHolder::AndroidShellHolder(
     const flutter::Settings& settings,
     std::shared_ptr<PlatformViewAndroidJNI> jni_facade,
-    AndroidRenderingAPI android_rendering_api)
+    AndroidRenderingAPI android_rendering_api,
+    std::string apk_kernel_asset_path)
     : settings_(settings),
       jni_facade_(jni_facade),
-      android_rendering_api_(android_rendering_api) {
+      android_rendering_api_(android_rendering_api),
+      apk_kernel_asset_path_(std::move(apk_kernel_asset_path)) {
   static size_t thread_host_count = 1;
   auto thread_label = std::to_string(thread_host_count++);
 
@@ -195,14 +197,16 @@ AndroidShellHolder::AndroidShellHolder(
     std::unique_ptr<Shell> shell,
     std::unique_ptr<APKAssetProvider> apk_asset_provider,
     const fml::WeakPtr<PlatformViewAndroid>& platform_view,
-    AndroidRenderingAPI rendering_api)
+    AndroidRenderingAPI rendering_api,
+    std::string apk_kernel_asset_path)
     : settings_(settings),
       jni_facade_(jni_facade),
       platform_view_(platform_view),
       thread_host_(thread_host),
       shell_(std::move(shell)),
       apk_asset_provider_(std::move(apk_asset_provider)),
-      android_rendering_api_(rendering_api) {
+      android_rendering_api_(rendering_api),
+      apk_kernel_asset_path_(std::move(apk_kernel_asset_path)) {
   FML_DCHECK(jni_facade);
   FML_DCHECK(shell_);
   FML_DCHECK(shell_->IsSetup());
@@ -286,7 +290,8 @@ std::unique_ptr<AndroidShellHolder> AndroidShellHolder::Spawn(
   return std::unique_ptr<AndroidShellHolder>(new AndroidShellHolder(
       GetSettings(), jni_facade, thread_host_, std::move(shell),
       apk_asset_provider_ ? apk_asset_provider_->Clone() : nullptr,
-      weak_platform_view, android_context->RenderingApi()));
+      weak_platform_view, android_context->RenderingApi(),
+      apk_kernel_asset_path_));
 }
 
 void AndroidShellHolder::Launch(
@@ -331,7 +336,8 @@ void AndroidShellHolder::NotifyLowMemoryWarning() {
 // static
 std::unique_ptr<fml::Mapping> AndroidShellHolder::ResolveKernelBlob(
     const flutter::Settings& settings,
-    const APKAssetProvider* apk_asset_provider) {
+    const APKAssetProvider* apk_asset_provider,
+    const std::string& apk_kernel_asset_path) {
   auto is_valid_mapping = [](const std::unique_ptr<fml::Mapping>& mapping) {
     return mapping && mapping->GetMapping() != nullptr &&
            mapping->GetSize() > 0;
@@ -340,9 +346,9 @@ std::unique_ptr<fml::Mapping> AndroidShellHolder::ResolveKernelBlob(
   if (!settings.application_kernel_asset.empty()) {
     kernel_blob =
         fml::FileMapping::CreateReadOnly(settings.application_kernel_asset);
-  } else if (apk_asset_provider != nullptr) {
+  } else if (apk_asset_provider != nullptr && !apk_kernel_asset_path.empty()) {
     kernel_blob =
-        apk_asset_provider->GetAsMapping(kApplicationKernelSnapshotFileName);
+        apk_asset_provider->GetAsMappingForAssetPath(apk_kernel_asset_path);
   }
   if (is_valid_mapping(kernel_blob)) {
     return kernel_blob;
@@ -358,8 +364,8 @@ std::optional<RunConfiguration> AndroidShellHolder::BuildRunConfiguration(
   if (flutter::DartVM::IsRunningPrecompiledCode()) {
     isolate_configuration = IsolateConfiguration::CreateForAppSnapshot();
   } else {
-    std::unique_ptr<fml::Mapping> kernel_blob =
-        ResolveKernelBlob(GetSettings(), apk_asset_provider_.get());
+    std::unique_ptr<fml::Mapping> kernel_blob = ResolveKernelBlob(
+        GetSettings(), apk_asset_provider_.get(), apk_kernel_asset_path_);
     if (!kernel_blob) {
       FML_LOG(ERROR) << "Unable to load the kernel blob asset.";
       return std::nullopt;

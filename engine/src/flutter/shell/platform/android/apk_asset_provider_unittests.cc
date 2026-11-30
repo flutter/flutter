@@ -14,6 +14,10 @@ class MockAPKAssetProviderImpl : public APKAssetProviderInternal {
               GetAsMapping,
               (const std::string& asset_name),
               (const, override));
+  MOCK_METHOD(std::unique_ptr<fml::Mapping>,
+              GetAsMappingForAssetPath,
+              (const std::string& asset_path),
+              (const, override));
 };
 
 TEST(APKAssetProvider, CloneAndEquals) {

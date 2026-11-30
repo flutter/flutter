@@ -24,6 +24,7 @@ class FlutterMain {
 
   const flutter::Settings& GetSettings() const;
   flutter::AndroidRenderingAPI GetAndroidRenderingAPI();
+  const std::string& GetApkKernelAssetPath() const;
 
   static AndroidRenderingAPI SelectedRenderingAPI(
       const flutter::Settings& settings,
@@ -32,10 +33,12 @@ class FlutterMain {
  private:
   const flutter::Settings settings_;
   const flutter::AndroidRenderingAPI android_rendering_api_;
+  const std::string apk_kernel_asset_path_;
   DartServiceIsolate::CallbackHandle vm_service_uri_callback_ = 0;
 
   explicit FlutterMain(const flutter::Settings& settings,
-                       flutter::AndroidRenderingAPI android_rendering_api);
+                       flutter::AndroidRenderingAPI android_rendering_api,
+                       std::string apk_kernel_asset_path);
 
   static void Init(JNIEnv* env,
                    jclass clazz,

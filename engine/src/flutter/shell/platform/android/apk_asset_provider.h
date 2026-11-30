@@ -19,6 +19,9 @@ class APKAssetProviderInternal {
   virtual std::unique_ptr<fml::Mapping> GetAsMapping(
       const std::string& asset_name) const = 0;
 
+  virtual std::unique_ptr<fml::Mapping> GetAsMappingForAssetPath(
+      const std::string& asset_path) const = 0;
+
  protected:
   virtual ~APKAssetProviderInternal() = default;
 };
@@ -48,6 +51,11 @@ class APKAssetProvider final : public AssetResolver {
   // |flutter::AssetResolver|
   std::unique_ptr<fml::Mapping> GetAsMapping(
       const std::string& asset_name) const override;
+
+  // Opens an asset directly by its full path within the APK's assets directory
+  // (without prepending the provider's configured directory).
+  std::unique_ptr<fml::Mapping> GetAsMappingForAssetPath(
+      const std::string& asset_path) const;
 
  private:
   std::shared_ptr<APKAssetProviderInternal> impl_;
