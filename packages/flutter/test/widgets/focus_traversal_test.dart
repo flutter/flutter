@@ -6,6 +6,7 @@ import 'dart:ui';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -4209,6 +4210,198 @@ void main() {
       expect(enabledButton2Node.hasPrimaryFocus, isTrue);
     },
   );
+
+  testWidgets(
+    'Focus traversal does not throw when popping to a route that has not been laid out yet',
+    (WidgetTester tester) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      final middleFocus1 = FocusNode(debugLabel: 'middle1');
+      addTearDown(middleFocus1.dispose);
+      final middleFocus2 = FocusNode(debugLabel: 'middle2');
+      addTearDown(middleFocus2.dispose);
+      final pages = <Page<void>>[
+        const TestPage<void>(key: ValueKey<String>('home'), child: SizedBox.shrink()),
+      ];
+      late StateSetter setAppState;
+
+      Widget slideTransition(
+        BuildContext context,
+        Animation<double> animation,
+        Animation<double> secondaryAnimation,
+        Widget child,
+      ) {
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.25, 0.0),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        );
+      }
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            setAppState = setState;
+            return WidgetsApp(
+              color: const Color(0xFFFFFFFF),
+              builder: (BuildContext context, Widget? child) {
+                return Navigator(
+                  key: navigatorKey,
+                  onDidRemovePage: (Page<Object?> page) {
+                    pages.remove(page);
+                  },
+                  pages: List<Page<void>>.of(pages),
+                );
+              },
+            );
+          },
+        ),
+      );
+
+      // Push 'top' while adding 'middle' underneath. Navigator defers adding
+      // 'middle' until 'top' finishes pushing and becomes opaque, so 'middle'
+      // is built offstage without ever being laid out.
+      setAppState(() {
+        pages.addAll(<Page<void>>[
+          TestPage<void>(
+            key: const ValueKey<String>('middle'),
+            transitionsBuilder: slideTransition,
+            child: Column(
+              children: <Widget>[
+                Focus(focusNode: middleFocus1, child: const SizedBox(width: 48, height: 48)),
+                Focus(focusNode: middleFocus2, child: const SizedBox(width: 48, height: 48)),
+              ],
+            ),
+          ),
+          TestPage<void>(
+            key: const ValueKey<String>('top'),
+            transitionsBuilder: slideTransition,
+            child: const Focus(child: SizedBox(width: 48, height: 48)),
+          ),
+        ]);
+      });
+      await tester.pumpAndSettle();
+
+      // Verify that 'middle' was mounted offstage without being laid out.
+      final middleRenderBox = middleFocus1.context!.findRenderObject()! as RenderBox;
+      expect(middleRenderBox.hasSize, isFalse);
+
+      // Pop 'top' and dispatch directional and tab focus events before the next
+      // frame lays out 'middle'.
+      navigatorKey.currentState!.pop();
+      await tester.idle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(middleRenderBox.hasSize, isTrue);
+
+      // Once 'middle' is laid out, traversal works normally.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(middleFocus1.hasPrimaryFocus, isTrue);
+    },
+  );
+
+  testWidgets('Focus traversal skips unlaid-out offstage OverlayEntry descendants', (
+    WidgetTester tester,
+  ) async {
+    final scopeNode = FocusScopeNode(debugLabel: 'scope');
+    addTearDown(scopeNode.dispose);
+    final offstageNode = FocusNode(debugLabel: 'offstage');
+    addTearDown(offstageNode.dispose);
+    final firstOnstageNode = FocusNode(debugLabel: 'firstOnstage');
+    addTearDown(firstOnstageNode.dispose);
+    final secondOnstageNode = FocusNode(debugLabel: 'secondOnstage');
+    addTearDown(secondOnstageNode.dispose);
+
+    late final OverlayEntry offstageEntry;
+    addTearDown(
+      () => offstageEntry
+        ..remove()
+        ..dispose(),
+    );
+    late final OverlayEntry onstageEntry;
+    addTearDown(
+      () => onstageEntry
+        ..remove()
+        ..dispose(),
+    );
+
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: FocusScope(
+          node: scopeNode,
+          child: Overlay(
+            initialEntries: <OverlayEntry>[
+              offstageEntry = OverlayEntry(
+                maintainState: true,
+                builder: (BuildContext context) => FractionalTranslation(
+                  translation: const Offset(0.0, 1.0),
+                  child: Focus(
+                    focusNode: offstageNode,
+                    child: const SizedBox(width: 48, height: 48),
+                  ),
+                ),
+              ),
+              onstageEntry = OverlayEntry(
+                opaque: true,
+                builder: (BuildContext context) => Column(
+                  children: <Widget>[
+                    Focus(
+                      focusNode: firstOnstageNode,
+                      child: const SizedBox(width: 48, height: 48),
+                    ),
+                    Focus(
+                      focusNode: secondOnstageNode,
+                      child: const SizedBox(width: 48, height: 48),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final offstageRenderBox = offstageNode.context!.findRenderObject()! as RenderBox;
+    expect(offstageRenderBox.hasSize, isFalse);
+
+    scopeNode.requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(firstOnstageNode.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(secondOnstageNode.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(firstOnstageNode.hasPrimaryFocus, isTrue);
+
+    // Moving focus when the currently focused node itself is not laid out
+    // should not throw.
+    offstageNode.requestFocus();
+    await tester.pump();
+    expect(offstageNode.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(firstOnstageNode.hasPrimaryFocus, isTrue);
+  });
 }
 
 /// Used to test removal of nodes while sorting.
