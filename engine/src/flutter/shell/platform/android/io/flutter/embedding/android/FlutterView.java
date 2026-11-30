@@ -1566,6 +1566,9 @@ public class FlutterView extends FrameLayout
                 == 1)
         .setUse24HourFormat(DateFormat.is24HourFormat(getContext()))
         .setPlatformBrightness(brightness)
+        .setSupportsShowingSystemContextMenu(
+            Build.VERSION.SDK_INT >= API_LEVELS.API_37
+                && SystemContextMenuFlag.isEnabled(getContext()))
         .send();
   }
 

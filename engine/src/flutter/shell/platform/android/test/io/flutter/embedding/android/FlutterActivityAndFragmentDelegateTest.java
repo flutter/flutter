@@ -1791,6 +1791,8 @@ public class FlutterActivityAndFragmentDelegateTest {
     when(fakeMessageBuilder.setBrieflyShowPassword(any(Boolean.class)))
         .thenReturn(fakeMessageBuilder);
     when(fakeMessageBuilder.setUse24HourFormat(any(Boolean.class))).thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setSupportsShowingSystemContextMenu(any(Boolean.class)))
+        .thenReturn(fakeMessageBuilder);
     when(fakeSettingsChannel.startMessage()).thenReturn(fakeMessageBuilder);
 
     // Mock FlutterEngine and all of its required direct calls.
