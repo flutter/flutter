@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -59,6 +60,7 @@ import io.flutter.view.AccessibilityBridge.Action;
 import io.flutter.view.AccessibilityBridge.Flag;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -70,6 +72,7 @@ import org.mockito.MockedStatic;
 import org.mockito.invocation.InvocationOnMock;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
 
 @RunWith(AndroidJUnit4.class)
 public class AccessibilityBridgeTest {
@@ -3625,6 +3628,135 @@ public class AccessibilityBridgeTest {
     assertEquals(
         TEXT_CHANGE_TYPE_COMMITTED_BY_IME | TEXT_CHANGE_TYPE_IN_COMPOSITION,
         textChangedEvent.getTextChangeTypes());
+  }
+
+  private static boolean sentTextChangedEvent(ViewParent mockParent, View mockRootView) {
+    ArgumentCaptor<AccessibilityEvent> eventCaptor =
+        ArgumentCaptor.forClass(AccessibilityEvent.class);
+    verify(mockParent, atLeast(0))
+        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
+    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
+      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @Test
+  public void itQueuesUnchangedFinalizedTextWhileAnEarlierChangeIsPendingOnAPI37() {
+    View mockRootView = mock(View.class);
+    Context mockContext = mock(Context.class);
+    when(mockRootView.getContext()).thenReturn(mockContext);
+    when(mockContext.getPackageName()).thenReturn("test");
+    ViewParent mockParent = mock(ViewParent.class);
+    when(mockRootView.getParent()).thenReturn(mockParent);
+    AccessibilityManager mockManager = mock(AccessibilityManager.class);
+    when(mockManager.isEnabled()).thenReturn(true);
+
+    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
+
+    TestSemanticsNode node = new TestSemanticsNode();
+    node.id = 0;
+    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
+    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+    node.value = "a";
+    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
+    reset(mockParent);
+
+    // The semantics update for "ab" has not arrived yet, so "a" is not known to be unchanged.
+    accessibilityBridge.addImeTextChange("ab", TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    accessibilityBridge.addImeTextChange("a", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    assertFalse(sentTextChangedEvent(mockParent, mockRootView));
+  }
+
+  @Test
+  public void itDoesNotSendUnchangedFinalizedTextWhileAnotherNodeHasAccessibilityFocusOnAPI37() {
+    BasicMessageChannel mockChannel = mock(BasicMessageChannel.class);
+    AccessibilityChannel accessibilityChannel =
+        new AccessibilityChannel(mockChannel, mock(FlutterJNI.class));
+    View mockRootView = mock(View.class);
+    Context mockContext = mock(Context.class);
+    when(mockRootView.getContext()).thenReturn(mockContext);
+    when(mockContext.getPackageName()).thenReturn("test");
+    ViewParent mockParent = mock(ViewParent.class);
+    when(mockRootView.getParent()).thenReturn(mockParent);
+    AccessibilityManager mockManager = mock(AccessibilityManager.class);
+    when(mockManager.isEnabled()).thenReturn(true);
+
+    AccessibilityBridge accessibilityBridge =
+        setUpBridge(
+            /* rootAccessibilityView= */ mockRootView,
+            /* accessibilityChannel= */ accessibilityChannel,
+            /* accessibilityManager= */ mockManager,
+            /* contentResolver= */ null,
+            /* accessibilityViewEmbedder= */ mock(AccessibilityViewEmbedder.class),
+            /* platformViewsAccessibilityDelegate= */ null);
+
+    TestSemanticsNode root = new TestSemanticsNode();
+    root.id = 0;
+    TestSemanticsNode textField = new TestSemanticsNode();
+    textField.id = 1;
+    textField.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
+    textField.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+    textField.value = "same";
+    TestSemanticsNode button = new TestSemanticsNode();
+    button.id = 2;
+    button.label = "button";
+    root.children.add(textField);
+    root.children.add(button);
+    root.toUpdate().sendUpdateToBridge(accessibilityBridge);
+    accessibilityBridge.performAction(2, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+    reset(mockParent);
+
+    accessibilityBridge.addImeTextChange("same", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    assertFalse(sentTextChangedEvent(mockParent, mockRootView));
+  }
+
+  @Test
+  public void itDropsStaleImeTextChangesOnAPI37() {
+    View mockRootView = mock(View.class);
+    Context mockContext = mock(Context.class);
+    when(mockRootView.getContext()).thenReturn(mockContext);
+    when(mockContext.getPackageName()).thenReturn("test");
+    ViewParent mockParent = mock(ViewParent.class);
+    when(mockRootView.getParent()).thenReturn(mockParent);
+    AccessibilityManager mockManager = mock(AccessibilityManager.class);
+    when(mockManager.isEnabled()).thenReturn(true);
+
+    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
+
+    TestSemanticsNode node = new TestSemanticsNode();
+    node.id = 0;
+    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
+    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+    node.value = "initial";
+    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
+
+    // E.g. a text formatter rewrote this change, so no semantics update for it ever arrives.
+    accessibilityBridge.addImeTextChange("never", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    ShadowSystemClock.advanceBy(Duration.ofSeconds(2));
+    reset(mockParent);
+
+    // A later, unrelated change that happens to produce the same text is not tagged.
+    node.value = "never";
+    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
+
+    ArgumentCaptor<AccessibilityEvent> eventCaptor =
+        ArgumentCaptor.forClass(AccessibilityEvent.class);
+    verify(mockParent, atLeastOnce())
+        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
+    AccessibilityEvent textChangedEvent = null;
+    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
+      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+        textChangedEvent = event;
+        break;
+      }
+    }
+    assertNotNull(textChangedEvent);
+    assertEquals(0, textChangedEvent.getTextChangeTypes());
   }
 
   @Test
