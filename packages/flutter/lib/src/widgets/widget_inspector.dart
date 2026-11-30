@@ -286,6 +286,18 @@ class _MulticastCanvas implements Canvas {
   }
 
   @override
+  void restoreToCount(int count) {
+    // The main canvas may have saved state before screenshot recording began.
+    // Pop the same number of states from each canvas, using its own save count.
+    final int previousCount = _main.getSaveCount();
+    _main.restoreToCount(count);
+    final int restoredCount = previousCount - _main.getSaveCount();
+    if (restoredCount > 0) {
+      _screenshot.restoreToCount(_screenshot.getSaveCount() - restoredCount);
+    }
+  }
+
+  @override
   void rotate(double radians) {
     _main.rotate(radians);
     _screenshot.rotate(radians);
