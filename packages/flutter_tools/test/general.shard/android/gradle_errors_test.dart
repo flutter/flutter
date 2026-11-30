@@ -72,6 +72,14 @@ void main() {
           incompatibleKotlinVersionHandler,
         ]),
       );
+      expect(
+        gradleErrors.indexOf(kotlinAndroidPluginWithNewDslErrorHandler),
+        lessThan(gradleErrors.indexOf(legacyVariantApiErrorHandler)),
+      );
+      expect(
+        gradleErrors.indexOf(legacyVariantApiErrorHandler),
+        lessThan(gradleErrors.indexOf(useNewAgpDslErrorHandler)),
+      );
     });
   });
 
@@ -1698,7 +1706,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: "     The 'org.jetbrains.kotlin.android' plugin is not compatible with AGP's 9.0 new DSL (`android.newDsl=true` is enabled by default).",
         project: project,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by kotlinAndroidPluginWithNewDslErrorHandler.
       );
 
       expect(
@@ -1726,14 +1734,20 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(
         unwrappedBox,
         contains(
-          'Gradle identifies the build script or project under "* Where:" or '
-          '"* What went wrong:" above.',
+          'To see whether your app or any of its plugins still apply kotlin-android, the app '
+          'must build. Flutter then logs a warning naming each project that still applies the '
+          'kotlin-android plugin.',
         ),
+      );
+      expect(
+        unwrappedBox,
+        isNot(contains('Gradle identifies the build script or project under "* Where:"')),
       );
       expect(
         testLogger.statusText,
         contains('To build now, set android.newDsl=false in android/gradle.properties.'),
       );
+      // RemoveNewDslOptOutMigration removes an opt-out that follows either marker.
       expect(unwrappedBox, contains(kNewDslTemplateMarker));
       expect(unwrappedBox, contains(kNewDslMigratorMarker));
       expect(
@@ -1754,12 +1768,16 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       );
       expect(
         unwrappedBox,
+        contains('If your app applies kotlin-android, migrate it to built-in Kotlin.'),
+      );
+      expect(
+        unwrappedBox,
         contains(
-          'Otherwise, set android.builtInKotlin=true in android/gradle.properties and remove '
-          "any 'org.jetbrains.kotlin.android' (kotlin-android) declaration from the app's "
-          'Gradle build script.',
+          'Once your app and all of its Flutter plugins are migrated to built-in Kotlin, set '
+          'android.builtInKotlin=true in android/gradle.properties.',
         ),
       );
+      expect(unwrappedBox, isNot(contains('Otherwise, set android.builtInKotlin=true')));
       expect(testLogger.statusText, contains(kMigrateToBuiltInKotlinDocsUrl));
     });
 
@@ -1776,18 +1794,22 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: "The 'org.jetbrains.kotlin.android' plugin is not compatible with AGP's 9.0 new DSL.",
         project: moduleProject,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by kotlinAndroidPluginWithNewDslErrorHandler.
       );
 
+      final String unwrappedBox = unwrapBoxText(testLogger.statusText);
       expect(
-        testLogger.statusText,
+        unwrappedBox,
         contains('To build now, set android.newDsl=false in .android/gradle.properties.'),
       );
       expect(
-        unwrapBoxText(testLogger.statusText),
-        contains('set android.builtInKotlin=true in .android/gradle.properties'),
+        unwrappedBox,
+        contains(
+          'Once your app and all of its Flutter plugins are migrated to built-in Kotlin, set '
+          'android.builtInKotlin=true in .android/gradle.properties.',
+        ),
       );
-      expect(testLogger.statusText, isNot(contains('in android/gradle.properties')));
+      expect(unwrappedBox, isNot(contains('in android/gradle.properties')));
     });
 
     test('notes external override without redundant set or marker instructions when gradle.properties already sets android.newDsl=false', () async {
@@ -1806,10 +1828,18 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: "The 'org.jetbrains.kotlin.android' plugin is not compatible with AGP's 9.0 new DSL.",
         project: project,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by kotlinAndroidPluginWithNewDslErrorHandler.
       );
 
       final String unwrappedBox = unwrapBoxText(testLogger.statusText);
+      expect(
+        unwrappedBox,
+        contains(
+          'To see whether your app or any of its plugins still apply kotlin-android, the app '
+          'must build. Flutter then logs a warning naming each project that still applies the '
+          'kotlin-android plugin.',
+        ),
+      );
       expect(
         unwrappedBox,
         contains(
@@ -1818,8 +1848,23 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
           'command-line flags.',
         ),
       );
+      expect(
+        unwrappedBox,
+        contains('If your app applies kotlin-android, migrate it to built-in Kotlin.'),
+      );
+      expect(
+        unwrappedBox,
+        contains(
+          'Once your app and all of its Flutter plugins are migrated to built-in Kotlin, set '
+          'android.builtInKotlin=true in android/gradle.properties.',
+        ),
+      );
       expect(unwrappedBox, isNot(contains('To build now, set android.newDsl=false')));
       expect(unwrappedBox, isNot(contains(kNewDslTemplateMarker)));
+      expect(
+        unwrappedBox,
+        isNot(contains('Gradle identifies the build script or project under "* Where:"')),
+      );
     });
   });
 
@@ -2015,7 +2060,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: "e: file:///path/to/my_app/android/app/build.gradle.kts:5:5: Unresolved reference 'libraryVariants'.",
         project: project,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by legacyVariantApiErrorHandler.
       );
       expect(ktsStatus, equals(GradleBuildStatus.exit));
       expect(testLogger.statusText, isEmpty);
@@ -2025,7 +2070,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: r'> Could not find method all() for arguments [closure] on source set library variants of type com.android.build.gradle.internal.api.DefaultAndroidSourceSet.',
         project: project,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by legacyVariantApiErrorHandler.
       );
       expect(sourceSetStatus, equals(GradleBuildStatus.exit));
       expect(testLogger.statusText, isEmpty);
@@ -2047,7 +2092,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: r"> Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
         project: project,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by legacyVariantApiErrorHandler.
       );
 
       final String unwrappedBox = unwrapBoxText(testLogger.statusText);
@@ -2060,36 +2105,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         ),
       );
       expect(unwrappedBox, isNot(contains('To build now, set android.newDsl=false')));
-      expect(unwrappedBox, isNot(contains(kNewDslTemplateMarker)));
     });
-
-    test(
-      'treats bare android.newDsl line after android.newDsl=false as overriding the false setting',
-      () async {
-        fileSystem.currentDirectory.childDirectory('android').childFile('gradle.properties')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('android.newDsl=false\nandroid.newDsl\n');
-        final FlutterProject project = FlutterProject.fromDirectoryTest(
-          fileSystem.currentDirectory,
-        );
-
-        await legacyVariantApiErrorHandler.handler(
-          gradleUtils: FakeGradleUtils(),
-          line: r"> Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
-          project: project,
-          toolContext: toolContext,
-          usesAndroidX: true,
-        );
-
-        final String unwrappedBox = unwrapBoxText(testLogger.statusText);
-        expect(
-          unwrappedBox,
-          contains('To build now, set android.newDsl=false in android/gradle.properties.'),
-        );
-        expect(unwrappedBox, contains(kNewDslTemplateMarker));
-        expect(unwrappedBox, contains(kNewDslMigratorMarker));
-      },
-    );
 
     test('handles invalid UTF-8 bytes or FormatException when reading gradle.properties without crashing', () async {
       final File invalidUtf8Properties =
@@ -2106,7 +2122,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: "e: file:///path/to/my_app/android/app/build.gradle.kts:5:5: Unresolved reference 'libraryVariants'.",
         project: invalidUtf8Project,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by legacyVariantApiErrorHandler.
       );
       expect(invalidUtf8Status, equals(GradleBuildStatus.exit));
       expect(
@@ -2125,7 +2141,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: "The 'org.jetbrains.kotlin.android' plugin is not compatible with AGP's 9.0 new DSL.",
         project: formatExceptionProject,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by kotlinAndroidPluginWithNewDslErrorHandler.
       );
       expect(kotlinStatus, equals(GradleBuildStatus.exit));
       expect(
@@ -2139,7 +2155,7 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
         line: "e: file:///path/to/my_app/android/app/build.gradle.kts:5:5: Unresolved reference 'libraryVariants'.",
         project: formatExceptionProject,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by legacyVariantApiErrorHandler.
       );
       expect(legacyStatus, equals(GradleBuildStatus.exit));
       expect(
@@ -2168,24 +2184,26 @@ FAILURE: Build failed with an exception.
         line: multiLineException,
         project: moduleProject,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by legacyVariantApiErrorHandler.
       );
 
+      final String unwrappedBox = unwrapBoxText(testLogger.statusText);
       expect(
-        unwrapBoxText(testLogger.statusText),
+        unwrappedBox,
         contains(
           r"> Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
         ),
       );
-      expect(testLogger.statusText, isNot(contains('ProcessException:')));
-      expect(testLogger.statusText, isNot(contains('Run with --stacktrace')));
+      expect(unwrappedBox, isNot(contains('ProcessException:')));
+      expect(unwrappedBox, isNot(contains('Run with --stacktrace')));
       expect(
-        testLogger.statusText,
+        unwrappedBox,
         contains('To build now, set android.newDsl=false in .android/gradle.properties.'),
       );
+      expect(unwrappedBox, isNot(contains('in android/gradle.properties')));
     });
 
-    test('prints matched error line, android.newDsl=false workaround, marker warning, and variant API migration link', () async {
+    test('prints matched error line, android.newDsl=false workaround, and variant API migration link', () async {
       const matchedLine =
           r"   > Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.   ";
       final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
@@ -2194,7 +2212,7 @@ FAILURE: Build failed with an exception.
         line: matchedLine,
         project: project,
         toolContext: toolContext,
-        usesAndroidX: true,
+        usesAndroidX: true, // Unused by legacyVariantApiErrorHandler.
       );
 
       expect(legacyVariantApiErrorHandler.eventLabel, equals('legacy-variant-api-error'));
@@ -2224,12 +2242,6 @@ FAILURE: Build failed with an exception.
       expect(
         testLogger.statusText,
         contains('To build now, set android.newDsl=false in android/gradle.properties.'),
-      );
-      expect(unwrappedBox, contains(kNewDslTemplateMarker));
-      expect(unwrappedBox, contains(kNewDslMigratorMarker));
-      expect(
-        unwrappedBox,
-        contains('Flutter removes android.newDsl=false when preceded by either comment.'),
       );
       expect(
         testLogger.statusText,
