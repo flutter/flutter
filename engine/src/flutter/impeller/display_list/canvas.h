@@ -20,6 +20,7 @@
 #include "impeller/entity/contents/clip_contents.h"
 #include "impeller/entity/contents/solid_rrect_like_blur_contents.h"
 #include "impeller/entity/contents/text_contents.h"
+#include "impeller/entity/contents/uber_sdf_batch.h"
 #include "impeller/entity/contents/uber_sdf_parameters.h"
 #include "impeller/entity/entity.h"
 #include "impeller/entity/entity_pass_clip_stack.h"
@@ -99,6 +100,8 @@ enum class ContentBoundsPromise {
   ///        contents.
   kMayClipContents,
 };
+
+class UberSDFContents;
 
 class LazyRenderingConfig {
  public:
@@ -337,6 +340,15 @@ class Canvas {
   std::vector<std::unique_ptr<Geometry>> clip_geometry_;
 
   uint64_t current_depth_ = 0u;
+  // Pending instanced UberSDF draws (see UberSDFInstanceBatch).
+  UberSDFInstanceBatch sdf_batch_;
+  // Set while AddRenderSDFEntityToCurrentPass hands a batchable contents to
+  // AddRenderEntityWithFiltersToCurrentPass. The entity is only batched if it
+  // reaches AddRenderEntityToCurrentPass with these exact (unwrapped) contents.
+  const UberSDFContents* batchable_sdf_contents_ = nullptr;
+  // TEMPORARY BENCHMARK INSTRUMENTATION (sdf_batch_stats).
+  const Contents* stats_sdf_contents_ = nullptr;
+  bool stats_sdf_gradient_ = false;
 
   Point GetGlobalPassPosition() const;
 
@@ -405,6 +417,11 @@ class Canvas {
       const std::optional<Matrix>& shape_transform = std::nullopt);
 
   void AddRenderEntityToCurrentPass(Entity& entity, bool reuse_depth = false);
+
+  /// Renders any pending batched UberSDF instances. Must be called before
+  /// anything other than a batchable UberSDF entity is drawn into, or ends,
+  /// the current render pass.
+  void FlushSDFBatch();
 
   /// Returns true if this operation is consistent with a DrawShadow-like
   /// operation.

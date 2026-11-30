@@ -219,6 +219,10 @@ class ContentContext {
   PipelineRef GetYUVToRGBFilterPipeline(ContentContextOptions opts) const;
   PipelineRef GetUberSDFPipeline(ContentContextOptions opts) const;
   PipelineRef GetUberSDFSSBOPipeline(ContentContextOptions opts) const;
+  /// Returns the instanced UberSDF pipeline, or an invalid ref if it isn't
+  /// available on this context (see `HasUberSDFInstancedPipeline`).
+  PipelineRef GetUberSDFInstancedPipeline(ContentContextOptions opts) const;
+  bool HasUberSDFInstancedPipeline() const;
   PipelineRef GetComplexRSEPipeline(ContentContextOptions opts) const;
 #ifdef IMPELLER_ENABLE_OPENGLES
 #if !defined(FML_OS_EMSCRIPTEN)

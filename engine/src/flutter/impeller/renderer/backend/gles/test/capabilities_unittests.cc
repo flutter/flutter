@@ -185,5 +185,36 @@ TEST(CapabilitiesGLES, MaxShaderCompilerThreadsReportsImplementationMaximum) {
   EXPECT_EQ(capabilities->GetMaxShaderCompilerThreads(), -1);
 }
 
+TEST(CapabilitiesGLES, MaxInstancedVertexAttributesOnES3) {
+  // ES 3.0 has core instanced draws and attribute divisors, so the full vertex
+  // attribute budget is available to instanced pipelines.
+  auto mock_gles_impl = std::make_unique<::testing::NiceMock<MockGLESImpl>>();
+  ON_CALL(*mock_gles_impl, GetIntegerv(GL_MAX_VERTEX_ATTRIBS, ::testing::_))
+      .WillByDefault(::testing::SetArgPointee<1>(16));
+  auto mock_gles =
+      MockGLES::Init(std::move(mock_gles_impl), std::nullopt, "OpenGL ES 3.0");
+  // The mock's own proc table is created before the impl is attached, so
+  // create a new one that queries the impl.
+  ProcTableGLES gl(kMockResolverGLES);
+  EXPECT_EQ(gl.GetCapabilities()->GetMaxInstancedVertexAttributes(), 16u);
+}
+
+TEST(CapabilitiesGLES, NoInstancedVertexAttributesOnES2) {
+  // Instanced pipelines are limited to GL / GLES 3.0+, even when ES 2.0
+  // exposes instancing through extensions.
+  auto mock_gles_impl = std::make_unique<::testing::NiceMock<MockGLESImpl>>();
+  ON_CALL(*mock_gles_impl, GetIntegerv(GL_MAX_VERTEX_ATTRIBS, ::testing::_))
+      .WillByDefault(::testing::SetArgPointee<1>(16));
+  auto const extensions = std::vector<const char*>{
+      "GL_KHR_debug",             //
+      "GL_EXT_instanced_arrays",  //
+      "GL_EXT_draw_instanced",    //
+  };
+  auto mock_gles =
+      MockGLES::Init(std::move(mock_gles_impl), extensions, "OpenGL ES 2.0");
+  ProcTableGLES gl(kMockResolverGLES);
+  EXPECT_EQ(gl.GetCapabilities()->GetMaxInstancedVertexAttributes(), 0u);
+}
+
 }  // namespace testing
 }  // namespace impeller

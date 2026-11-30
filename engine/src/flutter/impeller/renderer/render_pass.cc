@@ -7,6 +7,7 @@
 #include <utility>
 #include "impeller/base/validation.h"
 #include "impeller/core/vertex_buffer.h"
+#include "impeller/renderer/sdf_batch_stats.h"
 #include "third_party/abseil-cpp/absl/status/status.h"
 
 namespace impeller {
@@ -76,6 +77,7 @@ bool RenderPass::AddCommand(Command&& command) {
 }
 
 bool RenderPass::EncodeCommands() const {
+  sdf_batch_stats::OnPassEnd(this);
   return OnEncodeCommands(*context_);
 }
 
@@ -206,6 +208,7 @@ bool RenderPass::ValidateIndexBuffer(const BufferView& index_buffer,
 }
 
 absl::Status RenderPass::Draw() {
+  sdf_batch_stats::OnDraw(this);
   pending_.bound_buffers.offset = bound_buffers_start_.value_or(0u);
   pending_.bound_textures.offset = bound_textures_start_.value_or(0u);
   pending_.vertex_buffers.offset = vertex_buffers_start_.value_or(0u);

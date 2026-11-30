@@ -22,6 +22,7 @@
 #include "impeller/renderer/command.h"
 #include "impeller/renderer/pipeline_descriptor.h"
 #include "impeller/renderer/pipeline_library.h"
+#include "impeller/renderer/sdf_batch_stats.h"
 #include "impeller/renderer/vertex_descriptor.h"
 
 namespace impeller {
@@ -324,6 +325,7 @@ bool RenderPassMTL::SetIndexBuffer(BufferView index_buffer,
 
 // |RenderPass|
 absl::Status RenderPassMTL::Draw() {
+  sdf_batch_stats::OnDraw(this);
   if (!has_valid_pipeline_) {
     return absl::Status(absl::StatusCode::kCancelled, "Invalid pipeline.");
   }

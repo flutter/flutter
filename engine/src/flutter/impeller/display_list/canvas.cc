@@ -17,6 +17,7 @@
 #include "display_list/effects/dl_image_filter.h"
 #include "display_list/image/dl_image.h"
 #include "flutter/fml/logging.h"
+#include "flutter/fml/time/time_point.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/impeller/geometry/round_superellipse_param.h"
 #include "impeller/base/validation.h"
@@ -67,6 +68,7 @@
 #include "impeller/geometry/scalar.h"
 #include "impeller/geometry/vector.h"
 #include "impeller/renderer/command_buffer.h"
+#include "impeller/renderer/sdf_batch_stats.h"
 #include "third_party/abseil-cpp/absl/hash/hash.h"
 
 namespace impeller {
@@ -1412,6 +1414,7 @@ void Canvas::DrawCircle(const Point& center,
 void Canvas::ClipGeometry(const Geometry& geometry,
                           Entity::ClipOperation clip_op,
                           bool is_aa) {
+  FlushSDFBatch();
   if (IsSkipping()) {
     return;
   }
@@ -1830,6 +1833,7 @@ void Canvas::SaveLayer(const Paint& paint,
                        uint32_t total_content_depth,
                        bool can_distribute_opacity,
                        std::optional<int64_t> backdrop_id) {
+  FlushSDFBatch();
   TRACE_EVENT0("flutter", "Canvas::saveLayer");
   if (IsSkipping()) {
     return SkipUntilMatchingRestore(total_content_depth);
@@ -2091,6 +2095,8 @@ bool Canvas::Restore() {
           Entity::RenderingMode::kSubpassAppendSnapshotTransform ||
       transform_stack_.back().rendering_mode ==
           Entity::RenderingMode::kSubpassPrependSnapshotTransform) {
+    // The subpass is about to end; draw its pending instances first.
+    FlushSDFBatch();
     auto lazy_render_pass = std::move(render_passes_.back());
     render_passes_.pop_back();
     // Force the render pass to be constructed if it never was.
@@ -2189,6 +2195,9 @@ bool Canvas::Restore() {
     // Clip restores are never required with depth based clipping.
     FML_DCHECK(!clip_state_result.should_render);
     if (clip_state_result.clip_did_change) {
+      // The scissor is pass state, so pending instances (recorded under the
+      // old clip) must be drawn before it changes.
+      FlushSDFBatch();
       // We only need to update the pass scissor if the clip state has changed.
       SetClipScissor(
           clip_coverage_stack_.CurrentClipCoverage(),                      //
@@ -2309,9 +2318,17 @@ void Canvas::AddRenderSDFEntityToCurrentPass(
     auto geometry = std::make_unique<UberSDFGeometry>(params);
     auto contents = UberSDFContents::Make(params, std::move(geometry));
     const Geometry* geom = contents->GetGeometry();
+    stats_sdf_contents_ = contents.get();
+    stats_sdf_gradient_ = params.gradient.has_value();
+    if (contents->CanRenderInstanced() && UberSDFInstanceBatch::IsEnabled() &&
+        renderer_.HasUberSDFInstancedPipeline()) {
+      batchable_sdf_contents_ = contents.get();
+    }
     AddRenderEntityWithFiltersToCurrentPass(entity, geom, paint, reuse_depth,
                                             /*override_contents=*/
                                             std::move(contents));
+    stats_sdf_contents_ = nullptr;
+    batchable_sdf_contents_ = nullptr;
   } else {
     // Color source not directly supported by UberSDF (e.g. image, runtime
     // effect, or an unsupported gradient type). Render a solid white mask with
@@ -2430,6 +2447,19 @@ void Canvas::AddRenderEntityToCurrentPass(Entity& entity, bool reuse_depth) {
     return;
   }
 
+  // Only the unwrapped UberSDF contents handed over by
+  // AddRenderSDFEntityToCurrentPass can be batched. Anything else must first
+  // flush pending instances to preserve painter's order.
+  const UberSDFContents* batchable_sdf =
+      (batchable_sdf_contents_ != nullptr &&
+       entity.GetContents().get() == batchable_sdf_contents_ &&
+       entity.GetBlendMode() <= Entity::kLastPipelineBlendMode)
+          ? batchable_sdf_contents_
+          : nullptr;
+  if (batchable_sdf == nullptr) {
+    FlushSDFBatch();
+  }
+
   entity.SetTransform(
       Matrix::MakeTranslation(Vector3(-GetGlobalPassPosition())) *
       entity.GetTransform());
@@ -2473,6 +2503,8 @@ void Canvas::AddRenderEntityToCurrentPass(Entity& entity, bool reuse_depth) {
   entity.SetClipDepth(current_depth_);
 
   if (entity.GetBlendMode() > Entity::kLastPipelineBlendMode) {
+    batchable_sdf = nullptr;
+    FlushSDFBatch();
     if (renderer_.GetDeviceCapabilities().SupportsFramebufferFetch()) {
       ApplyFramebufferBlend(entity);
     } else {
@@ -2520,7 +2552,51 @@ void Canvas::AddRenderEntityToCurrentPass(Entity& entity, bool reuse_depth) {
     return;
   }
 
-  entity.Render(renderer_, *result);
+  if (!sdf_batch_stats::IsEnabled()) {
+    if (batchable_sdf != nullptr) {
+      sdf_batch_.Append(renderer_, entity, *batchable_sdf, result);
+      return;
+    }
+    entity.Render(renderer_, *result);
+    return;
+  }
+  sdf_batch_stats::EntityInfo stats_info;
+  if (stats_sdf_contents_ != nullptr &&
+      entity.GetContents().get() == stats_sdf_contents_) {
+    stats_info.draw_class = stats_sdf_gradient_
+                                ? sdf_batch_stats::DrawClass::kSdfGradient
+                                : sdf_batch_stats::DrawClass::kSdfSolid;
+  }
+  stats_info.blend_key = static_cast<uint32_t>(entity.GetBlendMode());
+  stats_info.coverage = entity.GetCoverage();
+  stats_info.pass = result.get();
+  sdf_batch_stats::BeginEntity(stats_info);
+  fml::TimePoint stats_start = fml::TimePoint::Now();
+  if (batchable_sdf != nullptr) {
+    sdf_batch_.Append(renderer_, entity, *batchable_sdf, result);
+  } else {
+    entity.Render(renderer_, *result);
+  }
+  sdf_batch_stats::EndEntity(
+      (fml::TimePoint::Now() - stats_start).ToNanoseconds());
+}
+
+void Canvas::FlushSDFBatch() {
+  if (sdf_batch_.IsEmpty()) {
+    return;
+  }
+  if (!sdf_batch_stats::IsEnabled()) {
+    sdf_batch_.Flush(renderer_);
+    return;
+  }
+  sdf_batch_stats::EntityInfo stats_info;
+  stats_info.draw_class = sdf_batch_stats::DrawClass::kSdfSolid;
+  stats_info.pass = sdf_batch_.GetPendingPass();
+  sdf_batch_stats::BeginEntity(stats_info);
+  fml::TimePoint stats_start = fml::TimePoint::Now();
+  sdf_batch_.Flush(renderer_);
+  sdf_batch_stats::EndEntity(
+      (fml::TimePoint::Now() - stats_start).ToNanoseconds());
 }
 
 RenderPass& Canvas::GetCurrentRenderPass() const {
@@ -2538,6 +2614,7 @@ std::shared_ptr<Texture> Canvas::FlipBackdrop(Point global_pass_position,
                                               bool should_remove_texture,
                                               bool should_use_onscreen,
                                               bool post_depth_increment) {
+  FlushSDFBatch();
   LazyRenderingConfig rendering_config = std::move(render_passes_.back());
   render_passes_.pop_back();
 
@@ -2740,6 +2817,7 @@ bool Canvas::EnsureFinalMipmapGeneration() const {
 }
 
 void Canvas::EndReplay() {
+  FlushSDFBatch();
   FML_DCHECK(render_passes_.size() == 1u);
   render_passes_.back().GetInlinePassContext()->GetRenderPass();
   render_passes_.back().GetInlinePassContext()->EndPass(
@@ -2762,6 +2840,7 @@ void Canvas::EndReplay() {
   render_passes_.clear();
   renderer_.GetRenderTargetCache()->End();
   clip_geometry_.clear();
+  sdf_batch_stats::OnFrameEnd();
 
   Reset();
   Initialize(initial_cull_rect_);

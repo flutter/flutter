@@ -72,6 +72,8 @@ impeller_component("renderer") {
     "render_target.h",
     "sampler_library.cc",
     "sampler_library.h",
+    "sdf_batch_stats.cc",
+    "sdf_batch_stats.h",
     "shader_function.cc",
     "shader_function.h",
     "shader_key.cc",
