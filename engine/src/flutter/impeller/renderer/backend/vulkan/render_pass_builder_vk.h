@@ -10,6 +10,7 @@
 
 #include "impeller/core/formats.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
+#include "impeller/renderer/backend/vulkan/texture_source_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 
 namespace impeller {
@@ -48,6 +49,10 @@ class RenderPassBuilderVK {
                                             StoreAction store_action);
 
   vk::UniqueRenderPass Build(const vk::Device& device) const;
+
+  /// The attachment descriptions `Build` creates the render pass from. Two
+  /// builders with equal descriptions build identical render passes.
+  RenderPassDescriptionVK GetDescription() const;
 
   // Visible for testing.
   const std::map<size_t, vk::AttachmentDescription>& GetColorAttachments()

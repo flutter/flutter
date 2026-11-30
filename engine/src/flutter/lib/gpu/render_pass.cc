@@ -294,14 +294,24 @@ void RenderPass::RecordPipelineState(PassRecording& recording) {
 
   descriptor->SetSampleCount(render_target_.GetSampleCount());
 
+  // The pipeline gets one color descriptor per attachment the target has,
+  // each with that attachment's own format, and blend state set through
+  // `GetColorAttachmentDescriptor` for indices without an attachment is left
+  // out. This is built on a copy so the stored blend state stays untouched.
+  std::map<size_t, impeller::ColorAttachmentDescriptor> color_descriptors;
   render_target_.IterateAllColorAttachments(
       [&](size_t index, const impeller::ColorAttachment& attachment) -> bool {
-        auto& color = ColorAttachmentDescriptorAt(index);
-        color.format = render_target_.GetRenderTargetPixelFormat();
+        impeller::ColorAttachmentDescriptor color;
+        if (auto found = color_descriptors_.find(index);
+            found != color_descriptors_.end()) {
+          color = found->second;
+        }
+        color.format = attachment.texture->GetTextureDescriptor().format;
+        color_descriptors[index] = color;
         return true;
       });
 
-  descriptor->SetColorAttachmentDescriptors(color_descriptors_);
+  descriptor->SetColorAttachmentDescriptors(std::move(color_descriptors));
 
   {
     auto stencil = render_target_.GetStencilAttachment();
