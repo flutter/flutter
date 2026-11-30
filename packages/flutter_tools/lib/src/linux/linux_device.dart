@@ -32,7 +32,6 @@ class LinuxDevice extends DesktopDevice {
   final Analytics _analytics;
   final FeatureFlags _featureFlags;
 
-  /// Whether this runs the `linux_next` project with the next Linux embedder.
   final bool linuxNext;
 
   @override
