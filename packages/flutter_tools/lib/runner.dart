@@ -34,6 +34,7 @@ import 'src/context/tool_dependencies.dart';
 import 'src/dart/pub.dart';
 import 'src/device.dart';
 import 'src/doctor.dart';
+import 'src/experimental/extension_build_manager.dart';
 import 'src/experimental/extension_manager.dart';
 import 'src/features.dart';
 import 'src/reporting/crash_reporting.dart';
@@ -76,6 +77,7 @@ Future<int> run(
     :DeviceManager deviceManager,
     :DevtoolsLauncher devtoolsLauncher,
     :Doctor doctor,
+    :ExtensionBuildManager extensionBuildManager,
     :ExtensionManager extensionManager,
     :FeatureFlags featureFlags,
     :Pub pub,
@@ -105,6 +107,7 @@ Future<int> run(
     deviceManager: deviceManager,
     devtoolsLauncher: devtoolsLauncher,
     doctor: doctor,
+    extensionBuildManager: extensionBuildManager,
     extensionManager: extensionManager,
     featureFlags: featureFlags,
     plistParser: appleContext.plistParser,

@@ -236,11 +236,17 @@ abstract base class BuildService extends ToolExtensionService {
   /// RPC method identifier to query contributed `flutter assemble` targets.
   static const String getAssembleTargetsMethod = 'build.getAssembleTargets';
 
+  /// RPC method identifier to query declared plugin platforms.
+  static const String getPluginPlatformsMethod = 'build.getPluginPlatforms';
+
   /// RPC method identifier to trigger a custom `flutter build` target.
   static const String buildMethod = 'build.build';
 
   /// RPC method identifier to trigger a custom `flutter assemble` target.
   static const String assembleMethod = 'build.assemble';
+
+  /// RPC method identifier to trigger pre-build native plugin injection.
+  static const String injectPluginsMethod = 'build.injectPlugins';
 
   /// RPC parameter key for the intermediate build directory (used by [assembleMethod]).
   static const String buildDirParam = 'buildDir';
@@ -271,8 +277,10 @@ abstract base class BuildService extends ToolExtensionService {
 
   static const String _getBuildTargetsRpcMethod = 'getBuildTargets';
   static const String _getAssembleTargetsRpcMethod = 'getAssembleTargets';
+  static const String _getPluginPlatformsRpcMethod = 'getPluginPlatforms';
   static const String _buildRpcMethod = 'build';
   static const String _assembleRpcMethod = 'assemble';
+  static const String _injectPluginsRpcMethod = 'injectPlugins';
 
   @override
   String get namespace => serviceNamespace;
@@ -283,13 +291,35 @@ abstract base class BuildService extends ToolExtensionService {
   /// Returns the custom `flutter assemble` targets contributed by this extension.
   List<AssembleTarget> get assembleTargets => const <AssembleTarget>[];
 
+  /// Returns the plugin platforms supported by this extension.
+  ///
+  /// Each entry declares a `flutter.plugin.platforms.<key>` identifier and an
+  /// optional project-relative runner directory for pre-build native plugin
+  /// injection via [injectPlugins].
+  ///
+  /// Every entry must have a unique [ExtensionPluginPlatform.key], and non-null
+  /// [ExtensionPluginPlatform.runnerDirectory] values must be unique. When
+  /// non-empty, every [BuildTarget] with a non-null
+  /// [BuildTarget.pluginPlatformKey] must reference a key declared here.
+  Set<ExtensionPluginPlatform> get pluginPlatforms => const <ExtensionPluginPlatform>{};
+
+  /// Generates native plugin registrants and build inputs inside
+  /// [ExtensionPluginInjectionContext.runnerDirectory] for plugins resolved for
+  /// [ExtensionPluginInjectionContext.pluginPlatformKey].
+  ///
+  /// Invoked by the host before builds and after `pub get` or `flutter create`
+  /// when a declared [ExtensionPluginPlatform.runnerDirectory] exists on disk.
+  Future<void> injectPlugins(ExtensionPluginInjectionContext context) async {}
+
   @override
   Future<Map<String, ExtensionRpcHandler>> initialize() async {
     return <String, ExtensionRpcHandler>{
       _getBuildTargetsRpcMethod: _getBuildTargetsRpc,
       _getAssembleTargetsRpcMethod: _getAssembleTargetsRpc,
+      _getPluginPlatformsRpcMethod: _getPluginPlatformsRpc,
       _buildRpcMethod: _buildRpc,
       _assembleRpcMethod: _assembleRpc,
+      _injectPluginsRpcMethod: _injectPluginsRpc,
     };
   }
 
@@ -297,6 +327,21 @@ abstract base class BuildService extends ToolExtensionService {
   Future<void> shutdown() async {}
 
   Future<List<Map<String, Object?>>> _getBuildTargetsRpc(Map<String, Object?> _) async {
+    final Set<ExtensionPluginPlatform> declaredPlatforms = pluginPlatforms;
+    if (declaredPlatforms.isNotEmpty) {
+      final declaredKeys = <String>{
+        for (final ExtensionPluginPlatform platform in declaredPlatforms) platform.key,
+      };
+      for (final BuildTarget target in buildTargets) {
+        final String? platformKey = target.pluginPlatformKey;
+        if (platformKey != null && !declaredKeys.contains(platformKey)) {
+          throw StateError(
+            'BuildTarget "${target.name}" declares pluginPlatformKey "$platformKey", '
+            'which is not present in BuildService.pluginPlatforms ($declaredKeys).',
+          );
+        }
+      }
+    }
     return buildTargets
         .map(
           (BuildTarget target) => ExtensionBuildTarget(
@@ -310,6 +355,39 @@ abstract base class BuildService extends ToolExtensionService {
           ).toMap(),
         )
         .toList();
+  }
+
+  Future<List<Map<String, Object?>>> _getPluginPlatformsRpc(Map<String, Object?> _) async {
+    final seenKeys = <String>{};
+    final seenRunnerDirectories = <String>{};
+    final result = <Map<String, Object?>>[];
+    for (final ExtensionPluginPlatform platform in pluginPlatforms) {
+      if (!seenKeys.add(platform.key)) {
+        throw StateError(
+          'Duplicate plugin platform key "${platform.key}" in BuildService.pluginPlatforms.',
+        );
+      }
+      if (platform.runnerDirectory case final String runnerDirectory) {
+        if (!seenRunnerDirectories.add(runnerDirectory.toLowerCase())) {
+          throw StateError(
+            'Duplicate plugin runner directory "$runnerDirectory" in BuildService.pluginPlatforms.',
+          );
+        }
+      }
+      result.add(platform.toMap());
+    }
+    return result;
+  }
+
+  Future<Object?> _injectPluginsRpc(Map<String, Object?> params) async {
+    final ExtensionPluginInjectionContext context;
+    try {
+      context = ExtensionPluginInjectionContext.fromJson(params);
+    } on FormatException catch (e) {
+      throw RpcException.invalidParams(e.message);
+    }
+    await injectPlugins(context);
+    return null;
   }
 
   Future<List<Map<String, Object?>>> _getAssembleTargetsRpc(Map<String, Object?> _) async {
