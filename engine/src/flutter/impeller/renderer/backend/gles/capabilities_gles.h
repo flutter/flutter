@@ -12,6 +12,7 @@
 #include "impeller/core/formats.h"
 #include "impeller/core/shader_types.h"
 #include "impeller/geometry/size.h"
+#include "impeller/renderer/backend/gles/formats_gles.h"
 #include "impeller/renderer/capabilities.h"
 
 namespace impeller {
@@ -81,6 +82,10 @@ class CapabilitiesGLES final
   /// Whether uploads must reset a stale shared-context texture binding.
   bool NeedsTextureUploadRebind() const;
 
+  /// Whether uniform data must be stored in GL buffers that are never also
+  /// bound as vertex or index buffers.
+  bool NeedsSeparateUniformBuffers() const;
+
   /// @brief Whether this is an ES GL variant or (if false) desktop GL.
   bool IsES() const;
 
@@ -114,6 +119,14 @@ class CapabilitiesGLES final
   ///        fall back to a texture atlas.
   // |Capabilities|
   bool SupportsTextureArrays() const override;
+
+  /// @brief Which vertex attribute formats beyond the OpenGL ES 2.0 floor this
+  ///        context can consume, used to translate a `VertexAttributeFormat`
+  ///        into its `glVertexAttribPointer` arguments.
+  const VertexFormatSupportGLES& GetVertexFormatSupport() const;
+
+  // |Capabilities|
+  bool SupportsVertexFormat(VertexAttributeFormat format) const override;
 
   // |Capabilities|
   bool SupportsOffscreenMSAA() const override;
@@ -201,6 +214,7 @@ class CapabilitiesGLES final
   bool supports_texture_max_level_ = false;
   bool supports_texture_array_ = false;
   bool needs_texture_upload_rebind_ = false;
+  bool needs_separate_uniform_buffers_ = false;
   bool is_angle_ = false;
   bool is_es_ = false;
   bool supports_texture_compression_bc_ = false;
@@ -210,6 +224,7 @@ class CapabilitiesGLES final
   uint32_t max_sampler_anisotropy_ = 1;
   int32_t max_shader_compiler_threads_ = 0;
   PixelFormat default_glyph_atlas_format_ = PixelFormat::kUnknown;
+  VertexFormatSupportGLES vertex_format_support_;
 };
 
 }  // namespace impeller

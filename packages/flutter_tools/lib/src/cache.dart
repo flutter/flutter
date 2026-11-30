@@ -16,9 +16,7 @@ import 'package:file/memory.dart';
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 
-import 'artifacts.dart';
 import 'base/common.dart';
-import 'base/context.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
 import 'base/io.dart'
@@ -154,6 +152,7 @@ class Cache {
   /// [artifactUpdater] is configurable for testing.
   Cache({
     required FileSystem fileSystem,
+    required this._isLocalEngineBuilder,
     required Logger logger,
     required this._osUtils,
     required Platform platform,
@@ -180,6 +179,7 @@ class Cache {
     List<ArtifactSet>? artifacts,
     ArtifactUpdater? artifactUpdater,
     String? flutterRoot,
+    bool Function()? isLocalEngineBuilder,
     Logger? logger,
     FileSystem? fileSystem,
     Platform? platform,
@@ -204,6 +204,7 @@ class Cache {
       artifacts: artifacts ?? <ArtifactSet>[],
       artifactUpdater: artifactUpdater,
       flutterRoot: flutterRoot,
+      isLocalEngineBuilder: isLocalEngineBuilder ?? _defaultIsLocalEngine,
       logger: logger,
       fileSystem: fileSystem,
       platform: platform,
@@ -218,6 +219,8 @@ class Cache {
     );
   }
 
+  static bool _defaultIsLocalEngine() => false;
+
   final Logger _logger;
   final Platform _platform;
   final FileSystem _fileSystem;
@@ -225,6 +228,7 @@ class Cache {
   OperatingSystemUtils get osUtils => _osUtils;
   final Directory? _rootOverride;
   final List<ArtifactSet> _artifacts;
+  final bool Function() _isLocalEngineBuilder;
   final Stdio? _stdio;
   final Net _net;
   final FileSystemUtils _fsUtils;
@@ -454,39 +458,49 @@ class Cache {
     }
   }
 
-  String get devToolsVersion {
-    if (_devToolsVersion == null) {
-      const devToolsDirPath = 'dart-sdk/bin/resources/devtools';
-      final Directory devToolsDir = getCacheDir(devToolsDirPath, shouldCreate: false);
-      if (!devToolsDir.existsSync()) {
-        throw Exception('Could not find directory at ${devToolsDir.path}');
-      }
-      final versionFilePath = '${devToolsDir.path}/version.json';
-      final File versionFile = _fileSystem.file(versionFilePath);
-      if (!versionFile.existsSync()) {
-        throw Exception('Could not find file at $versionFilePath');
-      }
-      final dynamic data = jsonDecode(versionFile.readAsStringSync());
-      if (data is! Map<String, Object?>) {
-        throw Exception(
-          "Expected object of type 'Map<String, Object?>' but got one of type '${data.runtimeType}'",
-        );
-      }
-      final Object? version = data['version'];
-      if (version == null) {
-        throw Exception('Could not parse DevTools version from $version');
-      }
-      if (version is! String) {
-        throw Exception(
-          "Could not parse DevTools version. Expected object of type 'String', but got one of type '${version.runtimeType}'",
-        );
-      }
-      return _devToolsVersion = version;
-    }
-    return _devToolsVersion!;
-  }
+  /// The version of DevTools currently bundled in the Dart SDK cache.
+  ///
+  /// Throws a [ToolExit] with recovery instructions if `version.json` is
+  /// missing or malformed.
+  String get devToolsVersion => _devToolsVersion ??= _readDevToolsVersion();
 
   String? _devToolsVersion;
+
+  String _readDevToolsVersion() {
+    const devToolsDirPath = 'dart-sdk/bin/resources/devtools';
+    final File versionFile = getCacheDir(
+      devToolsDirPath,
+      shouldCreate: false,
+    ).childFile('version.json');
+    if (versionFile.existsSync()) {
+      try {
+        if (jsonDecode(versionFile.readAsStringSync()) case {'version': final String version}) {
+          return version;
+        }
+      } on FormatException catch (e) {
+        _logger.printTrace('Failed to parse DevTools version file: $e');
+      }
+    }
+
+    throwDartSdkCacheCorruptionToolExit(
+      cacheDir: getRoot(),
+      message: 'Could not read the DevTools version from ${versionFile.path}.',
+    );
+  }
+
+  /// Throws a [ToolExit] with recovery instructions for a missing, incomplete,
+  /// or corrupted Dart SDK cache in [cacheDir].
+  static Never throwDartSdkCacheCorruptionToolExit({
+    required Directory cacheDir,
+    required String message,
+  }) {
+    throwToolExit(
+      '''
+$message
+The Dart SDK cache appears to be incomplete or corrupted (often caused by antivirus software quarantining files).
+Please delete ${cacheDir.path} and re-run your command to re-download the Dart SDK. If this issue persists, add your Flutter SDK directory to your antivirus exclusions.''',
+    );
+  }
 
   /// The current version of Dart used to build Flutter and run the tool.
   String get dartSdkVersion {
@@ -643,7 +657,7 @@ class Cache {
   }
 
   String getHostPlatformArchName() {
-    return _osUtils.hostPlatform.platformName;
+    return _osUtils.hostPlatform.cpuArchName;
   }
 
   /// Return a directory in the cache dir. For `pkg`, this will return `bin/cache/pkg`.
@@ -785,7 +799,7 @@ class Cache {
     Set<DevelopmentArtifact> requiredArtifacts,
   ) async {
     final artifactsToUpdate = <ArtifactSet>[];
-    final isLocalEngine = context.get<Artifacts>()?.localEngineInfo != null;
+    final bool isLocalEngine = _isLocalEngineBuilder();
 
     for (final ArtifactSet artifact in _artifacts) {
       if (!requiredArtifacts.contains(artifact.developmentArtifact)) {
@@ -1416,12 +1430,18 @@ class ArtifactUpdater {
     }
     final int contentLength = response.contentLength;
     final RandomAccessFile randomAccessFile = file.openSync(mode: FileMode.writeOnly);
-    await response.forEach((List<int> chunk) {
-      inputSink?.add(chunk);
-      randomAccessFile.writeFromSync(chunk);
-      display.onChunk(chunk.length, contentLength);
-    });
-    randomAccessFile.closeSync();
+    try {
+      await response.forEach((List<int> chunk) {
+        inputSink?.add(chunk);
+        randomAccessFile.writeFromSync(chunk);
+        display.onChunk(chunk.length, contentLength);
+      });
+    } finally {
+      // Always release the handle, even if the connection drops mid-download.
+      // On Windows an open handle prevents the file from being deleted before
+      // the download is retried.
+      randomAccessFile.closeSync();
+    }
     if (inputSink != null) {
       inputSink.close();
       final Digest digest = await digests.stream.last;
