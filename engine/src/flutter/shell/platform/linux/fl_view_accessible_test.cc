@@ -6,6 +6,7 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include "flutter/shell/platform/linux/fl_accessible_node.h"
 #include "flutter/shell/platform/linux/fl_view_accessible.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_engine.h"
 #include "flutter/shell/platform/linux/testing/mock_signal_handler.h"
@@ -24,7 +25,7 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
                                      .flags2 = &flags,
                                      .identifier = ""};
   FlutterSemanticsNode2 child1_node = {
-      .id = 111, .label = "child 1", .flags2 = &flags};
+      .id = 111, .label = "child 1", .flags2 = &flags, .heading_level = 1};
   FlutterSemanticsNode2 child2_node = {
       .id = 222, .label = "child 2", .flags2 = &flags};
   FlutterSemanticsNode2* nodes[3] = {&root_node, &child1_node, &child2_node};
@@ -42,6 +43,7 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
   EXPECT_EQ(atk_object_get_parent(child1_object), root_object);
   EXPECT_EQ(atk_object_get_index_in_parent(child1_object), 0);
   EXPECT_EQ(atk_object_get_n_accessible_children(child1_object), 0);
+  EXPECT_EQ(atk_object_get_role(child1_object), ATK_ROLE_HEADING);
 
   AtkObject* child2_object = atk_object_ref_accessible_child(root_object, 1);
   EXPECT_STREQ(atk_object_get_name(child2_object), "child 2");
@@ -159,4 +161,31 @@ TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
   }
 
   EXPECT_EQ(atk_object_get_n_accessible_children(root_object), 0);
+}
+
+// Screen readers find content by its location on screen. When at-spi2-atk
+// embeds a plug it replaces the extents lookup with a D-Bus call that can't
+// work for an in-process plug. Check the content still reports the extents of
+// the widget containing it.
+TEST_F(FlViewAccessibleTest, ExtentsMatchParentAfterAtSpiEmbed) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+  g_autoptr(FlAccessibleNode) parent = fl_accessible_node_new(engine, 456, 0);
+  fl_accessible_node_set_extents(parent, 10, 20, 30, 40);
+  atk_object_set_parent(ATK_OBJECT(accessible), ATK_OBJECT(parent));
+
+  // Simulate at-spi2-atk embedding.
+  AtkComponentIface* iface = ATK_COMPONENT_GET_IFACE(accessible);
+  iface->get_extents = [](AtkComponent* component, gint* x, gint* y,
+                          gint* width, gint* height, AtkCoordType coord_type) {
+    *x = *y = *width = *height = -1;
+  };
+  atk_object_get_n_accessible_children(ATK_OBJECT(accessible));
+
+  gint x, y, width, height;
+  atk_component_get_extents(ATK_COMPONENT(accessible), &x, &y, &width, &height,
+                            ATK_XY_SCREEN);
+  EXPECT_EQ(x, 10);
+  EXPECT_EQ(y, 20);
+  EXPECT_EQ(width, 30);
+  EXPECT_EQ(height, 40);
 }
