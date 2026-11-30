@@ -32,6 +32,11 @@ docs/releases/Hotfix-Documentation-Best-Practices.md
 
 ## Flutter 3.50 Changes
 
+### [3.50.2](https://github.com/flutter/flutter/releases/tag/3.50.2)
+- [flutter/196897] Fix Windows crash when IO and raster threads do concurrent GPU work.
+- [flutter/195700] When running `flutter test --platform=chrome`, each test suite re-downloads all test assets, making web tests slow.
+- [flutter/191072] When generating localizations with gen-l10n in an app using standalone `material_ui` or `cupertino_ui` packages, `app_localizations.dart` imports `flutter_localizations` and `flutter/widgets.dart` instead of the standalone UI package delegates.
+
 ### [3.50.1](https://github.com/flutter/flutter/releases/tag/3.50.1)
 - [flutter/196412](https://github.com/flutter/flutter/issues/196412) When building an Android app with plugins and custom or app-only `buildType` settings, Gradle configuration fails.
 - [flutter/196444](https://github.com/flutter/flutter/issues/196444) When building for Android with Flutter 3.50.0, assets whose names start with a dot (such as `.env`) or an underscore folder were silently left out of the APK or AAB which caused a runtime failure.
