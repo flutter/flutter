@@ -47,7 +47,7 @@ project or engine switches. This is not a new framework context override.
   aligned, with DRM ABGR8888 describing RGBA bytes. The source image is restored
   to `GENERAL`. The buffer is released to `VK_QUEUE_FAMILY_FOREIGN_EXT`, and a
   fence completes before GTK can import it. No implicit producer fence is assumed.
-- `fl_vulkan_snapshot_pool` retains up to four export allocations per manager,
+- `fl_vulkan_snapshot_pool` retains up to four export allocations per manager by default,
   including their command pools, command buffers and fences. A slot is reusable
   only after every snapshot/GTK texture lease releases (the
   [GTK texture release contract](https://docs.gtk.org/gdk4/method.DmabufTextureBuilder.build.html))
@@ -340,3 +340,30 @@ turns on the platform thread. GTK/GSK owns commits and offloaded child surfaces
 in this presentation path. Committing its parent surface independently or
 changing its child synchronization mode requires a separate integration design;
 it is not equivalent to pacing an embedder-owned Vulkan swapchain surface.
+
+## Diagnosing snapshot pool exhaustion
+
+The GTK4 Vulkan snapshot pool defaults to four slots. Set
+`FLUTTER_GTK4_VULKAN_TEST_SPARE_SLOT=1` before launch to raise the limit to
+five for an A/B test. The extra slot is allocated only when needed. At
+3840 × 1600, one extra RGBA8 buffer costs about 23.4 MiB before allocation
+alignment. Keep renderer, pacer, viewport, and workload fixed, and interleave
+the runs. Record CPU, GPU utilization, VRAM, pool misses, presentation gaps,
+and commit-to-presentation latency within the same measurement window.
+
+The original maximized Weston comparison used Vulkan graphics offload, a
+3840 × 1561 Flutter viewport at 60 Hz, and the predicted GTK pacer. One of
+four runs with the default capacity logged 40 misses and presented at 50 FPS.
+All four runs with the higher limit presented near 60 FPS with zero misses.
+One of those runs had five live GDK texture leases during measurement.
+Commit-to-presentation p99 was about 23.5 ms in the smooth runs at either
+limit. This short comparison measures presentation latency after commit.
+Input-to-display latency requires a separate measurement.
+
+A lease can remain live after GTK dispatches `wl_buffer.release`. That event
+releases the Wayland buffer's use, while GTK render nodes can still hold the
+texture. The pool waits for GDK's texture release callback and checks DMA-BUF
+writability before reuse. A standalone GTK 4.24.2 fixture reproduced the long
+hold on Weston 15.0.1 and traced an outstanding reference to the GSK texture
+node. The object retaining that node remains unidentified. The fixture is
+under `gtk4/rendering-benchmark/gtk-offload-lease-repro/` in the plans repo.

@@ -14,8 +14,15 @@ GTK4 accessibility tree reconciliation and view integration live in
 lifecycle live in `fl_gtk4_accessible_node.cc`; text queries, selection, protected
 values, and editing live in `fl_gtk4_text_accessible_node.cc`. Tree reconciliation
 uses the opaque node API. Only node and text implementations share the node's
-private layout. The native-tree build flag and runtime capability checks remain
-in effect for all three implementations.
+private layout. GN selects the native or fallback view adapter through
+`gtk4_native_accessibility_tree`. In a native build, runtime capability checks
+still determine which GTK APIs are available.
+
+Shared view code lives in `fl_view.cc`. GN selects lifecycle implementations
+from `fl_view_gtk3.cc` and `fl_view_gtk4.cc`. GTK3 OpenGL presentation lives in
+`fl_compositor_opengl_gtk3.cc`, and GTK4 texture publication lives in
+`fl_view_rendering_gtk4.cc`. GTK4 Vulkan startup probes and renderer setup live
+in `fl_engine_vulkan.cc`.
 
 Display bookkeeping lives in `fl_display_monitor.cc`, with discovery and signal
 subscriptions behind `fl_display_monitor_backend.h`. The GTK3 and GTK4 source
@@ -27,6 +34,12 @@ Graphics offload policy and the optional presentation wrapper live in
 `fl_graphics_offload_gtk4.cc`; `FlView` only parents its result. See
 [graphics offload validation](GRAPHICS_OFFLOAD.md) for flags, fallback behavior
 and how to distinguish a request from an accepted handoff.
+
+## Packaged engine symbol checks
+
+The `flutter_gtk` ZIP target runs the forbidden-native-symbol audit on both
+engine libraries. Use the GN targets `check_native_symbols` and
+`check_native_symbols_gtk4` to run the GTK3 and GTK4 checks individually.
 
 ## First-frame integration test
 

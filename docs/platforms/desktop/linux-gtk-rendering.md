@@ -20,12 +20,13 @@ outcome APIs. Availability still requires runtime driver and compositor checks.
 
 ## Frame pacing selection
 
-Set `FLUTTER_LINUX_FRAME_PACER=gtk` (the current default) or `engine` before
-starting the app to compare scheduling policies independently of its rendering
-backend. Selection applies to both GTK3 and GTK4 and is fixed at engine startup;
-invalid values fail startup. The engine fallback currently uses a fixed 60 Hz
-phase. See [frame pacing and lifecycle tests](../../../engine/src/flutter/shell/platform/linux/testing/FRAME_PACING.md)
-for ownership, recovery behavior, benchmark requirements, and limitations.
+Set `FLUTTER_LINUX_FRAME_PACER` before launch to compare policies on GTK3 or
+GTK4. The default `gtk` follows the GTK frame clock. The experimental
+`gtk-predicted` schedules outstanding requests against a deadline derived
+from GTK refresh estimates. The `engine` fallback uses a fixed 60 Hz phase.
+The engine reads the policy at startup and rejects invalid values.
+See [frame pacing and lifecycle tests](../../../engine/src/flutter/shell/platform/linux/testing/FRAME_PACING.md)
+for ownership, recovery behavior, and benchmark requirements.
 
 ## Terminology
 
