@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 
+#include "flutter/fml/build_config.h"
 #include "flutter/fml/mapping.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
@@ -414,16 +415,18 @@ TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
     fml::AutoResetWaitableEvent latch;
     std::atomic<bool> armed{false};
     std::mutex mutex;
+    bool notified = false;
     std::string uri;
   };
   auto state = std::make_shared<ServerUriState>();
   auto callback_handle = DartServiceIsolate::AddServerStatusCallback(
       [state](const std::string& uri) {
-        if (!state->armed.load() || uri.empty()) {
+        if (!state->armed.load()) {
           return;
         }
         std::scoped_lock lock(state->mutex);
-        if (state->uri.empty()) {
+        if (!state->notified) {
+          state->notified = true;
           state->uri = uri;
           state->latch.Signal();
         }
@@ -459,7 +462,13 @@ TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
   ASSERT_TRUE(DartServiceIsolate::RemoveServerStatusCallback(callback_handle));
   {
     std::scoped_lock lock(state->mutex);
+#if defined(OS_FUCHSIA)
+    // Fuchsia test components run without socket capabilities, so VM service
+    // HTTP server startup fails and notifies nullptr (mapped to "").
+    ASSERT_TRUE(state->uri.empty());
+#else
     ASSERT_EQ(state->uri.rfind("http://127.0.0.1:", 0), 0u);
+#endif
   }
 }
 
