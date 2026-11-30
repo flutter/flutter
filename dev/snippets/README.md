@@ -64,7 +64,8 @@ repo](config/skeletons/snippet.html).
 
 The [`analyze_snippet_code.dart`](../bots/analyze_snippet_code.dart)
 script checks inline Dart code blocks in API documentation, including those in
-`@tool snippet` sections. See [Running snippet analysis locally](#running-snippet-analysis-locally).
+`@tool snippet` sections. See
+[Running snippet analysis locally](#running-snippet-analysis-locally).
 
 There are several kinds of sample code you can specify:
 
@@ -172,8 +173,9 @@ Note that generating the sample output will not allow you to run your code in
 DartPad, because DartPad pulls the code it runs from the appropriate docs server
 (main or stable).
 
-To try a DartPad example before it is published, open the source file referenced
-by its `{@example ...}` directive and paste the code into [DartPad](https://dartpad.dev).
+To try a DartPad example before it is published, open the Dart source file
+linked from its documentation comment and paste the code into
+[DartPad](https://dartpad.dev).
 
 ## Running snippet analysis locally
 
