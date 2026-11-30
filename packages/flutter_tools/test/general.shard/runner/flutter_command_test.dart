@@ -1451,6 +1451,55 @@ void main() {
           ),
         );
       });
+
+      test('throws a ToolExit when JSON file contains newline characters in a value', () async {
+        fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+        fileSystem.file('pubspec.yaml').createSync();
+        await fileSystem.file('config.json').writeAsString(r'''
+            {
+              "MY_ENV_VALUE": "json \n foo \n"
+            }
+          ''');
+
+        await dummyCommandRunner.run(<String>['dummy', '--dart-define-from-file=config.json']);
+        expect(
+          dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
+          throwsToolExit(
+            message: 'Dart define values cannot contain newline characters',
+          ),
+        );
+      });
+
+      test('throws a ToolExit when JSON file contains carriage return characters in a value', () async {
+        fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+        fileSystem.file('pubspec.yaml').createSync();
+        await fileSystem.file('config.json').writeAsString(r'''
+            {
+              "MY_ENV_VALUE": "json \r foo"
+            }
+          ''');
+
+        await dummyCommandRunner.run(<String>['dummy', '--dart-define-from-file=config.json']);
+        expect(
+          dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
+          throwsToolExit(
+            message: 'Dart define values cannot contain newline characters',
+          ),
+        );
+      });
+
+      test('throws a ToolExit when --dart-define contains newline characters', () async {
+        fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+        fileSystem.file('pubspec.yaml').createSync();
+
+        await dummyCommandRunner.run(<String>['dummy', '--dart-define', 'MY_ENV_VALUE=foo\nbar']);
+        expect(
+          dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
+          throwsToolExit(
+            message: 'Dart define values cannot contain newline characters',
+          ),
+        );
+      });
     });
 
     group('--flavor', () {
