@@ -14,13 +14,13 @@ import 'package:flutter_tools/src/android/migrations/min_sdk_version_migration.d
 import 'package:flutter_tools/src/android/migrations/multidex_removal_migration.dart';
 import 'package:flutter_tools/src/android/migrations/remove_new_dsl_opt_out_migration.dart';
 import 'package:flutter_tools/src/android/migrations/top_level_gradle_build_file_migration.dart';
+import 'package:flutter_tools/src/base/file_system.dart' show LocalFileSystem;
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fakes.dart';
 
 const otherGradleVersionWrapper = r'''
@@ -193,7 +193,7 @@ void main() {
         topLevelGradleBuildFile = project.hostAppGradleRoot.childFile('build.gradle');
       });
 
-      testUsingContext('skipped if files are missing', () async {
+      test('skipped if files are missing', () async {
         final androidProjectMigration = TopLevelGradleBuildFileMigration(project, bufferLogger);
         await androidProjectMigration.migrate();
         expect(topLevelGradleBuildFile.existsSync(), isFalse);
@@ -203,7 +203,7 @@ void main() {
         );
       });
 
-      testUsingContext('skipped if nothing to upgrade', () async {
+      test('skipped if nothing to upgrade', () async {
         topLevelGradleBuildFile.writeAsStringSync('''
 tasks.register("clean", Delete) {
   delete rootProject.buildDir
@@ -217,7 +217,7 @@ tasks.register("clean", Delete) {
         expect(topLevelGradleBuildFile.lastModifiedSync(), previousLastModified);
       });
 
-      testUsingContext('top-level build.gradle is migrated', () async {
+      test('top-level build.gradle is migrated', () async {
         topLevelGradleBuildFile.writeAsStringSync('''
 task clean(type: Delete) {
     delete rootProject.buildDir
@@ -295,11 +295,12 @@ tasks.register("clean", Delete) {
 
       group('Migrate to opt-out of Built-in Kotlin', () {
         setUp(() {
-          // Both opt-outs are only added for apps that apply kotlin-android.
+          // The Built-in Kotlin opt-out is only added for apps that apply
+          // kotlin-android.
           project.kotlinAndroidPlugin = true;
         });
 
-        testUsingContext('skip if Built-in Kotlin flag exists', () async {
+        test('skip if Built-in Kotlin flag exists', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
 android.builtInKotlin=false
 ''');
@@ -319,7 +320,7 @@ android.builtInKotlin=false
           );
         });
 
-        testUsingContext('skip if Built-in Kotlin flag uses a nonstandard separator and exists', () async {
+        test('skip if Built-in Kotlin flag uses a nonstandard separator and exists', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
 android.builtInKotlin    false
 ''');
@@ -341,7 +342,7 @@ android.builtInKotlin    false
           );
         });
 
-        testUsingContext('create gradle.properties file and add the Built-in Kotlin flag if gradle.properties file is missing', () async {
+        test('create gradle.properties file and add the Built-in Kotlin flag if gradle.properties file is missing', () async {
           final androidProjectMigration = DisableBuiltInKotlinMigration(project, bufferLogger);
           expect(topLevelGradlePropertiesFile.existsSync(), isFalse);
           await androidProjectMigration.migrate();
@@ -358,144 +359,118 @@ android.builtInKotlin    false
           );
         });
 
-        testUsingContext(
-          'logs an error if the gradle.properties file cannot be written to',
-          () async {
-            final projectWithUnwritablePropertiesFile = FakeAndroidProject(
-              root: errorThrowingFileSystemForWrite.currentDirectory.childDirectory('android')
-                ..createSync(),
-            )..kotlinAndroidPlugin = true;
+        test('logs an error if the gradle.properties file cannot be written to', () async {
+          final projectWithUnwritablePropertiesFile = FakeAndroidProject(
+            root: errorThrowingFileSystemForWrite.currentDirectory.childDirectory('android')
+              ..createSync(),
+          )..kotlinAndroidPlugin = true;
 
-            final File unwritablePropertiesFile = projectWithUnwritablePropertiesFile
-                .hostAppGradleRoot
-                .childFile('gradle.properties');
+          final File unwritablePropertiesFile = projectWithUnwritablePropertiesFile
+              .hostAppGradleRoot
+              .childFile('gradle.properties');
 
-            expect(unwritablePropertiesFile.existsSync(), isFalse);
+          expect(unwritablePropertiesFile.existsSync(), isFalse);
 
-            final androidProjectMigration = DisableBuiltInKotlinMigration(
-              projectWithUnwritablePropertiesFile,
-              bufferLogger,
-            );
+          final androidProjectMigration = DisableBuiltInKotlinMigration(
+            projectWithUnwritablePropertiesFile,
+            bufferLogger,
+          );
 
-            await androidProjectMigration.migrate();
+          await androidProjectMigration.migrate();
 
-            expect(
-              bufferLogger.traceText,
-              contains(
-                'The gradle.properties file was not found. Creating it with a disabled Built-in Kotlin flag.',
-              ),
-            );
+          expect(
+            bufferLogger.traceText,
+            contains(
+              'The gradle.properties file was not found. Creating it with a disabled Built-in Kotlin flag.',
+            ),
+          );
 
-            expect(
-              bufferLogger.errorText,
-              contains('Failed to write to the gradle.properties during migration'),
-            );
-          },
-          overrides: <Type, Generator>{
-            FileSystem: () => errorThrowingFileSystemForWrite,
-            ProcessManager: () => FakeProcessManager.any(),
-          },
-        );
+          expect(
+            bufferLogger.errorText,
+            contains('Failed to write to the gradle.properties during migration'),
+          );
+        });
 
-        testUsingContext(
-          'logs an error and aborts if the gradle.properties file cannot be read',
-          () async {
-            final projectWithUnreadablePropertiesFile = FakeAndroidProject(
-              root: errorThrowingFileSystemForRead.currentDirectory.childDirectory('android')
-                ..createSync(),
-            )..kotlinAndroidPlugin = true;
+        test('logs an error and aborts if the gradle.properties file cannot be read', () async {
+          final projectWithUnreadablePropertiesFile = FakeAndroidProject(
+            root: errorThrowingFileSystemForRead.currentDirectory.childDirectory('android')
+              ..createSync(),
+          )..kotlinAndroidPlugin = true;
 
-            final File unreadablePropertiesFile =
-                projectWithUnreadablePropertiesFile.hostAppGradleRoot.childFile('gradle.properties')
-                  ..createSync(recursive: true);
+          final File unreadablePropertiesFile =
+              projectWithUnreadablePropertiesFile.hostAppGradleRoot.childFile('gradle.properties')
+                ..createSync(recursive: true);
 
-            final androidProjectMigration = DisableBuiltInKotlinMigration(
-              projectWithUnreadablePropertiesFile,
-              bufferLogger,
-            );
+          final androidProjectMigration = DisableBuiltInKotlinMigration(
+            projectWithUnreadablePropertiesFile,
+            bufferLogger,
+          );
 
-            expect(unreadablePropertiesFile.existsSync(), isTrue);
-            await androidProjectMigration.migrate();
-            expect(
-              bufferLogger.errorText,
-              contains('Failed to read gradle.properties during migration'),
-            );
-          },
+          expect(unreadablePropertiesFile.existsSync(), isTrue);
+          await androidProjectMigration.migrate();
+          expect(
+            bufferLogger.errorText,
+            contains('Failed to read gradle.properties during migration'),
+          );
+        });
 
-          overrides: <Type, Generator>{
-            FileSystem: () => errorThrowingFileSystemForRead,
-            ProcessManager: () => FakeProcessManager.any(),
-          },
-        );
-
-        testUsingContext(
-          'add Built-in Kotlin flag if it does not exist in gradle.properties file',
-          () async {
-            topLevelGradlePropertiesFile.writeAsStringSync('''
+        test('add Built-in Kotlin flag if it does not exist in gradle.properties file', () async {
+          topLevelGradlePropertiesFile.writeAsStringSync('''
 ''');
-            expect(topLevelGradlePropertiesFile.existsSync(), isTrue);
-            expect(
-              topLevelGradlePropertiesFile.readAsStringSync().contains(
-                'android.builtInKotlin=false',
-              ),
-              isFalse,
-            );
-            final androidProjectMigration = DisableBuiltInKotlinMigration(project, bufferLogger);
+          expect(topLevelGradlePropertiesFile.existsSync(), isTrue);
+          expect(
+            topLevelGradlePropertiesFile.readAsStringSync().contains('android.builtInKotlin=false'),
+            isFalse,
+          );
+          final androidProjectMigration = DisableBuiltInKotlinMigration(project, bufferLogger);
 
-            await androidProjectMigration.migrate();
+          await androidProjectMigration.migrate();
 
-            expect(
-              bufferLogger.traceText,
-              contains('Migrating to disable Built-in Kotlin by default.'),
-            );
+          expect(
+            bufferLogger.traceText,
+            contains('Migrating to disable Built-in Kotlin by default.'),
+          );
 
-            final String fileContents = topLevelGradlePropertiesFile.readAsStringSync();
-            expect(
-              fileContents.contains(
-                '# This builtInKotlin flag was added automatically by Flutter migrator',
-              ),
-              isTrue,
-            );
-            expect(fileContents.contains('android.builtInKotlin=false'), isTrue);
-          },
-        );
+          final String fileContents = topLevelGradlePropertiesFile.readAsStringSync();
+          expect(
+            fileContents.contains(
+              '# This builtInKotlin flag was added automatically by Flutter migrator',
+            ),
+            isTrue,
+          );
+          expect(fileContents.contains('android.builtInKotlin=false'), isTrue);
+        });
 
-        testUsingContext(
-          'logs an error if processFileLines fails to write the migrated file',
-          () async {
-            final projectWithProcessError = FakeAndroidProject(
-              root: errorThrowingFileSystemForProcessFile.currentDirectory.childDirectory('android')
-                ..createSync(),
-            )..kotlinAndroidPlugin = true;
+        test('logs an error if processFileLines fails to write the migrated file', () async {
+          final projectWithProcessError = FakeAndroidProject(
+            root: errorThrowingFileSystemForProcessFile.currentDirectory.childDirectory('android')
+              ..createSync(),
+          )..kotlinAndroidPlugin = true;
 
-            final File topLevelGradlePropertiesFile = projectWithProcessError.hostAppGradleRoot
-                .childFile('gradle.properties');
+          final File topLevelGradlePropertiesFile = projectWithProcessError.hostAppGradleRoot
+              .childFile('gradle.properties');
 
-            topLevelGradlePropertiesFile.writeAsStringSync('');
+          topLevelGradlePropertiesFile.writeAsStringSync('');
 
-            final androidProjectMigration = DisableBuiltInKotlinMigration(
-              projectWithProcessError,
-              bufferLogger,
-            );
+          final androidProjectMigration = DisableBuiltInKotlinMigration(
+            projectWithProcessError,
+            bufferLogger,
+          );
 
-            await androidProjectMigration.migrate();
+          await androidProjectMigration.migrate();
 
-            expect(
-              bufferLogger.traceText,
-              contains('Migrating to disable Built-in Kotlin by default.'),
-            );
+          expect(
+            bufferLogger.traceText,
+            contains('Migrating to disable Built-in Kotlin by default.'),
+          );
 
-            expect(
-              bufferLogger.errorText,
-              contains('Failed to process/migrate gradle.properties during migration:'),
-            );
-          },
-          overrides: <Type, Generator>{
-            FileSystem: () => errorThrowingFileSystemForProcessFile,
-            ProcessManager: () => FakeProcessManager.any(),
-          },
-        );
-        testUsingContext(
+          expect(
+            bufferLogger.errorText,
+            contains('Failed to process/migrate gradle.properties during migration:'),
+          );
+        });
+
+        test(
           'does not create gradle.properties when the app does not apply kotlin-android',
           () async {
             project.kotlinAndroidPlugin = false;
@@ -510,27 +485,25 @@ android.builtInKotlin    false
           },
         );
 
-        testUsingContext(
-          'does not add the flag when the app does not apply kotlin-android',
-          () async {
-            project.kotlinAndroidPlugin = false;
-            const contents = 'android.useAndroidX=true\n';
-            topLevelGradlePropertiesFile.writeAsStringSync(contents);
+        test('does not add the flag when the app does not apply kotlin-android', () async {
+          project.kotlinAndroidPlugin = false;
+          const contents = 'android.useAndroidX=true\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
 
-            await DisableBuiltInKotlinMigration(project, bufferLogger).migrate();
+          await DisableBuiltInKotlinMigration(project, bufferLogger).migrate();
 
-            expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
-          },
-        );
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+        });
       });
 
       group('Migrate to opt-out of new DSL', () {
         setUp(() {
-          // Both opt-outs are only added for apps that apply kotlin-android.
-          project.kotlinAndroidPlugin = true;
+          // The new DSL opt-out is only added when a build file blocks the new
+          // DSL, such as an app build file that applies kotlin-android.
+          project.newDslBlockingBuildFiles = <String>['/android/app/build.gradle'];
         });
 
-        testUsingContext('skip if new DSL flag exists', () async {
+        test('skip if new DSL flag exists', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
 android.newDsl=false
 ''');
@@ -548,7 +521,7 @@ android.newDsl=false
           );
         });
 
-        testUsingContext('skip if new DSL flag uses a nonstandard separator and exists', () async {
+        test('skip if new DSL flag uses a nonstandard separator and exists', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
 android.newDsl  :  false
 ''');
@@ -566,7 +539,7 @@ android.newDsl  :  false
           );
         });
 
-        testUsingContext('create gradle.properties file and add the new DSL flag if gradle.properties file is missing', () async {
+        test('create gradle.properties file and add the new DSL flag if gradle.properties file is missing', () async {
           final androidProjectMigration = DisableNewDslMigration(project, bufferLogger);
           expect(topLevelGradlePropertiesFile.existsSync(), isFalse);
           await androidProjectMigration.migrate();
@@ -583,148 +556,119 @@ android.newDsl  :  false
           );
         });
 
-        testUsingContext(
-          'logs an error if the gradle.properties file cannot be written to',
-          () async {
-            final projectWithUnwritablePropertiesFile = FakeAndroidProject(
-              root: errorThrowingFileSystemForWrite.currentDirectory.childDirectory('android')
-                ..createSync(),
-            )..kotlinAndroidPlugin = true;
+        test('logs an error if the gradle.properties file cannot be written to', () async {
+          final projectWithUnwritablePropertiesFile = FakeAndroidProject(
+            root: errorThrowingFileSystemForWrite.currentDirectory.childDirectory('android')
+              ..createSync(),
+          )..newDslBlockingBuildFiles = <String>['/android/app/build.gradle'];
 
-            final File unwritablePropertiesFile = projectWithUnwritablePropertiesFile
-                .hostAppGradleRoot
-                .childFile('gradle.properties');
+          final File unwritablePropertiesFile = projectWithUnwritablePropertiesFile
+              .hostAppGradleRoot
+              .childFile('gradle.properties');
 
-            expect(unwritablePropertiesFile.existsSync(), isFalse);
+          expect(unwritablePropertiesFile.existsSync(), isFalse);
 
-            final androidProjectMigration = DisableNewDslMigration(
-              projectWithUnwritablePropertiesFile,
-              bufferLogger,
-            );
+          final androidProjectMigration = DisableNewDslMigration(
+            projectWithUnwritablePropertiesFile,
+            bufferLogger,
+          );
 
-            await androidProjectMigration.migrate();
+          await androidProjectMigration.migrate();
 
-            expect(
-              bufferLogger.traceText,
-              contains(
-                'The gradle.properties file was not found. Creating it with a disabled new DSL flag.',
-              ),
-            );
+          expect(
+            bufferLogger.traceText,
+            contains(
+              'The gradle.properties file was not found. Creating it with a disabled new DSL flag.',
+            ),
+          );
 
-            expect(
-              bufferLogger.errorText,
-              contains('Failed to write to the gradle.properties during migration'),
-            );
-          },
-          overrides: <Type, Generator>{
-            FileSystem: () => errorThrowingFileSystemForWrite,
-            ProcessManager: () => FakeProcessManager.any(),
-          },
-        );
+          expect(
+            bufferLogger.errorText,
+            contains('Failed to write to the gradle.properties during migration'),
+          );
+        });
 
-        testUsingContext(
-          'logs an error and aborts if the gradle.properties file cannot be read',
-          () async {
-            final projectWithUnreadablePropertiesFile = FakeAndroidProject(
-              root: errorThrowingFileSystemForRead.currentDirectory.childDirectory('android')
-                ..createSync(),
-            )..kotlinAndroidPlugin = true;
+        test('logs an error and aborts if the gradle.properties file cannot be read', () async {
+          final projectWithUnreadablePropertiesFile = FakeAndroidProject(
+            root: errorThrowingFileSystemForRead.currentDirectory.childDirectory('android')
+              ..createSync(),
+          )..newDslBlockingBuildFiles = <String>['/android/app/build.gradle'];
 
-            final File unreadablePropertiesFile =
-                projectWithUnreadablePropertiesFile.hostAppGradleRoot.childFile('gradle.properties')
-                  ..createSync(recursive: true);
+          final File unreadablePropertiesFile =
+              projectWithUnreadablePropertiesFile.hostAppGradleRoot.childFile('gradle.properties')
+                ..createSync(recursive: true);
 
-            final androidProjectMigration = DisableNewDslMigration(
-              projectWithUnreadablePropertiesFile,
-              bufferLogger,
-            );
+          final androidProjectMigration = DisableNewDslMigration(
+            projectWithUnreadablePropertiesFile,
+            bufferLogger,
+          );
 
-            expect(unreadablePropertiesFile.existsSync(), isTrue);
-            await androidProjectMigration.migrate();
-            expect(
-              bufferLogger.errorText,
-              contains('Failed to read gradle.properties during migration:'),
-            );
-          },
+          expect(unreadablePropertiesFile.existsSync(), isTrue);
+          await androidProjectMigration.migrate();
+          expect(
+            bufferLogger.errorText,
+            contains('Failed to read gradle.properties during migration:'),
+          );
+        });
 
-          overrides: <Type, Generator>{
-            FileSystem: () => errorThrowingFileSystemForRead,
-            ProcessManager: () => FakeProcessManager.any(),
-          },
-        );
-
-        testUsingContext(
-          'add new DSL flag if it does not exist in gradle.properties file',
-          () async {
-            topLevelGradlePropertiesFile.writeAsStringSync('''
+        test('add new DSL flag if it does not exist in gradle.properties file', () async {
+          topLevelGradlePropertiesFile.writeAsStringSync('''
 ''');
-            expect(topLevelGradlePropertiesFile.existsSync(), isTrue);
-            expect(
-              topLevelGradlePropertiesFile.readAsStringSync().contains('android.newDsl=false'),
-              isFalse,
-            );
-            final androidProjectMigration = DisableNewDslMigration(project, bufferLogger);
+          expect(topLevelGradlePropertiesFile.existsSync(), isTrue);
+          expect(
+            topLevelGradlePropertiesFile.readAsStringSync().contains('android.newDsl=false'),
+            isFalse,
+          );
+          final androidProjectMigration = DisableNewDslMigration(project, bufferLogger);
 
-            await androidProjectMigration.migrate();
+          await androidProjectMigration.migrate();
 
-            expect(bufferLogger.traceText, contains('Migrating to disable new DSL by default.'));
+          expect(bufferLogger.traceText, contains('Migrating to disable new DSL by default.'));
 
-            final String fileContents = topLevelGradlePropertiesFile.readAsStringSync();
-            expect(
-              fileContents.contains(
-                '# This newDsl flag was added automatically by Flutter migrator',
-              ),
-              isTrue,
-            );
-            expect(fileContents.contains('android.newDsl=false'), isTrue);
-          },
-        );
+          final String fileContents = topLevelGradlePropertiesFile.readAsStringSync();
+          expect(
+            fileContents.contains('# This newDsl flag was added automatically by Flutter migrator'),
+            isTrue,
+          );
+          expect(fileContents.contains('android.newDsl=false'), isTrue);
+        });
 
-        testUsingContext(
-          'logs an error if processFileLines fails to write the migrated file',
-          () async {
-            final projectWithProcessError = FakeAndroidProject(
-              root: errorThrowingFileSystemForProcessFile.currentDirectory.childDirectory('android')
-                ..createSync(),
-            )..kotlinAndroidPlugin = true;
+        test('logs an error if processFileLines fails to write the migrated file', () async {
+          final projectWithProcessError = FakeAndroidProject(
+            root: errorThrowingFileSystemForProcessFile.currentDirectory.childDirectory('android')
+              ..createSync(),
+          )..newDslBlockingBuildFiles = <String>['/android/app/build.gradle'];
 
-            final File topLevelGradlePropertiesFile = projectWithProcessError.hostAppGradleRoot
-                .childFile('gradle.properties');
+          final File topLevelGradlePropertiesFile = projectWithProcessError.hostAppGradleRoot
+              .childFile('gradle.properties');
 
-            topLevelGradlePropertiesFile.writeAsStringSync('');
+          topLevelGradlePropertiesFile.writeAsStringSync('');
 
-            final androidProjectMigration = DisableNewDslMigration(
-              projectWithProcessError,
-              bufferLogger,
-            );
+          final androidProjectMigration = DisableNewDslMigration(
+            projectWithProcessError,
+            bufferLogger,
+          );
 
-            await androidProjectMigration.migrate();
+          await androidProjectMigration.migrate();
 
-            expect(bufferLogger.traceText, contains('Migrating to disable new DSL by default.'));
+          expect(bufferLogger.traceText, contains('Migrating to disable new DSL by default.'));
 
-            expect(
-              bufferLogger.errorText,
-              contains('Failed to process/migrate gradle.properties during migration:'),
-            );
-          },
-          overrides: <Type, Generator>{
-            FileSystem: () => errorThrowingFileSystemForProcessFile,
-            ProcessManager: () => FakeProcessManager.any(),
-          },
-        );
-        testUsingContext(
-          'does not create gradle.properties when the app does not apply kotlin-android',
-          () async {
-            project.kotlinAndroidPlugin = false;
+          expect(
+            bufferLogger.errorText,
+            contains('Failed to process/migrate gradle.properties during migration:'),
+          );
+        });
 
-            await DisableNewDslMigration(project, bufferLogger).migrate();
+        test('does not create gradle.properties when no build file blocks the new DSL', () async {
+          project.newDslBlockingBuildFiles = <String>[];
 
-            expect(topLevelGradlePropertiesFile.existsSync(), isFalse);
-          },
-        );
+          await DisableNewDslMigration(project, bufferLogger).migrate();
 
-        testUsingContext('does not add the flag when builtInKotlin is not set and the app does not apply kotlin-android', () async {
-          project.kotlinAndroidPlugin = false;
+          expect(topLevelGradlePropertiesFile.existsSync(), isFalse);
+        });
+
+        test('does not add the flag when builtInKotlin is not set and no build file blocks the new DSL', () async {
+          project.newDslBlockingBuildFiles = <String>[];
           const contents = 'android.useAndroidX=true\n';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
 
@@ -735,31 +679,47 @@ android.newDsl  :  false
       });
 
       group('new DSL opt-out with built-in Kotlin', () {
-        const templatePair = '''
-# This newDsl flag was added by the Flutter template
-android.newDsl=false''';
-        const migratorPair = '''
-# This newDsl flag was added automatically by Flutter migrator
-android.newDsl=false''';
+        const templatePair = '$kNewDslTemplateMarker\nandroid.newDsl=false';
+        const migratorPair = '$kNewDslMigratorMarker\nandroid.newDsl=false';
         const builtInKotlinTemplatePair = '''
 # This builtInKotlin flag was added by the Flutter template
 android.builtInKotlin=false''';
 
         Future<void> runMigrators() async {
-          await DisableNewDslMigration(project, bufferLogger).migrate();
-          await RemoveNewDslOptOutMigration(project, bufferLogger).migrate();
+          final disableNewDslMigration = DisableNewDslMigration(project, bufferLogger);
+          await disableNewDslMigration.migrate();
+          await RemoveNewDslOptOutMigration(
+            project,
+            bufferLogger,
+            disableNewDslMigration: disableNewDslMigration,
+          ).migrate();
         }
 
-        testUsingContext('does not add the opt-out when built-in Kotlin is enabled', () async {
+        test('DisableNewDslMigration standalone does not add the opt-out when built-in Kotlin is enabled', () async {
+          const contents = 'android.useAndroidX=true\nandroid.builtInKotlin=true\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
+
+          final disableMigration = DisableNewDslMigration(project, bufferLogger);
+          await disableMigration.migrate();
+
+          expect(disableMigration.addedOptOut, isFalse);
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+        });
+
+        test('does not add the opt-out when built-in Kotlin is enabled', () async {
           const contents = 'android.useAndroidX=true\nandroid.builtInKotlin=true\n';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
 
           await runMigrators();
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 1);
         });
 
-        testUsingContext('adds the opt-out when built-in Kotlin is disabled', () async {
+        test('adds the opt-out when built-in Kotlin is disabled', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('$builtInKotlinTemplatePair\n');
 
           await runMigrators();
@@ -768,24 +728,25 @@ android.builtInKotlin=false''';
 $builtInKotlinTemplatePair
 $migratorPair
 ''');
+          expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
-        testUsingContext(
-          'adds the opt-out when built-in Kotlin is enabled and the app applies kotlin-android',
-          () async {
-            project.kotlinAndroidPlugin = true;
-            topLevelGradlePropertiesFile.writeAsStringSync('android.builtInKotlin=true\n');
+        test('adds the opt-out when built-in Kotlin is enabled and the app build file blocks the new DSL', () async {
+          project.newDslBlockingBuildFiles = <String>['/android/app/build.gradle'];
+          topLevelGradlePropertiesFile.writeAsStringSync('android.builtInKotlin=true\n');
 
-            await runMigrators();
+          await runMigrators();
 
-            expect(
-              topLevelGradlePropertiesFile.readAsStringSync(),
-              'android.builtInKotlin=true\n$migratorPair\n',
-            );
-          },
-        );
+          expect(
+            topLevelGradlePropertiesFile.readAsStringSync(),
+            'android.builtInKotlin=true\n$migratorPair\n',
+          );
+          expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+        });
 
-        testUsingContext('removes the template-written opt-out', () async {
+        test('removes the template-written opt-out', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
 android.useAndroidX=true
 $templatePair
@@ -799,11 +760,71 @@ android.useAndroidX=true
 android.builtInKotlin=true
 ''');
           expect(bufferLogger.warningText, contains('Removed the android.newDsl=false opt-out'));
-          expect(bufferLogger.warningText, contains('without the Flutter comment'));
+          expect(bufferLogger.warningText, contains('without the comment'));
+          expect(bufferLogger.warningText, contains(kNewDslTemplateMarker));
+          expect(bufferLogger.warningText, contains(kNewDslMigratorMarker));
           expect(bufferLogger.warningText, contains(kOptOutOfNewDslDocsUrl));
+          expect(project.newDslBlockingBuildFilesCalls, 1);
         });
 
-        testUsingContext('removes the migrator-written opt-out', () async {
+        test('keeps the opt-out when a build file blocks the new DSL', () async {
+          project.newDslBlockingBuildFiles = <String>['/plugin/android/build.gradle'];
+          const contents = 'android.builtInKotlin=true\n$templatePair\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
+
+          await runMigrators();
+
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(bufferLogger.warningText, isEmpty);
+          expect(bufferLogger.traceText, contains('/plugin/android/build.gradle'));
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+        });
+
+        test('keeps the opt-out when the plugin list is unknown', () async {
+          project.newDslBlockingBuildFiles = null;
+          const contents = 'android.builtInKotlin=true\n$templatePair\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
+
+          await runMigrators();
+
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+        });
+
+        test('adds the opt-out when a build file blocks the new DSL', () async {
+          project.newDslBlockingBuildFiles = <String>['/plugin/android/build.gradle'];
+          topLevelGradlePropertiesFile.writeAsStringSync('android.builtInKotlin=true\n');
+
+          await runMigrators();
+
+          expect(
+            topLevelGradlePropertiesFile.readAsStringSync(),
+            'android.builtInKotlin=true\n$migratorPair\n',
+          );
+          expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+        });
+
+        test(
+          'templates leave built-in Kotlin and the new DSL at the Android Gradle Plugin defaults',
+          () {
+            final localFileSystem = LocalFileSystem.test(signals: FakeSignals());
+            final Directory templates = localFileSystem.directory(
+              localFileSystem.path.join(getFlutterRoot(), 'packages', 'flutter_tools', 'templates'),
+            );
+            for (final path in <String>[
+              'app/android.tmpl/gradle.properties.tmpl',
+              'module/android/gradle/gradle.properties.tmpl',
+            ]) {
+              final String contents = templates.childFile(path).readAsStringSync();
+              expect(contents, isNot(contains('android.newDsl')), reason: path);
+              expect(contents, isNot(contains('android.builtInKotlin')), reason: path);
+            }
+          },
+        );
+
+        test('removes the migrator-written opt-out', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
 android.builtInKotlin=true
 $migratorPair
@@ -812,9 +833,21 @@ $migratorPair
           await runMigrators();
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), 'android.builtInKotlin=true\n');
+          expect(project.newDslBlockingBuildFilesCalls, 1);
         });
 
-        testUsingContext('keeps the builtInKotlin marker next to the removed pair', () async {
+        test('RemoveNewDslOptOutMigration standalone removes marker pair', () async {
+          topLevelGradlePropertiesFile.writeAsStringSync(
+            'android.builtInKotlin=true\n$templatePair\n',
+          );
+
+          await RemoveNewDslOptOutMigration(project, bufferLogger).migrate();
+
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), 'android.builtInKotlin=true\n');
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+        });
+
+        test('keeps the builtInKotlin marker next to the removed pair', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
 $templatePair
 # This builtInKotlin flag was added by the Flutter template
@@ -829,7 +862,7 @@ android.builtInKotlin=true
 ''');
         });
 
-        testUsingContext('keeps both opt-outs when built-in Kotlin is disabled', () async {
+        test('keeps both opt-outs when built-in Kotlin is disabled', () async {
           const contents = '$templatePair\n$builtInKotlinTemplatePair\n';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
 
@@ -837,9 +870,10 @@ android.builtInKotlin=true
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
           expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
-        testUsingContext('the last builtInKotlin entry decides', () async {
+        test('the last builtInKotlin entry decides', () async {
           const contents =
               'android.builtInKotlin=true\n$templatePair\nandroid.builtInKotlin=false\n';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
@@ -847,9 +881,35 @@ android.builtInKotlin=true
           await runMigrators();
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
-        testUsingContext('reads builtInKotlin with any separator and case', () async {
+        test('bare android.builtInKotlin without separator overrides earlier true entry', () async {
+          const contents = 'android.builtInKotlin=true\n$templatePair\nandroid.builtInKotlin\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
+
+          await runMigrators();
+
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
+        });
+
+        test(
+          'bare android.newDsl without separator is recognized as developer-configured',
+          () async {
+            const contents = 'android.builtInKotlin=false\nandroid.newDsl\n';
+            topLevelGradlePropertiesFile.writeAsStringSync(contents);
+
+            await runMigrators();
+
+            expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+            expect(bufferLogger.warningText, isEmpty);
+            expect(project.newDslBlockingBuildFilesCalls, 0);
+          },
+        );
+
+        test('reads builtInKotlin with any separator and case', () async {
           topLevelGradlePropertiesFile.writeAsStringSync(
             'android.builtInKotlin : TRUE\n$templatePair\n',
           );
@@ -859,18 +919,19 @@ android.builtInKotlin=true
           expect(topLevelGradlePropertiesFile.readAsStringSync(), 'android.builtInKotlin : TRUE\n');
         });
 
-        testUsingContext('a builtInKotlin value with trailing whitespace is not true', () async {
-          // java.util.Properties keeps the trailing space, and the Flutter
-          // Gradle Plugin's String.toBoolean() reads `true ` as false.
+        test('a builtInKotlin value with trailing whitespace is not true', () async {
+          // java.util.Properties keeps trailing spaces, and Kotlin
+          // String.toBoolean() reads `true ` as false.
           const contents = 'android.builtInKotlin=true \n$templatePair\n';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
 
           await runMigrators();
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
-        testUsingContext('removes a re-added marker pair and keeps a bare opt-out', () async {
+        test('removes re-added template and migrator pairs and keeps a bare opt-out', () async {
           topLevelGradlePropertiesFile.writeAsStringSync(
             'android.builtInKotlin=true\n$templatePair\n',
           );
@@ -878,37 +939,42 @@ android.builtInKotlin=true
           expect(topLevelGradlePropertiesFile.readAsStringSync(), 'android.builtInKotlin=true\n');
 
           topLevelGradlePropertiesFile.writeAsStringSync(
-            'android.builtInKotlin=true\n$templatePair\n',
+            'android.builtInKotlin=true\n$migratorPair\n',
           );
           await runMigrators();
           expect(topLevelGradlePropertiesFile.readAsStringSync(), 'android.builtInKotlin=true\n');
 
           const bare = 'android.builtInKotlin=true\nandroid.newDsl=false\n';
           topLevelGradlePropertiesFile.writeAsStringSync(bare);
+          project.newDslBlockingBuildFilesCalls = 0;
           await runMigrators();
           expect(topLevelGradlePropertiesFile.readAsStringSync(), bare);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
-        testUsingContext('keeps the opt-out when the app applies kotlin-android', () async {
-          project.kotlinAndroidPlugin = true;
+        test('keeps the opt-out when the app build file blocks the new DSL', () async {
+          project.newDslBlockingBuildFiles = <String>['/android/app/build.gradle'];
           const contents = 'android.builtInKotlin=true\n$templatePair\n';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
 
           await runMigrators();
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(bufferLogger.warningText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 1);
         });
 
-        testUsingContext('keeps an opt-out without a Flutter marker', () async {
+        test('keeps an opt-out without a Flutter marker without scanning build files', () async {
           const contents = 'android.builtInKotlin=true\nandroid.newDsl=false\n';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
 
           await runMigrators();
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
-        testUsingContext('keeps a marker followed by an edited value', () async {
+        test('keeps a marker followed by an edited value without scanning build files', () async {
           const contents = '''
 android.builtInKotlin=true
 # This newDsl flag was added by the Flutter template
@@ -919,9 +985,10 @@ android.newDsl=true
           await runMigrators();
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
-        testUsingContext('removes the opt-out from a CRLF file', () async {
+        test('removes the opt-out from a CRLF file', () async {
           topLevelGradlePropertiesFile.writeAsStringSync(
             'android.builtInKotlin=true\r\n'
             '# This newDsl flag was added by the Flutter template\r\n'
@@ -931,44 +998,41 @@ android.newDsl=true
           await runMigrators();
 
           // ProjectMigrator.processFileLines reads lines with
-          // File.readAsLinesSync, which keeps the `\r` in MemoryFileSystem.
+          // File.readAsLinesSync, preserving `\r` in MemoryFileSystem.
           expect(topLevelGradlePropertiesFile.readAsStringSync(), 'android.builtInKotlin=true\r\n');
         });
 
-        testUsingContext(
-          'removes the migrator-written pair when builtInKotlin is not set',
-          () async {
-            // Without a builtInKotlin entry the Android Gradle Plugin enables
-            // built-in Kotlin.
-            topLevelGradlePropertiesFile.writeAsStringSync('$migratorPair\n');
+        test('removes the migrator-written pair when builtInKotlin is not set', () async {
+          // Without a builtInKotlin entry the Android Gradle Plugin enables
+          // built-in Kotlin.
+          topLevelGradlePropertiesFile.writeAsStringSync('$migratorPair\n');
 
-            await runMigrators();
+          await runMigrators();
 
-            expect(topLevelGradlePropertiesFile.readAsStringSync(), '');
-          },
-        );
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), '');
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+        });
 
-        testUsingContext(
-          'keeps the pair when builtInKotlin is not set and the app applies kotlin-android',
-          () async {
-            project.kotlinAndroidPlugin = true;
-            const contents = '$migratorPair\n';
-            topLevelGradlePropertiesFile.writeAsStringSync(contents);
+        test('keeps the migrator-written pair when builtInKotlin is not set and a build file blocks the new DSL', () async {
+          project.newDslBlockingBuildFiles = <String>['/android/app/build.gradle'];
+          const contents = '$migratorPair\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
 
-            await runMigrators();
+          await runMigrators();
 
-            expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
-          },
-        );
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+        });
 
-        testUsingContext('does nothing when gradle.properties is missing', () async {
+        test('does nothing when gradle.properties is missing', () async {
           await RemoveNewDslOptOutMigration(project, bufferLogger).migrate();
 
           expect(topLevelGradlePropertiesFile.existsSync(), isFalse);
           expect(bufferLogger.errorText, isEmpty);
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
-        testUsingContext('is idempotent', () async {
+        test('is idempotent', () async {
           topLevelGradlePropertiesFile.writeAsStringSync(
             'android.builtInKotlin=true\n$templatePair\n$migratorPair\n',
           );
@@ -976,36 +1040,32 @@ android.newDsl=true
           await runMigrators();
           final String once = topLevelGradlePropertiesFile.readAsStringSync();
           final String warningsAfterOnce = bufferLogger.warningText;
+          expect(project.newDslBlockingBuildFilesCalls, 1);
+
           await runMigrators();
 
           expect(once, 'android.builtInKotlin=true\n');
           expect(topLevelGradlePropertiesFile.readAsStringSync(), once);
           expect(bufferLogger.warningText, warningsAfterOnce);
+          expect(project.newDslBlockingBuildFilesCalls, 2);
         });
 
-        testUsingContext(
-          'logs an error if gradle.properties cannot be read',
-          () async {
-            final unreadableProject = FakeAndroidProject(
-              root: errorThrowingFileSystemForRead.currentDirectory.childDirectory('android')
-                ..createSync(),
-            );
-            unreadableProject.hostAppGradleRoot
-                .childFile('gradle.properties')
-                .createSync(recursive: true);
+        test('logs an error if gradle.properties cannot be read', () async {
+          final unreadableProject = FakeAndroidProject(
+            root: errorThrowingFileSystemForRead.currentDirectory.childDirectory('android')
+              ..createSync(),
+          );
+          unreadableProject.hostAppGradleRoot
+              .childFile('gradle.properties')
+              .createSync(recursive: true);
 
-            await RemoveNewDslOptOutMigration(unreadableProject, bufferLogger).migrate();
+          await RemoveNewDslOptOutMigration(unreadableProject, bufferLogger).migrate();
 
-            expect(
-              bufferLogger.errorText,
-              contains('Failed to read gradle.properties during migration:'),
-            );
-          },
-          overrides: <Type, Generator>{
-            FileSystem: () => errorThrowingFileSystemForRead,
-            ProcessManager: () => FakeProcessManager.any(),
-          },
-        );
+          expect(
+            bufferLogger.errorText,
+            contains('Failed to read gradle.properties during migration:'),
+          );
+        });
       });
     });
 
@@ -1032,7 +1092,7 @@ android.newDsl=true
             .childFile(gradleWrapperPropertiesFilename);
       });
 
-      testWithoutContext('skipped if files are missing', () async {
+      test('skipped if files are missing', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeJava(version: _javaVersion17),
           bufferLogger,
@@ -1044,7 +1104,7 @@ android.newDsl=true
         expect(bufferLogger.traceText, contains(gradleWrapperNotFound));
       });
 
-      testWithoutContext('skipped if android studio is null', () async {
+      test('skipped if android studio is null', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeJava(version: _javaVersion17),
           bufferLogger,
@@ -1056,7 +1116,7 @@ android.newDsl=true
         expect(gradleWrapperPropertiesFile.readAsStringSync(), gradleWrapperToMigrate);
       });
 
-      testWithoutContext('skipped if android studio version is null', () async {
+      test('skipped if android studio version is null', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeJava(version: _javaVersion17),
           bufferLogger,
@@ -1069,7 +1129,7 @@ android.newDsl=true
         expect(gradleWrapperPropertiesFile.readAsStringSync(), gradleWrapperToMigrate);
       });
 
-      testWithoutContext('skipped if error is encountered in migrate()', () async {
+      test('skipped if error is encountered in migrate()', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeErroringJava(),
           bufferLogger,
@@ -1082,7 +1142,7 @@ android.newDsl=true
         expect(gradleWrapperPropertiesFile.readAsStringSync(), gradleWrapperToMigrate);
       });
 
-      testWithoutContext('skipped if android studio version is less than flamingo', () async {
+      test('skipped if android studio version is less than flamingo', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeJava(),
           bufferLogger,
@@ -1095,7 +1155,7 @@ android.newDsl=true
         expect(bufferLogger.traceText, contains(androidStudioVersionBelowFlamingo));
       });
 
-      testWithoutContext('skipped if bundled java version is less than 17', () async {
+      test('skipped if bundled java version is less than 17', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeJava(version: _javaVersion16),
           bufferLogger,
@@ -1108,7 +1168,7 @@ android.newDsl=true
         expect(bufferLogger.traceText, contains(javaVersionNot17));
       });
 
-      testWithoutContext('nothing is changed if gradle version not one that was '
+      test('nothing is changed if gradle version not one that was '
           'used by flutter create', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeJava(version: _javaVersion17),
@@ -1122,7 +1182,7 @@ android.newDsl=true
         expect(bufferLogger.traceText, isEmpty);
       });
 
-      testWithoutContext('change is made with one of the specific gradle versions'
+      test('change is made with one of the specific gradle versions'
           ' we migrate for', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeJava(version: _javaVersion17),
@@ -1143,7 +1203,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('change is not made when opt out flag is set', () async {
+      test('change is not made when opt out flag is set', () async {
         final migration = AndroidStudioJavaGradleConflictMigration(
           java: FakeJava(version: _javaVersion17),
           bufferLogger,
@@ -1175,12 +1235,12 @@ android.newDsl=true
         migration = MinSdkVersionMigration(project, bufferLogger);
       });
 
-      testWithoutContext('do nothing when files missing', () async {
+      test('do nothing when files missing', () async {
         await migration.migrate();
         expect(bufferLogger.traceText, contains(appGradleNotFoundWarning));
       });
 
-      testWithoutContext('replace when api 19', () async {
+      test('replace when api 19', () async {
         const minSdkVersion19 = 'minSdkVersion 19';
         project.appGradleFile.writeAsStringSync(sampleModuleGradleBuildFile(minSdkVersion19));
         await migration.migrate();
@@ -1190,7 +1250,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('replace when api 20', () async {
+      test('replace when api 20', () async {
         const minSdkVersion20 = 'minSdkVersion 20';
         project.appGradleFile.writeAsStringSync(sampleModuleGradleBuildFile(minSdkVersion20));
         await migration.migrate();
@@ -1200,7 +1260,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('replace when api 21', () async {
+      test('replace when api 21', () async {
         const minSdkVersion21 = 'minSdkVersion 21';
         project.appGradleFile.writeAsStringSync(sampleModuleGradleBuildFile(minSdkVersion21));
         await migration.migrate();
@@ -1210,7 +1270,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('replace when api 22', () async {
+      test('replace when api 22', () async {
         const minSdkVersion22 = 'minSdkVersion 22';
         project.appGradleFile.writeAsStringSync(sampleModuleGradleBuildFile(minSdkVersion22));
         await migration.migrate();
@@ -1220,7 +1280,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('replace when api 23', () async {
+      test('replace when api 23', () async {
         const minSdkVersion23 = 'minSdkVersion 23';
         project.appGradleFile.writeAsStringSync(sampleModuleGradleBuildFile(minSdkVersion23));
         await migration.migrate();
@@ -1230,7 +1290,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('do nothing when >=api 24', () async {
+      test('do nothing when >=api 24', () async {
         const minSdkVersion24 = 'minSdkVersion 24';
         project.appGradleFile.writeAsStringSync(sampleModuleGradleBuildFile(minSdkVersion24));
         await migration.migrate();
@@ -1240,7 +1300,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('do nothing when already using '
+      test('do nothing when already using '
           'flutter.minSdkVersion', () async {
         project.appGradleFile.writeAsStringSync(sampleModuleGradleBuildFile(replacementMinSdkText));
         await migration.migrate();
@@ -1250,7 +1310,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('avoid rewriting comments', () async {
+      test('avoid rewriting comments', () async {
         const code =
             '// minSdkVersion 19  // old default\n'
             '        minSdkVersion 24  // new version';
@@ -1259,7 +1319,7 @@ android.newDsl=true
         expect(project.appGradleFile.readAsStringSync(), sampleModuleGradleBuildFile(code));
       });
 
-      testWithoutContext('do nothing when project is a module', () async {
+      test('do nothing when project is a module', () async {
         project = FakeAndroidProject(
           root: memoryFileSystem.currentDirectory.childDirectory('android'),
           module: true,
@@ -1274,7 +1334,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('do nothing when minSdkVersion is set '
+      test('do nothing when minSdkVersion is set '
           'to a constant', () async {
         const minSdkVersionConstant = 'minSdkVersion kMinSdkversion';
         project.appGradleFile.writeAsStringSync(sampleModuleGradleBuildFile(minSdkVersionConstant));
@@ -1285,7 +1345,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('migrate when minSdkVersion is set '
+      test('migrate when minSdkVersion is set '
           'using = syntax', () async {
         const equalsSyntaxMinSdkVersion19 = 'minSdkVersion = 19';
         project.appGradleFile.writeAsStringSync(
@@ -1316,7 +1376,7 @@ android.newDsl=true
         migration = MinSdkVersionMigration(project, bufferLogger);
       });
 
-      testWithoutContext('do nothing when already using '
+      test('do nothing when already using '
           'flutter.minSdkVersion', () async {
         project.appGradleFile.writeAsStringSync(
           sampleKotlinDslModuleGradleBuildFile(kotlinReplacementMinSdkText),
@@ -1328,7 +1388,7 @@ android.newDsl=true
         );
       });
 
-      testWithoutContext('migrate when minSdkVersion is set '
+      test('migrate when minSdkVersion is set '
           'using = syntax', () async {
         const equalsSyntaxMinSdkVersion19 = 'minSdk = 19';
         project.appGradleFile.writeAsStringSync(
@@ -1359,35 +1419,29 @@ android.newDsl=true
         migration = MultidexRemovalMigration(project, bufferLogger);
       });
 
-      testWithoutContext(
-        'do nothing when FlutterMultiDexApplication.java is not present',
-        () async {
-          await migration.migrate();
-          expect(bufferLogger.traceText, isEmpty);
-        },
-      );
+      test('do nothing when FlutterMultiDexApplication.java is not present', () async {
+        await migration.migrate();
+        expect(bufferLogger.traceText, isEmpty);
+      });
 
-      testWithoutContext(
-        'delete and note when FlutterMultiDexApplication.java is present',
-        () async {
-          // Write a blank string to the FlutterMultiDexApplication.java file.
-          final File flutterMultiDexApplication =
-              project.hostAppGradleRoot
-                  .childDirectory('src')
-                  .childDirectory('main')
-                  .childDirectory('java')
-                  .childDirectory('io')
-                  .childDirectory('flutter')
-                  .childDirectory('app')
-                  .childFile('FlutterMultiDexApplication.java')
-                ..createSync(recursive: true);
-          flutterMultiDexApplication.writeAsStringSync('');
+      test('delete and note when FlutterMultiDexApplication.java is present', () async {
+        // Write a blank string to the FlutterMultiDexApplication.java file.
+        final File flutterMultiDexApplication =
+            project.hostAppGradleRoot
+                .childDirectory('src')
+                .childDirectory('main')
+                .childDirectory('java')
+                .childDirectory('io')
+                .childDirectory('flutter')
+                .childDirectory('app')
+                .childFile('FlutterMultiDexApplication.java')
+              ..createSync(recursive: true);
+        flutterMultiDexApplication.writeAsStringSync('');
 
-          await migration.migrate();
-          expect(bufferLogger.traceText, contains(MultidexRemovalMigration.deletionMessage));
-          expect(flutterMultiDexApplication.existsSync(), false);
-        },
-      );
+        await migration.migrate();
+        expect(bufferLogger.traceText, contains(MultidexRemovalMigration.deletionMessage));
+        expect(flutterMultiDexApplication.existsSync(), false);
+      });
     });
   });
 }
@@ -1415,6 +1469,19 @@ class FakeAndroidProject extends Fake implements AndroidProject {
 
   @override
   bool get appliesKotlinAndroidPlugin => kotlinAndroidPlugin;
+
+  List<String>? _newDslBlockingBuildFiles = <String>[];
+  int newDslBlockingBuildFilesCalls = 0;
+
+  @override
+  List<String>? get newDslBlockingBuildFiles {
+    newDslBlockingBuildFilesCalls++;
+    return _newDslBlockingBuildFiles;
+  }
+
+  set newDslBlockingBuildFiles(List<String>? value) {
+    _newDslBlockingBuildFiles = value;
+  }
 }
 
 class FakeKotlinDslAndroidProject extends FakeAndroidProject {
