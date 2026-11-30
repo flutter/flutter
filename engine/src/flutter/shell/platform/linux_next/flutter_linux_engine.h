@@ -34,6 +34,9 @@ class FlutterLinuxEngine {
   ~FlutterLinuxEngine();
 
   // Starts running Dart code. Returns false on failure.
+  //
+  // Must only be called once; calling it more than once is a programming
+  // error.
   bool Run();
 
   // Returns true if the engine is running.

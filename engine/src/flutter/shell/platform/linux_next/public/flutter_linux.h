@@ -120,6 +120,9 @@ class FlutterDesktopEngine {
   FlutterDesktopEngine& operator=(const FlutterDesktopEngine&) = delete;
 
   // Starts running Dart code. Returns false on failure.
+  //
+  // Must only be called once; calling it more than once is a programming
+  // error.
   bool run() { return flutter_linux_engine_run(engine_); }
 
   // Returns true if the engine is running.
