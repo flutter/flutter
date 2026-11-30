@@ -340,12 +340,14 @@ std::unique_ptr<fml::Mapping> AndroidShellHolder::ResolveKernelBlob(
   if (!settings.application_kernel_asset.empty()) {
     kernel_blob =
         fml::FileMapping::CreateReadOnly(settings.application_kernel_asset);
-  }
-  if (!is_valid_mapping(kernel_blob) && apk_asset_provider != nullptr) {
+  } else if (apk_asset_provider != nullptr) {
     kernel_blob =
         apk_asset_provider->GetAsMapping(kApplicationKernelSnapshotFileName);
   }
-  return is_valid_mapping(kernel_blob) ? std::move(kernel_blob) : nullptr;
+  if (is_valid_mapping(kernel_blob)) {
+    return kernel_blob;
+  }
+  return nullptr;
 }
 
 std::optional<RunConfiguration> AndroidShellHolder::BuildRunConfiguration(

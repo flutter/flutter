@@ -111,9 +111,10 @@ class AndroidShellHolder {
   const std::unique_ptr<Shell>& GetShellForTesting() const { return shell_; }
 
   // Visible for testing.
-  // Resolves the Dart kernel blob mapping for JIT/debug execution, preferring
-  // an extracted filesystem path if configured and falling back to mapping
-  // kernel_blob.bin directly from the APK asset provider.
+  // Resolves the Dart kernel blob mapping for JIT/debug execution: uses the
+  // configured filesystem path when non-empty, or maps kernel_blob.bin
+  // directly from the APK asset provider when application_kernel_asset is
+  // empty.
   static std::unique_ptr<fml::Mapping> ResolveKernelBlob(
       const flutter::Settings& settings,
       const APKAssetProvider* apk_asset_provider);

@@ -542,50 +542,34 @@ TEST(AndroidShellHolder, ResolveKernelBlobPrefersFilesystemPathWhenPresent) {
             0);
 }
 
-TEST(AndroidShellHolder, ResolveKernelBlobFallsBackToApkWhenFileMissing) {
-  static constexpr uint8_t kApkKernelBytes[] = {0xde, 0xad, 0xbe, 0xef};
+TEST(AndroidShellHolder, ResolveKernelBlobDoesNotFallBackToApkWhenFileMissing) {
   fml::ScopedTemporaryDirectory temp_dir;
 
   auto mock_impl = std::make_shared<MockAPKAssetProviderImpl>();
-  EXPECT_CALL(*mock_impl, GetAsMapping("kernel_blob.bin"))
-      .WillOnce(::testing::Return(
-          ::testing::ByMove(std::make_unique<fml::NonOwnedMapping>(
-              kApkKernelBytes, sizeof(kApkKernelBytes)))));
+  EXPECT_CALL(*mock_impl, GetAsMapping(::testing::_)).Times(0);
   APKAssetProvider provider(mock_impl);
 
   Settings settings;
   settings.application_kernel_asset =
       fml::paths::JoinPaths({temp_dir.path(), "missing_kernel_blob.bin"});
-  auto mapping = AndroidShellHolder::ResolveKernelBlob(settings, &provider);
-  ASSERT_NE(mapping, nullptr);
-  EXPECT_EQ(mapping->GetSize(), sizeof(kApkKernelBytes));
-  EXPECT_EQ(std::memcmp(mapping->GetMapping(), kApkKernelBytes,
-                        sizeof(kApkKernelBytes)),
-            0);
+  EXPECT_EQ(AndroidShellHolder::ResolveKernelBlob(settings, &provider),
+            nullptr);
 }
 
-TEST(AndroidShellHolder, ResolveKernelBlobFallsBackToApkWhenFileEmpty) {
-  static constexpr uint8_t kApkKernelBytes[] = {0xca, 0xfe, 0xba, 0xbe};
+TEST(AndroidShellHolder, ResolveKernelBlobDoesNotFallBackToApkWhenFileEmpty) {
   fml::ScopedTemporaryDirectory temp_dir;
   ASSERT_TRUE(fml::WriteAtomically(temp_dir.fd(), "kernel_blob.bin",
                                    fml::NonOwnedMapping(nullptr, 0)));
 
   auto mock_impl = std::make_shared<MockAPKAssetProviderImpl>();
-  EXPECT_CALL(*mock_impl, GetAsMapping("kernel_blob.bin"))
-      .WillOnce(::testing::Return(
-          ::testing::ByMove(std::make_unique<fml::NonOwnedMapping>(
-              kApkKernelBytes, sizeof(kApkKernelBytes)))));
+  EXPECT_CALL(*mock_impl, GetAsMapping(::testing::_)).Times(0);
   APKAssetProvider provider(mock_impl);
 
   Settings settings;
   settings.application_kernel_asset =
       fml::paths::JoinPaths({temp_dir.path(), "kernel_blob.bin"});
-  auto mapping = AndroidShellHolder::ResolveKernelBlob(settings, &provider);
-  ASSERT_NE(mapping, nullptr);
-  EXPECT_EQ(mapping->GetSize(), sizeof(kApkKernelBytes));
-  EXPECT_EQ(std::memcmp(mapping->GetMapping(), kApkKernelBytes,
-                        sizeof(kApkKernelBytes)),
-            0);
+  EXPECT_EQ(AndroidShellHolder::ResolveKernelBlob(settings, &provider),
+            nullptr);
 }
 
 TEST(AndroidShellHolder, ResolveKernelBlobRejectsEmptyOrNullApkMapping) {
