@@ -532,7 +532,8 @@ To fix this, you can either:
       CmakeAndroid16kPagesMigration(project.android, logger),
       // Relative order among the next three migrators is load-bearing:
       // 1. DisableBuiltInKotlinMigration writes `android.builtInKotlin=false`
-      //    when `gradle.properties` has no `android.builtInKotlin` entry.
+      //    when the app applies kotlin-android and `gradle.properties` has no
+      //    `android.builtInKotlin` entry.
       // 2. DisableNewDslMigration reads `android.builtInKotlin` and adds
       //    `android.newDsl=false` unless the project is ready for the new DSL.
       // 3. RemoveNewDslOptOutMigration removes a pre-existing Flutter-added
