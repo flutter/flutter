@@ -43,9 +43,9 @@ BuildContext? _getAncestor(BuildContext context, {int count = 1}) {
   return target;
 }
 
-// Returns whether `node` and all of its ancestor render objects have been laid
-// out so that [FocusNode.rect] and [Scrollable.ensureVisible] can safely query
-// their geometry without throwing.
+/// Returns whether `node` and all of its ancestor render objects have been laid
+/// out so that [FocusNode.rect] and [Scrollable.ensureVisible] can safely query
+/// their geometry without throwing.
 bool _hasLayout(FocusNode node) {
   final BuildContext? context = node.context;
   if (context == null || !context.mounted) {
