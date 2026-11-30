@@ -54,6 +54,16 @@ TEST(EventLoopTest, RunsDelayedTasksByTargetTime) {
   EXPECT_GE(EventLoop::Clock::now() - now, std::chrono::milliseconds(20));
 }
 
+TEST(EventLoopTest, QuitFromOtherThread) {
+  EventLoop loop;
+  std::thread thread([&]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    loop.Quit();
+  });
+  loop.Run();
+  thread.join();
+}
+
 TEST(EventLoopTest, PostTaskFromOtherThreadWakesLoop) {
   EventLoop loop;
   bool ran = false;
@@ -67,16 +77,6 @@ TEST(EventLoopTest, PostTaskFromOtherThreadWakesLoop) {
   loop.Run();
   thread.join();
   EXPECT_TRUE(ran);
-}
-
-TEST(EventLoopTest, QuitFromOtherThread) {
-  EventLoop loop;
-  std::thread thread([&]() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    loop.Quit();
-  });
-  loop.Run();
-  thread.join();
 }
 
 TEST(EventLoopTest, QuitBeforeRun) {
