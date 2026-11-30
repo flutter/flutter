@@ -840,14 +840,16 @@ Map<Color, int> _colorsWithinRect(ByteData data, Rect paintBounds, int width, in
 
 Iterable<Element> _collectElementsByText(Element root, String text) {
   final result = <Element>[];
-  root.visitChildren((Element child) {
+  void visit(Element child) {
     final Widget widget = child.widget;
     if ((widget is Text && (widget.data ?? widget.textSpan?.toPlainText()) == text) ||
         (widget is EditableText && widget.controller.text == text)) {
       result.add(child);
     }
-    result.addAll(_collectElementsByText(child, text));
-  });
+    child.visitChildren(visit);
+  }
+
+  root.visitChildren(visit);
   return result;
 }
 
