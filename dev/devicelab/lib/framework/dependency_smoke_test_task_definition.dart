@@ -18,7 +18,9 @@ import 'utils.dart';
 /// by an easily find/replaceable string.
 ///
 /// The `NoFlutterAndroidPluginVersionUpgrade` comment stops `flutter build`
-/// from upgrading the AGP and Kotlin versions under test.
+/// from upgrading the AGP and Kotlin versions under test. It must match
+/// `pluginVersionOptOutFlag` in flutter_tools'
+/// `template_dependency_version_migration.dart`.
 const String gradleSettingsFileContent = r'''
 // NoFlutterAndroidPluginVersionUpgrade
 pluginManagement {
@@ -56,7 +58,8 @@ const String kgpReplacementString = 'KGP_REPLACE_ME';
 /// by an easily find/replaceable string.
 ///
 /// The `NoFlutterGradleWrapperUpgrade` comment stops `flutter build` from
-/// upgrading the Gradle version under test.
+/// upgrading the Gradle version under test. It must match `optOutFlag` in
+/// flutter_tools' `android_studio_java_gradle_conflict_migration.dart`.
 const String gradleWrapperPropertiesFileContent = r'''
 # NoFlutterGradleWrapperUpgrade
 distributionBase=GRADLE_USER_HOME
