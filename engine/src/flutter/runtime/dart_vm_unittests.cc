@@ -79,11 +79,11 @@ TEST_F(DartVMTest, VMServiceIsolateSnapshotFromSettingsMappingCallbacks) {
 
   auto snapshot = DartSnapshot::VMServiceIsolateSnapshotFromSettings(settings);
   if (!DartVM::IsRunningPrecompiledCode()) {
-    ASSERT_EQ(snapshot, nullptr);
+    ASSERT_FALSE(snapshot);
     return;
   }
 
-  ASSERT_NE(snapshot, nullptr);
+  ASSERT_TRUE(snapshot);
   ASSERT_TRUE(snapshot->IsValidForAOT());
   EXPECT_EQ(snapshot->GetDataMapping(), kData);
   EXPECT_EQ(snapshot->GetInstructionsMapping(), kInstr);
