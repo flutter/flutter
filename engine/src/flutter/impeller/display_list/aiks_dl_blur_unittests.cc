@@ -257,8 +257,10 @@ TEST_P(AiksTest, TranslatedMaskBlurredPathWithAdvancedBlend) {
   path_builder.Close();
   DlPath triangle = path_builder.TakePath();
 
+  // A saturated color so that every blend mode, including multiply, produces
+  // a result that is clearly distinguishable from the background.
   DlPaint paint;
-  paint.setColor(DlColor::RGBA(252.0f / 255.0f, 1.0f, 185.0f / 255.0f, 1.0f));
+  paint.setColor(DlColor::RGBA(1.0f, 0.2f, 0.6f, 1.0f));
   paint.setMaskFilter(DlBlurMaskFilter::Make(DlBlurStyle::kNormal, 16.0f));
 
   // The triangle is authored around the origin and positioned with a
