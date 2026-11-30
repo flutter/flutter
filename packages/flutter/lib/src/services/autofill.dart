@@ -104,7 +104,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * Android: [AUTOFILL_HINT_CREDIT_CARD_NUMBER](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_NUMBER).
+  /// * Android: [AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE).
   /// * iOS (17.0 and later): [creditCardExpiration](https://developer.apple.com/documentation/uikit/uitextcontenttype).
   /// * web: ["cc-exp"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
