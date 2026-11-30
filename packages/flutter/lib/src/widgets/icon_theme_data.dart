@@ -206,10 +206,17 @@ class IconThemeData with Diagnosticable {
 
   // A null weight or optical size is resolved to the fallback value by
   // [IconTheme.of]. Zero is not a valid value for either, so a missing value is
-  // interpolated from the fallback instead of from zero.
+  // interpolated from the fallback instead of from zero. At the ends, the
+  // original value is kept so that a null can still be inherited.
   static double? _lerpWithFallback(double? a, double? b, double fallback, double t) {
     if (a == null && b == null) {
       return null;
+    }
+    if (t == 0.0) {
+      return a;
+    }
+    if (t == 1.0) {
+      return b;
     }
     return ui.lerpDouble(a ?? fallback, b ?? fallback, t);
   }

@@ -91,12 +91,16 @@ void main() {
       const set = IconThemeData(weight: 700, opticalSize: 40);
 
       final IconThemeData atStart = IconThemeData.lerp(unset, set, 0.0);
-      expect(atStart.weight, 400.0);
-      expect(atStart.opticalSize, 48.0);
+      expect(atStart.weight, isNull);
+      expect(atStart.opticalSize, isNull);
+
+      final IconThemeData halfway = IconThemeData.lerp(unset, set, 0.5);
+      expect(halfway.weight, 550.0);
+      expect(halfway.opticalSize, 44.0);
 
       final IconThemeData atEnd = IconThemeData.lerp(set, unset, 1.0);
-      expect(atEnd.weight, 400.0);
-      expect(atEnd.opticalSize, 48.0);
+      expect(atEnd.weight, isNull);
+      expect(atEnd.opticalSize, isNull);
     });
 
     test('with both null', () {
