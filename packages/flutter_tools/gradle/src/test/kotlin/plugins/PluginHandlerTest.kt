@@ -288,6 +288,61 @@ class PluginHandlerTest {
     }
 
     @Test
+    fun `configurePlugins warns when a plugin build type cannot copy isDebuggable`(
+        @TempDir tempDir: Path
+    ) {
+        val project = mockk<Project>()
+        val pluginProject = mockk<Project>()
+        val appBuildType =
+            mockk<ApplicationBuildType> {
+                every { name } returns "qa"
+                every { isDebuggable } returns true
+                every { matchingFallbacks } returns mutableListOf()
+            }
+        val mockLogger = mockk<Logger>(relaxed = true)
+        every { project.logger } returns mockLogger
+
+        setupMockProjectDir(project, tempDir)
+        setupMockPluginProject(project, pluginProject)
+        every { pluginProject.name } returns "camera"
+
+        val pluginProjectBuildTypes = mockk<NamedDomainObjectContainer<LibraryBuildType>>(relaxed = true)
+        val mockLibraryExtension = setUpMockLibraryAndroidExtension(pluginProject)
+        every { mockLibraryExtension.buildTypes } returns pluginProjectBuildTypes
+
+        setUpMockAndroidExtension(project, compileSdk = 35, buildTypes = listOf(appBuildType))
+        setupMockPluginLoader(project, listOf(cameraDependency))
+
+        every { pluginProjectBuildTypes.findByName("qa") } returns null
+        // A build type that implements only LibraryBuildType has no isDebuggable setter.
+        val createdBuildType =
+            mockk<LibraryBuildType>(relaxed = true) {
+                every { name } returns "qa"
+                every { matchingFallbacks } returns mutableListOf()
+            }
+        val createActionSlot = slot<Action<LibraryBuildType>>()
+        every {
+            pluginProjectBuildTypes.create("qa", capture(createActionSlot))
+        } returns createdBuildType
+
+        val pluginHandler = PluginHandler(project)
+        pluginHandler.configurePlugins(
+            engineVersionValue = EXAMPLE_ENGINE_VERSION
+        )
+
+        val capturePluginActionSlot = mutableListOf<Action<Project>>()
+        verify { pluginProject.afterEvaluate(capture(capturePluginActionSlot)) }
+        capturePluginActionSlot.forEach { it.execute(pluginProject) }
+
+        createActionSlot.captured.execute(createdBuildType)
+        verify {
+            mockLogger.quiet(
+                match { it.contains("camera") && it.contains("qa") && it.contains("debuggable") }
+            )
+        }
+    }
+
+    @Test
     fun `configurePlugins skips creating build types that already exist on the plugin project`(
         @TempDir tempDir: Path
     ) {

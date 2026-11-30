@@ -155,7 +155,7 @@ class PluginHandler(
             getAndroidExtension(project).buildTypes.forEach { appBuildType ->
                 if (pluginProjectBuildTypes.findByName(appBuildType.name) == null) {
                     pluginProjectBuildTypes.create(appBuildType.name) {
-                        copyLibraryBuildTypeProperties(appBuildType, this)
+                        copyLibraryBuildTypeProperties(project, pluginProject, appBuildType, this)
                     }
                 }
             }
@@ -163,9 +163,11 @@ class PluginHandler(
 
         /**
          * Copies the properties of [appBuildType] that a library plugin needs onto
-         * [libraryBuildType].
+         * [libraryBuildType], which belongs to [pluginProject].
          */
         private fun copyLibraryBuildTypeProperties(
+            project: Project,
+            pluginProject: Project,
             appBuildType: DslBuildType,
             libraryBuildType: DslBuildType
         ) {
@@ -179,6 +181,14 @@ class PluginHandler(
             // android_plugin_example_app_build_test.dart fails if that stops being true.
             if (libraryBuildType is ApplicationBuildType && appBuildType is ApplicationBuildType) {
                 libraryBuildType.isDebuggable = appBuildType.isDebuggable
+            } else if (appBuildType is ApplicationBuildType && appBuildType.isDebuggable) {
+                // That test only builds with the template's AGP version, so warn users of
+                // a newer AGP instead of silently building the plugin as non-debuggable.
+                project.logger.quiet(
+                    "Warning: The plugin ${pluginProject.name} cannot be made debuggable for the " +
+                        "${libraryBuildType.name} build type with this Android Gradle Plugin version. " +
+                        "The plugin's BuildConfig.DEBUG is false for that build type."
+                )
             }
         }
 

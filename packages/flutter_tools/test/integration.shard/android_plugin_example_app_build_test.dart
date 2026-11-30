@@ -108,7 +108,7 @@ android {
 
     if (template == 'plugin_ffi') {
       // The checks below need plugin classes and a build.gradle.kts file, and
-      // the FFI template has neither. It also does not support AGP 3.3.0.
+      // the FFI template has neither.
       return;
     }
 
@@ -165,7 +165,11 @@ android {
       matches(debugField),
       reason: 'PluginHandler.copyLibraryBuildTypeProperties did not copy isDebuggable',
     );
-    expect(pluginBuildConfig('staging'), isNot(matches(debugField)));
+    expect(
+      pluginBuildConfig('staging'),
+      isNot(matches(debugField)),
+      reason: 'The plugin staging build type is debuggable, but the app staging build type is not',
+    );
 
     // Clean
     result = processManager.runSync(<String>[
