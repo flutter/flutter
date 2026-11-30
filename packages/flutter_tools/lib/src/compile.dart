@@ -13,7 +13,6 @@ import 'package:uuid/uuid.dart';
 import 'artifacts.dart';
 import 'base/common.dart';
 import 'base/config.dart';
-import 'base/context.dart';
 import 'base/file_system.dart';
 import 'base/io.dart';
 import 'base/logger.dart';
@@ -22,6 +21,7 @@ import 'base/process.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
 import 'bundle.dart';
+import 'cache.dart';
 import 'convert.dart';
 import 'dart/package_map.dart';
 
@@ -353,6 +353,7 @@ class KernelCompiler {
     final List<String> commandToStartFrontendServer = _commandToStartFrontendServer(
       artifacts: _artifacts,
       processManager: _processManager,
+      fileSystem: _fileSystem,
       frontendServerStarterPath: frontendServerStarterPath,
       platform: platform,
     );
@@ -429,6 +430,7 @@ class KernelCompiler {
 List<String> _commandToStartFrontendServer({
   required Artifacts artifacts,
   required ProcessManager processManager,
+  required FileSystem fileSystem,
   required String? frontendServerStarterPath,
   required TargetPlatform? platform,
 }) {
@@ -443,7 +445,22 @@ List<String> _commandToStartFrontendServer({
     platform: platform,
   );
   if (!processManager.canRun(engineDartAotRuntimePath)) {
-    throwToolExit('Unable to find dartaotruntime binary at $engineDartAotRuntimePath');
+    if (artifacts.localEngineInfo != null) {
+      throwToolExit(
+        'Unable to find dartaotruntime binary at $engineDartAotRuntimePath. '
+        'Rebuild your local engine to generate the missing binary.',
+      );
+    }
+    if (artifacts.usesLocalArtifacts) {
+      throwToolExit('Unable to find dartaotruntime binary at $engineDartAotRuntimePath.');
+    }
+    // Derive the cache directory from the Dart SDK path's parent so that the
+    // public Artifacts interface does not require changes.
+    final String dartSdkDir = artifacts.getArtifactPath(Artifact.engineDartSdkPath);
+    Cache.throwDartSdkCacheCorruptionToolExit(
+      cacheDir: fileSystem.directory(dartSdkDir).parent,
+      message: 'Unable to find dartaotruntime binary at $engineDartAotRuntimePath.',
+    );
   }
   return <String>[
     engineDartAotRuntimePath,
@@ -554,9 +571,6 @@ class _RejectRequest extends _CompilationRequest {
   @override
   Future<CompilerOutput?> _run(DefaultResidentCompiler compiler) async => compiler._reject();
 }
-
-ResidentCompilerFactory get residentCompilerFactory =>
-    context.get<ResidentCompilerFactory>() ?? const ResidentCompilerFactory();
 
 /// A factory for generating [ResidentCompiler] instances.
 class ResidentCompilerFactory {
@@ -752,7 +766,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
     required this._processManager,
     required this.artifacts,
     required this._platform,
-    required FileSystem fileSystem,
+    required this._fileSystem,
     required this._shutdownHooks,
     required Config config,
     this.testCompilation = false,
@@ -768,7 +782,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
            buildInfo.initializeFromDill ??
            getDefaultCachedKernelPath(
              config: config,
-             fileSystem: fileSystem,
+             fileSystem: _fileSystem,
              trackWidgetCreation: buildInfo.trackWidgetCreation,
              dartDefines: buildInfo.dartDefines,
              targetModel: targetModel,
@@ -779,7 +793,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
        assumeInitializeFromDillUpToDate = buildInfo.assumeInitializeFromDillUpToDate,
        frontendServerStarterPath = buildInfo.frontendServerStarterPath,
        _logger = logger,
-       _stdoutHandler = stdoutHandler ?? StdoutHandler(logger: logger, fileSystem: fileSystem),
+       _stdoutHandler = stdoutHandler ?? StdoutHandler(logger: logger, fileSystem: _fileSystem),
        dartDefines = buildInfo.dartDefines,
        // This is a URI, not a file path, so the forward slash is correct even on Windows.
        sdkRoot = sdkRoot.endsWith('/') ? sdkRoot : '$sdkRoot/',
@@ -797,6 +811,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
   }
 
   final Logger _logger;
+  final FileSystem _fileSystem;
   final ProcessManager _processManager;
   final Artifacts artifacts;
   final Platform _platform;
@@ -974,6 +989,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
     final List<String> commandToStartFrontendServer = _commandToStartFrontendServer(
       artifacts: artifacts,
       processManager: _processManager,
+      fileSystem: _fileSystem,
       frontendServerStarterPath: frontendServerStarterPath,
       platform: platform,
     );

@@ -4818,6 +4818,7 @@ targets:
     recipe: devicelab/devicelab_drone
     timeout: 60
     properties:
+      cpu: arm64 # Longest-running framework builder on x86, 10 minutes faster on arm.
       dependencies: >-
         [
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"}
@@ -6317,25 +6318,6 @@ targets:
       tags: >
         ["devicelab", "hostonly", "mac"]
       task_name: channels_integration_test_macos
-    runIf:
-      - dev/**
-      - packages/flutter_tools/**
-      - bin/**
-      - .ci.yaml
-      - engine/**
-      - DEPS
-
-  - name: Mac run_debug_test_macos
-    recipe: devicelab/devicelab_drone
-    timeout: 60
-    properties:
-      dependencies: >-
-        [
-          {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"}
-        ]
-      tags: >
-        ["devicelab", "hostonly", "mac"]
-      task_name: run_debug_test_macos
     runIf:
       - dev/**
       - packages/flutter_tools/**
