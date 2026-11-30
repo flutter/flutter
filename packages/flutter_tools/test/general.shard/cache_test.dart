@@ -22,8 +22,8 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
 import '../src/common.dart';
-import '../src/context.dart';
 import '../src/fake_http_client.dart';
+import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 
 const unameCommandForX64 = FakeCommand(command: <String>['uname', '-m'], stdout: 'x86_64');
@@ -271,7 +271,7 @@ void main() {
       expect(await cache.isUpToDate(), isTrue);
     });
 
-    testUsingContext('should update cached artifacts which are not up to date', () async {
+    test('should update cached artifacts which are not up to date', () async {
       final artifact1 = FakeSecondaryCachedArtifact()..upToDate = true;
       final artifact2 = FakeSecondaryCachedArtifact()..upToDate = false;
       final FileSystem fileSystem = MemoryFileSystem.test();
@@ -348,7 +348,7 @@ void main() {
       },
     );
 
-    testUsingContext('failed storage.googleapis.com download shows China warning', () async {
+    test('failed storage.googleapis.com download shows China warning', () async {
       final InternetAddress address = (await InternetAddress.lookup('storage.googleapis.com'))
           .first;
       final artifact1 = FakeSecondaryCachedArtifact()..upToDate = false;
@@ -452,7 +452,7 @@ void main() {
     expect(artifact.downloadCount, 1);
   });
 
-  testUsingContext('Cache.updateAll calculates progress only for downloading artifacts', () async {
+  test('Cache.updateAll calculates progress only for downloading artifacts', () async {
     final fileSystem = MemoryFileSystem.test();
     final logger = BufferLogger.test();
     final artifactUpdater = _FakeProgressRecordingArtifactUpdater();
@@ -485,7 +485,7 @@ void main() {
     ]);
   });
 
-  testUsingContext('Cache.updateAll succeeds when all artifacts are non-downloading', () async {
+  test('Cache.updateAll succeeds when all artifacts are non-downloading', () async {
     final fileSystem = MemoryFileSystem.test();
     final artifactUpdater = _FakeProgressRecordingArtifactUpdater();
     final artifact1 = _FakeArtifactSet(name: 'non_downloading_1')..upToDate = false;
@@ -1732,6 +1732,62 @@ void main() {
     final dartSdkVersionFormat = RegExp(r'\d+\.\d+\.\d+(?:-\S+)?');
 
     expect(dartSdkVersionFormat.allMatches(currentDartSdkVersion).length, 1);
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/188450.
+  group('Dart SDK cache integrity', () {
+    late FileSystem fileSystem;
+    late Cache cache;
+    late File versionFile;
+
+    setUp(() {
+      fileSystem = MemoryFileSystem.test();
+      cache = Cache.test(
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+        processManager: FakeProcessManager.empty(),
+      );
+      versionFile = (cache.getCacheDir(
+        'dart-sdk/bin/resources/devtools',
+        shouldCreate: false,
+      )..createSync(recursive: true)).childFile('version.json');
+    });
+
+    test('returns devToolsVersion when version.json is valid', () {
+      versionFile.writeAsStringSync('{"version": "2.3.4"}');
+
+      expect(cache.devToolsVersion, '2.3.4');
+    });
+
+    test('throws ToolExit when version.json is missing', () {
+      expect(
+        () => cache.devToolsVersion,
+        throwsToolExit(
+          message:
+              'Could not read the DevTools version from ${versionFile.path}.\n'
+              'The Dart SDK cache appears to be incomplete or corrupted (often caused '
+              'by antivirus software quarantining files).\n'
+              'Please delete ${cache.getRoot().path} and re-run your command to re-download the Dart SDK. '
+              'If this issue persists, add your Flutter SDK directory to your antivirus exclusions.',
+        ),
+      );
+    });
+
+    for (final content in const <String>[
+      '{invalid json}',
+      '[]',
+      '{"not-version": "1.0.0"}',
+      '{"version": 123}',
+    ]) {
+      test('throws ToolExit when version.json contains $content', () {
+        versionFile.writeAsStringSync(content);
+
+        expect(
+          () => cache.devToolsVersion,
+          throwsToolExit(message: 'Could not read the DevTools version from ${versionFile.path}.'),
+        );
+      });
+    }
   });
 
   group('AndroidMavenArtifacts', () {
