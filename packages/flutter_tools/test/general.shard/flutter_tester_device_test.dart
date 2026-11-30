@@ -5,12 +5,15 @@
 import 'dart:async';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -22,7 +25,6 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../src/common.dart';
-import '../src/context.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
@@ -65,112 +67,97 @@ void main() {
     vmServiceHost: vmServiceHost,
   );
 
-  testUsingContext(
-    'Missing dir error caught for FontConfigManger.dispose',
-    () async {
-      final fontConfigManager = FontConfigManager();
+  test('Missing dir error caught for FontConfigManger.dispose', () async {
+    final fontConfigManager = FontConfigManager(
+      toolContext: FakeToolContext(
+        cache: Cache.test(processManager: processManager),
+        fs: fileSystem,
+        logger: BufferLogger.test(),
+      ),
+    );
 
-      final Directory fontsDirectory = fileSystem.file(fontConfigManager.fontConfigFile).parent;
-      fontsDirectory.deleteSync(recursive: true);
+    final Directory fontsDirectory = fileSystem.file(fontConfigManager.fontConfigFile).parent;
+    fontsDirectory.deleteSync(recursive: true);
 
-      await fontConfigManager.dispose();
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => processManager,
-    },
-  );
+    await fontConfigManager.dispose();
+  });
 
-  testUsingContext(
-    'Flutter tester passes through impeller config and environment variables.',
-    () async {
-      processManager = FakeProcessManager.list(<FakeCommand>[]);
-      device = createDevice(enableImpeller: true, enableFlutterGpu: true);
-      processManager.addCommand(
-        FakeCommand(
-          command: const <String>[
-            '/',
-            '--disable-vm-service',
-            '--ipv6',
-            '--enable-checked-mode',
-            '--verify-entry-points',
-            '--enable-impeller',
-            '--enable-flutter-gpu',
-            '--enable-dart-profiling',
-            '--non-interactive',
-            '--use-test-fonts',
-            '--disable-asset-fonts',
-            '--packages=.dart_tool/package_config.json',
-            'example.dill',
-          ],
-          environment: <String, String>{
-            'FLUTTER_TEST': 'true',
-            'FONTCONFIG_FILE': device.fontConfigManager.fontConfigFile.path,
-            'SERVER_PORT': '0',
-            'APP_NAME': '',
-            'FLUTTER_TEST_IMPELLER': 'true',
-          },
-        ),
-      );
+  test('Flutter tester passes through impeller config and environment variables.', () async {
+    processManager = FakeProcessManager.list(<FakeCommand>[]);
+    device = createDevice(enableImpeller: true, enableFlutterGpu: true);
+    processManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          '/',
+          '--disable-vm-service',
+          '--ipv6',
+          '--enable-checked-mode',
+          '--verify-entry-points',
+          '--enable-impeller',
+          '--enable-flutter-gpu',
+          '--enable-dart-profiling',
+          '--non-interactive',
+          '--use-test-fonts',
+          '--disable-asset-fonts',
+          '--packages=.dart_tool/package_config.json',
+          'example.dill',
+        ],
+        environment: <String, String>{
+          'FLUTTER_TEST': 'true',
+          'FONTCONFIG_FILE': device.fontConfigManager.fontConfigFile.path,
+          'SERVER_PORT': '0',
+          'APP_NAME': '',
+          'FLUTTER_TEST_IMPELLER': 'true',
+        },
+      ),
+    );
 
-      await device.start('example.dill');
+    await device.start('example.dill');
 
-      expect(processManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => processManager,
-    },
-  );
+    expect(processManager, hasNoRemainingExpectations);
+  });
 
-  testUsingContext(
-    'The PATH environment variable contains native assets build dir on Windows',
-    () async {
-      platform = FakePlatform(
-        environment: <String, String>{'PATH': r'C:\existing\path'},
-        operatingSystem: 'windows',
-      );
-      processManager = FakeProcessManager.list(<FakeCommand>[]);
-      final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
-      device = createDevice(enableImpeller: true, enableFlutterGpu: true, flutterProject: project);
-      processManager.addCommand(
-        FakeCommand(
-          command: const <String>[
-            '/',
-            '--disable-vm-service',
-            '--ipv6',
-            '--enable-checked-mode',
-            '--verify-entry-points',
-            '--enable-impeller',
-            '--enable-flutter-gpu',
-            '--enable-dart-profiling',
-            '--non-interactive',
-            '--use-test-fonts',
-            '--disable-asset-fonts',
-            '--packages=.dart_tool/package_config.json',
-            'example.dill',
-          ],
-          environment: <String, String>{
-            'FLUTTER_TEST': 'true',
-            'FONTCONFIG_FILE': device.fontConfigManager.fontConfigFile.path,
-            'SERVER_PORT': '0',
-            'APP_NAME': '',
-            'FLUTTER_TEST_IMPELLER': 'true',
-            'PATH':
-                '${device.nativeAssetsBuilder!.windowsBuildDirectory(project)};${platform.environment['PATH']}',
-          },
-        ),
-      );
+  test('The PATH environment variable contains native assets build dir on Windows', () async {
+    platform = FakePlatform(
+      environment: <String, String>{'PATH': r'C:\existing\path'},
+      operatingSystem: 'windows',
+    );
+    processManager = FakeProcessManager.list(<FakeCommand>[]);
+    final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
+    device = createDevice(enableImpeller: true, enableFlutterGpu: true, flutterProject: project);
+    processManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          '/',
+          '--disable-vm-service',
+          '--ipv6',
+          '--enable-checked-mode',
+          '--verify-entry-points',
+          '--enable-impeller',
+          '--enable-flutter-gpu',
+          '--enable-dart-profiling',
+          '--non-interactive',
+          '--use-test-fonts',
+          '--disable-asset-fonts',
+          '--packages=.dart_tool/package_config.json',
+          'example.dill',
+        ],
+        environment: <String, String>{
+          'FLUTTER_TEST': 'true',
+          'FONTCONFIG_FILE': device.fontConfigManager.fontConfigFile.path,
+          'SERVER_PORT': '0',
+          'APP_NAME': '',
+          'FLUTTER_TEST_IMPELLER': 'true',
+          'PATH':
+              '${device.nativeAssetsBuilder!.windowsBuildDirectory(project, toolContext: FakeToolContext(fs: fileSystem))};${platform.environment['PATH']}',
+        },
+      ),
+    );
 
-      await device.start('example.dill');
+    await device.start('example.dill');
 
-      expect(processManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => processManager,
-    },
-  );
+    expect(processManager, hasNoRemainingExpectations);
+  });
 
   group('The FLUTTER_TEST environment variable is passed to the test process', () {
     setUp(() {
@@ -208,14 +195,14 @@ void main() {
       );
     }
 
-    testUsingContext('as true when not originally set', () async {
+    test('as true when not originally set', () async {
       processManager.addCommand(flutterTestCommand('true'));
 
       await device.start('example.dill');
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testUsingContext('as true when set to true', () async {
+    test('as true when set to true', () async {
       platform.environment = <String, String>{'FLUTTER_TEST': 'true'};
       processManager.addCommand(flutterTestCommand('true'));
 
@@ -223,7 +210,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testUsingContext('as false when set to false', () async {
+    test('as false when set to false', () async {
       platform.environment = <String, String>{'FLUTTER_TEST': 'false'};
       processManager.addCommand(flutterTestCommand('false'));
 
@@ -231,7 +218,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testUsingContext('unchanged when set', () async {
+    test('unchanged when set', () async {
       platform.environment = <String, String>{'FLUTTER_TEST': 'neither true nor false'};
       processManager.addCommand(flutterTestCommand('neither true nor false'));
 
@@ -268,7 +255,7 @@ void main() {
       device = createDevice(dartEntrypointArgs: <String>['--foo', '--bar']);
     });
 
-    testUsingContext('Can pass additional arguments to tester binary', () async {
+    test('Can pass additional arguments to tester binary', () async {
       await device.start('example.dill');
 
       expect(processManager, hasNoRemainingExpectations);
@@ -324,102 +311,96 @@ void main() {
       ddsLauncherCallback = originalDdsLauncher;
     });
 
-    testUsingContext(
-      'skips setting VM Service port and uses the input port for DDS instead',
-      () async {
-        await device.start('example.dill');
-        await device.vmServiceUri;
+    test('skips setting VM Service port and uses the input port for DDS instead', () async {
+      await device.start('example.dill');
+      await device.vmServiceUri;
 
-        final Uri? uri = await (device as TestFlutterTesterDevice).vmServiceUri;
-        expect(uri!.port, 1234);
-      },
-    );
+      final Uri? uri = await (device as TestFlutterTesterDevice).vmServiceUri;
+      expect(uri!.port, 1234);
+    });
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/192470.
-  testWithoutContext(
-    'waits for the UI isolate to reach PauseStart when startPaused is true',
-    () async {
-      processManager = FakeProcessManager.list(<FakeCommand>[
-        const FakeCommand(
-          command: <String>[
-            '/',
-            '--vm-service-port=1234',
-            '--start-paused',
-            '--ipv6',
-            '--enable-checked-mode',
-            '--verify-entry-points',
-            '--enable-software-rendering',
-            '--skia-deterministic-rendering',
-            '--enable-dart-profiling',
-            '--non-interactive',
-            '--use-test-fonts',
-            '--disable-asset-fonts',
-            '--packages=.dart_tool/package_config.json',
-            'example.dill',
-          ],
-          stdout: 'The Dart VM service is listening on http://localhost:1234',
-          stderr: 'failure',
-        ),
-      ]);
-      final isolate = vm_service.Isolate(
-        id: '1',
-        pauseEvent: vm_service.Event(kind: vm_service.EventKind.kNone, timestamp: 0),
-        breakpoints: <vm_service.Breakpoint>[],
-        libraries: <vm_service.LibraryRef>[],
-        livePorts: 0,
-        name: 'main',
-        number: '1',
-        pauseOnExit: false,
-        runnable: true,
-        startTime: 0,
-        isSystemIsolate: false,
-        isolateFlags: <vm_service.IsolateFlag>[],
-      );
-      final fakeFlutterView = FlutterView(id: 'a', uiIsolate: isolate);
-      final fakeVmServiceHost = FakeVmServiceHost(
-        requests: <VmServiceExpectation>[
-          const FakeVmServiceRequest(
-            method: 'streamListen',
-            args: <String, Object>{'streamId': 'Debug'},
-          ),
-          FakeVmServiceRequest(
-            method: kListViewsMethod,
-            jsonResponse: <String, Object>{
-              'views': <Object>[fakeFlutterView.toJson()],
-            },
-          ),
-          FakeVmServiceRequest(
-            method: 'getIsolate',
-            jsonResponse: isolate.toJson(),
-            args: <String, Object>{'isolateId': '1'},
-          ),
-          FakeVmServiceStreamResponse(
-            streamId: 'Debug',
-            event: vm_service.Event(
-              kind: vm_service.EventKind.kPauseStart,
-              isolate: isolate,
-              timestamp: 1,
-            ),
-          ),
+  test('waits for the UI isolate to reach PauseStart when startPaused is true', () async {
+    processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>[
+          '/',
+          '--vm-service-port=1234',
+          '--start-paused',
+          '--ipv6',
+          '--enable-checked-mode',
+          '--verify-entry-points',
+          '--enable-software-rendering',
+          '--skia-deterministic-rendering',
+          '--enable-dart-profiling',
+          '--non-interactive',
+          '--use-test-fonts',
+          '--disable-asset-fonts',
+          '--packages=.dart_tool/package_config.json',
+          'example.dill',
         ],
-      );
-      device = createDevice(
-        enableVmService: true,
-        enableDds: false,
-        startPaused: true,
-        fontConfigManager: FakeFontConfigManager(fileSystem),
-        vmServiceHost: fakeVmServiceHost,
-      );
+        stdout: 'The Dart VM service is listening on http://localhost:1234',
+        stderr: 'failure',
+      ),
+    ]);
+    final isolate = vm_service.Isolate(
+      id: '1',
+      pauseEvent: vm_service.Event(kind: vm_service.EventKind.kNone, timestamp: 0),
+      breakpoints: <vm_service.Breakpoint>[],
+      libraries: <vm_service.LibraryRef>[],
+      livePorts: 0,
+      name: 'main',
+      number: '1',
+      pauseOnExit: false,
+      runnable: true,
+      startTime: 0,
+      isSystemIsolate: false,
+      isolateFlags: <vm_service.IsolateFlag>[],
+    );
+    final fakeFlutterView = FlutterView(id: 'a', uiIsolate: isolate);
+    final fakeVmServiceHost = FakeVmServiceHost(
+      requests: <VmServiceExpectation>[
+        const FakeVmServiceRequest(
+          method: 'streamListen',
+          args: <String, Object>{'streamId': 'Debug'},
+        ),
+        FakeVmServiceRequest(
+          method: kListViewsMethod,
+          jsonResponse: <String, Object>{
+            'views': <Object>[fakeFlutterView.toJson()],
+          },
+        ),
+        FakeVmServiceRequest(
+          method: 'getIsolate',
+          jsonResponse: isolate.toJson(),
+          args: <String, Object>{'isolateId': '1'},
+        ),
+        FakeVmServiceStreamResponse(
+          streamId: 'Debug',
+          event: vm_service.Event(
+            kind: vm_service.EventKind.kPauseStart,
+            isolate: isolate,
+            timestamp: 1,
+          ),
+        ),
+      ],
+    );
+    device = createDevice(
+      enableVmService: true,
+      enableDds: false,
+      startPaused: true,
+      fontConfigManager: FakeFontConfigManager(fileSystem),
+      vmServiceHost: fakeVmServiceHost,
+    );
 
-      await device.start('example.dill');
-      final Uri? uri = await device.vmServiceUri;
+    await device.start('example.dill');
+    final Uri? uri = await device.vmServiceUri;
 
-      expect(uri!.port, 1234);
-      expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-  );
+    expect(uri!.port, 1234);
+    expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
+    expect(processManager, hasNoRemainingExpectations);
+  });
 }
 
 /// A Flutter Tester device.
@@ -427,9 +408,9 @@ void main() {
 /// Uses a mock HttpServer. We don't want to bind random ports in our CI hosts.
 class TestFlutterTesterDevice extends FlutterTesterTestDevice {
   TestFlutterTesterDevice({
-    required super.platform,
-    required super.fileSystem,
-    required super.processManager,
+    required Platform platform,
+    required FileSystem fileSystem,
+    required ProcessManager processManager,
     required super.enableVmService,
     required List<String> dartEntrypointArgs,
     required bool enableImpeller,
@@ -441,8 +422,15 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
     this.vmServiceHost,
   }) : super(
          id: 999,
+         toolContext: FakeToolContext(
+           artifacts: Artifacts.test(),
+           flutterVersion: FakeFlutterVersion(),
+           fs: fileSystem,
+           logger: BufferLogger.test(),
+           platform: platform,
+           processManager: processManager,
+         ),
          flutterTesterBinPath: '/',
-         logger: BufferLogger.test(),
          debuggingOptions: DebuggingOptions.enabled(
            const BuildInfo(
              BuildMode.debug,
@@ -462,7 +450,15 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
          testAssetDirectory: null,
          icudtlPath: null,
          compileExpression: null,
-         fontConfigManager: fontConfigManager ?? FontConfigManager(),
+         fontConfigManager:
+             fontConfigManager ??
+             FontConfigManager(
+               toolContext: FakeToolContext(
+                 cache: Cache.test(processManager: FakeProcessManager.any()),
+                 fs: fileSystem,
+                 logger: BufferLogger.test(),
+               ),
+             ),
          nativeAssetsBuilder: FakeNativeAssetsBuilder(),
        );
 
@@ -501,5 +497,6 @@ class FakeFontConfigManager extends Fake implements FontConfigManager {
 
 class FakeNativeAssetsBuilder extends Fake implements TestCompilerNativeAssetsBuilder {
   @override
-  String windowsBuildDirectory(FlutterProject project) => r'C:\native_assets\path';
+  String windowsBuildDirectory(FlutterProject project, {required ToolContext toolContext}) =>
+      r'C:\native_assets\path';
 }

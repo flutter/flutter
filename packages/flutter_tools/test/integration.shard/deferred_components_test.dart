@@ -15,6 +15,14 @@ import 'test_data/deferred_components_project.dart';
 import 'test_driver.dart';
 import 'test_utils.dart';
 
+File _builtAabFromStdout(Directory projectDir, String stdout, String bundleFileName) {
+  final pattern = RegExp('Built\\s+(.+?${RegExp.escape(bundleFileName)})');
+  final RegExpMatch? match = pattern.firstMatch(stdout);
+  expect(match, isNotNull, reason: 'Expected Built .../$bundleFileName in:\n$stdout');
+  final String outputFilePath = match?.group(1)?.trim() ?? '';
+  return fileSystem.file(fileSystem.path.join(projectDir.path, outputFilePath));
+}
+
 void main() {
   late Directory tempDir;
   late FlutterRunTestDriver flutter;
@@ -29,7 +37,7 @@ void main() {
     tryToDelete(tempDir);
   });
 
-  testWithoutContext('simple build appbundle android-arm64 target succeeds', () async {
+  test('simple build appbundle android-arm64 target succeeds', () async {
     final project = DeferredComponentsProject(BasicDeferredComponentsConfig());
     await project.setUpIn(tempDir);
     final ProcessResult result = await processManager.run(<String>[
@@ -47,65 +55,69 @@ void main() {
       contains('Deferred components gen_snapshot validation passed.'),
     );
 
-    final String line = result.stdout
-        .toString()
-        .split('\n')
-        .firstWhere((String line) => line.contains('app-release.aab'));
+    final String gradlePropertiesAfterBuild = tempDir
+        .childDirectory('android')
+        .childFile('gradle.properties')
+        .readAsStringSync();
+    expect(gradlePropertiesAfterBuild, isNot(contains('android.newDsl')));
 
-    final String outputFilePath = line.split(' ')[2].trim();
-    final File outputFile = fileSystem.file(fileSystem.path.join(tempDir.path, outputFilePath));
+    final File outputFile = _builtAabFromStdout(
+      tempDir,
+      result.stdout.toString(),
+      'app-release.aab',
+    );
     expect(outputFile, exists);
 
     final Archive archive = ZipDecoder().decodeBytes(outputFile.readAsBytesSync());
 
-    expect(archive.findFile('base/lib/arm64-v8a/libapp.so') != null, true);
-    expect(archive.findFile('base/lib/arm64-v8a/libflutter.so') != null, true);
-    expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so') != null, true);
+    expect(archive.findFile('base/lib/arm64-v8a/libapp.so'), isNotNull);
+    expect(archive.findFile('base/lib/arm64-v8a/libflutter.so'), isNotNull);
+    expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so'), isNotNull);
 
-    expect(
-      archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt') != null,
-      true,
-    );
-    expect(archive.findFile('base/assets/flutter_assets/test_assets/asset1.txt') != null, true);
+    expect(archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt'), isNotNull);
+    expect(archive.findFile('base/assets/flutter_assets/test_assets/asset1.txt'), isNotNull);
   });
 
-  testWithoutContext('flavored build appbundle includes the deferred component files', () async {
+  test('flavored build appbundle includes the deferred component files', () async {
     final project = DeferredComponentsProject(FlavoredDeferredComponentsConfig());
     await project.setUpIn(tempDir);
-    final ProcessResult result = await processManager.run(<String>[
-      flutterBin,
-      ...getLocalEngineArguments(),
-      'build',
-      'appbundle',
-      '--flavor',
-      'free',
-      '--target-platform=android-arm64',
-    ], workingDirectory: tempDir.path);
+    for (final flavor in <String>['free', 'paid']) {
+      final bundleName = 'app-$flavor-release.aab';
+      final ProcessResult result = await processManager.run(<String>[
+        flutterBin,
+        ...getLocalEngineArguments(),
+        'build',
+        'appbundle',
+        '--flavor',
+        flavor,
+        '--target-platform=android-arm64',
+      ], workingDirectory: tempDir.path);
 
-    printOnFailure('stdout:\n${result.stdout}');
-    printOnFailure('stderr:\n${result.stderr}');
-    expect(result, const ProcessResultMatcher(stdoutPattern: 'app-free-release.aab'));
+      printOnFailure('stdout ($flavor):\n${result.stdout}');
+      printOnFailure('stderr ($flavor):\n${result.stderr}');
+      expect(result, ProcessResultMatcher(stdoutPattern: bundleName));
 
-    final String line = result.stdout
-        .toString()
-        .split('\n')
-        .firstWhere((String line) => line.contains('app-free-release.aab'));
+      final String gradlePropertiesAfterBuild = tempDir
+          .childDirectory('android')
+          .childFile('gradle.properties')
+          .readAsStringSync();
+      expect(gradlePropertiesAfterBuild, isNot(contains('android.newDsl')));
 
-    final String outputFilePath = line.split(' ')[2].trim();
-    final File outputFile = fileSystem.file(fileSystem.path.join(tempDir.path, outputFilePath));
-    expect(outputFile, exists);
+      final File outputFile = _builtAabFromStdout(tempDir, result.stdout.toString(), bundleName);
+      expect(outputFile, exists);
 
-    final Archive archive = ZipDecoder().decodeBytes(outputFile.readAsBytesSync());
+      final Archive archive = ZipDecoder().decodeBytes(outputFile.readAsBytesSync());
 
-    expect(archive.findFile('base/lib/arm64-v8a/libapp.so') != null, true);
-    expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so') != null, true);
-    expect(
-      archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt') != null,
-      true,
-    );
+      expect(archive.findFile('base/lib/arm64-v8a/libapp.so'), isNotNull);
+      expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so'), isNotNull);
+      expect(
+        archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt'),
+        isNotNull,
+      );
+    }
   });
 
-  testWithoutContext('simple build appbundle all targets succeeds', () async {
+  test('simple build appbundle all targets succeeds', () async {
     final project = DeferredComponentsProject(BasicDeferredComponentsConfig());
     await project.setUpIn(tempDir);
     final ProcessResult result = await processManager.run(<String>[
@@ -124,39 +136,34 @@ void main() {
       contains('Deferred components gen_snapshot validation passed.'),
     );
 
-    final String line = result.stdout
-        .toString()
-        .split('\n')
-        .firstWhere((String line) => line.contains('app-release.aab'));
-
-    final String outputFilePath = line.split(' ')[2].trim();
-    final File outputFile = fileSystem.file(fileSystem.path.join(tempDir.path, outputFilePath));
+    final File outputFile = _builtAabFromStdout(
+      tempDir,
+      result.stdout.toString(),
+      'app-release.aab',
+    );
     expect(outputFile, exists);
 
     final Archive archive = ZipDecoder().decodeBytes(outputFile.readAsBytesSync());
 
-    expect(archive.findFile('base/lib/arm64-v8a/libapp.so') != null, true);
-    expect(archive.findFile('base/lib/arm64-v8a/libflutter.so') != null, true);
-    expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so') != null, true);
+    expect(archive.findFile('base/lib/arm64-v8a/libapp.so'), isNotNull);
+    expect(archive.findFile('base/lib/arm64-v8a/libflutter.so'), isNotNull);
+    expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so'), isNotNull);
 
-    expect(archive.findFile('base/lib/armeabi-v7a/libapp.so') != null, true);
-    expect(archive.findFile('base/lib/armeabi-v7a/libflutter.so') != null, true);
-    expect(archive.findFile('component1/lib/armeabi-v7a/libapp.so-2.part.so') != null, true);
+    expect(archive.findFile('base/lib/armeabi-v7a/libapp.so'), isNotNull);
+    expect(archive.findFile('base/lib/armeabi-v7a/libflutter.so'), isNotNull);
+    expect(archive.findFile('component1/lib/armeabi-v7a/libapp.so-2.part.so'), isNotNull);
 
-    expect(archive.findFile('base/lib/x86_64/libapp.so') != null, true);
-    expect(archive.findFile('base/lib/x86_64/libflutter.so') != null, true);
-    expect(archive.findFile('component1/lib/x86_64/libapp.so-2.part.so') != null, true);
+    expect(archive.findFile('base/lib/x86_64/libapp.so'), isNotNull);
+    expect(archive.findFile('base/lib/x86_64/libflutter.so'), isNotNull);
+    expect(archive.findFile('component1/lib/x86_64/libapp.so-2.part.so'), isNotNull);
 
-    expect(
-      archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt') != null,
-      true,
-    );
-    expect(archive.findFile('base/assets/flutter_assets/test_assets/asset1.txt') != null, true);
+    expect(archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt'), isNotNull);
+    expect(archive.findFile('base/assets/flutter_assets/test_assets/asset1.txt'), isNotNull);
 
     expect(result, const ProcessResultMatcher());
   });
 
-  testWithoutContext('simple build appbundle no-deferred-components succeeds', () async {
+  test('simple build appbundle no-deferred-components succeeds', () async {
     final project = DeferredComponentsProject(BasicDeferredComponentsConfig());
     await project.setUpIn(tempDir);
     final ProcessResult result = await processManager.run(<String>[
@@ -177,39 +184,34 @@ void main() {
       isNot(contains('Deferred components gen_snapshot validation passed.')),
     );
 
-    final String line = result.stdout
-        .toString()
-        .split('\n')
-        .firstWhere((String line) => line.contains('app-release.aab'));
-
-    final String outputFilePath = line.split(' ')[2].trim();
-    final File outputFile = fileSystem.file(fileSystem.path.join(tempDir.path, outputFilePath));
+    final File outputFile = _builtAabFromStdout(
+      tempDir,
+      result.stdout.toString(),
+      'app-release.aab',
+    );
     expect(outputFile, exists);
 
     final Archive archive = ZipDecoder().decodeBytes(outputFile.readAsBytesSync());
 
-    expect(archive.findFile('base/lib/arm64-v8a/libapp.so') != null, true);
-    expect(archive.findFile('base/lib/arm64-v8a/libflutter.so') != null, true);
-    expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so') != null, false);
+    expect(archive.findFile('base/lib/arm64-v8a/libapp.so'), isNotNull);
+    expect(archive.findFile('base/lib/arm64-v8a/libflutter.so'), isNotNull);
+    expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so'), isNull);
 
-    expect(archive.findFile('base/lib/armeabi-v7a/libapp.so') != null, true);
-    expect(archive.findFile('base/lib/armeabi-v7a/libflutter.so') != null, true);
-    expect(archive.findFile('component1/lib/armeabi-v7a/libapp.so-2.part.so') != null, false);
+    expect(archive.findFile('base/lib/armeabi-v7a/libapp.so'), isNotNull);
+    expect(archive.findFile('base/lib/armeabi-v7a/libflutter.so'), isNotNull);
+    expect(archive.findFile('component1/lib/armeabi-v7a/libapp.so-2.part.so'), isNull);
 
-    expect(archive.findFile('base/lib/x86_64/libapp.so') != null, true);
-    expect(archive.findFile('base/lib/x86_64/libflutter.so') != null, true);
-    expect(archive.findFile('component1/lib/x86_64/libapp.so-2.part.so') != null, false);
+    expect(archive.findFile('base/lib/x86_64/libapp.so'), isNotNull);
+    expect(archive.findFile('base/lib/x86_64/libflutter.so'), isNotNull);
+    expect(archive.findFile('component1/lib/x86_64/libapp.so-2.part.so'), isNull);
 
     // Asset 2 is merged into the base module assets.
-    expect(
-      archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt') != null,
-      false,
-    );
-    expect(archive.findFile('base/assets/flutter_assets/test_assets/asset2.txt') != null, true);
-    expect(archive.findFile('base/assets/flutter_assets/test_assets/asset1.txt') != null, true);
+    expect(archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt'), isNull);
+    expect(archive.findFile('base/assets/flutter_assets/test_assets/asset2.txt'), isNotNull);
+    expect(archive.findFile('base/assets/flutter_assets/test_assets/asset1.txt'), isNotNull);
   });
 
-  testWithoutContext(
+  test(
     'simple build appbundle mismatched golden no-validate-deferred-components succeeds',
     () async {
       final project = DeferredComponentsProject(MismatchedGoldenDeferredComponentsConfig());
@@ -239,38 +241,36 @@ void main() {
         isNot(contains('Previously existing loading units no longer exist:')),
       );
 
-      final String line = result.stdout
-          .toString()
-          .split('\n')
-          .firstWhere((String line) => line.contains('app-release.aab'));
-
-      final String outputFilePath = line.split(' ')[2].trim();
-      final File outputFile = fileSystem.file(fileSystem.path.join(tempDir.path, outputFilePath));
+      final File outputFile = _builtAabFromStdout(
+        tempDir,
+        result.stdout.toString(),
+        'app-release.aab',
+      );
       expect(outputFile, exists);
 
       final Archive archive = ZipDecoder().decodeBytes(outputFile.readAsBytesSync());
 
-      expect(archive.findFile('base/lib/arm64-v8a/libapp.so') != null, true);
-      expect(archive.findFile('base/lib/arm64-v8a/libflutter.so') != null, true);
-      expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so') != null, true);
+      expect(archive.findFile('base/lib/arm64-v8a/libapp.so'), isNotNull);
+      expect(archive.findFile('base/lib/arm64-v8a/libflutter.so'), isNotNull);
+      expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so'), isNotNull);
 
-      expect(archive.findFile('base/lib/armeabi-v7a/libapp.so') != null, true);
-      expect(archive.findFile('base/lib/armeabi-v7a/libflutter.so') != null, true);
-      expect(archive.findFile('component1/lib/armeabi-v7a/libapp.so-2.part.so') != null, true);
+      expect(archive.findFile('base/lib/armeabi-v7a/libapp.so'), isNotNull);
+      expect(archive.findFile('base/lib/armeabi-v7a/libflutter.so'), isNotNull);
+      expect(archive.findFile('component1/lib/armeabi-v7a/libapp.so-2.part.so'), isNotNull);
 
-      expect(archive.findFile('base/lib/x86_64/libapp.so') != null, true);
-      expect(archive.findFile('base/lib/x86_64/libflutter.so') != null, true);
-      expect(archive.findFile('component1/lib/x86_64/libapp.so-2.part.so') != null, true);
+      expect(archive.findFile('base/lib/x86_64/libapp.so'), isNotNull);
+      expect(archive.findFile('base/lib/x86_64/libflutter.so'), isNotNull);
+      expect(archive.findFile('component1/lib/x86_64/libapp.so-2.part.so'), isNotNull);
 
       expect(
-        archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt') != null,
-        true,
+        archive.findFile('component1/assets/flutter_assets/test_assets/asset2.txt'),
+        isNotNull,
       );
-      expect(archive.findFile('base/assets/flutter_assets/test_assets/asset1.txt') != null, true);
+      expect(archive.findFile('base/assets/flutter_assets/test_assets/asset1.txt'), isNotNull);
     },
   );
 
-  testWithoutContext('simple build appbundle missing android dynamic feature module fails', () async {
+  test('simple build appbundle missing android dynamic feature module fails', () async {
     final project = DeferredComponentsProject(
       NoAndroidDynamicFeatureModuleDeferredComponentsConfig(),
     );
@@ -312,7 +312,7 @@ void main() {
     );
   });
 
-  testWithoutContext('simple build appbundle missing golden fails', () async {
+  test('simple build appbundle missing golden fails', () async {
     final project = DeferredComponentsProject(NoGoldenDeferredComponentsConfig());
     await project.setUpIn(tempDir);
     final ProcessResult result = await processManager.run(<String>[
@@ -339,7 +339,7 @@ void main() {
     );
   });
 
-  testWithoutContext('simple build appbundle mismatched golden fails', () async {
+  test('simple build appbundle mismatched golden fails', () async {
     final project = DeferredComponentsProject(MismatchedGoldenDeferredComponentsConfig());
     await project.setUpIn(tempDir);
     final ProcessResult result = await processManager.run(<String>[

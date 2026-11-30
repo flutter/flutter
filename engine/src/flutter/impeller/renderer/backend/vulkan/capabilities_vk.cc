@@ -9,6 +9,7 @@
 
 #include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
+#include "impeller/renderer/backend/vulkan/vertex_descriptor_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 #include "impeller/renderer/backend/vulkan/workarounds_vk.h"
 
@@ -814,6 +815,20 @@ bool CapabilitiesVK::NeedsPartitionedHostBuffer() const {
   return false;
 }
 
+ComputeLimits CapabilitiesVK::GetComputeLimits() const {
+  const vk::PhysicalDeviceLimits& limits = device_properties_.limits;
+  return ComputeLimits{
+      .max_workgroup_invocations = limits.maxComputeWorkGroupInvocations,
+      .max_workgroup_size = {limits.maxComputeWorkGroupSize[0],
+                             limits.maxComputeWorkGroupSize[1],
+                             limits.maxComputeWorkGroupSize[2]},
+      .max_workgroup_count = {limits.maxComputeWorkGroupCount[0],
+                              limits.maxComputeWorkGroupCount[1],
+                              limits.maxComputeWorkGroupCount[2]},
+      .max_shared_memory_size = limits.maxComputeSharedMemorySize,
+  };
+}
+
 bool CapabilitiesVK::HasExtension(RequiredCommonDeviceExtensionVK ext) const {
   return required_common_device_extensions_.find(ext) !=
          required_common_device_extensions_.end();
@@ -918,6 +933,17 @@ bool CapabilitiesVK::SupportsExtendedRangeFormats() const {
 
 bool CapabilitiesVK::SupportsFramebufferRenderMipmap() const {
   return true;
+}
+
+bool CapabilitiesVK::SupportsVertexFormat(VertexAttributeFormat format) const {
+  const vk::Format vk_format = ToVertexDescriptorFormat(format);
+  if (vk_format == vk::Format::eUndefined || !physical_device_) {
+    return false;
+  }
+  // Most vertex formats are mandatory in Vulkan, but a few (notably the
+  // blue/green/red/alpha byte ordering) are not, so ask the device.
+  return !!(physical_device_.getFormatProperties(vk_format).bufferFeatures &
+            vk::FormatFeatureFlagBits::eVertexBuffer);
 }
 
 bool CapabilitiesVK::SupportsTextureCompression(
