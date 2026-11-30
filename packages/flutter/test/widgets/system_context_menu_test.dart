@@ -1249,6 +1249,70 @@ void main() {
   );
 
   testWidgets(
+    'replacing SystemContextMenu before dispose keeps new menu visible without asserting',
+    (WidgetTester tester) async {
+      final methods = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          methods.add(call.method);
+          return null;
+        },
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
+
+      final controller = TextEditingController(text: 'Hello');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _buildSystemContextMenuTestApp(
+          supportsShowingSystemContextMenu: true,
+          child: Center(
+            child: TestTextField(
+              controller: controller,
+              contextMenuBuilder: (BuildContext context, EditableTextState editableTextState) {
+                return SystemContextMenu.editableText(editableTextState: editableTextState);
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(TestTextField));
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      await tester.pump();
+      final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+
+      // Hide + show with unchanged rect in the same frame: finalization of the old entry must not
+      // hide the newly shown menu.
+      methods.clear();
+      state.hideToolbar();
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(methods.last, 'ContextMenu.showSystemContextMenu');
+
+      // Hide + show with changed selection/rect before the old OverlayEntry is disposed.
+      state.hideToolbar();
+      controller.selection = const TextSelection.collapsed(offset: 2);
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    skip: kIsWeb, // [intended]
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'Android handles cut, copy, selectAll, and share actions via platform channel',
     (WidgetTester tester) async {
       final platformCalls = <MethodCall>[];

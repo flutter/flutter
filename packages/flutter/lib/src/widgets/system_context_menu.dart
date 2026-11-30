@@ -233,6 +233,10 @@ class SystemContextMenu extends StatefulWidget {
 }
 
 class _SystemContextMenuState extends State<SystemContextMenu> {
+  // Tracks the active widget-managed menu so an incoming OverlayEntry replacement can hide an
+  // outgoing entry synchronously before finalizeTree() runs dispose() on the removed entry.
+  static _SystemContextMenuState? _activeState;
+
   late final SystemContextMenuController _systemContextMenuController;
 
   @override
@@ -248,6 +252,9 @@ class _SystemContextMenuState extends State<SystemContextMenu> {
 
   @override
   void dispose() {
+    if (_activeState == this) {
+      _activeState = null;
+    }
     _systemContextMenuController.dispose();
     super.dispose();
   }
@@ -257,6 +264,10 @@ class _SystemContextMenuState extends State<SystemContextMenu> {
     assert(SystemContextMenu.isSupported(context));
 
     if (widget.items.isNotEmpty) {
+      if (_activeState != null && _activeState != this) {
+        _activeState!._systemContextMenuController.hide();
+      }
+      _activeState = this;
       final WidgetsLocalizations localizations = WidgetsLocalizations.of(context);
       final List<IOSSystemContextMenuItemData> itemDatas = widget.items
           .map((IOSSystemContextMenuItem item) => item.getData(localizations))
