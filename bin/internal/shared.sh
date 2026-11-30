@@ -17,18 +17,27 @@ set -e
 unset CDPATH
 
 function pub_upgrade_with_retry {
-  local total_tries="10"
-  local remaining_tries=$((total_tries - 1))
-  while [[ "$remaining_tries" -gt 0 ]]; do
-    (cd "$FLUTTER_TOOLS_DIR" && "$DART" pub upgrade --suppress-analytics >&2) && break
-    >&2 echo "Error: Unable to 'pub upgrade' flutter tool. Retrying in five seconds... ($remaining_tries tries left)"
-    remaining_tries=$((remaining_tries - 1))
-    sleep 5
-  done
+  local bootstrap_offline="$1"
+  if [[ "$bootstrap_offline" == "true" ]]; then
+    >&2 echo "Running pub get --offline..."
+    if ! (cd "$FLUTTER_TOOLS_DIR" && "$DART" pub get --offline --suppress-analytics >&2); then
+      >&2 echo "Error: Unable to 'pub get --offline' flutter tool."
+      return 1
+    fi
+  else
+    local total_tries="10"
+    local remaining_tries=$((total_tries - 1))
+    while [[ "$remaining_tries" -gt 0 ]]; do
+      (cd "$FLUTTER_TOOLS_DIR" && "$DART" pub upgrade --suppress-analytics >&2) && break
+      >&2 echo "Error: Unable to 'pub upgrade' flutter tool. Retrying in five seconds... ($remaining_tries tries left)"
+      remaining_tries=$((remaining_tries - 1))
+      sleep 5
+    done
 
-  if [[ "$remaining_tries" == 0 ]]; then
-    >&2 echo "Command 'pub upgrade' still failed after $total_tries tries, giving up."
-    return 1
+    if [[ "$remaining_tries" == 0 ]]; then
+      >&2 echo "Command 'pub upgrade' still failed after $total_tries tries, giving up."
+      return 1
+    fi
   fi
 
   # Touch the pubspec.lock to ensure, even if this was a NOP, it is newer than pubspec.yaml.
@@ -116,6 +125,7 @@ function _wait_for_lock () {
 # is required to make sure any lock directory is cleaned up by the exit trap in
 # _wait_for_lock.
 function upgrade_flutter () (
+  local bootstrap_offline="${1:-false}"
   mkdir -p "$FLUTTER_ROOT/bin/cache"
 
   # Ensure the engine.version is populated
@@ -165,7 +175,7 @@ function upgrade_flutter () (
       export PUB_SUMMARY_ONLY=1
     fi
     export PUB_ENVIRONMENT="$PUB_ENVIRONMENT:flutter_install"
-    pub_upgrade_with_retry
+    pub_upgrade_with_retry "$bootstrap_offline"
 
     # Move the old snapshot - we can't just overwrite it as the VM might currently have it
     # memory mapped (e.g. on flutter upgrade). For downloading a new dart sdk the folder is moved,
@@ -243,6 +253,45 @@ function shared::execute() {
 
   BIN_NAME="$(basename "$PROG_NAME")"
 
+  local bootstrap_offline=false
+  if [[ "$BIN_NAME" == flutter* ]]; then
+    local bootstrap_command=""
+    local skip_next=false
+    local arg
+    for arg in "$@"; do
+      if [[ -n "$bootstrap_command" ]]; then
+        case "$arg" in
+          --offline) bootstrap_offline=true ;;
+          --no-offline) bootstrap_offline=false ;;
+          --)
+            if [[ "$bootstrap_command" != "pub" ]]; then
+              break
+            fi
+            ;;
+        esac
+      elif [[ "$skip_next" == true ]]; then
+        skip_next=false
+      else
+        case "$arg" in
+          -d|--device-id|--wrap-column|--packages|--debug-logs-dir|--local-engine-src-path|--local-engine|--local-engine-host|--local-web-sdk)
+            skip_next=true
+            ;;
+          pub|create)
+            bootstrap_command="$arg"
+            ;;
+          --)
+            break
+            ;;
+          -*)
+            ;;
+          *)
+            break
+            ;;
+        esac
+      fi
+    done
+  fi
+
   # File descriptor 7 is prepared here so that we can use it with
   # flock(1) in _lock() (see above).
   #
@@ -259,7 +308,7 @@ function shared::execute() {
   # and will corrupt each others' downloads.
   #
   # SHARED_NAME itself is prepared by the caller script.
-  upgrade_flutter 7< "$SHARED_NAME"
+  upgrade_flutter "$bootstrap_offline" 7< "$SHARED_NAME"
 
   case "$BIN_NAME" in
     flutter-dev)

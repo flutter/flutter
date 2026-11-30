@@ -148,6 +148,109 @@ echo executed dart binary
     result = await processManager.run(<String>[flutterBash.path, '--version']);
     expect(result.stderr, isNot(contains('Building flutter tool...')));
   });
+
+  test('offline bootstrap failure does not retry or modify the lockfile or snapshot', () async {
+    final ProcessResult warmup = await processManager.run(<String>[flutterBash.path, '--version']);
+    expect(
+      warmup,
+      const ProcessResultMatcher(),
+      reason: 'Failed to prepare the Flutter Tools Pub cache.',
+    );
+
+    setupToolsEntrypointNewerPubpsec();
+
+    final Directory emptyPubCache = createResolvedTempDirectorySync('offline_bootstrap_pub_cache.');
+    addTearDown(() => tryToDelete(emptyPubCache));
+
+    final Directory project = createResolvedTempDirectorySync('offline_bootstrap_project.');
+    addTearDown(() => tryToDelete(project));
+
+    writeFile(
+      project.childFile('pubspec.yaml').path,
+      'name: offline_bootstrap_test\n'
+      'environment:\n'
+      '  sdk: ">=3.13.0-0 <4.0.0"\n',
+    );
+
+    final File lockfile = packagesFlutterToolsPubspecLock;
+    final DateTime lockfileModifiedBefore = lockfile.lastModifiedSync();
+
+    final File snapshot = flutterRoot
+        .childDirectory('bin')
+        .childDirectory('cache')
+        .childFile('flutter_tools.snapshot');
+    final bool snapshotExistedBefore = snapshot.existsSync();
+    expect(
+      snapshotExistedBefore,
+      isTrue,
+      reason: 'Warm-up did not create the Flutter tool snapshot.',
+    );
+    final List<int> snapshotBytesBefore = snapshot.readAsBytesSync();
+
+    final ProcessResult result = await processManager.run(
+      <String>[flutterBash.path, 'pub', 'get', '--offline'],
+      workingDirectory: project.path,
+      environment: <String, String>{'PUB_CACHE': emptyPubCache.path},
+    );
+
+    final output = '${result.stdout}\n${result.stderr}';
+    expect(result.exitCode, isNot(0), reason: 'Offline bootstrap unexpectedly succeeded:\n$output');
+    expect(
+      'Running pub get --offline...'.allMatches(output).length,
+      1,
+      reason: 'Offline Pub should be attempted exactly once:\n$output',
+    );
+    expect(output, contains("Unable to 'pub get --offline' flutter tool."));
+    expect(
+      lockfile.lastModifiedSync(),
+      lockfileModifiedBefore,
+      reason: 'Failed offline resolution must not update the lockfile.',
+    );
+    expect(snapshot.existsSync(), isTrue);
+    expect(
+      snapshot.readAsBytesSync(),
+      snapshotBytesBefore,
+      reason: 'Failed offline resolution must preserve the previous snapshot.',
+    );
+  });
+
+  test('offline bootstrap succeeds with populated pub cache', () async {
+    final ProcessResult warmup = await processManager.run(<String>[flutterBash.path, '--version']);
+    expect(
+      warmup,
+      const ProcessResultMatcher(),
+      reason: 'Failed to prepare the Flutter Tools Pub cache.',
+    );
+
+    setupToolsEntrypointNewerPubpsec();
+
+    final Directory project = createResolvedTempDirectorySync('offline_bootstrap_success_project.');
+    addTearDown(() => tryToDelete(project));
+
+    writeFile(
+      project.childFile('pubspec.yaml').path,
+      'name: offline_bootstrap_success_test\n'
+      'environment:\n'
+      '  sdk: ">=3.13.0-0 <4.0.0"\n',
+    );
+
+    final ProcessResult result = await processManager.run(<String>[
+      flutterBash.path,
+      'pub',
+      'get',
+      '--',
+      '--offline',
+    ], workingDirectory: project.path);
+
+    final output = '${result.stdout}\n${result.stderr}';
+    expect(result.exitCode, 0, reason: 'Offline bootstrap failed:\n$output');
+    expect(
+      'Running pub get --offline...'.allMatches(output).length,
+      1,
+      reason: 'Offline Pub should run once:\n$output',
+    );
+    expect(output, contains('Building flutter tool...'));
+  });
 }
 
 // A test Dart app that will run until it receives SIGTERM

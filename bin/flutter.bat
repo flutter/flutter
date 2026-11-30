@@ -51,9 +51,143 @@ IF NOT EXIST "%flutter_root%\.git" (
   EXIT 1
 )
 
+REM Detect offline Flutter commands for the tool bootstrap.
+SET "FLUTTER_BOOTSTRAP_OFFLINE="
+SET "FLUTTER_BOOTSTRAP_COMMAND="
+SET "FLUTTER_BOOTSTRAP_SKIP_VALUE="
+
+:scan_flutter_bootstrap_args
+SET _arg=%1
+SETLOCAL EnableDelayedExpansion
+
+IF NOT DEFINED _arg (
+  ENDLOCAL
+  GOTO flutter_bootstrap_args_scanned
+)
+
+SET "clean_arg=!_arg:"=!"
+
+IF "!clean_arg!"=="--" (
+  IF NOT "!FLUTTER_BOOTSTRAP_COMMAND!"=="pub" (
+    ENDLOCAL
+    GOTO flutter_bootstrap_args_scanned
+  )
+)
+
+IF DEFINED FLUTTER_BOOTSTRAP_COMMAND (
+  IF "!clean_arg!"=="--offline" (
+    ENDLOCAL
+    SET "FLUTTER_BOOTSTRAP_OFFLINE=true"
+    SHIFT
+    GOTO scan_flutter_bootstrap_args
+  )
+  IF "!clean_arg!"=="--no-offline" (
+    ENDLOCAL
+    SET "FLUTTER_BOOTSTRAP_OFFLINE="
+    SHIFT
+    GOTO scan_flutter_bootstrap_args
+  )
+  ENDLOCAL
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+
+IF DEFINED FLUTTER_BOOTSTRAP_SKIP_VALUE (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE="
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+
+IF "!clean_arg!"=="-d" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="--device-id" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="--wrap-column" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="--packages" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="--debug-logs-dir" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="--local-engine-src-path" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="--local-engine" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="--local-engine-host" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="--local-web-sdk" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_SKIP_VALUE=1"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+
+IF "!clean_arg!"=="pub" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_COMMAND=pub"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+IF "!clean_arg!"=="create" (
+  ENDLOCAL
+  SET "FLUTTER_BOOTSTRAP_COMMAND=create"
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+
+IF "!clean_arg:~0,1!"=="-" (
+  ENDLOCAL
+  SHIFT
+  GOTO scan_flutter_bootstrap_args
+)
+
+ENDLOCAL
+GOTO flutter_bootstrap_args_scanned
+
+:flutter_bootstrap_args_scanned
+SET "FLUTTER_BOOTSTRAP_COMMAND="
+SET "FLUTTER_BOOTSTRAP_SKIP_VALUE="
+SET "_arg="
+
 REM Include shared scripts in shared.bat
 SET shared_bin=%FLUTTER_ROOT%\bin\internal\shared.bat
 CALL "%shared_bin%"
+SET "shared_exit_code=%ERRORLEVEL%"
+SET "FLUTTER_BOOTSTRAP_OFFLINE="
+IF NOT "%shared_exit_code%"=="0" EXIT /B %shared_exit_code%
+SET "shared_exit_code="
 
 SET flutter_tools_dir=%FLUTTER_ROOT%\packages\flutter_tools
 SET cache_dir=%FLUTTER_ROOT%\bin\cache

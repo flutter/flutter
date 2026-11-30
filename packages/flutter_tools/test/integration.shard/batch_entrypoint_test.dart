@@ -82,13 +82,16 @@ Future<void> main() async {
     final String tempDartBatchPath = fileSystem.path.join(tempDir.path, 'bin', 'dart.bat');
     writeFile(tempDartBatchPath, dartBatch.readAsStringSync());
 
-    // Stub shared.bat to verify git is on PATH.
+    // Stub shared.bat to verify git is on PATH and FLUTTER_BOOTSTRAP_OFFLINE is cleared.
     writeFile(
       fileSystem.path.join(tempDir.path, 'bin', 'internal', 'shared.bat'),
       // There's deliberately no /B after EXIT here because we want to exit the
       // whole process and not fall back to dart.bat's normal behaviour (which
       // would try to invoke a non-existent dart.exe in the temp SDK folder).
-      '@ECHO off\r\nWHERE git\r\nEXIT %ERRORLEVEL%\r\n',
+      '@ECHO off\r\n'
+      'ECHO FLUTTER_BOOTSTRAP_OFFLINE=[%FLUTTER_BOOTSTRAP_OFFLINE%]\r\n'
+      'WHERE git\r\n'
+      'EXIT %ERRORLEVEL%\r\n',
     );
 
     // Strip PATH down to System32 and WindowsPowerShell so any git installed
@@ -98,6 +101,7 @@ Future<void> main() async {
     final environment = <String, String>{
       for (final MapEntry<String, String> entry in platform.environment.entries)
         if (entry.key.toUpperCase() != 'PATH') entry.key: entry.value,
+      'FLUTTER_BOOTSTRAP_OFFLINE': 'true',
       'PATH': <String>[
         fileSystem.path.join(systemRoot, 'System32'),
         fileSystem.path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0'),
@@ -128,9 +132,199 @@ Future<void> main() async {
     final String mingitPath = fileSystem.path.join(tempDir.path, 'bin', 'mingit', 'cmd', 'git.bat');
     writeFile(mingitPath, '@ECHO off\r\n');
 
-    // With mingit, dart.bat should run without any error and include the path
-    // to the bundled mingit.
-    expect(await runDartWithReducedPath(), ProcessResultMatcher(stdoutPattern: mingitPath));
+    // With mingit, dart.bat should run without any error, include the path
+    // to the bundled mingit, and clear any inherited FLUTTER_BOOTSTRAP_OFFLINE.
+    final ProcessResult result = await runDartWithReducedPath();
+    expect(result, ProcessResultMatcher(stdoutPattern: mingitPath));
+    expect(result.stdout, contains('FLUTTER_BOOTSTRAP_OFFLINE=[]'));
+  });
+
+  test('flutter.bat detects offline bootstrap arguments safely', () async {
+    final Directory tempDir = createResolvedTempDirectorySync('batch_offline_bootstrap_test.');
+    addTearDown(() => tryToDelete(tempDir));
+
+    final File tempFlutterBatch = tempDir.childDirectory('bin').childFile('flutter.bat');
+    writeFile(tempFlutterBatch.path, flutterBatch.readAsStringSync());
+
+    final File sharedStub = tempDir
+        .childDirectory('bin')
+        .childDirectory('internal')
+        .childFile('shared.bat');
+    writeFile(
+      sharedStub.path,
+      '@ECHO off\r\n'
+      'ECHO FLUTTER_BOOTSTRAP_OFFLINE=[%FLUTTER_BOOTSTRAP_OFFLINE%]\r\n'
+      'EXIT /B 73\r\n',
+    );
+
+    final ProcessResult gitResult = await processManager.run(<String>[
+      'git',
+      'init',
+      '--quiet',
+    ], workingDirectory: tempDir.path);
+    expect(gitResult, const ProcessResultMatcher());
+
+    Future<void> verify(
+      List<String> args,
+      String expected, {
+      Map<String, String>? environment,
+    }) async {
+      final ProcessResult result = await processManager.run(
+        <String>[tempFlutterBatch.path, ...args],
+        workingDirectory: tempDir.path,
+        environment: environment,
+      );
+      expect(result.exitCode, 73, reason: '${result.stdout}\n${result.stderr}');
+      expect(
+        result.stdout,
+        contains('FLUTTER_BOOTSTRAP_OFFLINE=[$expected]'),
+        reason: '${result.stdout}\n${result.stderr}',
+      );
+    }
+
+    await verify(
+      <String>['doctor'],
+      '',
+      environment: <String, String>{'FLUTTER_BOOTSTRAP_OFFLINE': 'true'},
+    );
+    await verify(<String>['pub', 'get', '--offline'], 'true');
+    await verify(<String>['pub', 'get', '--', '--offline'], 'true');
+    await verify(<String>['pub', 'get', '--offline', '--no-offline'], '');
+    await verify(<String>['create', '--offline'], 'true');
+    await verify(<String>['create', '--', '--offline'], '');
+    await verify(<String>['doctor', '--offline'], '');
+    await verify(<String>['--device-id', 'pub', 'doctor', '--offline'], '');
+    await verify(<String>['--device-id=pub', 'doctor', '--offline'], '');
+    // Use a batch wrapper so CMD receives these metacharacters as
+    // correctly quoted arguments rather than through Dart's Windows
+    // process-launch argument escaping.
+    final File specialArgsRunner = tempDir.childFile('special_args.bat');
+    writeFile(
+      specialArgsRunner.path,
+      '@ECHO off\r\n'
+      r'"%~dp0bin\flutter.bat" pub get "--dart-define=FOO=a&b" '
+      r'"pipe|value" "greater>lesser" "caret^value" '
+      r'"bang!value" "two words" --offline'
+      '\r\n',
+    );
+
+    final ProcessResult specialArgsResult = await processManager.run(<String>[
+      specialArgsRunner.path,
+    ], workingDirectory: tempDir.path);
+
+    expect(
+      specialArgsResult.exitCode,
+      73,
+      reason: '${specialArgsResult.stdout}\n${specialArgsResult.stderr}',
+    );
+    expect(
+      specialArgsResult.stdout,
+      contains('FLUTTER_BOOTSTRAP_OFFLINE=[true]'),
+      reason: '${specialArgsResult.stdout}\n${specialArgsResult.stderr}',
+    );
+  });
+
+  test('offline bootstrap failure does not retry or modify the lockfile or snapshot', () async {
+    final ProcessResult warmup = await processManager.run(<String>[flutterBatch.path, '--version']);
+    expect(
+      warmup,
+      const ProcessResultMatcher(),
+      reason: 'Failed to prepare the Flutter Tools Pub cache.',
+    );
+
+    setupToolsEntrypointNewerPubpsec();
+
+    final Directory emptyPubCache = createResolvedTempDirectorySync('offline_bootstrap_pub_cache.');
+    addTearDown(() => tryToDelete(emptyPubCache));
+
+    final Directory project = createResolvedTempDirectorySync('offline_bootstrap_project.');
+    addTearDown(() => tryToDelete(project));
+
+    writeFile(
+      project.childFile('pubspec.yaml').path,
+      'name: offline_bootstrap_test\n'
+      'environment:\n'
+      '  sdk: ">=3.13.0-0 <4.0.0"\n',
+    );
+
+    final File lockfile = packagesFlutterToolsPubspecLock;
+    final DateTime lockfileModifiedBefore = lockfile.lastModifiedSync();
+
+    final File snapshot = flutterRoot
+        .childDirectory('bin')
+        .childDirectory('cache')
+        .childFile('flutter_tools.snapshot');
+    final bool snapshotExistedBefore = snapshot.existsSync();
+    expect(
+      snapshotExistedBefore,
+      isTrue,
+      reason: 'Warm-up did not create the Flutter tool snapshot.',
+    );
+    final List<int> snapshotBytesBefore = snapshot.readAsBytesSync();
+
+    final ProcessResult result = await processManager.run(
+      <String>[flutterBatch.path, 'pub', 'get', '--offline'],
+      workingDirectory: project.path,
+      environment: <String, String>{'PUB_CACHE': emptyPubCache.path},
+    );
+
+    final output = '${result.stdout}\n${result.stderr}';
+    expect(result.exitCode, isNot(0), reason: 'Offline bootstrap unexpectedly succeeded:\n$output');
+    expect(
+      'Running pub get --offline...'.allMatches(output).length,
+      1,
+      reason: 'Offline Pub should be attempted exactly once:\n$output',
+    );
+    expect(output, contains("Unable to 'pub get --offline' flutter tool."));
+    expect(
+      lockfile.lastModifiedSync(),
+      lockfileModifiedBefore,
+      reason: 'Failed offline resolution must not update the lockfile.',
+    );
+    expect(snapshot.existsSync(), isTrue);
+    expect(
+      snapshot.readAsBytesSync(),
+      snapshotBytesBefore,
+      reason: 'Failed offline resolution must preserve the previous snapshot.',
+    );
+  });
+
+  test('offline bootstrap succeeds with populated pub cache without running pub upgrade', () async {
+    final ProcessResult warmup = await processManager.run(<String>[flutterBatch.path, '--version']);
+    expect(
+      warmup,
+      const ProcessResultMatcher(),
+      reason: 'Failed to prepare the Flutter Tools Pub cache.',
+    );
+
+    setupToolsEntrypointNewerPubpsec();
+
+    final Directory project = createResolvedTempDirectorySync('offline_bootstrap_success_project.');
+    addTearDown(() => tryToDelete(project));
+
+    writeFile(
+      project.childFile('pubspec.yaml').path,
+      'name: offline_bootstrap_success_test\n'
+      'environment:\n'
+      '  sdk: ">=3.13.0-0 <4.0.0"\n',
+    );
+
+    final ProcessResult result = await processManager.run(<String>[
+      flutterBatch.path,
+      'pub',
+      'get',
+      '--offline',
+    ], workingDirectory: project.path);
+
+    final output = '${result.stdout}\n${result.stderr}';
+    expect(result.exitCode, 0, reason: 'Offline bootstrap failed:\n$output');
+    expect(
+      'Running pub get --offline...'.allMatches(output).length,
+      1,
+      reason: 'Offline Pub should run once:\n$output',
+    );
+    expect(output, contains('Building flutter tool...'));
+    expect(output, isNot(contains('Running pub upgrade...')));
   });
 }
 

@@ -12,6 +12,7 @@ REM
 REM --------------------------------------------------------------------------
 
 SETLOCAL
+SET "exit_code=0"
 
 REM Ensure we are running on 64-bit Windows (32-bit is not supported).
 REM If this is a 32-bit process emulated by WOW64,
@@ -176,6 +177,8 @@ GOTO :after_subroutine
         IF EXIST "%pub_cache_path%" SET PUB_CACHE=%pub_cache_path%
       )
 
+      IF "%FLUTTER_BOOTSTRAP_OFFLINE%" == "true" GOTO :offline_pub_get
+
       SET /A total_tries=10
       SET /A remaining_tries=%total_tries%-1
       :retry_pub_upgrade
@@ -187,10 +190,22 @@ GOTO :after_subroutine
         SET /A remaining_tries-=1
         IF "%remaining_tries%" EQU "0" GOTO upgrade_retries_exhausted
         GOTO :retry_pub_upgrade
+
       :upgrade_retries_exhausted
         SET exit_code=%ERRORLEVEL%
         ECHO Error: 'pub upgrade' still failing after %total_tries% tries. 1>&2
         GOTO final_exit
+
+      :offline_pub_get
+        ECHO Running pub get --offline... 1>&2
+        "%dart%" pub get --offline --suppress-analytics
+        IF "%ERRORLEVEL%" EQU "0" GOTO :upgrade_succeeded
+        SET "offline_pub_exit_code=%ERRORLEVEL%"
+        ECHO Error (%offline_pub_exit_code%): Unable to 'pub get --offline' flutter tool. 1>&2
+        ENDLOCAL & SET "exit_code=%offline_pub_exit_code%"
+        POPD
+        EXIT /B 0
+
       :upgrade_succeeded
         REM Ensure that pubspec.lock has a >= MTIME to pubspec.yaml at this point
         REM https://github.com/flutter/flutter/issues/171024

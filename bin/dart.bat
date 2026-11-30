@@ -39,6 +39,9 @@ WHERE /Q pwsh && (
     EXIT /B 1
 )
 
+REM Clear any inherited Flutter offline bootstrap flag before calling shared.bat.
+SET "FLUTTER_BOOTSTRAP_OFFLINE="
+
 REM Include shared scripts in shared.bat
 SET shared_bin=%FLUTTER_ROOT%/bin/internal/shared.bat
 CALL "%shared_bin%"
