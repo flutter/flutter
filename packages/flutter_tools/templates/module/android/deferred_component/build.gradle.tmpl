@@ -39,6 +39,8 @@ android {
 // compileFlutterBuild<Variant> task into per-variant output directories so
 // dynamic-feature merge tasks run after the app's Flutter build and multiple
 // variants in one Gradle invocation do not share a single output directory.
+// The output directories are separate from the staged directories, which a
+// variant named after its build mode, such as release, would otherwise share.
 @org.gradle.work.DisableCachingByDefault(because = "Syncs local Flutter deferred component outputs")
 abstract class FlutterDeferredComponentFiles extends DefaultTask {
     @InputFiles
@@ -92,8 +94,8 @@ androidComponents {
         def deferredFiles = tasks.register("flutterDeferredComponentFiles${variantName}", FlutterDeferredComponentFiles) {
             stagedAssetsDir.set(layout.buildDirectory.dir("intermediates/flutter/${flutterBuildMode}/deferred_assets"))
             stagedLibsDir.set(layout.buildDirectory.dir("intermediates/flutter/${flutterBuildMode}/deferred_libs"))
-            assetsDir.set(layout.buildDirectory.dir("intermediates/flutter/${variant.name}/deferred_assets"))
-            libsDir.set(layout.buildDirectory.dir("intermediates/flutter/${variant.name}/deferred_libs"))
+            assetsDir.set(layout.buildDirectory.dir("intermediates/flutter_deferred_component_files/${variant.name}/deferred_assets"))
+            libsDir.set(layout.buildDirectory.dir("intermediates/flutter_deferred_component_files/${variant.name}/deferred_libs"))
             dependsOn(project(":app").tasks.matching { it.name == "compileFlutterBuild${variantName}" })
         }
         variant.sources.assets?.addGeneratedSourceDirectory(deferredFiles) { it.assetsDir }
