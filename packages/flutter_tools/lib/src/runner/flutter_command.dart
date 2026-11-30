@@ -909,8 +909,9 @@ abstract class FlutterCommand extends Command<void> {
 
     for (final define in dartDefines) {
       if (define.contains('\n') || define.contains('\r')) {
+        final String escapedDefine = define.replaceAll('\n', r'\n').replaceAll('\r', r'\r');
         throwToolExit(
-          'Dart define values cannot contain newline characters: "$define".\n'
+          'Dart define values cannot contain newline characters: "$escapedDefine".\n'
           'Consider encoding multi-line values (for example, with base64) before passing them to '
           '--${FlutterOptions.kDartDefinesOption} or --${FlutterOptions.kDartDefineFromFileOption}.',
         );
