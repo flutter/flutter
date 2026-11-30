@@ -49,6 +49,24 @@ void main() {
     });
   });
 
+  group('Chrome.buildChromeArgs', () {
+    test('omits experimental Blink flags by default', () {
+      final List<String> args = Chrome.buildChromeArgs(ChromeOptions());
+
+      expect(args, isNot(contains('--enable-experimental-web-platform-features')));
+      expect(args, isNot(contains('--enable-blink-features=ExtendedTextMetrics')));
+    });
+
+    test('passes --enable-blink-features=ExtendedTextMetrics when opted in', () {
+      final List<String> args = Chrome.buildChromeArgs(
+        ChromeOptions(enableExtendedTextMetrics: true),
+      );
+
+      expect(args, contains('--enable-blink-features=ExtendedTextMetrics'));
+      expect(args, isNot(contains('--enable-experimental-web-platform-features')));
+    });
+  });
+
   group('Chrome.connect lifecycle', () {
     test(
       'does not report premature exit when wrapped process exits cleanly with exitCode 0',
