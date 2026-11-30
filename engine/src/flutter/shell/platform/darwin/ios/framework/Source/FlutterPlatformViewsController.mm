@@ -172,6 +172,8 @@ static void ResetAnchor(CALayer* layer) {
   NSMutableSet<NSNumber*>* _viewsToDispose;
   NSMutableArray<NSNumber*>* _previousCompositionOrder;
   NSMapTable<CALayer*, FlutterOverlayViews*>* _overlayViews;
+  // The layer of `flutterView`, which may be read on any thread. See `flutterViewPixelFormat`.
+  __weak CALayer* _flutterViewLayer;
 }
 
 - (id)init {
@@ -366,6 +368,7 @@ static void ResetAnchor(CALayer* layer) {
     return;
   }
   _flutterView = flutterView;
+  _flutterViewLayer = flutterView.layer;
 
   // Clear the platform views' last composited layers so that they are recomposited in the next
   // frame that includes them.
@@ -373,6 +376,14 @@ static void ResetAnchor(CALayer* layer) {
   for (FlutterPlatformViewInfo* info in self.platformViews.objectEnumerator) {
     info.lastCompositedLayer = nil;
   }
+}
+
+- (MTLPixelFormat)flutterViewPixelFormat {
+  CALayer* layer = _flutterViewLayer;
+  if ([layer isKindOfClass:[CAMetalLayer class]]) {
+    return ((CAMetalLayer*)layer).pixelFormat;
+  }
+  return MTLPixelFormatBGRA8Unorm;
 }
 
 - (UIView*)platformViewForId:(int64_t)viewId {
