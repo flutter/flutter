@@ -42,8 +42,12 @@ void SurfaceTextureExternalTexture::Paint(PaintContext& context,
   if (state_ == AttachmentState::kDetached) {
     return;
   }
+  // When frozen, keep drawing the last frame. Still process a frame if there is
+  // nothing to draw otherwise, like before the first frame or after the texture
+  // lost its GL context. In the latter case, the texture shows the newest frame
+  // from the producer, not the frame it was frozen on.
   const bool should_process_frame =
-      !freeze || ShouldUpdate() || dl_image_ == nullptr;
+      !freeze || state_ != AttachmentState::kAttached || dl_image_ == nullptr;
   if (should_process_frame) {
     ProcessFrame(context, ToSkRect(bounds));
   }

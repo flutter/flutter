@@ -7,6 +7,8 @@
 
 #include <jni.h>
 
+#include "flutter/fml/platform/android/jni_util.h"
+
 namespace flutter {
 
 class MockJavaVM : public JavaVM {
@@ -260,6 +262,23 @@ class MockJNIEnv : public MockableJNIEnv {
               (jintArray, jsize, jsize, jint*),
               (override));
 };
+
+//------------------------------------------------------------------------------
+/// @brief      Returns a process-wide `MockJavaVM` and registers it with
+///             `fml::jni::InitJavaVM` the first time it is called.
+///
+///             `fml::jni::InitJavaVM` may only be called once per process, so
+///             tests in the same executable that need a `JavaVM` must share
+///             this instance instead of registering their own.
+///
+inline MockJavaVM& GetSharedMockJavaVM() {
+  static MockJavaVM* jvm = [] {
+    auto* vm = new MockJavaVM();
+    fml::jni::InitJavaVM(vm);
+    return vm;
+  }();
+  return *jvm;
+}
 
 }  // namespace flutter
 
