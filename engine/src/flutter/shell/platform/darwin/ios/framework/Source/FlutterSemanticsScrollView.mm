@@ -38,8 +38,9 @@ FLUTTER_ASSERT_ARC
     }
     CGPoint pointInBridgeView = [self convertPoint:point toView:bridgeView];
     return [semanticsObject _accessibilityHitTest:pointInBridgeView withEvent:event];
+  } else {
+    return [super _accessibilityHitTest:point withEvent:event];
   }
-  return [super _accessibilityHitTest:point withEvent:event];
 }
 
 // The following methods are explicitly forwarded to the wrapped SemanticsObject because the
@@ -135,8 +136,9 @@ FLUTTER_ASSERT_ARC
   if (@available(iOS 27.0, *)) {
     return ([semanticsObject uid] == kRootNodeId) ? semanticsObject.bridgeView
                                                   : semanticsObject.parent.accessibilityContainer;
+  } else {
+    return semanticsObject.accessibilityContainer;
   }
-  return semanticsObject.accessibilityContainer;
 }
 
 - (NSInteger)accessibilityElementCount {
@@ -154,8 +156,9 @@ FLUTTER_ASSERT_ARC
       return child.accessibilityContainer;
     }
     return child.nativeAccessibility;
+  } else {
+    return [super accessibilityElementAtIndex:index];
   }
-  return [super accessibilityElementAtIndex:index];
 }
 
 - (NSInteger)indexOfAccessibilityElement:(id)element {
@@ -169,8 +172,9 @@ FLUTTER_ASSERT_ARC
       }
     }
     return NSNotFound;
+  } else {
+    return [super indexOfAccessibilityElement:element];
   }
-  return [super indexOfAccessibilityElement:element];
 }
 
 - (void)scrollViewWillEndDragging:(UIScrollView*)scrollView

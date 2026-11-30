@@ -104,8 +104,9 @@ int ScrollableSemanticsActions() {
   if (@available(iOS 27.0, *)) {
     return flutter::kScrollableSemanticsActions |
            static_cast<int32_t>(flutter::SemanticsAction::kScrollToOffset);
+  } else {
+    return flutter::kScrollableSemanticsActions;
   }
-  return flutter::kScrollableSemanticsActions;
 }
 
 }  // namespace
@@ -221,8 +222,9 @@ int ScrollableSemanticsActions() {
     // container for children or is the root semantics node.
     FML_DCHECK([self hasChildren] || self.uid == kRootNodeId);
     return self.scrollView;
+  } else {
+    return [super accessibilityContainer];
   }
-  return [super accessibilityContainer];
 }
 
 // private methods
@@ -662,21 +664,22 @@ int ScrollableSemanticsActions() {
       return self.nativeAccessibility;
     }
     return nil;
-  }
-  // Search children in hit test order.
-  for (SemanticsObject* child in [self childrenInHitTestOrder]) {
-    if ([child containsPoint:point]) {
-      id childSearchResult = [child search:point];
-      if (childSearchResult != nil) {
-        return childSearchResult;
+  } else {
+    // Search children in hit test order.
+    for (SemanticsObject* child in [self childrenInHitTestOrder]) {
+      if ([child containsPoint:point]) {
+        id childSearchResult = [child search:point];
+        if (childSearchResult != nil) {
+          return childSearchResult;
+        }
       }
     }
+    // Check if the current semantic object should be returned.
+    if ([self containsPoint:point] && [self isFocusable]) {
+      return self.nativeAccessibility;
+    }
+    return nil;
   }
-  // Check if the current semantic object should be returned.
-  if ([self containsPoint:point] && [self isFocusable]) {
-    return self.nativeAccessibility;
-  }
-  return nil;
 }
 
 // iOS uses this method to determine the hittest results when users touch
@@ -704,11 +707,12 @@ int ScrollableSemanticsActions() {
                               CGRectMake(point.x, point.y, 0, 0), containerView)
                               .origin;
     return [self search:globalPoint];
+  } else {
+    if (!self.bridge) {
+      return nil;
+    }
+    return [self search:point];
   }
-  if (!self.bridge) {
-    return nil;
-  }
-  return [self search:point];
 }
 
 // iOS calls this method when this item is swipe-to-focusd in VoiceOver.
@@ -794,11 +798,12 @@ int ScrollableSemanticsActions() {
   }
   if (@available(iOS 27.0, *)) {
     return [self globalRect];
+  } else {
+    if (self.node.flags.isHidden) {
+      return [super accessibilityFrame];
+    }
+    return [self globalRect];
   }
-  if (self.node.flags.isHidden) {
-    return [super accessibilityFrame];
-  }
-  return [self globalRect];
 }
 
 - (CGRect)globalRect {
@@ -1131,8 +1136,9 @@ int ScrollableSemanticsActions() {
 - (id)_accessibilityHitTest:(CGPoint)point withEvent:(UIEvent*)event {
   if (@available(iOS 27.0, *)) {
     return [self.semanticsObject _accessibilityHitTest:point withEvent:event];
+  } else {
+    return [super _accessibilityHitTest:point withEvent:event];
   }
-  return [super _accessibilityHitTest:point withEvent:event];
 }
 
 @end
