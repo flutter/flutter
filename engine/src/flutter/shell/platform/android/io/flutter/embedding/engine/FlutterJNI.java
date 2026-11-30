@@ -207,7 +207,8 @@ public class FlutterJNI {
    *
    * @param context The application context.
    * @param args Arguments to the Dart VM/Flutter engine.
-   * @param bundlePath For JIT runtimes, the path to the Dart kernel file for the application.
+   * @param bundlePath For JIT runtimes, the path to the extracted Dart kernel file for the
+   *     application, or {@code null} when mapping {@code kernel_blob.bin} directly from the APK.
    * @param appStoragePath The path to the application data directory.
    * @param engineCachesPath The path to the application cache directory.
    * @param initTimeMillis The time, in milliseconds, taken for initialization.

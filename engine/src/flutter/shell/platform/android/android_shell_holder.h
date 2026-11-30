@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "flutter/fml/macros.h"
+#include "flutter/fml/mapping.h"
 #include "flutter/shell/common/run_configuration.h"
 #include "flutter/shell/common/shell.h"
 #include "flutter/shell/common/thread_host.h"
@@ -108,6 +109,14 @@ class AndroidShellHolder {
 
   // Visible for testing.
   const std::unique_ptr<Shell>& GetShellForTesting() const { return shell_; }
+
+  // Visible for testing.
+  // Resolves the Dart kernel blob mapping for JIT/debug execution, preferring
+  // an extracted filesystem path if configured and falling back to mapping
+  // kernel_blob.bin directly from the APK asset provider.
+  static std::unique_ptr<fml::Mapping> ResolveKernelBlob(
+      const flutter::Settings& settings,
+      const APKAssetProvider* apk_asset_provider);
 
  private:
   const flutter::Settings settings_;

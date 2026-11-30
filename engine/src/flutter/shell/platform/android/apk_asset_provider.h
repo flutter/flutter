@@ -45,6 +45,10 @@ class APKAssetProvider final : public AssetResolver {
 
   bool operator==(const AssetResolver& other) const override;
 
+  // |flutter::AssetResolver|
+  std::unique_ptr<fml::Mapping> GetAsMapping(
+      const std::string& asset_name) const override;
+
  private:
   std::shared_ptr<APKAssetProviderInternal> impl_;
 
@@ -56,10 +60,6 @@ class APKAssetProvider final : public AssetResolver {
 
   // |AssetResolver|
   AssetResolver::AssetResolverType GetType() const override;
-
-  // |flutter::AssetResolver|
-  std::unique_ptr<fml::Mapping> GetAsMapping(
-      const std::string& asset_name) const override;
 
   // |AssetResolver|
   const APKAssetProvider* as_apk_asset_provider() const override {

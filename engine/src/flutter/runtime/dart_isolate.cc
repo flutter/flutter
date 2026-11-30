@@ -984,6 +984,11 @@ static std::unique_ptr<fml::Mapping> ResolveVMServiceKernel(
         {fml::paths::GetDirectoryName(settings.application_kernel_asset),
          kKernelFileName}));
   }
+  if (!settings.vm_snapshot_data_path.empty()) {
+    search_paths.push_back(fml::paths::JoinPaths(
+        {fml::paths::GetDirectoryName(settings.vm_snapshot_data_path),
+         kKernelFileName}));
+  }
   if (auto directory = fml::paths::GetExecutableDirectoryPath();
       directory.first) {
     search_paths.push_back(

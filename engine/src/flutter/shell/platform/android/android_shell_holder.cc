@@ -16,6 +16,7 @@
 #include "common/settings.h"
 #include "flutter/fml/cpu_affinity.h"
 #include "flutter/fml/logging.h"
+#include "flutter/fml/mapping.h"
 #include "flutter/fml/message_loop.h"
 #include "flutter/lib/ui/painting/image_generator_registry.h"
 #include "flutter/shell/common/rasterizer.h"
@@ -29,6 +30,10 @@
 #include "flutter/shell/platform/android/platform_view_android.h"
 
 namespace flutter {
+
+namespace {
+constexpr char kApplicationKernelSnapshotFileName[] = "kernel_blob.bin";
+}  // namespace
 
 /// Inheriting ThreadConfigurer and use Android platform thread API to configure
 /// the thread priorities
@@ -280,8 +285,8 @@ std::unique_ptr<AndroidShellHolder> AndroidShellHolder::Spawn(
 
   return std::unique_ptr<AndroidShellHolder>(new AndroidShellHolder(
       GetSettings(), jni_facade, thread_host_, std::move(shell),
-      apk_asset_provider_->Clone(), weak_platform_view,
-      android_context->RenderingApi()));
+      apk_asset_provider_ ? apk_asset_provider_->Clone() : nullptr,
+      weak_platform_view, android_context->RenderingApi()));
 }
 
 void AndroidShellHolder::Launch(
@@ -323,6 +328,26 @@ void AndroidShellHolder::NotifyLowMemoryWarning() {
   shell_->NotifyLowMemoryWarning();
 }
 
+// static
+std::unique_ptr<fml::Mapping> AndroidShellHolder::ResolveKernelBlob(
+    const flutter::Settings& settings,
+    const APKAssetProvider* apk_asset_provider) {
+  auto is_valid_mapping = [](const std::unique_ptr<fml::Mapping>& mapping) {
+    return mapping && mapping->GetMapping() != nullptr &&
+           mapping->GetSize() > 0;
+  };
+  std::unique_ptr<fml::Mapping> kernel_blob;
+  if (!settings.application_kernel_asset.empty()) {
+    kernel_blob =
+        fml::FileMapping::CreateReadOnly(settings.application_kernel_asset);
+  }
+  if (!is_valid_mapping(kernel_blob) && apk_asset_provider != nullptr) {
+    kernel_blob =
+        apk_asset_provider->GetAsMapping(kApplicationKernelSnapshotFileName);
+  }
+  return is_valid_mapping(kernel_blob) ? std::move(kernel_blob) : nullptr;
+}
+
 std::optional<RunConfiguration> AndroidShellHolder::BuildRunConfiguration(
     const std::string& entrypoint,
     const std::string& libraryUrl,
@@ -332,10 +357,9 @@ std::optional<RunConfiguration> AndroidShellHolder::BuildRunConfiguration(
     isolate_configuration = IsolateConfiguration::CreateForAppSnapshot();
   } else {
     std::unique_ptr<fml::Mapping> kernel_blob =
-        fml::FileMapping::CreateReadOnly(
-            GetSettings().application_kernel_asset);
+        ResolveKernelBlob(GetSettings(), apk_asset_provider_.get());
     if (!kernel_blob) {
-      FML_DLOG(ERROR) << "Unable to load the kernel blob asset.";
+      FML_LOG(ERROR) << "Unable to load the kernel blob asset.";
       return std::nullopt;
     }
     isolate_configuration =
@@ -343,7 +367,9 @@ std::optional<RunConfiguration> AndroidShellHolder::BuildRunConfiguration(
   }
 
   RunConfiguration config(std::move(isolate_configuration));
-  config.AddAssetResolver(apk_asset_provider_->Clone());
+  if (apk_asset_provider_) {
+    config.AddAssetResolver(apk_asset_provider_->Clone());
+  }
 
   {
     if (!entrypoint.empty() && !libraryUrl.empty()) {
