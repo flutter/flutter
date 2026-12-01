@@ -3762,7 +3762,7 @@ public class AccessibilityBridgeTest {
 
     // E.g. a maxLength formatter turns the IME's "abcd" into "abc" and sets it on the engine.
     setup.bridge.addImeTextChange("abcd", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-    setup.bridge.onFrameworkTextEditingState("abc");
+    setup.bridge.onTextOverwritten("abc");
     setup.sendValue("abc");
     reset(setup.parent);
 
@@ -3779,7 +3779,7 @@ public class AccessibilityBridgeTest {
     ImeTestSetup setup = new ImeTestSetup("");
 
     setup.bridge.addImeTextChange("ab", TEXT_CHANGE_TYPE_IN_COMPOSITION);
-    setup.bridge.onFrameworkTextEditingState("ab");
+    setup.bridge.onTextOverwritten("ab");
     reset(setup.parent);
     setup.sendValue("ab");
 

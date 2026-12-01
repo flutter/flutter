@@ -11,6 +11,7 @@ import static org.mockito.AdditionalMatchers.gt;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.isNotNull;
 import static org.mockito.Mockito.isNull;
@@ -244,7 +245,7 @@ public class TextInputPluginTest {
     textInputPlugin.setTextInputEditingState(
         mockView, new TextInputChannel.TextEditState("formatted", 9, 9, -1, -1));
 
-    verify(mockBridge).onFrameworkTextEditingState("formatted");
+    verify(mockBridge).onTextOverwritten("formatted");
   }
 
   @Test
@@ -2472,6 +2473,48 @@ public class TextInputPluginTest {
             assertEquals("unfocused field", editState.text);
           });
     }
+  }
+
+  @Test
+  public void autofill_notifiesAccessibilityBridgeOfOverwrittenTextOnAPI37() {
+    FlutterView testView = spy(new FlutterView(ctx));
+    AccessibilityBridge mockBridge = mock(AccessibilityBridge.class);
+    doReturn(mockBridge).when(testView).getAccessibilityNodeProvider();
+    TextInputPlugin textInputPlugin =
+        new TextInputPlugin(
+            testView,
+            spy(new TextInputChannel(mock(DartExecutor.class))),
+            new ScribeChannel(mock(DartExecutor.class)),
+            mock(PlatformViewsController.class),
+            mock(PlatformViewsController2.class));
+    final TextInputChannel.Configuration.Autofill autofillConfig =
+        new TextInputChannel.Configuration.Autofill(
+            "1",
+            new String[] {"HINT1"},
+            "placeholder1",
+            new TextInputChannel.TextEditState("", 0, 0, -1, -1));
+    final TextInputChannel.Configuration config =
+        new TextInputChannel.Configuration(
+            false,
+            false,
+            true,
+            true,
+            false,
+            TextInputChannel.TextCapitalization.NONE,
+            null,
+            null,
+            null,
+            autofillConfig,
+            null,
+            null,
+            null);
+    textInputPlugin.setTextInputClient(0, config);
+
+    final SparseArray<AutofillValue> autofillValues = new SparseArray<>();
+    autofillValues.append("1".hashCode(), AutofillValue.forText("autofilled"));
+    textInputPlugin.autofill(autofillValues);
+
+    verify(mockBridge).onTextOverwritten("autofilled");
   }
 
   @Config(minSdk = API_LEVELS.API_26)

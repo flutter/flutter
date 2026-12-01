@@ -102,7 +102,7 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
   private final Queue<ImeTextChange> imeTextChanges = new ArrayDeque<>();
 
   // Caps imeTextChanges as a safeguard against unbounded growth if entries never match a semantics
-  // update. Changes the framework rewrites are removed by onFrameworkTextEditingState. Large enough
+  // update. Changes the framework rewrites are removed by onTextOverwritten. Large enough
   // to hold several keystrokes that are batched into a single frame.
   private static final int MAX_IME_TEXT_CHANGES = 20;
 
@@ -163,16 +163,16 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
   }
 
   /**
-   * Called when the framework sets the input-focused text field's editing state itself, e.g.
-   * because a text formatter or {@code maxLength} rewrote the IME's text, or the app changed it.
+   * Called when the input-focused text field's text is overwritten by something other than the IME,
+   * e.g. the framework (a text formatter, {@code maxLength}, or the app) or autofill.
    *
-   * <p>The framework's next semantics update will report {@code text}, so queued IME changes with
-   * different text can never match. Removing them keeps them from being attached to an unrelated
-   * change later, and from keeping {@link #addImeTextChange} from sending events right away.
+   * <p>The next semantics update will report {@code text}, so queued IME changes with different
+   * text can never match. Removing them keeps them from being attached to an unrelated change
+   * later, and from keeping {@link #addImeTextChange} from sending events right away.
    *
-   * @param text the full text the framework set.
+   * @param text the full text the field now has.
    */
-  public void onFrameworkTextEditingState(@NonNull String text) {
+  public void onTextOverwritten(@NonNull String text) {
     for (Iterator<ImeTextChange> it = imeTextChanges.iterator(); it.hasNext(); ) {
       if (!it.next().text.equals(text)) {
         it.remove();
