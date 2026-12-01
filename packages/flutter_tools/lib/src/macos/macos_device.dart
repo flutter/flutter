@@ -173,6 +173,9 @@ class MacOSDevice extends DesktopDevice {
   }) async {
     var appExited = false;
     unawaited(process.exitCode.then((_) => appExited = true));
+    // If the app has already exited, the callback above runs in a microtask.
+    // Let it run before the first attempt, so `open` cannot relaunch the app.
+    await Future<void>.value();
 
     ProcessResult? result;
     for (var attempt = 1; attempt <= foregroundAttempts; attempt++) {

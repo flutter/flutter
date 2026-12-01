@@ -748,6 +748,23 @@ void main() {
       });
     });
 
+    test('does not run open when the app has already exited', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        final processManager = FakeProcessManager.empty();
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(bundle),
+          BuildInfo.debug,
+          FakeProcess(exitCode: Future<int>.value(0)),
+        );
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, isEmpty);
+      });
+    });
+
     test('does not run open when the bundle cannot be found', () {
       FakeAsync().run((FakeAsync async) {
         final logger = BufferLogger.test();
