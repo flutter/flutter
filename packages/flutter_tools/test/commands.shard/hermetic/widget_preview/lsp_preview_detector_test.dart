@@ -180,11 +180,6 @@ workspace:
     });
 
     test('ignores unlisted, hidden, and build pubspec.yaml with ** workspace', () async {
-      project.manifest = FlutterManifest.createFromString('''
-name: workspace_root
-workspace:
-  - "**"
-''', logger: logger)!;
       final String unlistedPubspecPath = fs.path.join(
         _kProjectRootPath,
         'other',
@@ -398,9 +393,6 @@ class FakeFlutterProject extends Fake implements FlutterProject {
 
   @override
   File get pubspecFile => directory.childFile('pubspec.yaml');
-
-  @override
-  List<FlutterProject> get workspaceProjects => const <FlutterProject>[];
 
   @override
   void reloadManifest({Logger? logger, FileSystem? fs}) {}
