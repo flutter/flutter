@@ -10,6 +10,8 @@
 
 #include "flutter/flow/embedded_views.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
+#include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
+#import "flutter/shell/platform/darwin/ios/ios_context.h"
 
 namespace flutter {
 
@@ -25,6 +27,22 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
  private:
   __weak FlutterPlatformViewsController* platform_views_controller_;
   std::shared_ptr<IOSContext> ios_context_;
+
+  // A pool of overlay layers that are reused across frames.
+  //
+  // The layers are created on the platform thread. All other access is on the
+  // raster thread.
+  OverlayLayerPool layer_pool_;
+
+  // Whether the previous frame had any platform views in active composition
+  // order.
+  //
+  // This state is tracked in order to force the platform view rendering code
+  // path for the first frame after removing the last platform view, giving us
+  // a chance to remove the platform view from the UIView hierarchy.
+  //
+  // Only accessed from the raster thread.
+  bool had_platform_views_ = false;
 
 #pragma mark - Frame state
 
@@ -55,6 +73,24 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
   // Clears the composition order, composition parameters, slices, and visited
   // platform views.
   void ResetFrameState();
+
+  // Slices the frame at the platform views, renders the overlays, and posts a
+  // `FlutterPlatformViewFrame` to the controller's `presentFrame:`.
+  //
+  // The surface frames are encoded here and submitted by the controller's
+  // `presentFrame:`, in the same `CATransaction` as the platform view updates.
+  //
+  // Submits `background_frame` directly when:
+  // * There is no Flutter view.
+  // * Neither the previous frame nor this frame has any platform views.
+  void SubmitFrame(std::unique_ptr<SurfaceFrame> background_frame);
+
+  // Populate any missing overlay layers in `layer_pool_`.
+  //
+  // The layers are created on the platform thread, and this blocks until they
+  // have been created. `FlutterPlatformViewsController` creates the views that
+  // display them on the platform thread, in `presentFrame:`.
+  void CreateMissingOverlays(size_t required_overlay_layers);
 
 #pragma mark - ExternalViewEmbedder
 
