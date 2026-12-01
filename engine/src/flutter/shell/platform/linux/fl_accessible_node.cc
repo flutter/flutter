@@ -409,7 +409,7 @@ static void fl_accessible_node_get_extents(AtkComponent* component,
     }
     if (FL_IS_ACCESSIBLE_NODE(parent)) {
       g_clear_object(&current_ref);
-      current_ref = g_steal_pointer(&parent);
+      current_ref = static_cast<AtkObject*>(g_steal_pointer(&parent));
       current = FL_ACCESSIBLE_NODE(current_ref);
     } else if (ATK_IS_COMPONENT(parent)) {
       gint parent_x = 0;
