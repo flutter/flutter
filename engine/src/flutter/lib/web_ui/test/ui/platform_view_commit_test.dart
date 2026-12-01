@@ -310,6 +310,17 @@ void testMain() {
         expect(rasterizer.sceneElement.children, isEmpty);
       });
 
+      test('the debug bounds canvas stays on top when a platform view enters', () async {
+        debugOverlayOptimizationBounds = true;
+        await draw(platformView: false);
+        final DomElement overlay = rasterizer.viewEmbedder.debugBoundsCanvas!.hostElement;
+        expect(rasterizer.sceneElement.lastElementChild, overlay);
+
+        await draw();
+        expect(rasterizer.sceneElement.querySelector('flt-platform-view-slot'), isNotNull);
+        expect(rasterizer.sceneElement.lastElementChild, overlay);
+      });
+
       test('disposal while drawing debug bounds does not publish a canvas', () async {
         debugOverlayOptimizationBounds = true;
         rasterizer.hold(skip: 1);
