@@ -979,6 +979,11 @@ abstract final class GradleNewDslScanner {
     return false;
   }
 
+  /// How many times guard propagation repeats. Each pass lets a guard reach
+  /// one more level of variables or functions defined from other guards, such
+  /// as `val b = a` after `val a = builtInKotlin`; real scripts need far fewer.
+  static const _maxGuardPropagationPasses = 8;
+
   static List<bool> _computeGuardedConditionalBodies(
     List<_GradleToken> tokens,
     List<int?> matchingClose,
@@ -987,7 +992,7 @@ abstract final class GradleNewDslScanner {
     final guardIdentifiers = <String>{};
     var inGuardedBody = List<bool>.filled(tokens.length, false);
 
-    for (var pass = 0; pass < 8; pass++) {
+    for (var pass = 0; pass < _maxGuardPropagationPasses; pass++) {
       var changed = false;
       for (final decl in declarations) {
         if (guardIdentifiers.contains(decl.name)) {

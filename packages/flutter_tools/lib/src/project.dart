@@ -1091,6 +1091,9 @@ class AndroidProject extends FlutterProjectPlatform {
         try {
           dependencies = computeTransitiveDependencies(parent, packageConfig);
         } on ToolExit {
+          // computeTransitiveDependencies exits the tool when package_graph.json
+          // is missing or out of date. Here that only means the plugins are
+          // unknown, so the newDsl opt-out stays.
           return null;
         }
         final String appName = parent.manifest.appName;
