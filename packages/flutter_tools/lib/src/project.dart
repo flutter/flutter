@@ -1067,9 +1067,10 @@ class AndroidProject extends FlutterProjectPlatform {
   /// each native Android plugin listed in `.flutter-plugins-dependencies`.
   ///
   /// When `.flutter-plugins-dependencies` is absent (for example in an app
-  /// with zero plugins), falls back to `.dart_tool/package_config.json` to
-  /// verify package resolution completed with no Android plugin packages
-  /// awaiting `.flutter-plugins-dependencies` generation.
+  /// with zero plugins), falls back to `.dart_tool/package_config.json` and
+  /// `.dart_tool/package_graph.json` to verify that none of the app's
+  /// transitive dependencies is an Android plugin package awaiting
+  /// `.flutter-plugins-dependencies` generation.
   ///
   /// Returns `null` when plugin dependencies are unresolved or unreadable.
   ///
@@ -1110,14 +1111,22 @@ class AndroidProject extends FlutterProjectPlatform {
           packageConfigFile.readAsStringSync(),
           packageConfigFile.uri,
         );
-        final String projectRootPath = fileSystem.path.normalize(parent.directory.absolute.path);
-        for (final Package pkg in packageConfig.packages) {
-          final Directory pkgDir = fileSystem.directory(pkg.root);
-          final String pkgRootPath = fileSystem.path.normalize(pkgDir.absolute.path);
-          if (fileSystem.path.equals(pkgRootPath, projectRootPath)) {
+        // In a pub workspace, package_config.json lists every workspace
+        // package, so check only the app's transitive dependencies.
+        final List<Dependency> dependencies;
+        try {
+          dependencies = computeTransitiveDependencies(parent, packageConfig);
+        } on ToolExit {
+          return null;
+        }
+        final String appName = parent.manifest.appName;
+        for (final dependency in dependencies) {
+          if (dependency.name == appName) {
             continue;
           }
-          final Directory pkgAndroidDir = pkgDir.childDirectory('android');
+          final Directory pkgAndroidDir = fileSystem
+              .directory(dependency.rootUri)
+              .childDirectory('android');
           if (pkgAndroidDir.childFile('build.gradle').existsSync() ||
               pkgAndroidDir.childFile('build.gradle.kts').existsSync()) {
             return null;

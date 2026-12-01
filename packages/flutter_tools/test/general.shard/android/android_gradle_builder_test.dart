@@ -37,6 +37,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 
 const minimalV2EmbeddingManifest = r'''
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -3435,21 +3436,7 @@ Gradle Crashed
           androidStudio: FakeAndroidStudio(),
         );
         fileSystem.file('pubspec.yaml').writeAsStringSync('name: hello\nflutter:\n');
-        fileSystem.directory('.dart_tool').childFile('package_config.json')
-          ..createSync(recursive: true)
-          ..writeAsStringSync(
-            json.encode(<String, Object?>{
-              'configVersion': 2,
-              'packages': <Object>[
-                <String, Object?>{
-                  'name': 'hello',
-                  'rootUri': '../',
-                  'packageUri': 'lib/',
-                  'languageVersion': '3.7',
-                },
-              ],
-            }),
-          );
+        writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'hello');
         fileSystem.directory('android').childFile('build.gradle').createSync(recursive: true);
         final File gradleProperties = fileSystem.directory('android').childFile('gradle.properties')
           ..createSync(recursive: true)
