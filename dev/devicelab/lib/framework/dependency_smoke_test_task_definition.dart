@@ -158,7 +158,8 @@ Future<TaskResult> buildFlutterApkWithSpecifiedDependencyVersions({
       section('Add a dependency on a plugin');
       await flutter(
         'pub',
-        options: <String>['add', 'shared_preferences_android:2.4.7'], // Chosen randomly.
+        // A version that supports built-in Kotlin, which new projects use.
+        options: <String>['add', 'shared_preferences_android:2.5.5'],
         workingDirectory: appPath,
       );
 
