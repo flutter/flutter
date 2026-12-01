@@ -4362,4 +4362,183 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     await tester.pump();
     expect(scrollbarCursor(), SystemMouseCursors.grab);
   });
+
+  // Regression tests for https://github.com/flutter/flutter/issues/115361.
+  group('Thumb drag in a NestedScrollView', () {
+    testWidgets('applies each delta once when the outer scrollable consumes it', (
+      WidgetTester tester,
+    ) async {
+      final outerController = ScrollController();
+      addTearDown(outerController.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: NestedScrollView(
+              controller: outerController,
+              floatHeaderSlivers: true,
+              headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) => <Widget>[
+                const SliverToBoxAdapter(child: SizedBox(height: 200.0)),
+              ],
+              body: RawScrollbar(
+                thumbVisibility: true,
+                child: CustomScrollView(
+                  slivers: <Widget>[
+                    SliverFixedExtentList(
+                      itemExtent: 48.0,
+                      delegate: SliverChildBuilderDelegate(
+                        (BuildContext context, int index) => Text('Item $index'),
+                        childCount: 100,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Collapse the header and scroll the inner list into the middle.
+      await tester.drag(find.text('Item 5'), const Offset(0.0, -2000.0));
+      await tester.pumpAndSettle();
+      final ScrollPosition innerPosition = tester
+          .state<ScrollableState>(find.byType(Scrollable).last)
+          .position;
+      final double outerStart = outerController.offset;
+      final double innerStart = innerPosition.pixels;
+      expect(outerStart, 200.0);
+
+      final RenderBox scrollbarBox = tester.renderObject<RenderBox>(find.byType(RawScrollbar));
+      final double trackExtent = scrollbarBox.size.height;
+      final double thumbExtent =
+          trackExtent * trackExtent / (innerPosition.maxScrollExtent + trackExtent);
+      final double scrollPerTrackPixel =
+          innerPosition.maxScrollExtent / (trackExtent - thumbExtent);
+      final double thumbCenter =
+          innerStart / innerPosition.maxScrollExtent * (trackExtent - thumbExtent) +
+          thumbExtent / 2.0;
+
+      final TestGesture gesture = await tester.startGesture(
+        scrollbarBox.localToGlobal(Offset(scrollbarBox.size.width - 1.0, thumbCenter)),
+      );
+      await tester.pump();
+      // Drag the thumb back up in small steps. With floatHeaderSlivers the
+      // header floats in first, so the inner position does not move.
+      for (var i = 0; i < 10; i += 1) {
+        await gesture.moveBy(const Offset(0.0, -1.0));
+        await tester.pump();
+      }
+
+      // Measure before releasing, since releasing the thumb can fling.
+      final double scrolled =
+          (outerStart - outerController.offset) + (innerStart - innerPosition.pixels);
+      // The body shrinks as the header floats in, which raises the scroll ratio
+      // a little. Sending the accumulated gap again on every update would
+      // scroll several times further and move the inner position as well.
+      expect(scrolled, inInclusiveRange(10.0 * scrollPerTrackPixel, 12.5 * scrollPerTrackPixel));
+      expect(outerController.offset, greaterThan(0.0));
+      expect(innerPosition.pixels, innerStart);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('does not jump while the body resizes', (WidgetTester tester) async {
+      final outerController = ScrollController();
+      addTearDown(outerController.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: NestedScrollView(
+              controller: outerController,
+              floatHeaderSlivers: true,
+              headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) => <Widget>[
+                SliverOverlapAbsorber(
+                  handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                  sliver: SliverPersistentHeader(
+                    pinned: true,
+                    floating: true,
+                    delegate: _TestPersistentHeaderDelegate(),
+                  ),
+                ),
+              ],
+              body: Builder(
+                builder: (BuildContext context) => RawScrollbar(
+                  thumbVisibility: true,
+                  child: CustomScrollView(
+                    slivers: <Widget>[
+                      SliverOverlapInjector(
+                        handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                      ),
+                      SliverFixedExtentList(
+                        itemExtent: 48.0,
+                        delegate: SliverChildBuilderDelegate(
+                          (BuildContext context, int index) => Text('Item $index'),
+                          childCount: 100,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.drag(find.text('Item 2'), const Offset(0.0, -2000.0));
+      await tester.pumpAndSettle();
+      final ScrollPosition innerPosition = tester
+          .state<ScrollableState>(find.byType(Scrollable).last)
+          .position;
+      final RenderBox scrollbarBox = tester.renderObject<RenderBox>(find.byType(RawScrollbar));
+      final double trackExtent = scrollbarBox.size.height;
+      final double thumbExtent =
+          trackExtent * trackExtent / (innerPosition.maxScrollExtent + trackExtent);
+      final double scrollPerTrackPixel =
+          innerPosition.maxScrollExtent / (trackExtent - thumbExtent);
+      final double thumbCenter =
+          innerPosition.pixels / innerPosition.maxScrollExtent * (trackExtent - thumbExtent) +
+          thumbExtent / 2.0;
+
+      final TestGesture gesture = await tester.startGesture(
+        scrollbarBox.localToGlobal(Offset(scrollbarBox.size.width - 1.0, thumbCenter)),
+      );
+      await tester.pump();
+
+      double totalOffset() => outerController.offset + innerPosition.pixels;
+      // Drag up so the header floats in and the body shrinks, then back down so
+      // the header collapses and the body grows. The scroll ratio changes along
+      // the way, which must not make the content jump.
+      final steps = <double>[...List<double>.filled(20, -1.0), ...List<double>.filled(20, 1.0)];
+      for (final step in steps) {
+        final double before = totalOffset();
+        await gesture.moveBy(Offset(0.0, step));
+        await tester.pump();
+        expect((totalOffset() - before).abs(), lessThan(2.0 * scrollPerTrackPixel));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+  });
+}
+
+class _TestPersistentHeaderDelegate extends SliverPersistentHeaderDelegate {
+  @override
+  double get minExtent => 106.0;
+
+  @override
+  double get maxExtent => 200.0;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return const SizedBox.expand();
+  }
+
+  @override
+  bool shouldRebuild(_TestPersistentHeaderDelegate oldDelegate) => false;
 }
