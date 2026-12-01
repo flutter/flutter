@@ -27,6 +27,41 @@ static void ResetAnchor(CALayer* layer) {
   layer.position = CGPointZero;
 }
 
+/// The views that display an overlay's layer.
+///
+/// `view` hosts the layer as a sublayer, and is the size of the Flutter view. `clippingView` is the
+/// superview of `view`, and clips it to the overlay's rect. Resizing the clipping view instead of
+/// `view` keeps the size of the layer's surface unchanged between frames. Otherwise, an overlay
+/// whose size changes every frame, as in an animation, would reallocate its textures every frame.
+@interface FlutterOverlayViews : NSObject
+
+@property(nonatomic, readonly) UIView* view;
+@property(nonatomic, readonly) UIView* clippingView;
+
+- (instancetype)init NS_UNAVAILABLE;
+
+- (instancetype)initWithLayer:(CALayer*)layer NS_DESIGNATED_INITIALIZER;
+
+@end
+
+@implementation FlutterOverlayViews
+
+- (instancetype)initWithLayer:(CALayer*)layer {
+  if (self = [super init]) {
+    _view = [[UIView alloc] initWithFrame:CGRectZero];
+    _view.userInteractionEnabled = NO;
+    [_view.layer addSublayer:layer];
+
+    _clippingView = [[UIView alloc] initWithFrame:CGRectZero];
+    _clippingView.userInteractionEnabled = NO;
+    _clippingView.clipsToBounds = YES;
+    [_clippingView addSubview:_view];
+  }
+  return self;
+}
+
+@end
+
 @interface FlutterPlatformViewsController ()
 
 @property(nonatomic, readonly) FlutterClippingMaskViewPool* maskViewPool;
@@ -57,12 +92,22 @@ static void ResetAnchor(CALayer* layer) {
 /// This state must only be accessed on the platform thread.
 @property(nonatomic, readonly) NSMutableSet<NSNumber*>* viewsToDispose;
 
+/// The views that display each overlay layer, keyed by the layer.
+///
+/// `updateOverlay:viewId:overlayId:devicePixelRatio:` creates the views the first time a frame
+/// includes the layer, and `removeUnusedOverlayViews:withCompositionOrder:` removes them when a
+/// frame reports the layer as unused.
+///
+/// This state must only be accessed on the platform thread.
+@property(nonatomic, readonly) NSMapTable<CALayer*, FlutterOverlayViews*>* overlayViews;
+
 /// Whether blurred backdrop filters can be applied.
 ///
 /// Defaults to YES, but becomes NO if blurred backdrop filters cannot be applied.
 @property(nonatomic, assign) BOOL canApplyBlurBackdrop;
 
-/// Sets the frames and accessibility identifiers of the views in `overlay`.
+/// Sets the frames and accessibility identifiers of the views that display `overlay`, creating them
+/// if this is the first frame that includes `overlay.layer`.
 ///
 /// `viewId` is the ID of the platform view above which the overlay is painted, and `overlayId` is
 /// the index of the overlay within the overlays in the frame.
@@ -103,9 +148,10 @@ static void ResetAnchor(CALayer* layer) {
 - (void)bringOverlaysIntoView:(NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>*)overlays
          withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder;
 
-/// Removes overlay views and platform views that aren't needed in the current frame.
+/// Removes the views of `unusedOverlayLayers`, and platform views that aren't needed in the current
+/// frame.
 /// Must run on the platform thread.
-- (void)removeUnusedOverlayViews:(NSArray<UIView*>*)unusedOverlayViews
+- (void)removeUnusedOverlayViews:(NSArray<CALayer*>*)unusedOverlayLayers
             withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder;
 
 /// Returns the views to be disposed (as requested via the `dispose` method channel call) and
@@ -125,6 +171,7 @@ static void ResetAnchor(CALayer* layer) {
   NSMutableDictionary<NSNumber*, FlutterPlatformViewInfo*>* _platformViews;
   NSMutableSet<NSNumber*>* _viewsToDispose;
   NSMutableArray<NSNumber*>* _previousCompositionOrder;
+  NSMapTable<CALayer*, FlutterOverlayViews*>* _overlayViews;
 }
 
 - (id)init {
@@ -134,6 +181,7 @@ static void ResetAnchor(CALayer* layer) {
     _platformViews = [[NSMutableDictionary alloc] init];
     _viewsToDispose = [[NSMutableSet alloc] init];
     _previousCompositionOrder = [[NSMutableArray alloc] init];
+    _overlayViews = [NSMapTable strongToStrongObjectsMapTable];
     _maskViewPool =
         [[FlutterClippingMaskViewPool alloc] initWithCapacity:kFlutterClippingMaskViewPoolCapacity];
     _canApplyBlurBackdrop = YES;
@@ -606,7 +654,7 @@ static void ResetAnchor(CALayer* layer) {
 
   // If a layer was allocated in the previous frame, but it's not used in the current frame,
   // then it can be removed from the scene.
-  [self removeUnusedOverlayViews:frame.unusedOverlayViews withCompositionOrder:compositionOrder];
+  [self removeUnusedOverlayViews:frame.unusedOverlayLayers withCompositionOrder:compositionOrder];
 
   // Organize the layers by their z indexes.
   [self bringOverlaysIntoView:frame.overlays withCompositionOrder:compositionOrder];
@@ -618,25 +666,40 @@ static void ResetAnchor(CALayer* layer) {
                viewId:(int64_t)viewId
             overlayId:(int64_t)overlayId
      devicePixelRatio:(CGFloat)devicePixelRatio {
+  FlutterOverlayViews* views = [self.overlayViews objectForKey:overlay.layer];
+  if (views == nil) {
+    views = [[FlutterOverlayViews alloc] initWithLayer:overlay.layer];
+    [self.overlayViews setObject:views forKey:overlay.layer];
+  }
+
   // Set the size of the clipping view, which clips the overlay view to `overlay.rect`.
   CGRect rect = overlay.rect;
-  overlay.clippingView.frame =
+  views.clippingView.frame =
       CGRectMake(rect.origin.x / devicePixelRatio, rect.origin.y / devicePixelRatio,
                  rect.size.width / devicePixelRatio, rect.size.height / devicePixelRatio);
 
   // Set a unique view identifier.
   // This allows the clipping view to be identified in XCUITests.
-  overlay.clippingView.accessibilityIdentifier =
+  views.clippingView.accessibilityIdentifier =
       [NSString stringWithFormat:@"platform_view[%lld].overlay[%lld]", viewId, overlayId];
 
   // Make the overlay view the size of the Flutter view, and line it up with the Flutter view.
   UIView* flutterView = self.flutterView;
-  overlay.view.frame = [flutterView convertRect:flutterView.bounds toView:overlay.clippingView];
+  views.view.frame = [flutterView convertRect:flutterView.bounds toView:views.clippingView];
 
   // Set a unique view identifier.
   // This allows the overlay view to be identified in XCUITests.
-  overlay.view.accessibilityIdentifier =
+  views.view.accessibilityIdentifier =
       [NSString stringWithFormat:@"platform_view[%lld].overlay_view[%lld]", viewId, overlayId];
+
+  // Make the overlay layer fill the overlay view. The layer isn't the backing layer of a view, so
+  // Core Animation animates changes to it unless actions are disabled.
+  if (!CGRectEqualToRect(overlay.layer.frame, views.view.bounds)) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    overlay.layer.frame = views.view.bounds;
+    [CATransaction commit];
+  }
 }
 
 - (void)bringOverlaysIntoView:(NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>*)overlays
@@ -656,7 +719,10 @@ static void ResetAnchor(CALayer* layer) {
 
     FlutterPlatformViewOverlay* overlay = overlays[platformViewId];
     if (overlay != nil) {
-      [desiredPlatformSubviews addObject:overlay.clippingView];
+      UIView* overlayClippingView = [self.overlayViews objectForKey:overlay.layer].clippingView;
+      if (overlayClippingView != nil) {
+        [desiredPlatformSubviews addObject:overlayClippingView];
+      }
     }
   }
 
@@ -679,10 +745,12 @@ static void ResetAnchor(CALayer* layer) {
   }
 }
 
-- (void)removeUnusedOverlayViews:(NSArray<UIView*>*)unusedOverlayViews
+- (void)removeUnusedOverlayViews:(NSArray<CALayer*>*)unusedOverlayLayers
             withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder {
-  for (UIView* view in unusedOverlayViews) {
-    [view removeFromSuperview];
+  for (CALayer* layer in unusedOverlayLayers) {
+    [[self.overlayViews objectForKey:layer].clippingView removeFromSuperview];
+    [layer removeFromSuperlayer];
+    [self.overlayViews removeObjectForKey:layer];
   }
 
   // Remove unused platform views.
