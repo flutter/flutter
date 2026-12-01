@@ -1478,10 +1478,12 @@ void main() {
         );
       });
 
-      test('throws a ToolExit when JSON file contains carriage return characters in a value', () async {
-        fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
-        fileSystem.file('pubspec.yaml').createSync();
-        await fileSystem.file('config.json').writeAsString(r'''
+      test(
+        'throws a ToolExit when JSON file contains carriage return characters in a value',
+        () async {
+          fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+          fileSystem.file('pubspec.yaml').createSync();
+          await fileSystem.file('config.json').writeAsString(r'''
             {
               "MY_ENV_VALUE": "json \r foo"
             }
