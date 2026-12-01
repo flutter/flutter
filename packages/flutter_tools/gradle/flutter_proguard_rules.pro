@@ -6,6 +6,17 @@
 # The android.** package is provided by the OS at runtime.
 -dontwarn android.**
 
+# The embedding's deferred components support (PlayStoreDeferredComponentManager and
+# FlutterPlayStoreSplitApplication) compiles against Play Feature Delivery, which apps
+# only add when they use deferred components.
+# Prevents: Missing class com.google.android.play.core.splitinstall.SplitInstallManager
+# (and similar) when those embedding classes are kept but the dependency is absent.
+-dontwarn com.google.android.play.core.splitcompat.**
+-dontwarn com.google.android.play.core.splitinstall.**
+-dontwarn com.google.android.gms.tasks.OnFailureListener
+-dontwarn com.google.android.gms.tasks.OnSuccessListener
+-dontwarn com.google.android.gms.tasks.Task
+
 # In some cases, R8 is incorrectly stripping plugin classes. Keep
 # all implementations of FlutterPlugin until we can determine
 # why this is the case.
