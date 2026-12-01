@@ -2940,6 +2940,7 @@ targets:
   # and should only be trusted for long-term trends.
   - name: Linux_pixel_7pro complex_layout_scroll_perf_impeller_no_fixed_perf__timeline_summary_noisy
     recipe: devicelab/devicelab_drone
+    presubmit: false
     timeout: 60
     properties:
       tags: >
