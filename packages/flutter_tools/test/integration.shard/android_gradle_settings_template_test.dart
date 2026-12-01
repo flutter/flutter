@@ -10,7 +10,7 @@ import '../src/common.dart';
 import 'test_utils.dart';
 
 void main() {
-  testWithoutContext('Android Gradle configuration accepts a symbolic-link flutter.sdk', () async {
+  test('Android Gradle configuration accepts a symbolic-link flutter.sdk', () async {
     final Directory tempDirectory = createResolvedTempDirectorySync('android_gradle_symlink.');
     addTearDown(() => tempDirectory.deleteSync(recursive: true));
 
