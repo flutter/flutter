@@ -6,8 +6,8 @@
 #import <XCTest/XCTest.h>
 
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterEngine.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterOverlayView.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
-#include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
 
 FLUTTER_ASSERT_ARC
 
@@ -125,17 +125,19 @@ FLUTTER_ASSERT_ARC
   XCTAssertNil((__bridge id)layer.colorspace);
 }
 
-#pragma mark - Overlay layer Wide Gamut Tests
+#pragma mark - FlutterOverlayView Wide Gamut Tests
 
-- (void)testOverlayLayerWideGamutSetsBGRA10XR {
-  CALayer* overlayLayer = flutter::CreateOverlayCALayer(2.0, MTLPixelFormatBGRA10_XR);
-  CAMetalLayer* layer = (CAMetalLayer*)overlayLayer;
+- (void)testOverlayViewWideGamutSetsBGRA10XR {
+  FlutterOverlayView* overlay =
+      [[FlutterOverlayView alloc] initWithContentsScale:2.0 pixelFormat:MTLPixelFormatBGRA10_XR];
+  CAMetalLayer* layer = (CAMetalLayer*)overlay.layer;
   XCTAssertEqual(layer.pixelFormat, MTLPixelFormatBGRA10_XR);
 }
 
-- (void)testOverlayLayerWideGamutSetsExtendedSRGBColorSpace {
-  CALayer* overlayLayer = flutter::CreateOverlayCALayer(2.0, MTLPixelFormatBGRA10_XR);
-  CAMetalLayer* layer = (CAMetalLayer*)overlayLayer;
+- (void)testOverlayViewWideGamutSetsExtendedSRGBColorSpace {
+  FlutterOverlayView* overlay =
+      [[FlutterOverlayView alloc] initWithContentsScale:2.0 pixelFormat:MTLPixelFormatBGRA10_XR];
+  CAMetalLayer* layer = (CAMetalLayer*)overlay.layer;
   CGColorSpaceRef colorSpace = layer.colorspace;
   XCTAssertNotNil((__bridge id)colorSpace);
   CGColorSpaceRef extendedSRGB = CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB);
@@ -143,22 +145,25 @@ FLUTTER_ASSERT_ARC
   CGColorSpaceRelease(extendedSRGB);
 }
 
-- (void)testOverlayLayerStandardGamutKeepsBGRA8Unorm {
-  CALayer* overlayLayer = flutter::CreateOverlayCALayer(2.0, MTLPixelFormatBGRA8Unorm);
-  CAMetalLayer* layer = (CAMetalLayer*)overlayLayer;
+- (void)testOverlayViewStandardGamutKeepsBGRA8Unorm {
+  FlutterOverlayView* overlay =
+      [[FlutterOverlayView alloc] initWithContentsScale:2.0 pixelFormat:MTLPixelFormatBGRA8Unorm];
+  CAMetalLayer* layer = (CAMetalLayer*)overlay.layer;
   XCTAssertEqual(layer.pixelFormat, MTLPixelFormatBGRA8Unorm);
 }
 
-- (void)testOverlayLayerStandardGamutDoesNotSetExtendedColorSpace {
-  CALayer* overlayLayer = flutter::CreateOverlayCALayer(2.0, MTLPixelFormatBGRA8Unorm);
-  CAMetalLayer* layer = (CAMetalLayer*)overlayLayer;
+- (void)testOverlayViewStandardGamutDoesNotSetExtendedColorSpace {
+  FlutterOverlayView* overlay =
+      [[FlutterOverlayView alloc] initWithContentsScale:2.0 pixelFormat:MTLPixelFormatBGRA8Unorm];
+  CAMetalLayer* layer = (CAMetalLayer*)overlay.layer;
   XCTAssertNil((__bridge id)layer.colorspace);
 }
 
-- (void)testOverlayLayerContentsScaleIsSet {
-  CALayer* overlayLayer = flutter::CreateOverlayCALayer(3.0, MTLPixelFormatBGRA10_XR);
-  XCTAssertEqual(overlayLayer.contentsScale, 3.0);
-  XCTAssertEqual(overlayLayer.rasterizationScale, 3.0);
+- (void)testOverlayViewContentsScaleIsSet {
+  FlutterOverlayView* overlay =
+      [[FlutterOverlayView alloc] initWithContentsScale:3.0 pixelFormat:MTLPixelFormatBGRA10_XR];
+  XCTAssertEqual(overlay.layer.contentsScale, 3.0);
+  XCTAssertEqual(overlay.layer.rasterizationScale, 3.0);
 }
 
 @end

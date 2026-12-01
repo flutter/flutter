@@ -8,7 +8,7 @@
 #include <Metal/Metal.h>
 #include <memory>
 
-#import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
 
 #include "flow/surface.h"
 
@@ -18,26 +18,17 @@ namespace flutter {
 
 class IOSSurface;
 
-/// @brief Creates the Core Animation layer that an overlay renders to.
-///
-/// The layer is a `CAMetalLayer`, or a `FlutterMetalLayer` if enabled, configured with
-/// `contents_scale` and `pixel_format`.
-///
-/// This doesn't use UIKit, so it may be called on any thread.
-CALayer* CreateOverlayCALayer(CGFloat contents_scale, MTLPixelFormat pixel_format);
-
 /// @brief State holder for a Flutter overlay layer.
-///
-/// The overlay's Flutter content is rendered to `ca_layer`. `FlutterPlatformViewsController` adds
-/// `ca_layer` to the view hierarchy on the platform thread.
 struct OverlayLayer {
-  OverlayLayer(CALayer* ca_layer,
+  OverlayLayer(UIView* overlay_view,
+               UIView* overlay_view_wrapper,
                std::unique_ptr<IOSSurface> ios_surface,
                std::unique_ptr<Surface> surface);
 
   ~OverlayLayer() = default;
 
-  CALayer* ca_layer;
+  UIView* overlay_view;
+  UIView* overlay_view_wrapper;
   std::unique_ptr<IOSSurface> ios_surface;
   std::unique_ptr<Surface> surface;
 };
@@ -62,11 +53,7 @@ class OverlayLayerPool {
   /// @brief Create a new overlay layer.
   ///
   /// This method can only be called on the Platform thread.
-  ///
-  /// `contents_scale` is the number of physical pixels per point.
-  void CreateLayer(const std::shared_ptr<IOSContext>& ios_context,
-                   CGFloat contents_scale,
-                   MTLPixelFormat pixel_format);
+  void CreateLayer(const std::shared_ptr<IOSContext>& ios_context, MTLPixelFormat pixel_format);
 
   /// @brief Removes unused layers from the pool. Returns the unused layers.
   std::vector<std::shared_ptr<OverlayLayer>> RemoveUnusedLayers();
