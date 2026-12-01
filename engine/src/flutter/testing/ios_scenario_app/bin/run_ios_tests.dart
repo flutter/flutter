@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io' as io;
 
@@ -27,8 +28,19 @@ void main(List<String> args) async {
     return;
   }
 
-  if (args.length > 1 || args.contains('-h') || args.contains('--help')) {
-    io.stderr.writeln('Usage: run_ios_tests.dart [ios_engine_variant]');
+  // Parse the command-line arguments.
+  final ArgResults results;
+  try {
+    results = _args.parse(args);
+  } on FormatException catch (e) {
+    io.stderr.writeln(e.message);
+    io.stderr.writeln('Usage: run_ios_tests.dart [options] [ios_engine_variant]');
+    io.stderr.writeln(_args.usage);
+    io.exitCode = 1;
+    return;
+  }
+  if (results.rest.length > 1 || results.flag('help')) {
+    io.stderr.writeln('Usage: run_ios_tests.dart [options] [ios_engine_variant]');
     io.stderr.writeln(_args.usage);
     io.exitCode = 1;
     return;
@@ -37,8 +49,6 @@ void main(List<String> args) async {
   // Collect cleanup tasks to run when the script terminates.
   final cleanup = <FutureOr<void> Function()>{};
 
-  // Parse the command-line arguments.
-  final ArgResults results = _args.parse(args);
   final String iosEngineVariant;
   if (results.rest case [final variant]) {
     iosEngineVariant = variant;
@@ -68,6 +78,7 @@ void main(List<String> args) async {
           osRuntime: results.option('os-runtime')!,
           osVersion: results.option('os-version')!,
           dumpXcresultOnFailure: dumpXcresultOnFailurePath,
+          enableEmbedderApi: results.flag('enable-embedder-api'),
         );
         completer.complete();
       },
@@ -115,6 +126,7 @@ Future<void> _run(
   required String osRuntime,
   required String osVersion,
   required String? dumpXcresultOnFailure,
+  required bool enableEmbedderApi,
 }) async {
   // Terminate early on SIGINT.
   late final StreamSubscription<void> sigint;
@@ -134,13 +146,36 @@ Future<void> _run(
 
   cleanup.add(() => _deleteIfPresent(resultBundle));
 
-  final io.Process process = await _runTests(
-    outScenariosPath: scenarioPath,
-    resultBundlePath: resultBundle.path,
-    osVersion: osVersion,
-    deviceName: deviceName,
-    iosEngineVariant: iosEngineVariant,
-  );
+  final io.Process process;
+  if (enableEmbedderApi) {
+    final io.Directory derivedData = io.Directory.systemTemp.createTempSync(
+      'ios_scenario_derived_data',
+    );
+    cleanup.add(() => _deleteIfPresent(derivedData));
+    final String xctestrunPath = await _buildForTesting(
+      cleanup,
+      outScenariosPath: scenarioPath,
+      derivedDataPath: derivedData.path,
+      osVersion: osVersion,
+      deviceName: deviceName,
+      iosEngineVariant: iosEngineVariant,
+    );
+    _addEmbedderApiLaunchArgument(xctestrunPath);
+    process = await _runTestsWithoutBuilding(
+      resultBundlePath: resultBundle.path,
+      xctestrunPath: xctestrunPath,
+      osVersion: osVersion,
+      deviceName: deviceName,
+    );
+  } else {
+    process = await _runTests(
+      outScenariosPath: scenarioPath,
+      resultBundlePath: resultBundle.path,
+      osVersion: osVersion,
+      deviceName: deviceName,
+      iosEngineVariant: iosEngineVariant,
+    );
+  }
   cleanup.add(process.kill);
 
   // Create a temporary directory, if needed.
@@ -177,6 +212,11 @@ final class _ToolFailure implements Exception {
 
 final _args = ArgParser()
   ..addFlag('help', abbr: 'h', help: 'Prints usage information.', negatable: false)
+  ..addFlag(
+    'enable-embedder-api',
+    help: 'Runs the tests with the iOS embedder API enabled.',
+    negatable: false,
+  )
   ..addOption(
     'device-name',
     help: 'The name of the iOS simulator device to use.',
@@ -292,6 +332,123 @@ Future<io.Process> _runTests({
     'FLUTTER_ENGINE=$iosEngineVariant',
     ...xcodeBuildExtraArgs,
   ], mode: io.ProcessStartMode.inheritStdio);
+}
+
+/// Builds the tests and returns the path of the generated `.xctestrun` file.
+Future<String> _buildForTesting(
+  Set<FutureOr<void> Function()> cleanup, {
+  required String outScenariosPath,
+  required String derivedDataPath,
+  required String osVersion,
+  required String deviceName,
+  required String iosEngineVariant,
+}) async {
+  final io.Process process = await io.Process.start('xcodebuild', [
+    '-project',
+    path.join(outScenariosPath, 'Scenarios.xcodeproj'),
+    '-sdk',
+    'iphonesimulator',
+    '-scheme',
+    'Scenarios',
+    '-destination',
+    'platform=iOS Simulator,OS=$osVersion,name=$deviceName',
+    '-derivedDataPath',
+    derivedDataPath,
+    'clean',
+    'build-for-testing',
+    'FLUTTER_ENGINE=$iosEngineVariant',
+  ], mode: io.ProcessStartMode.inheritStdio);
+  cleanup.add(process.kill);
+  if (await process.exitCode != 0) {
+    throw _ToolFailure('build failed.');
+  }
+
+  final productsDir = io.Directory(path.join(derivedDataPath, 'Build', 'Products'));
+  final List<String> xctestrunPaths = [
+    for (final io.FileSystemEntity entity in productsDir.listSync())
+      if (entity is io.File && entity.path.endsWith('.xctestrun')) entity.path,
+  ];
+  if (xctestrunPaths.length != 1) {
+    throw _ToolFailure(
+      'Expected one .xctestrun file in ${productsDir.path}, found: $xctestrunPaths',
+    );
+  }
+  return xctestrunPaths.single;
+}
+
+/// Adds `--enable-embedder-api` to the launch arguments of the hosted unit test targets in an
+/// `.xctestrun` file.
+///
+/// The UI tests launch the app themselves, and add the argument when `FLUTTER_IOS_EMBEDDER_API`
+/// is set in the test runner's environment.
+void _addEmbedderApiLaunchArgument(String xctestrunPath) {
+  final io.ProcessResult toJson = io.Process.runSync('plutil', [
+    '-convert',
+    'json',
+    '-o',
+    '-',
+    xctestrunPath,
+  ]);
+  if (toJson.exitCode != 0) {
+    throw _ToolFailure('Failed to read $xctestrunPath: ${toJson.stderr}');
+  }
+  final xctestrun = json.decode(toJson.stdout as String) as Map<String, Object?>;
+  final List<Map<String, Object?>> testTargets;
+  if (xctestrun['TestConfigurations'] case final List<Object?> configurations) {
+    // Format version 2.
+    testTargets = [
+      for (final Map<String, Object?> configuration in configurations.cast())
+        ...(configuration['TestTargets']! as List<Object?>).cast(),
+    ];
+  } else {
+    // Format version 1.
+    testTargets = [
+      for (final MapEntry<String, Object?> entry in xctestrun.entries)
+        if (entry.key != '__xctestrun_metadata__') entry.value! as Map<String, Object?>,
+    ];
+  }
+  for (final target in testTargets) {
+    if (target['IsUITestBundle'] == true) {
+      continue;
+    }
+    target['CommandLineArguments'] = [
+      ...?target['CommandLineArguments'] as List<Object?>?,
+      '--enable-embedder-api',
+    ];
+  }
+  io.File(xctestrunPath).writeAsStringSync(json.encode(xctestrun));
+
+  final io.ProcessResult toXml = io.Process.runSync('plutil', ['-convert', 'xml1', xctestrunPath]);
+  if (toXml.exitCode != 0) {
+    throw _ToolFailure('Failed to write $xctestrunPath: ${toXml.stderr}');
+  }
+}
+
+/// Runs the tests from an `.xctestrun` file with the iOS embedder API enabled.
+///
+/// Xcode passes `TEST_RUNNER_`-prefixed environment variables to the test runner with the prefix
+/// removed, which is how the UI tests see `FLUTTER_IOS_EMBEDDER_API`.
+@useResult
+Future<io.Process> _runTestsWithoutBuilding({
+  required String resultBundlePath,
+  required String xctestrunPath,
+  required String osVersion,
+  required String deviceName,
+}) async {
+  return io.Process.start(
+    'xcodebuild',
+    [
+      '-resultBundlePath',
+      path.join(resultBundlePath, 'ios_scenario.xcresult'),
+      '-destination',
+      'platform=iOS Simulator,OS=$osVersion,name=$deviceName',
+      'test-without-building',
+      '-xctestrun',
+      xctestrunPath,
+    ],
+    environment: {'TEST_RUNNER_FLUTTER_IOS_EMBEDDER_API': '1'},
+    mode: io.ProcessStartMode.inheritStdio,
+  );
 }
 
 @useResult
