@@ -72,5 +72,7 @@ kotlin {
 }
 
 dependencies {
-    testImplementation("org.jetbrains.kotlin:kotlin-test")
+    // Built-in Kotlin does not pick the kotlin-test variant for the test
+    // framework, so name the JUnit 5 variant.
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
 }
