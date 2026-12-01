@@ -779,6 +779,22 @@ void fl_key_embedder_responder_sync_modifiers_if_needed(
                              event_time * kMicrosecondsPerMillisecond);
 }
 
+void fl_key_embedder_responder_release_pressed_keys(
+    FlKeyEmbedderResponder* self,
+    double event_time) {
+  g_return_if_fail(FL_IS_KEY_EMBEDDER_RESPONDER(self));
+  const double timestamp = event_time * kMicrosecondsPerMillisecond;
+  GHashTableIter iter;
+  g_hash_table_iter_init(&iter, self->pressing_records);
+  gpointer physical_key, logical_key;
+  while (g_hash_table_iter_next(&iter, &physical_key, &logical_key)) {
+    synthesize_simple_event(self, kFlutterKeyEventTypeUp,
+                            gpointer_to_uint64(physical_key),
+                            gpointer_to_uint64(logical_key), timestamp);
+  }
+  g_hash_table_remove_all(self->pressing_records);
+}
+
 GHashTable* fl_key_embedder_responder_get_pressed_state(
     FlKeyEmbedderResponder* self) {
   return self->pressing_records;
