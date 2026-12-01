@@ -13,6 +13,7 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../context/context_core.dart';
 import '../doctor.dart';
 import '../project.dart';
 import 'github_template.dart';
@@ -213,4 +214,14 @@ class CrashReportSender {
       }
     }
   }
+}
+
+/// Provides access to [CrashReporter].
+abstract interface class CrashReporterProvider {
+  CrashReporter get crashReporter;
+}
+
+/// Convenience getter for [CrashReporter] on [HasContext] classes.
+extension CrashReporterContextGetter on HasContext<CrashReporterProvider> {
+  CrashReporter get crashReporter => context.crashReporter;
 }

@@ -16,6 +16,7 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/user_messages.dart';
 import '../base/version.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../doctor_validator.dart';
 import '../features.dart';
@@ -627,4 +628,14 @@ String _androidJdkLocationMessage(String location, JavaSource source) {
   return 'Java binary at: $location\n'
       '$sourceMessagePart\n'
       '$setWithConfigBreadcrumb';
+}
+
+/// Provides access to [AndroidWorkflow].
+abstract interface class AndroidWorkflowProvider {
+  AndroidWorkflow get androidWorkflow;
+}
+
+/// Convenience getter for [AndroidWorkflow] on [HasContext] classes.
+extension AndroidWorkflowContextGetter on HasContext<AndroidWorkflowProvider> {
+  AndroidWorkflow get androidWorkflow => context.androidWorkflow;
 }

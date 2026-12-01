@@ -10,11 +10,23 @@ import '../base/os.dart';
 import '../base/platform.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../template.dart';
 import '../xcode_project.dart';
 import 'plist_parser.dart';
 import 'xcodeproj.dart';
+
+/// Dependencies required by [IOSApp].
+abstract interface class IOSAppContext
+    implements
+        CacheProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        TemplatePathProviderProvider {}
 
 /// Tests whether a [Directory] is an iOS bundle directory.
 bool _isBundleDirectory(Directory dir) => dir.path.endsWith('.app');
@@ -25,10 +37,14 @@ abstract class IOSApp extends ApplicationPackage {
   /// Creates a new IOSApp from an existing app bundle or IPA.
   static IOSApp? fromPrebuiltApp(
     FileSystemEntity applicationBinary, {
-    required PlistParser plistParser,
-    required ToolContext toolContext,
+    required IOSAppContext context,
   }) {
-    final ToolContext(:FileSystem fs, :Logger logger, :OperatingSystemUtils os) = toolContext;
+    final IOSAppContext(
+      :FileSystem fs,
+      :Logger logger,
+      :OperatingSystemUtils os,
+      :PlistParser plistParser,
+    ) = context;
     final FileSystemEntityType entityType = fs.typeSync(applicationBinary.path);
     if (entityType == FileSystemEntityType.notFound) {
       logger.printError(
@@ -87,10 +103,9 @@ abstract class IOSApp extends ApplicationPackage {
   static Future<IOSApp?> fromIosProject(
     IosProject project,
     BuildInfo? buildInfo, {
-    required TemplatePathProvider templatePathProvider,
-    required ToolContext toolContext,
+    required IOSAppContext context,
   }) async {
-    final ToolContext(:Logger logger, :Platform platform) = toolContext;
+    final IOSAppContext(:Logger logger, :Platform platform) = context;
     if (!platform.isMacOS) {
       return null;
     }
@@ -107,12 +122,7 @@ abstract class IOSApp extends ApplicationPackage {
       logger.printError('Expected ios/Runner.xcodeproj/project.pbxproj but this file is missing.');
       return null;
     }
-    return BuildableIOSApp.fromProject(
-      project,
-      buildInfo,
-      templatePathProvider: templatePathProvider,
-      toolContext: toolContext,
-    );
+    return BuildableIOSApp.fromProject(project, buildInfo, context: context);
   }
 
   @override
@@ -127,39 +137,31 @@ abstract class IOSApp extends ApplicationPackage {
   Directory? get appDeltaDirectory;
 }
 
-class BuildableIOSApp extends IOSApp {
+class BuildableIOSApp extends IOSApp with HasContext<IOSAppContext> {
   BuildableIOSApp(
     this.project,
     String projectBundleId,
     String? productName, {
-    required this._templatePathProvider,
-    required this._toolContext,
+    required this.context,
   }) : _appProductName = productName,
        super(projectBundleId: projectBundleId);
 
   static Future<BuildableIOSApp?> fromProject(
     IosProject project,
     BuildInfo? buildInfo, {
-    required TemplatePathProvider templatePathProvider,
-    required ToolContext toolContext,
+    required IOSAppContext context,
   }) async {
     final String? productName = await project.productName(buildInfo);
     final String? projectBundleId = await project.productBundleIdentifier(buildInfo);
     if (projectBundleId != null) {
-      return BuildableIOSApp(
-        project,
-        projectBundleId,
-        productName,
-        templatePathProvider: templatePathProvider,
-        toolContext: toolContext,
-      );
+      return BuildableIOSApp(project, projectBundleId, productName, context: context);
     }
     return null;
   }
 
   final IosProject project;
-  final TemplatePathProvider _templatePathProvider;
-  final ToolContext _toolContext;
+  @override
+  final IOSAppContext context;
 
   final String? _appProductName;
 
@@ -174,7 +176,6 @@ class BuildableIOSApp extends IOSApp {
 
   @override
   Directory get appDeltaDirectory {
-    final ToolContext(:Config config, :FileSystem fs) = _toolContext;
     return fs.directory(
       fs.path.join(getIosBuildDirectory(config: config, fileSystem: fs), 'app-delta'),
     );
@@ -184,7 +185,6 @@ class BuildableIOSApp extends IOSApp {
   // not a top-level output directory.
   // Specifying `build/ios/archive/Runner` will result in `build/ios/archive/Runner.xcarchive`.
   String get archiveBundlePath {
-    final ToolContext(:Config config, :FileSystem fs) = _toolContext;
     return fs.path.join(
       getIosBuildDirectory(config: config, fileSystem: fs),
       'archive',
@@ -195,7 +195,7 @@ class BuildableIOSApp extends IOSApp {
   // The output xcarchive bundle path `build/ios/archive/Runner.xcarchive`.
   String get archiveBundleOutputPath => '$archiveBundlePath.xcarchive';
 
-  String get builtInfoPlistPathAfterArchive => _toolContext.fs.path.join(
+  String get builtInfoPlistPathAfterArchive => fs.path.join(
     archiveBundleOutputPath,
     'Products',
     'Applications',
@@ -220,12 +220,10 @@ class BuildableIOSApp extends IOSApp {
       _templateImageAssetDirNameForImages(_launchImageAsset);
 
   String get ipaOutputPath {
-    final ToolContext(:Config config, :FileSystem fs) = _toolContext;
     return fs.path.join(getIosBuildDirectory(config: config, fileSystem: fs), 'ipa');
   }
 
   String _buildAppPath(String type) {
-    final ToolContext(:Config config, :FileSystem fs) = _toolContext;
     return fs.path.join(
       getIosBuildDirectory(config: config, fileSystem: fs),
       type,
@@ -234,11 +232,10 @@ class BuildableIOSApp extends IOSApp {
   }
 
   String _projectImageAssetDirName(String asset) =>
-      _toolContext.fs.path.join('ios', 'Runner', 'Assets.xcassets', asset);
+      fs.path.join('ios', 'Runner', 'Assets.xcassets', asset);
 
   // Template asset's Contents.json file is in flutter_tools, but the actual
   String _templateImageAssetDirNameForContentsJson(String asset) {
-    final ToolContext(:Cache cache, :FileSystem fs) = _toolContext;
     return fs.path.join(
       cache.flutterRoot,
       'packages',
@@ -250,13 +247,12 @@ class BuildableIOSApp extends IOSApp {
 
   // Template asset's images are in flutter_template_images package.
   Future<String> _templateImageAssetDirNameForImages(String asset) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
-    final Directory imageTemplate = await _templatePathProvider.imageDirectory(null, fs, logger);
+    final Directory imageTemplate = await templatePathProvider.imageDirectory(null, fs, logger);
     return fs.path.join(imageTemplate.path, _templateImageAssetDirNameSuffix(asset));
   }
 
   String _templateImageAssetDirNameSuffix(String asset) =>
-      _toolContext.fs.path.join('app', 'ios.tmpl', 'Runner', 'Assets.xcassets', asset);
+      fs.path.join('app', 'ios.tmpl', 'Runner', 'Assets.xcassets', asset);
 
   String get _appIconAsset => 'AppIcon.appiconset';
   String get _launchImageAsset => 'LaunchImage.imageset';

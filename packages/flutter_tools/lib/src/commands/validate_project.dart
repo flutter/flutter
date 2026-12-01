@@ -4,30 +4,33 @@
 
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../project.dart';
 import '../project_validator.dart';
 import '../project_validator_result.dart';
 import '../runner/flutter_command.dart';
 
-class ValidateProject {
+/// Dependencies required by [ValidateProject].
+abstract interface class ValidateProjectContext
+    implements FileSystemProvider, FlutterProjectFactoryProvider, LoggerProvider {}
+
+class ValidateProject with HasContext<ValidateProjectContext> {
   ValidateProject({
     required this.allProjectValidators,
-    required this._toolContext,
+    required this.context,
     required this.userPath,
     this.machine = false,
     this.verbose = false,
   });
 
   final List<ProjectValidator> allProjectValidators;
-  final ToolContext _toolContext;
+  @override
+  final ValidateProjectContext context;
   final String userPath;
   final bool machine;
   final bool verbose;
 
   Future<FlutterCommandResult> run() async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        _toolContext;
     final Directory workingDirectory = userPath.isEmpty
         ? fs.currentDirectory
         : fs.directory(userPath);

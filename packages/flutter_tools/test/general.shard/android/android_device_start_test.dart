@@ -14,12 +14,11 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' show FakePlistParser, FakeToolContext;
 
 const kAdbVersionCommand = FakeCommand(
   command: <String>['adb', 'version'],
@@ -137,10 +136,11 @@ void main() {
       '1234',
       androidBuilder: fakeAndroidBuilder,
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidSdk,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+        context: TestFlutterCommandContext(
+          androidSdk: androidSdk,
+          fs: fileSystem,
+          processManager: processManager,
+        ),
       ),
       modelID: 'TestModel',
       fileSystem: fileSystem,
@@ -239,10 +239,11 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => androidSdk,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          context: TestFlutterCommandContext(
+            androidSdk: androidSdk,
+            fs: fileSystem,
+            processManager: processManager,
+          ),
         ),
         modelID: 'TestModel',
         fileSystem: fileSystem,
@@ -341,10 +342,11 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => androidSdk,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          context: TestFlutterCommandContext(
+            androidSdk: androidSdk,
+            fs: fileSystem,
+            processManager: processManager,
+          ),
         ),
         modelID: 'TestModel',
         fileSystem: fileSystem,
@@ -440,10 +442,11 @@ void main() {
       '1234',
       androidBuilder: fakeAndroidBuilder,
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidSdk,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+        context: TestFlutterCommandContext(
+          androidSdk: androidSdk,
+          fs: fileSystem,
+          processManager: processManager,
+        ),
       ),
       modelID: 'TestModel',
       fileSystem: fileSystem,
@@ -830,10 +833,11 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => androidSdk,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          context: TestFlutterCommandContext(
+            androidSdk: androidSdk,
+            fs: fileSystem,
+            processManager: processManager,
+          ),
         ),
         modelID: 'TestModel',
         fileSystem: fileSystem,
@@ -929,10 +933,11 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => androidSdk,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          context: TestFlutterCommandContext(
+            androidSdk: androidSdk,
+            fs: fileSystem,
+            processManager: processManager,
+          ),
         ),
         modelID: 'TestModel',
         fileSystem: fileSystem,

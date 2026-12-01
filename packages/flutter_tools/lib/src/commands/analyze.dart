@@ -8,7 +8,6 @@ import '../android/android_builder.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import '../project_validator.dart';
 import '../runner/flutter_command.dart';
@@ -19,13 +18,21 @@ import 'android_analyze.dart';
 import 'ios_analyze.dart';
 import 'validate_project.dart';
 
-class AnalyzeCommand extends FlutterCommand {
+/// Dependencies required by [AnalyzeCommand].
+abstract interface class AnalyzeCommandContext
+    implements
+        AnalyzeContinuouslyContext,
+        AnalyzeOnceContext,
+        AndroidBuilderProvider,
+        FlutterCommandContext,
+        ValidateProjectContext {}
+
+class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext> {
   AnalyzeCommand({
     required this._allProjectValidators,
     required this._suppressAnalytics,
-    required super.toolContext,
-    this._androidBuilder,
-    bool verboseHelp = false,
+    required super.context,
+    super.verboseHelp,
     this.workingDirectory,
   }) {
     argParser.addFlag(
@@ -218,7 +225,6 @@ class AnalyzeCommand extends FlutterCommand {
   final Directory? workingDirectory;
 
   final List<ProjectValidator> _allProjectValidators;
-  final AndroidBuilder? _androidBuilder;
   final bool _suppressAnalytics;
 
   @override
@@ -241,7 +247,7 @@ class AnalyzeCommand extends FlutterCommand {
     }
 
     // Or we're not in a project directory.
-    if (!toolContext.fs.file('pubspec.yaml').existsSync()) {
+    if (!fs.file('pubspec.yaml').existsSync()) {
       return false;
     }
 
@@ -261,9 +267,6 @@ class AnalyzeCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
-
     final int trustFlagCount = <bool>[
       boolArg('trust-plugins'),
       boolArg('always-trust-plugins'),
@@ -309,7 +312,7 @@ class AnalyzeCommand extends FlutterCommand {
         directoryPath = items.first;
       }
       await AndroidAnalyze(
-        androidBuilder: _androidBuilder,
+        androidBuilder: androidBuilder,
         fileSystem: fs,
         option: option,
         userPath: directoryPath,
@@ -383,7 +386,7 @@ class AnalyzeCommand extends FlutterCommand {
       }
       return ValidateProject(
         allProjectValidators: _allProjectValidators,
-        toolContext: toolContext,
+        context: context,
         userPath: directoryPath,
         machine: outputMachineFormat,
       ).run();
@@ -391,16 +394,15 @@ class AnalyzeCommand extends FlutterCommand {
       await AnalyzeContinuously(
         argResults!,
         runner!.getRepoPackages(),
-        analytics: analytics,
+        context: context,
         suppressAnalytics: _suppressAnalytics,
-        toolContext: toolContext,
       ).analyze();
     } else {
       await AnalyzeOnce(
         argResults!,
         runner!.getRepoPackages(),
+        context: context,
         suppressAnalytics: _suppressAnalytics,
-        toolContext: toolContext,
         workingDirectory: workingDirectory,
       ).analyze();
     }

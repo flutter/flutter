@@ -5,27 +5,20 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:file/file.dart';
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:webdriver/async_io.dart' as async_io;
 
-import '../application_package.dart';
-import '../asset.dart';
 import '../base/common.dart';
+import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../device.dart';
-import '../features.dart' show FeatureFlags;
-import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
 import '../resident_runner.dart';
 import '../web/chrome_constants.dart';
@@ -33,30 +26,21 @@ import '../web/web_debug_config.dart';
 import '../web/web_runner.dart';
 import 'drive_service.dart';
 
-/// An implementation of the driver service for web debug and release applications.
-class WebDriverService extends DriverService {
-  WebDriverService({
-    required this._analytics,
-    required this._applicationPackageFactory,
-    required this._assetBundleFactory,
-    required this.buildSystem,
-    required this.buildTargets,
-    required this._dartSdkPath,
-    required this._featureFlags,
-    required super.toolContext,
-    this._flutterHookRunner,
-    this._webRunnerFactory,
-  });
+/// Dependencies required by [WebDriverService].
+abstract interface class WebDriverServiceContext
+    implements
+        FlutterDeviceContext,
+        ProcessUtilsProvider,
+        WebRunnerContext,
+        WebRunnerFactoryProvider {}
 
-  final Analytics _analytics;
-  final ApplicationPackageFactory _applicationPackageFactory;
-  final AssetBundleFactory _assetBundleFactory;
-  final BuildSystem buildSystem;
-  final BuildTargets buildTargets;
+/// An implementation of the driver service for web debug and release applications.
+class WebDriverService extends DriverService with HasContext<WebDriverServiceContext> {
+  WebDriverService({required this.context, required this._dartSdkPath});
+
+  @override
+  final WebDriverServiceContext context;
   final String _dartSdkPath;
-  final FeatureFlags _featureFlags;
-  final FlutterHookRunner? _flutterHookRunner;
-  final WebRunnerFactory? _webRunnerFactory;
 
   late ResidentRunner _residentRunner;
   Uri? _webUri;
@@ -84,25 +68,20 @@ class WebDriverService extends DriverService {
   }) async {
     final FlutterDevice flutterDevice = await FlutterDevice.create(
       device,
-      toolContext: toolContext,
+      context: context,
       buildInfo: buildInfo,
       target: mainPath,
       userIdentifier: userIdentifier,
     );
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
     final webConfig = WebDebugConfig(
       devServerConfig: debuggingOptions.webConfig.devServerConfig,
       renderer: debuggingOptions.webConfig.renderer,
       useWasm: debuggingOptions.webConfig.useWasm,
       webDefines: debuggingOptions.webConfig.webDefines,
     );
-    _residentRunner = _webRunnerFactory!.createWebRunner(
+    _residentRunner = webRunnerFactory!.createWebRunner(
       flutterDevice,
-      analytics: _analytics,
-      applicationPackageFactory: _applicationPackageFactory,
-      assetBundleFactory: _assetBundleFactory,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
+      context: context,
       debuggingOptions: buildInfo.isRelease
           ? DebuggingOptions.disabled(
               buildInfo,
@@ -113,13 +92,10 @@ class WebDriverService extends DriverService {
               disablePortPublication: debuggingOptions.disablePortPublication,
               platformOptions: <PlatformDebuggingOptions>[webConfig],
             ),
-      featureFlags: _featureFlags,
-      flutterHookRunner: _flutterHookRunner,
       flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       platformArgs: platformArgs,
       stayResident: true,
       target: mainPath,
-      toolContext: toolContext,
     );
     final appStartedCompleter = Completer<void>.sync();
     final Future<int?> runFuture = _residentRunner.run(
@@ -164,7 +140,6 @@ class WebDriverService extends DriverService {
 
   @override
   Future<int> startTest(String testFile, DriveTestSpecification spec) async {
-    final ToolContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) = toolContext;
     late async_io.WebDriver webDriver;
     final Browser browser = Browser.fromCliName(spec.browserName);
     final isAndroidChrome = browser == Browser.androidChrome;

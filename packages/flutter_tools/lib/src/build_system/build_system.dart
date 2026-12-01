@@ -20,7 +20,7 @@ import '../base/platform.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/android_context.dart' show AndroidSdkProvider;
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../features.dart';
 import '../macos/xcode.dart';
@@ -1447,4 +1447,14 @@ enum InvalidatedReasonKind {
 
   /// The build key changed
   buildKeyChanged,
+}
+
+/// Provides access to [BuildSystem].
+abstract interface class BuildSystemProvider {
+  BuildSystem get buildSystem;
+}
+
+/// Convenience getter for [BuildSystem] on [HasContext] classes.
+extension BuildSystemContextGetter on HasContext<BuildSystemProvider> {
+  BuildSystem get buildSystem => context.buildSystem;
 }

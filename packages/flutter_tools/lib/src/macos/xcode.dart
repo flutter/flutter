@@ -10,13 +10,26 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/user_messages.dart';
 import '../base/version.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
+import '../cache.dart';
+import '../context/context_core.dart';
 import '../ios/xcodeproj.dart';
 import '../xcode_project.dart';
+
+/// Dependencies required by [Xcode].
+abstract interface class XcodeContext
+    implements
+        CacheProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessUtilsProvider,
+        UserMessagesProvider,
+        XcodeProjectInterpreterProvider {}
 
 Version get xcodeRequiredVersion => Version(15, null, null);
 
@@ -42,38 +55,26 @@ String getSDKNameForIOSEnvironmentType(EnvironmentType environmentType) {
 }
 
 /// A utility class for interacting with Xcode command line tools.
-class Xcode {
-  Xcode({required this._toolContext, required this._xcodeProjectInterpreter});
+class Xcode with HasContext<XcodeContext> {
+  Xcode({required this.context});
 
   /// Create an [Xcode] for testing.
-  ///
-  /// Defaults to a memory file system, fake platform,
-  /// buffer logger, and test [XcodeProjectInterpreter].
   @visibleForTesting
-  factory Xcode.test({
-    required ToolContext toolContext,
-    XcodeProjectInterpreter? xcodeProjectInterpreter,
-  }) {
-    return Xcode(
-      toolContext: toolContext,
-      xcodeProjectInterpreter:
-          xcodeProjectInterpreter ?? XcodeProjectInterpreter.test(toolContext: toolContext),
-    );
-  }
+  factory Xcode.test({required XcodeContext context}) => Xcode(context: context);
 
-  final ToolContext _toolContext;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
+  @override
+  final XcodeContext context;
 
-  String get flutterRoot => _toolContext.cache.flutterRoot;
+  String get flutterRoot => cache.flutterRoot;
 
   bool get isInstalledAndMeetsVersionCheck =>
-      _toolContext.platform.isMacOS && isInstalled && isRequiredVersionSatisfactory;
+      platform.isMacOS && isInstalled && isRequiredVersionSatisfactory;
 
   String? _xcodeSelectPath;
   String? get xcodeSelectPath {
     if (_xcodeSelectPath == null) {
       try {
-        _xcodeSelectPath = _toolContext.processUtils
+        _xcodeSelectPath = processUtils
             .runSync(<String>['/usr/bin/xcode-select', '--print-path'])
             .stdout
             .trim();
@@ -90,7 +91,6 @@ class Xcode {
     // If the Xcode Select Path is /Applications/Xcode.app/Contents/Developer,
     // the path to Xcode App is /Applications/Xcode.app
 
-    final UserMessages userMessages = _toolContext.userMessages;
     final String? pathToXcode = xcodeSelectPath;
     if (pathToXcode == null || pathToXcode.isEmpty) {
       throwToolExit(userMessages.xcodeMissing);
@@ -105,7 +105,6 @@ class Xcode {
   /// Path to script to automate debugging through Xcode. Used in xcode_debug.dart.
   /// Located in this file to make it easily overrideable in google3.
   String get xcodeAutomationScriptPath {
-    final FileSystem fs = _toolContext.fs;
     final String flutterToolsAbsolutePath = fs.path.join(flutterRoot, 'packages', 'flutter_tools');
 
     final filePath = '$flutterToolsAbsolutePath/bin/xcode_debug.js';
@@ -115,13 +114,13 @@ class Xcode {
     return filePath;
   }
 
-  bool get isInstalled => _xcodeProjectInterpreter.isInstalled;
+  bool get isInstalled => xcodeProjectInterpreter.isInstalled;
 
-  Version? get currentVersion => _xcodeProjectInterpreter.version;
+  Version? get currentVersion => xcodeProjectInterpreter.version;
 
-  String? get buildVersion => _xcodeProjectInterpreter.build;
+  String? get buildVersion => xcodeProjectInterpreter.build;
 
-  String? get versionText => _xcodeProjectInterpreter.versionText;
+  String? get versionText => xcodeProjectInterpreter.versionText;
 
   bool? _eulaSigned;
 
@@ -129,10 +128,7 @@ class Xcode {
   bool get eulaSigned {
     if (_eulaSigned == null) {
       try {
-        final RunResult result = _toolContext.processUtils.runSync(<String>[
-          ...xcrunCommand(),
-          'clang',
-        ]);
+        final RunResult result = processUtils.runSync(<String>[...xcrunCommand(), 'clang']);
         if (result.stdout.contains('license')) {
           _eulaSigned = false;
         } else if (result.stderr.contains('license')) {
@@ -153,7 +149,7 @@ class Xcode {
   bool get isSimctlInstalled {
     // This command will error if additional components need to be installed in
     // xcode 9.2 and above.
-    _isSimctlInstalled ??= _toolContext.processUtils.exitsHappySync(<String>[
+    _isSimctlInstalled ??= processUtils.exitsHappySync(<String>[
       ...xcrunCommand(),
       'simctl',
       'list',
@@ -173,7 +169,7 @@ class Xcode {
         _isDevicectlInstalled = false;
         return _isDevicectlInstalled!;
       }
-      _isDevicectlInstalled = _toolContext.processUtils.exitsHappySync(<String>[
+      _isDevicectlInstalled = processUtils.exitsHappySync(<String>[
         ...xcrunCommand(),
         'devicectl',
         '--version',
@@ -199,13 +195,13 @@ class Xcode {
   }
 
   /// See [XcodeProjectInterpreter.xcrunCommand].
-  List<String> xcrunCommand() => _xcodeProjectInterpreter.xcrunCommand();
+  List<String> xcrunCommand() => xcodeProjectInterpreter.xcrunCommand();
 
   Future<List<String>> fetchDependenciesAndGenerateXcodebuildArgs(
     XcodeBasedProject xcodeProject,
     Directory buildDirectory, {
     bool skipPackageValidation = true,
-  }) async => _xcodeProjectInterpreter.fetchDependenciesAndGenerateXcodebuildArgs(
+  }) async => xcodeProjectInterpreter.fetchDependenciesAndGenerateXcodebuildArgs(
     xcodeProject,
     buildDirectory,
     skipPackageValidation: skipPackageValidation,
@@ -220,15 +216,11 @@ class Xcode {
   Future<RunResult> strip(List<String> args) => _run('strip', args);
 
   Future<RunResult> _run(String command, List<String> args) {
-    return _toolContext.processUtils.run(<String>[
-      ...xcrunCommand(),
-      command,
-      ...args,
-    ], throwOnError: true);
+    return processUtils.run(<String>[...xcrunCommand(), command, ...args], throwOnError: true);
   }
 
   Future<String> sdkLocation(EnvironmentType environmentType) async {
-    final RunResult runResult = await _toolContext.processUtils.run(<String>[
+    final RunResult runResult = await processUtils.run(<String>[
       ...xcrunCommand(),
       '--sdk',
       getSDKNameForIOSEnvironmentType(environmentType),
@@ -245,7 +237,6 @@ class Xcode {
     if (selectPath == null) {
       return null;
     }
-    final FileSystem fs = _toolContext.fs;
     final String deviceHubPath = fs.path.join(
       fs.path.dirname(selectPath),
       'Applications',
@@ -260,7 +251,6 @@ class Xcode {
 
   /// Gets the version number of the platform for the selected SDK.
   Future<Version?> sdkPlatformVersion(EnvironmentType environmentType) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     final RunResult runResult = await processUtils.run(<String>[
       ...xcrunCommand(),
       '--sdk',
@@ -294,4 +284,14 @@ EnvironmentType environmentTypeFromSdkroot(String sdkroot, FileSystem fileSystem
     "Flutter only supports building the iOS Runner for iOS; check the target's Base SDK "
     '(SDKROOT) and Supported Destinations in Xcode.',
   );
+}
+
+/// Provides access to [Xcode].
+abstract interface class XcodeProvider {
+  Xcode get xcode;
+}
+
+/// Convenience getter for [Xcode] on [HasContext] classes.
+extension XcodeContextGetter on HasContext<XcodeProvider> {
+  Xcode get xcode => context.xcode;
 }

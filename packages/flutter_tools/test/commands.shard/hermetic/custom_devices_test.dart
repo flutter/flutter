@@ -7,23 +7,32 @@ import 'dart:typed_data';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/custom_devices.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_config.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
+import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestCustomDevicesCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -193,7 +202,7 @@ CustomDevicesCommand createCustomDevicesCommand({
   FileSystem? fileSystem,
   ProcessManager? processManager,
   Logger? logger,
-  ToolContext? toolContext,
+  CustomDevicesCommandContext? context,
   bool featureEnabled = false,
 }) {
   platform ??= FakePlatform();
@@ -223,22 +232,26 @@ CustomDevicesCommand createCustomDevicesCommand({
     },
   );
 
-  final ToolContext effectiveToolContext =
-      toolContext ??
-      FakeToolContext(
+  final CustomDevicesCommandContext effectiveContext =
+      context ??
+      TestCustomDevicesCommandContext(
+        analytics: const NoOpAnalytics(),
+        base: TestFlutterCommandContext(
+          os: operatingSystemUtils,
+          terminal: terminal != null ? terminal(platform) : FakeTerminal(platform: platform),
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const NoOpBuildTargets(),
         customDevicesConfig: customDevicesConfig,
+        featureFlags: TestFeatureFlags(areCustomDevicesEnabled: featureEnabled),
         fs: fileSystem,
         logger: logger,
-        os: operatingSystemUtils,
         platform: platform,
         processManager: processManager,
-        terminal: terminal != null ? terminal(platform) : FakeTerminal(platform: platform),
+        visualStudio: _FakeVisualStudio(),
       );
 
-  return CustomDevicesCommand(
-    featureFlags: TestFeatureFlags(areCustomDevicesEnabled: featureEnabled),
-    toolContext: effectiveToolContext,
-  );
+  return CustomDevicesCommand(context: effectiveContext);
 }
 
 /// May take platform, logger, processManager and fileSystem from context if
@@ -250,7 +263,7 @@ CommandRunner<void> createCustomDevicesCommandRunner({
   FileSystem? fileSystem,
   ProcessManager? processManager,
   Logger? logger,
-  ToolContext? toolContext,
+  CustomDevicesCommandContext? context,
   bool featureEnabled = false,
 }) {
   final CustomDevicesCommand command = createCustomDevicesCommand(
@@ -260,7 +273,7 @@ CommandRunner<void> createCustomDevicesCommandRunner({
     fileSystem: fileSystem,
     processManager: processManager,
     logger: logger,
-    toolContext: toolContext,
+    context: context,
     featureEnabled: featureEnabled,
   );
   return createTestCommandRunner(command);
@@ -1027,11 +1040,7 @@ void main() {
       );
       final customDevice = CustomDevice(
         config: customDeviceConfig,
-        featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
+        context: _createCustomDeviceContext(processManager: processManager),
       );
       final DeviceLogReader logReader = await customDevice.getLogReader();
       expect(logReader.logLines, emitsInOrder(expectedLogLines));
@@ -1133,4 +1142,49 @@ void main() {
       );
     });
   });
+}
+
+/// Fake [VisualStudio] for tests that do not exercise Visual Studio detection.
+class _FakeVisualStudio extends Fake implements VisualStudio {}
+
+/// Concrete test implementation of [CustomDeviceContext].
+class _TestCustomDeviceContext({
+  @override required final Analytics analytics,
+  @override required final Artifacts artifacts,
+  @override required final BuildSystem buildSystem,
+  @override required final BuildTargets buildTargets,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FeatureFlags featureFlags,
+  @override required final FileSystem fs,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final FlutterVersion flutterVersion,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+  @override required final VisualStudio visualStudio,
+}) implements CustomDeviceContext;
+
+CustomDeviceContext _createCustomDeviceContext({required ProcessManager processManager}) {
+  final FileSystem fs = MemoryFileSystem.test();
+  final Logger logger = BufferLogger.test();
+  final config = Config.test();
+  return _TestCustomDeviceContext(
+    analytics: const NoOpAnalytics(),
+    artifacts: Artifacts.test(fileSystem: fs),
+    buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+    buildTargets: const NoOpBuildTargets(),
+    cache: Cache.test(processManager: FakeProcessManager.any(), fileSystem: fs),
+    config: config,
+    featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
+    fs: fs,
+    projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: config),
+    flutterVersion: FakeFlutterVersion(),
+    logger: logger,
+    platform: FakePlatform(),
+    processManager: processManager,
+    processUtils: ProcessUtils(processManager: processManager, logger: logger),
+    visualStudio: _FakeVisualStudio(),
+  );
 }

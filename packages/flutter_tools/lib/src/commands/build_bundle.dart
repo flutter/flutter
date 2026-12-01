@@ -4,30 +4,24 @@
 
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/android_sdk.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../bundle_builder.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../features.dart';
-import '../isolated/build_targets.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 
-class BuildBundleCommand extends BuildSubCommand {
-  BuildBundleCommand({
-    required this._androidContext,
-    required this.buildSystem,
-    required this.featureFlags,
-    required super.toolContext,
-    required super.verboseHelp,
-    this._bundleBuilder,
-  }) : super(logger: toolContext.logger) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+/// Dependencies required by [BuildBundleCommand].
+abstract interface class BuildBundleCommandContext
+    implements AndroidSdkProvider, BundleBuilderContext, FlutterCommandContext {}
+
+class BuildBundleCommand extends BuildSubCommand<BuildBundleCommandContext> {
+  BuildBundleCommand({required super.context, required super.verboseHelp, this._bundleBuilder}) {
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),
       BuildModeOptionsBundle(defaultToRelease: false),
@@ -81,10 +75,7 @@ class BuildBundleCommand extends BuildSubCommand {
       );
   }
 
-  final AndroidContext _androidContext;
-  final BuildSystem buildSystem;
   final BundleBuilder? _bundleBuilder;
-  final FeatureFlags featureFlags;
 
   @override
   final name = 'bundle';
@@ -100,7 +91,6 @@ class BuildBundleCommand extends BuildSubCommand {
 
   @override
   Future<Event> unifiedAnalyticsUsageValues(String commandPath) async {
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
     final String projectDir = fs.file(targetFile).parent.parent.path;
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.directory(projectDir));
     return Event.commandUsageValues(
@@ -147,15 +137,7 @@ class BuildBundleCommand extends BuildSubCommand {
 
     final BuildInfo buildInfo = await getBuildInfo();
     final BundleBuilder bundleBuilder =
-        _bundleBuilder ??
-        BundleBuilder(
-          analytics: analytics,
-          androidSdkBuilder: () => _androidContext.androidSdk,
-          buildSystem: buildSystem,
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: featureFlags,
-          toolContext: toolContext,
-        );
+        _bundleBuilder ?? BundleBuilder(androidSdkBuilder: () => androidSdk, context: context);
 
     await bundleBuilder.build(
       buildInfo: buildInfo,

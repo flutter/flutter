@@ -6,37 +6,150 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
+import '../../src/test_xcode.dart';
 
 final Platform macosPlatform = FakePlatform(
   operatingSystem: 'macos',
   environment: <String, String>{'HOME': '/'},
 );
+
+/// Concrete test implementation of [IOSSimulatorUtilsContext].
+class _TestIOSSimulatorUtilsContext({
+  @override required final Analytics analytics,
+  @override required final Artifacts artifacts,
+  @override required final BotDetector botDetector,
+  @override required final Cache cache,
+  @override required final CocoaPods cocoaPods,
+  @override required final Config config,
+  @override required final FeatureFlags featureFlags,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final MDnsVmServiceDiscovery mdnsVmServiceDiscovery,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+  @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
+  @override required final AnsiTerminal terminal,
+  @override required final Xcode xcode,
+  @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
+}) implements IOSSimulatorUtilsContext;
+
+IOSSimulatorUtilsContext _createIOSSimulatorContext({
+  Analytics? analytics,
+  CocoaPods? cocoaPods,
+  FeatureFlags? featureFlags,
+  required FileSystem fs,
+  required Logger logger,
+  MDnsVmServiceDiscovery? mdnsVmServiceDiscovery,
+  OperatingSystemUtils? os,
+  Platform? platform,
+  PlistParser? plistParser,
+  ProcessManager? processManager,
+  TemplateRenderer? templateRenderer,
+  Xcode? xcode,
+  XcodeProjectInterpreter? xcodeProjectInterpreter,
+}) {
+  final Platform effectivePlatform = platform ?? FakePlatform();
+  final ProcessManager effectiveProcessManager = processManager ?? FakeProcessManager.any();
+  return _TestIOSSimulatorUtilsContext(
+    analytics: analytics ?? const NoOpAnalytics(),
+    artifacts: Artifacts.test(),
+    botDetector: const FakeBotDetector(false),
+    cache: Cache.test(processManager: FakeProcessManager.any()),
+    cocoaPods: cocoaPods ?? FakeCocoaPods(),
+    config: Config.test(),
+    featureFlags: featureFlags ?? TestFeatureFlags(),
+    fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: effectivePlatform),
+    flutterVersion: FakeFlutterVersion(),
+    fs: fs,
+    logger: logger,
+    mdnsVmServiceDiscovery:
+        mdnsVmServiceDiscovery ??
+        MDnsVmServiceDiscovery(
+          analytics: analytics ?? const NoOpAnalytics(),
+          logger: logger,
+          platform: effectivePlatform,
+        ),
+    os: os ?? FakeOperatingSystemUtils(),
+    platform: effectivePlatform,
+    plistParser: plistParser ?? FakePlistParser(),
+    processManager: effectiveProcessManager,
+    processUtils: ProcessUtils(logger: logger, processManager: effectiveProcessManager),
+    systemClock: const SystemClock(),
+    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
+    terminal: AnsiTerminal(stdio: FakeStdio(), platform: effectivePlatform),
+    xcode: xcode ?? FakeXcode(),
+    xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
+  );
+}
+
+/// Concrete test implementation of [IOSAppContext].
+class _TestIOSAppContext({
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final TemplatePathProvider templatePathProvider,
+}) implements IOSAppContext;
+
+IOSAppContext _createIOSAppContext(FileSystem fs) {
+  return _TestIOSAppContext(
+    cache: Cache.test(processManager: FakeProcessManager.any()),
+    config: Config.test(),
+    fs: fs,
+    logger: BufferLogger.test(),
+    os: FakeOperatingSystemUtils(),
+    platform: macosPlatform,
+    plistParser: FakePlistParser(),
+    templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+  );
+}
 
 void main() {
   const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
@@ -66,22 +179,24 @@ void main() {
       final simulator = IOSSimulator(
         '123',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone 11',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-14-4',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
       final DevicePortForwarder portForwarder = simulator.portForwarder;
       await portForwarder.forward(123);
@@ -100,22 +215,24 @@ void main() {
     final simulator = IOSSimulator(
       '123',
       cpuArch: CpuArch.x64,
-      featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
       name: 'iPhone 11',
       simControl: FakeSimControl(),
       simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-14-4',
-      analytics: const NoOpAnalytics(),
-      cocoaPods: FakeCocoaPods(),
-      mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+      context: _createIOSSimulatorContext(
+        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         analytics: const NoOpAnalytics(),
+        cocoaPods: FakeCocoaPods(),
+        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          analytics: const NoOpAnalytics(),
+          logger: logger,
+          platform: osx,
+        ),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        templateRenderer: FakeTemplateRenderer(),
+        xcode: FakeXcode(),
+        fs: fileSystem,
         logger: logger,
-        platform: osx,
       ),
-      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-      plistParser: FakePlistParser(),
-      templateRenderer: FakeTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-      xcode: FakeXcode(),
     );
 
     expect(simulator.supportsRuntimeMode(BuildMode.debug), true);
@@ -136,22 +253,25 @@ void main() {
       final simulator = IOSSimulator(
         '123',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone 11',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-14-4',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
           platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-        xcode: FakeXcode(),
       );
       expect(simulator.logFilePath, '/foo/bar/Library/Logs/CoreSimulator/123/system.log');
     }, testOn: 'posix');
@@ -162,22 +282,25 @@ void main() {
       final simulator = IOSSimulator(
         '456',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone 11',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-14-4',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
           platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-        xcode: FakeXcode(),
       );
       expect(simulator.logFilePath, '/baz/qux/456/system.log');
     });
@@ -195,22 +318,24 @@ void main() {
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
 
       expect(await device.sdkMajorVersion, 11);
@@ -220,22 +345,24 @@ void main() {
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.2',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
 
       expect(await device.sdkMajorVersion, 11);
@@ -245,22 +372,24 @@ void main() {
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.2',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
 
       expect(device.category, Category.mobile);
@@ -278,22 +407,25 @@ void main() {
       final simulator = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'Apple TV',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.tvOS-14-5',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
           platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-        xcode: FakeXcode(),
       );
       expect(await simulator.isSupported(), false);
     });
@@ -303,22 +435,25 @@ void main() {
         await IOSSimulator(
           'x',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'Apple Watch',
           simControl: simControl,
           simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.watchOS-8-0',
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
             logger: logger,
             platform: osx,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-          xcode: FakeXcode(),
         ).isSupported(),
         false,
       );
@@ -329,22 +464,25 @@ void main() {
         await IOSSimulator(
           'x',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPad 2',
           simControl: simControl,
           simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
             logger: logger,
             platform: osx,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-          xcode: FakeXcode(),
         ).isSupported(),
         true,
       );
@@ -355,22 +493,25 @@ void main() {
         await IOSSimulator(
           'x',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPad Retina',
           simControl: simControl,
           simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
             logger: logger,
             platform: osx,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-          xcode: FakeXcode(),
         ).isSupported(),
         true,
       );
@@ -381,22 +522,25 @@ void main() {
         await IOSSimulator(
           'x',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 5',
           simControl: simControl,
           simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
             logger: logger,
             platform: osx,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-          xcode: FakeXcode(),
         ).isSupported(),
         true,
       );
@@ -407,22 +551,25 @@ void main() {
         await IOSSimulator(
           'x',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 5s',
           simControl: simControl,
           simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
             logger: logger,
             platform: osx,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-          xcode: FakeXcode(),
         ).isSupported(),
         true,
       );
@@ -433,22 +580,25 @@ void main() {
         await IOSSimulator(
           'x',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone SE',
           simControl: simControl,
           simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
             logger: logger,
             platform: osx,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-          xcode: FakeXcode(),
         ).isSupported(),
         true,
       );
@@ -459,22 +609,25 @@ void main() {
         await IOSSimulator(
           'x',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 7 Plus',
           simControl: simControl,
           simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
             logger: logger,
             platform: osx,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-          xcode: FakeXcode(),
         ).isSupported(),
         true,
       );
@@ -485,22 +638,25 @@ void main() {
         await IOSSimulator(
           'x',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone X',
           simControl: simControl,
           simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: FakeXcode(),
+            fs: fileSystem,
             logger: logger,
             platform: osx,
           ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
-          xcode: FakeXcode(),
         ).isSupported(),
         true,
       );
@@ -509,9 +665,7 @@ void main() {
 
   group('Simulator screenshot', () {
     test('supports screenshots', () async {
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      );
+      final Xcode xcode = createTestXcode(processManager: FakeProcessManager.any());
       final Logger logger = BufferLogger.test();
       final fakeProcessManager = FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(
@@ -529,22 +683,24 @@ void main() {
       final deviceUnderTest = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
 
       final File screenshot = MemoryFileSystem.test().file('screenshot.png');
@@ -566,27 +722,26 @@ void main() {
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 9.3',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
           fs: fileSystem,
           logger: logger,
           platform: macosPlatform,
           processManager: fakeProcessManager,
         ),
-        xcode: FakeXcode(),
       );
       fakeProcessManager.addCommand(
         const FakeCommand(
@@ -601,26 +756,25 @@ void main() {
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.0',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
           fs: fileSystem,
           logger: logger,
           processManager: fakeProcessManager,
         ),
-        xcode: FakeXcode(),
       );
       const expectedPredicate =
           'eventType = logEvent AND '
@@ -657,26 +811,25 @@ void main() {
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.0',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
           fs: fileSystem,
           logger: logger,
           processManager: fakeProcessManager,
         ),
-        xcode: FakeXcode(),
       );
       const expectedPredicate =
           'eventType = logEvent AND '
@@ -719,9 +872,7 @@ void main() {
       fakeProcessManager = FakeProcessManager.empty();
       mockIosProject = FakeIosProject();
       simControl = FakeSimControl();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      );
+      xcode = createTestXcode(processManager: FakeProcessManager.any());
     });
 
     group('syslog', () {
@@ -749,34 +900,32 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
         final device = IOSSimulator(
           '123456',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 11',
           simulatorCategory: 'iOS 10.0',
           simControl: simControl,
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: osx,
-          ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: xcode,
             fs: fileSystem,
             logger: logger,
             platform: osx,
             processManager: fakeProcessManager,
           ),
-          xcode: xcode,
         );
         final DeviceLogReader logReader = device.getLogReader(
           app: await BuildableIOSApp.fromProject(
             mockIosProject,
             null,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -807,34 +956,32 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
         final device = IOSSimulator(
           '123456',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 11',
           simulatorCategory: 'iOS 10.3',
           simControl: simControl,
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: osx,
-          ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: xcode,
             fs: fileSystem,
             logger: logger,
             platform: osx,
             processManager: fakeProcessManager,
           ),
-          xcode: xcode,
         );
         final DeviceLogReader logReader = device.getLogReader(
           app: await BuildableIOSApp.fromProject(
             mockIosProject,
             null,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -878,34 +1025,32 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
         final device = IOSSimulator(
           '123456',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 11',
           simulatorCategory: 'iOS 10.3',
           simControl: simControl,
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: osx,
-          ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: xcode,
             fs: fileSystem,
             logger: logger,
             platform: osx,
             processManager: fakeProcessManager,
           ),
-          xcode: xcode,
         );
         final DeviceLogReader logReader = device.getLogReader(
           app: await BuildableIOSApp.fromProject(
             mockIosProject,
             null,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -976,33 +1121,31 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
         final device = IOSSimulator(
           '123456',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 11',
           simulatorCategory: 'iOS 11.0',
           simControl: simControl,
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: osx,
-          ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: xcode,
             fs: fileSystem,
             logger: logger,
             processManager: fakeProcessManager,
           ),
-          xcode: xcode,
         );
         final DeviceLogReader logReader = device.getLogReader(
           app: await BuildableIOSApp.fromProject(
             mockIosProject,
             null,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -1052,34 +1195,32 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
         final device = IOSSimulator(
           '123456',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 11',
           simulatorCategory: 'iOS 11.0',
           simControl: simControl,
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: osx,
-          ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: xcode,
             fs: fileSystem,
             logger: logger,
             platform: osx,
             processManager: fakeProcessManager,
           ),
-          xcode: xcode,
         );
         final DeviceLogReader logReader = device.getLogReader(
           app: await BuildableIOSApp.fromProject(
             mockIosProject,
             null,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -1131,33 +1272,31 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
         final device = IOSSimulator(
           '123456',
           cpuArch: CpuArch.x64,
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           name: 'iPhone 11',
           simulatorCategory: 'iOS 11.0',
           simControl: simControl,
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          context: _createIOSSimulatorContext(
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
             analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: osx,
-          ),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+            cocoaPods: FakeCocoaPods(),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            templateRenderer: FakeTemplateRenderer(),
+            xcode: xcode,
             fs: fileSystem,
             logger: logger,
             processManager: fakeProcessManager,
           ),
-          xcode: xcode,
         );
         final DeviceLogReader logReader = device.getLogReader(
           app: await BuildableIOSApp.fromProject(
             mockIosProject,
             null,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           ),
         );
 
@@ -1229,9 +1368,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
 
     setUp(() {
       fakeProcessManager = FakeProcessManager.empty();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      );
+      xcode = createTestXcode(processManager: FakeProcessManager.any());
 
       final fakeProcessManagerBadSimctl = FakeProcessManager.list(<FakeCommand>[
         kWhichSysctlCommand,
@@ -1242,9 +1379,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           exitCode: 1,
         ),
       ]);
-      xcodeBadSimctl = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: fakeProcessManagerBadSimctl),
-      );
+      xcodeBadSimctl = createTestXcode(processManager: fakeProcessManagerBadSimctl);
       logger = BufferLogger.test();
       simControl = SimControl(logger: logger, processManager: fakeProcessManager, xcode: xcode);
       simControlBadSimctl = SimControl(
@@ -1253,18 +1388,18 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
         xcode: xcodeBadSimctl,
       );
       simulatorUtils = IOSSimulatorUtils(
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: xcode,
           fs: fileSystem,
           logger: logger,
           os: OperatingSystemUtils(
@@ -1276,21 +1411,20 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
           processManager: fakeProcessManager,
         ),
-        xcode: xcode,
       );
       simulatorUtilsBadSimctl = IOSSimulatorUtils(
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: xcodeBadSimctl,
           fs: fileSystem,
           logger: logger,
           os: OperatingSystemUtils(
@@ -1302,7 +1436,6 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           platform: osx,
           processManager: fakeProcessManager,
         ),
-        xcode: xcodeBadSimctl,
       );
     });
 
@@ -1430,22 +1563,24 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       final iosSimulatorA = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'Testo',
         simulatorCategory: 'NaN',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
 
       expect(await iosSimulatorA.sdkMajorVersion, 11);
@@ -1512,22 +1647,24 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       final iosSimulator = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'Testo',
         simulatorCategory: 'NaN',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
 
       expect(await iosSimulator.stopApp(null), isFalse);
@@ -1712,9 +1849,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
 
     setUp(() {
       simControl = FakeSimControl();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      );
+      xcode = createTestXcode(processManager: FakeProcessManager.any());
       testPlistParser = FakePlistParser();
       logger = BufferLogger.test();
     });
@@ -1723,26 +1858,26 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.2',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: testPlistParser,
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: xcode,
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: FakeProcessManager.any(),
         ),
-        xcode: xcode,
       );
       testPlistParser.setProperty('CFBundleIdentifier', 'correct');
 
@@ -1770,26 +1905,26 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.2',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: testPlistParser,
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: xcode,
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: FakeProcessManager.any(),
         ),
-        xcode: xcode,
       );
 
       final Directory mockDir = fileSystem.currentDirectory;
@@ -1825,26 +1960,26 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.2',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: testPlistParser,
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: xcode,
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: FakeProcessManager.any(),
         ),
-        xcode: xcode,
       );
       testPlistParser.setProperty('CFBundleIdentifier', 'correct');
 
@@ -1917,26 +2052,26 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       final device = IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.2',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: testPlistParser,
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: xcode,
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: FakeProcessManager.any(),
         ),
-        xcode: xcode,
       );
       testPlistParser.setProperty('CFBundleIdentifier', 'correct');
 
@@ -1989,26 +2124,26 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       IOSSimulator buildDevice() => IOSSimulator(
         'x',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone SE',
         simulatorCategory: 'iOS 11.2',
         simControl: simControl,
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: osx,
-        ),
-        plistParser: testPlistParser,
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: xcode,
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           fs: fileSystem,
           logger: logger,
+          plistParser: testPlistParser,
           processManager: processManager,
         ),
-        xcode: xcode,
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
 
       IOSApp buildPackage() => PrebuiltIOSApp(
@@ -2155,22 +2290,24 @@ flutter:
       final simulator = IOSSimulator(
         'test',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone 11',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
       expect(simulator.isSupportedForProject(flutterProject), true);
     });
@@ -2185,22 +2322,24 @@ flutter:
       final simulator = IOSSimulator(
         'test',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone 11',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
       expect(simulator.isSupportedForProject(flutterProject), true);
     });
@@ -2214,22 +2353,24 @@ flutter:
       final simulator = IOSSimulator(
         'test',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone 11',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
       expect(simulator.isSupportedForProject(flutterProject), false);
     });
@@ -2238,22 +2379,24 @@ flutter:
       final simulator = IOSSimulator(
         'test',
         cpuArch: CpuArch.x64,
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
         name: 'iPhone 11',
         simControl: simControl,
         simulatorCategory: 'com.apple.CoreSimulator.SimRuntime.iOS-11-3',
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        context: _createIOSSimulatorContext(
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
           analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: osx,
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          fs: fileSystem,
           logger: logger,
-          platform: osx,
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
-        xcode: FakeXcode(),
       );
 
       expect(simulator.createDevFSWriter(null, ''), isA<LocalDevFSWriter>());

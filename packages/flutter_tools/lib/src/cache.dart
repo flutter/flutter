@@ -35,6 +35,7 @@ import 'base/platform.dart';
 import 'base/terminal.dart';
 import 'base/user_messages.dart';
 import 'base/utils.dart' show getElapsedAsSeconds, getSizeAsPlatformMB;
+import 'context/context_core.dart';
 import 'convert.dart';
 import 'features.dart';
 
@@ -1820,4 +1821,14 @@ class DownloadProgress {
     final String time = getElapsedAsSeconds(elapsed);
     return '($size in $time)';
   }
+}
+
+/// Provides access to [Cache].
+abstract interface class CacheProvider {
+  Cache get cache;
+}
+
+/// Convenience getter for [Cache] on [HasContext] classes.
+extension CacheContextGetter on HasContext<CacheProvider> {
+  Cache get cache => context.cache;
 }

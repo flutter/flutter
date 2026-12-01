@@ -15,14 +15,25 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../macos/swift_package_manager.dart';
 import '../plugins.dart';
+import '../reporting/analytics_provider.dart';
 import '../xcode_project.dart';
+
+/// Dependencies required by [XcodeProjectInterpreter].
+abstract interface class XcodeProjectInterpreterContext
+    implements
+        AnalyticsProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessUtilsProvider {}
 
 final _settingExpr = RegExp(r'(\w+)\s*=\s*(.*)$');
 final _varExpr = RegExp(r'\$\(([^)]*)\)');
@@ -40,44 +51,30 @@ final _localSwiftPackageReferenceExpr = RegExp(
 );
 
 /// Interpreter of Xcode projects.
-class XcodeProjectInterpreter {
-  XcodeProjectInterpreter({required this._analytics, required this._toolContext});
+class XcodeProjectInterpreter with HasContext<XcodeProjectInterpreterContext> {
+  XcodeProjectInterpreter({required this.context});
 
-  XcodeProjectInterpreter._({
-    required this._analytics,
-    required this._toolContext,
-    this._version,
-    this._build,
-  }) : _versionText = _version?.toString();
+  XcodeProjectInterpreter._({required this.context, this._version, this._build})
+    : _versionText = _version?.toString();
 
   /// Create an [XcodeProjectInterpreter] for testing.
   ///
-  /// Defaults to installed with sufficient version,
-  /// a memory file system, fake platform, buffer logger,
-  /// test [Analytics], and test [Terminal].
+  /// Defaults to installed with sufficient version.
   /// Set [version] to null to simulate Xcode not being installed.
   factory XcodeProjectInterpreter.test({
-    required ToolContext toolContext,
+    required XcodeProjectInterpreterContext context,
     Version? version = const Version.withText(1000, 0, 0, '1000.0.0'),
     String? build = '13C100',
-    Analytics? analytics,
   }) {
-    return XcodeProjectInterpreter._(
-      analytics: analytics ?? const NoOpAnalytics(),
-      build: build,
-      toolContext: toolContext,
-      version: version,
-    );
+    return XcodeProjectInterpreter._(build: build, context: context, version: version);
   }
 
-  final Analytics _analytics;
-  final ToolContext _toolContext;
+  @override
+  final XcodeProjectInterpreterContext context;
   static final _versionRegex = RegExp(r'Xcode ([0-9.]+).*Build version (\w+)');
 
   void _updateVersion() {
-    final ToolContext(fs: FileSystem fileSystem, :Platform platform, :ProcessUtils processUtils) =
-        _toolContext;
-    if (!platform.isMacOS || !fileSystem.file('/usr/bin/xcodebuild').existsSync()) {
+    if (!platform.isMacOS || !fs.file('/usr/bin/xcodebuild').existsSync()) {
       return;
     }
     try {
@@ -142,7 +139,7 @@ class XcodeProjectInterpreter {
   /// to run outside the x86 Rosetta translation, which may cause crashes.
   List<String> xcrunCommand() {
     final xcrunCommand = <String>[];
-    if (_toolContext.os.hostPlatform == HostPlatform.darwin_arm64) {
+    if (os.hostPlatform == HostPlatform.darwin_arm64) {
       // Force Xcode commands to run outside Rosetta.
       xcrunCommand.addAll(<String>['/usr/bin/arch', '-arm64e']);
     }
@@ -210,13 +207,6 @@ class XcodeProjectInterpreter {
     required XcodeProjectBuildContext buildContext,
     Duration timeout = const Duration(minutes: 1),
   }) async {
-    final ToolContext(
-      :Config config,
-      fs: FileSystem fileSystem,
-      :Logger logger,
-      :Platform platform,
-      :ProcessUtils processUtils,
-    ) = _toolContext;
     final Status status = logger.startSpinner();
     final XcodeProjectBuildContext(
       :String? configuration,
@@ -226,21 +216,21 @@ class XcodeProjectInterpreter {
       :String? target,
     ) = buildContext;
     final String buildDir = switch (sdk) {
-      XcodeSdk.MacOSX => getMacOSBuildDirectory(config: config, fileSystem: fileSystem),
+      XcodeSdk.MacOSX => getMacOSBuildDirectory(config: config, fileSystem: fs),
       XcodeSdk.IPhoneOS ||
-      XcodeSdk.IPhoneSimulator => getIosBuildDirectory(config: config, fileSystem: fileSystem),
+      XcodeSdk.IPhoneSimulator => getIosBuildDirectory(config: config, fileSystem: fs),
       XcodeSdk.WatchOS ||
-      XcodeSdk.WatchSimulator => getIosBuildDirectory(config: config, fileSystem: fileSystem),
+      XcodeSdk.WatchSimulator => getIosBuildDirectory(config: config, fileSystem: fs),
     };
     final List<String> xcodebuildCommandArgs = await fetchDependenciesAndGenerateXcodebuildArgs(
       xcodeProject,
-      fileSystem.directory(buildDir),
+      fs.directory(buildDir),
     );
     final String projectPath = xcodeProject.xcodeProject.path;
     final showBuildSettingsCommand = <String>[
       ...xcodebuildCommandArgs,
       '-project',
-      fileSystem.path.absolute(projectPath),
+      fs.path.absolute(projectPath),
       if (scheme != null) ...<String>['-scheme', scheme],
       if (configuration != null) ...<String>['-configuration', configuration],
       if (target != null) ...<String>['-target', target],
@@ -251,7 +241,7 @@ class XcodeProjectInterpreter {
       '-destination',
       if (deviceId != null) 'id=$deviceId' else sdk.genericPlatform,
       '-showBuildSettings',
-      'BUILD_DIR=${fileSystem.path.absolute(buildDir)}',
+      'BUILD_DIR=${fs.path.absolute(buildDir)}',
       ...environmentVariablesAsXcodeBuildSettings(platform),
     ];
     try {
@@ -274,7 +264,7 @@ class XcodeProjectInterpreter {
           XcodeSdk.IPhoneOS || XcodeSdk.IPhoneSimulator => 'ios',
           XcodeSdk.WatchOS || XcodeSdk.WatchSimulator => 'watchos',
         };
-        _analytics.send(
+        analytics.send(
           Event.flutterBuildInfo(
             label: 'xcode-show-build-settings-timeout',
             buildType: eventType,
@@ -300,15 +290,9 @@ class XcodeProjectInterpreter {
       // No plugins.
       return null;
     }
-    final ToolContext(
-      :Config config,
-      fs: FileSystem fileSystem,
-      :Logger logger,
-      :ProcessUtils processUtils,
-    ) = _toolContext;
     final Status status = logger.startSpinner();
-    final String buildDirectory = fileSystem.path.absolute(
-      getIosBuildDirectory(config: config, fileSystem: fileSystem),
+    final String buildDirectory = fs.path.absolute(
+      getIosBuildDirectory(config: config, fileSystem: fs),
     );
     final showBuildSettingsCommand = <String>[
       ...xcrunCommand(),
@@ -339,7 +323,7 @@ class XcodeProjectInterpreter {
       return result.stdout.trim();
     } on Exception catch (error) {
       if (error is ProcessException && error.toString().contains('timed out')) {
-        _analytics.send(
+        analytics.send(
           Event.flutterBuildInfo(
             label: 'xcode-show-build-settings-timeout',
             buildType: 'ios',
@@ -361,9 +345,7 @@ class XcodeProjectInterpreter {
     required Directory buildDirectory,
     bool verbose = false,
   }) async {
-    final ToolContext(fs: FileSystem fileSystem, :Platform platform, :ProcessUtils processUtils) =
-        _toolContext;
-    final String projectPath = fileSystem.currentDirectory.path;
+    final String projectPath = fs.currentDirectory.path;
     final List<String> xcodebuildCommandArgs = await fetchDependenciesAndGenerateXcodebuildArgs(
       xcodeProject,
       buildDirectory,
@@ -385,7 +367,6 @@ class XcodeProjectInterpreter {
     XcodeBasedProject xcodeProject, {
     required Directory buildDirectory,
   }) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     await xcodeProject.prefetchSwiftPackages(
       xcodebuildProjectCommandArguments: _xcodebuildProjectCommandArguments(
         buildDirectory,
@@ -410,7 +391,6 @@ class XcodeProjectInterpreter {
     // The exit code returned by 'xcodebuild -list' when the project is corrupted.
     const corruptedProjectExitCode = 74;
     bool allowedFailures(int c) => c == missingProjectExitCode || c == corruptedProjectExitCode;
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     try {
       final List<String> xcodebuildCommandArgs = await fetchDependenciesAndGenerateXcodebuildArgs(
         xcodeProject,
@@ -466,7 +446,7 @@ class XcodeProjectInterpreter {
         ignoredSchemes.add(plugin.name.replaceAll('_', '-'));
       }
     } on Object catch (error) {
-      _toolContext.logger.printTrace('Failed to get plugins while filtering Xcode schemes: $error');
+      logger.printTrace('Failed to get plugins while filtering Xcode schemes: $error');
     }
     return ignoredSchemes;
   }
@@ -489,9 +469,7 @@ class XcodeProjectInterpreter {
     try {
       contents = pbxprojFile.readAsStringSync();
     } on FileSystemException catch (error) {
-      _toolContext.logger.printTrace(
-        'Failed to read ${pbxprojFile.path} while filtering Xcode schemes: $error',
-      );
+      logger.printTrace('Failed to read ${pbxprojFile.path} while filtering Xcode schemes: $error');
       return const <String>{};
     }
     for (final RegExpMatch match in _localSwiftPackageReferenceExpr.allMatches(contents)) {
@@ -516,11 +494,10 @@ class XcodeProjectInterpreter {
     if (!schemeDirectory.existsSync()) {
       return const <String>{};
     }
-    final FileSystem fileSystem = _toolContext.fs;
     final schemes = <String>{};
     for (final File schemeFile in schemeDirectory.listSync().whereType<File>()) {
-      if (fileSystem.path.extension(schemeFile.path) == '.xcscheme') {
-        schemes.add(fileSystem.path.basenameWithoutExtension(schemeFile.path));
+      if (fs.path.extension(schemeFile.path) == '.xcscheme') {
+        schemes.add(fs.path.basenameWithoutExtension(schemeFile.path));
       }
     }
     return schemes;
@@ -810,4 +787,14 @@ class XcodeProjectInfo {
   String toString() {
     return 'XcodeProjectInfo($targets, $buildConfigurations, $schemes)';
   }
+}
+
+/// Provides access to [XcodeProjectInterpreter].
+abstract interface class XcodeProjectInterpreterProvider {
+  XcodeProjectInterpreter get xcodeProjectInterpreter;
+}
+
+/// Convenience getter for [XcodeProjectInterpreter] on [HasContext] classes.
+extension XcodeProjectInterpreterContextGetter on HasContext<XcodeProjectInterpreterProvider> {
+  XcodeProjectInterpreter get xcodeProjectInterpreter => context.xcodeProjectInterpreter;
 }

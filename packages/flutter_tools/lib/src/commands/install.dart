@@ -11,12 +11,9 @@ import '../base/logger.dart';
 import '../device.dart';
 import '../runner/flutter_command.dart';
 
-class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
-  InstallCommand({
-    required super.toolContext,
-    required super.verboseHelp,
-    super.applicationPackages,
-  }) {
+class InstallCommand extends FlutterCommand<FlutterCommandContext>
+    with DeviceBasedDevelopmentArtifacts {
+  InstallCommand({required super.context, required super.verboseHelp}) {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(),
@@ -31,8 +28,6 @@ class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts
       help: 'Uninstall the app if already on the device. Skip install.',
     );
   }
-
-  Logger get _logger => toolContext.logger;
 
   @override
   final name = 'install';
@@ -53,7 +48,7 @@ class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts
 
   String? get _applicationBinaryPath => stringArg(FlutterOptions.kUseApplicationBinary);
   File? get _applicationBinary =>
-      _applicationBinaryPath == null ? null : toolContext.fs.file(_applicationBinaryPath);
+      _applicationBinaryPath == null ? null : fs.file(_applicationBinaryPath);
 
   @override
   Future<void> validateCommand() async {
@@ -92,19 +87,19 @@ class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts
 
   Future<void> _uninstallApp(ApplicationPackage package, Device device) async {
     if (await device.isAppInstalled(package, userIdentifier: userIdentifier)) {
-      _logger.printStatus('Uninstalling $package from $device...');
+      logger.printStatus('Uninstalling $package from $device...');
       if (!await device.uninstallApp(package, userIdentifier: userIdentifier)) {
-        _logger.printError('Uninstalling old version failed');
+        logger.printError('Uninstalling old version failed');
       }
     } else {
-      _logger.printStatus('$package not found on $device, skipping uninstall');
+      logger.printStatus('$package not found on $device, skipping uninstall');
     }
   }
 
   Future<void> _installApp(ApplicationPackage package, Device device) async {
-    _logger.printStatus('Installing $package to $device...');
+    logger.printStatus('Installing $package to $device...');
 
-    if (!await installApp(device, package, logger: _logger, userIdentifier: userIdentifier)) {
+    if (!await installApp(device, package, logger: logger, userIdentifier: userIdentifier)) {
       throwToolExit('Install failed');
     }
   }

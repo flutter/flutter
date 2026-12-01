@@ -11,20 +11,28 @@ import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import 'gradle_utils.dart' as utils;
 import 'java.dart';
 
+/// Dependencies required by [GradleErrorHandler] callbacks.
+abstract interface class GradleErrorHandlerContext
+    implements
+        BotDetectorProvider,
+        FileSystemProvider,
+        utils.GradleUtilsProvider,
+        JavaProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessUtilsProvider {}
+
 typedef GradleErrorTest = bool Function(String);
 
 typedef GradleErrorHandler = Future<GradleBuildStatus> Function({
-  required utils.GradleUtils gradleUtils,
   required String line,
   required FlutterProject project,
-  required ToolContext toolContext,
+  required GradleErrorHandlerContext context,
   required bool usesAndroidX,
-  Java? java,
 });
 
 /// A Gradle error handled by the tool.
@@ -105,14 +113,12 @@ final permissionDeniedErrorHandler = GradleHandledError(
   test: _lineMatcher(const <String>['Permission denied']),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printBox(
           '${logger.terminal.warningMark} Gradle does not have execution permission.\n'
           'You should change the ownership of the project directory to your user, '
@@ -142,14 +148,12 @@ final networkErrorHandler = GradleHandledError(
   ]),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printError(
           '${logger.terminal.warningMark} '
           'Gradle threw an error while downloading artifacts from the network.',
@@ -175,19 +179,17 @@ final zipExceptionHandler = GradleHandledError(
   test: _lineMatcher(const <String>['java.util.zip.ZipException: error in opening zip file']),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final ToolContext(
+        final GradleErrorHandlerContext(
           :BotDetector botDetector,
           :FileSystem fs,
           :Logger logger,
           :Platform platform,
-        ) = toolContext;
+        ) = context;
         logger.printError(
           '${logger.terminal.warningMark} '
           'Your .gradle directory under the home directory might be corrupted.',
@@ -237,14 +239,12 @@ final licenseNotAcceptedHandler = GradleHandledError(
   ]),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         const licenseNotAcceptedMatcher =
             r'You have not accepted the license agreements of the following SDK components:\s*\[(.+)\]';
 
@@ -275,14 +275,17 @@ final flavorUndefinedHandler = GradleHandledError(
   },
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
+        final GradleErrorHandlerContext(
+          :utils.GradleUtils gradleUtils,
+          :Java? java,
+          :Logger logger,
+          :ProcessUtils processUtils,
+        ) = context;
         final productFlavors = <String>{};
         final RunResult tasksRunResult = await processUtils.run(
           <String>[gradleUtils.getExecutable(project), 'app:tasks', '--all', '--console=auto'],
@@ -348,14 +351,12 @@ final minSdkVersionHandler = GradleHandledError(
   },
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final File gradleFile = project.android.appGradleFile;
         final Match? minSdkVersionMatch = _minSdkVersionPattern.firstMatch(line);
         assert(minSdkVersionMatch?.groupCount == 3);
@@ -390,14 +391,12 @@ final transformInputIssueHandler = GradleHandledError(
   },
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final File gradleFile = project.android.appGradleFile;
         final String textInBold = logger.terminal.bolden(
           'Fix this issue by adding the following to the file ${gradleFile.path}:\n'
@@ -423,14 +422,12 @@ final javaHeapSpaceHandler = GradleHandledError(
   test: _lineMatcher(const <String>['Java heap space']),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final String textInBold = logger.terminal.bolden(
           'Adjust the maximum Java heap allocation according to the documentation:\n'
           'https://docs.gradle.org/current/userguide/config_gradle.html#sec:configuring_jvm_memory',
@@ -453,14 +450,12 @@ final lockFileDepMissingHandler = GradleHandledError(
   },
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final ToolContext(:Logger logger, :Platform platform) = toolContext;
+        final GradleErrorHandlerContext(:Logger logger, :Platform platform) = context;
         final File gradleFile = project.android.hostAppGradleFile;
         final generatedGradleCommand = platform.isWindows ? r'.\gradlew.bat' : './gradlew';
         final String textInBold = logger.terminal.bolden(
@@ -483,14 +478,12 @@ final incompatibleKotlinVersionHandler = GradleHandledError(
   test: _lineMatcher(const <String>['was compiled with an incompatible version of Kotlin']),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final File gradleFile = project.android.hostAppGradleFile;
         final File settingsFile = project.directory
             .childDirectory('android')
@@ -519,14 +512,12 @@ final outdatedGradleHandler = GradleHandledError(
   test: _outdatedGradlePattern.hasMatch,
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final File gradleFile = project.android.hostAppGradleFile;
         final File gradlePropertiesFile = project.android.gradleWrapperPropertiesFile;
         logger.printBox(
@@ -552,14 +543,12 @@ final minCompileSdkVersionHandler = GradleHandledError(
   test: _minCompileSdkVersionPattern.hasMatch,
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final Match? minCompileSdkVersionMatch = _minCompileSdkVersionPattern.firstMatch(line);
         assert(minCompileSdkVersionMatch?.groupCount == 1);
 
@@ -593,14 +582,12 @@ final incompatibleJavaAndAgpVersionsHandler = GradleHandledError(
   },
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final String helpfulGradleError = line.trim().substring(2);
 
         logger.printBox(
@@ -625,14 +612,12 @@ final sslExceptionHandler = GradleHandledError(
   ]),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printError(
           '${logger.terminal.warningMark} '
           'Gradle threw an error while downloading artifacts from the network.',
@@ -656,14 +641,12 @@ final incompatibleJavaAndGradleVersionsHandler = GradleHandledError(
   },
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final File gradlePropertiesFile = project.android.gradleWrapperPropertiesFile;
         logger.printBox(
           "${logger.terminal.warningMark} Your project's Gradle version "
@@ -686,14 +669,12 @@ final remoteTerminatedHandshakeHandler = GradleHandledError(
   test: (String line) => line.contains('Remote host terminated the handshake'),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printError(
           '${logger.terminal.warningMark} '
           'Gradle threw an error while downloading artifacts from the network.',
@@ -709,14 +690,12 @@ final couldNotOpenCacheDirectoryHandler = GradleHandledError(
   test: (String line) => line.contains('> Could not open cache directory '),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printError(
           '${logger.terminal.warningMark} '
           'Gradle threw an error while resolving dependencies.',
@@ -744,14 +723,12 @@ final incompatibleCompileSdk35AndAgpVersionHandler = GradleHandledError(
       line.contains('RES_TABLE_TYPE_TYPE entry offsets overlap actual entry data'),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printBox(
           '${logger.terminal.warningMark} Using compileSdk 35 requires Android Gradle Plugin (AGP) 8.1.0 or higher.'
           ' \n Please upgrade to a newer AGP version.${_getAgpLocation(project)}\n\n Finally, if you have a'
@@ -771,14 +748,12 @@ final r8DexingBugInAgp73Handler = GradleHandledError(
       line.contains(': Unused argument with users'),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printBox('''
 ${logger.terminal.warningMark} Version 7.3 of the Android Gradle Plugin (AGP) uses a version of R8 that contains a bug which causes this error (see more info at https://issuetracker.google.com/issues/242308990).
 To fix this error, update to a newer version of AGP (at least 7.4.0).
@@ -798,14 +773,12 @@ final usageOfV1EmbeddingReferencesHandler = GradleHandledError(
       line.contains('io.flutter.plugin.common.PluginRegistry.Registrar registrar'),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printBox(
           '''
 ${logger.terminal.warningMark} Consult the error logs above to identify any broken plugins, specifically those containing "error: cannot find symbol..."
@@ -825,14 +798,12 @@ final jlinkErrorWithJava21AndSourceCompatibility = GradleHandledError(
   test: (String line) => line.contains('> Error while executing process') && line.contains('jlink'),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printBox('''
 ${logger.terminal.warningMark} This is likely due to a known bug in Android Gradle Plugin (AGP) versions less than 8.2.1, when
   1. setting a value for SourceCompatibility and
@@ -858,14 +829,12 @@ final missingNdkSourcePropertiesFile = GradleHandledError(
   test: (String line) => _missingNdkSourcePropertiesRegexp.hasMatch(line),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final String path = _missingNdkSourcePropertiesRegexp.firstMatch(line)!.group(1)!;
         logger.printBox('''
     ${logger.terminal.warningMark} This is likely due to a malformed download of the NDK.
@@ -899,14 +868,12 @@ final applyingKotlinAndroidPluginErrorHandler = GradleHandledError(
   },
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         logger.printBox('''
 ${logger.terminal.warningMark} Starting AGP 9+, the default has become built-in Kotlin.
 This results in a build failure when applying the kotlin-android plugin.
@@ -932,14 +899,12 @@ final useNewAgpDslErrorHandler = GradleHandledError(
   test: _lineMatcher(const <String>['> java.lang.NullPointerException (no error message)']),
   handler:
       ({
-        required utils.GradleUtils gradleUtils,
         required String line,
         required FlutterProject project,
-        required ToolContext toolContext,
+        required GradleErrorHandlerContext context,
         required bool usesAndroidX,
-        Java? java,
       }) async {
-        final Logger logger = toolContext.logger;
+        final Logger logger = context.logger;
         final File appGradleFile = project.android.appGradleFile;
         logger.printBox(
           '''

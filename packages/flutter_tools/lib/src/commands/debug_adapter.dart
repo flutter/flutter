@@ -4,8 +4,11 @@
 
 import 'dart:async';
 
+import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
+import '../cache.dart';
 import '../debug_adapters/server.dart';
 import '../runner/flutter_command.dart';
 
@@ -23,8 +26,8 @@ import '../runner/flutter_command.dart';
 ///
 /// The DAP specification can be found at
 /// https://microsoft.github.io/debug-adapter-protocol/.
-class DebugAdapterCommand extends FlutterCommand {
-  DebugAdapterCommand({required super.toolContext, super.verboseHelp}) : hidden = !verboseHelp {
+class DebugAdapterCommand extends FlutterCommand<FlutterCommandContext> {
+  DebugAdapterCommand({required super.context, super.verboseHelp}) : hidden = !verboseHelp {
     DebuggingOptionDescriptors.ipv6.addTo(argParser, verboseHelp: verboseHelp);
     registerOptionBundle(const DdsAndDevToolsOptionsBundle(includeDevTools: false));
     argParser.addFlag(
@@ -53,14 +56,12 @@ class DebugAdapterCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Logger logger = toolContext.logger;
-    final Stdio stdio = toolContext.stdio;
     final server = DapServer(
       stdio.stdin,
       stdio.stdout.nonBlocking,
-      fileSystem: toolContext.fs,
-      platform: toolContext.platform,
-      cache: toolContext.cache,
+      fileSystem: fs,
+      platform: platform,
+      cache: cache,
       ipv6: ipv6 ?? false,
       enableDds: enableDds,
       test: boolArg('test'),

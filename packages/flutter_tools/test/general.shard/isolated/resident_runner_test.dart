@@ -13,9 +13,9 @@ import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
-import 'package:flutter_tools/src/template.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -36,7 +36,7 @@ void main() {
 
   test('use the nativeAssetsYamlFile when provided', () async {
     final logger = BufferLogger.test();
-    final toolContext = FakeToolContext(fs: fileSystem, logger: logger);
+    final commandContext = TestFlutterCommandContext(fs: fileSystem, logger: logger);
     final device = FakeDevice(targetPlatform: TargetPlatform.darwin, sdkNameAndVersion: 'Macos');
     final residentCompiler = FakeResidentCompiler();
     final flutterDevice = FakeFlutterDevice()
@@ -49,23 +49,25 @@ void main() {
 
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[listViews, listViews]);
     fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
-    final residentRunner = HotRunner(
+    final HotRunner residentRunner = HotRunner(
       <FlutterDevice>[flutterDevice],
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+      context: createWebRunnerContext(
+        analytics: getInitializedFakeAnalyticsInstance(
+          fs: MemoryFileSystem.test(),
+          fakeFlutterVersion: FakeFlutterVersion(),
+        ),
+        applicationPackageFactory: FlutterApplicationPackageFactory(context: commandContext),
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fileSystem,
+          flutterRoot: getFlutterRoot(),
+          logger: logger,
+          platform: FakePlatform(),
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true, isMacOSEnabled: true),
+        commandContext: commandContext,
       ),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: getFlutterRoot(),
-        logger: logger,
-        platform: FakePlatform(),
-      ),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true, isMacOSEnabled: true),
       stayResident: false,
       debuggingOptions: DebuggingOptions.enabled(
         const BuildInfo(
@@ -77,12 +79,6 @@ void main() {
         ),
       ),
       target: 'main.dart',
-      toolContext: toolContext,
-      xcode: null,
-      analytics: getInitializedFakeAnalyticsInstance(
-        fs: MemoryFileSystem.test(),
-        fakeFlutterVersion: FakeFlutterVersion(),
-      ),
       nativeAssetsYamlFile: 'foo.yaml',
     );
 

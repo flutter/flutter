@@ -12,44 +12,45 @@ import 'package:meta/meta.dart';
 import 'package:yaml/yaml.dart' as yaml;
 
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
+
+/// Dependencies required by [AnalyzeBase].
+abstract interface class AnalyzeBaseContext
+    implements
+        ArtifactsProvider,
+        BotDetectorProvider,
+        CacheProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        TerminalProvider {}
 
 /// Common behavior for `flutter analyze` and `flutter analyze --watch`
-abstract class AnalyzeBase {
+abstract class AnalyzeBase<C extends AnalyzeBaseContext> with HasContext<C> {
   AnalyzeBase(
     this.argResults, {
+    required this.context,
     required this.repoPackages,
     required this.suppressAnalytics,
-    required this.toolContext,
   });
 
   /// The parsed argument results for execution.
   final ArgResults argResults;
+  @override
+  final C context;
   @protected
   final List<Directory> repoPackages;
   @protected
   final bool suppressAnalytics;
-  @protected
-  final ToolContext toolContext;
-  @protected
-  Artifacts get artifacts => toolContext.artifacts;
-  @protected
-  Cache get cache => toolContext.cache;
-  @protected
-  FileSystem get fileSystem => toolContext.fs;
-  @protected
-  Logger get logger => toolContext.logger;
-  @protected
-  Terminal get terminal => toolContext.terminal;
 
   @protected
-  String get flutterRoot => fileSystem.path.absolute(cache.flutterRoot);
+  String get flutterRoot => fs.path.absolute(cache.flutterRoot);
 
   /// Called by [AnalyzeCommand] to start the analysis process.
   Future<void> analyze();
@@ -57,7 +58,7 @@ abstract class AnalyzeBase {
   void dumpErrors(Iterable<String> errors) {
     if (argResults['write'] != null) {
       try {
-        final RandomAccessFile resultsFile = fileSystem
+        final RandomAccessFile resultsFile = fs
             .file(argResults['write'])
             .openSync(mode: FileMode.write);
         try {
@@ -78,7 +79,7 @@ abstract class AnalyzeBase {
       'time': stopwatch.elapsedMilliseconds / 1000.0,
       'issues': errorCount,
     };
-    fileSystem.file(benchmarkOut).writeAsStringSync(toPrettyJson(data));
+    fs.file(benchmarkOut).writeAsStringSync(toPrettyJson(data));
     logger.printStatus('Analysis benchmark written to $benchmarkOut ($data).');
   }
 
@@ -110,7 +111,7 @@ abstract class AnalyzeBase {
     if (isBenchmarking) {
       return false;
     }
-    if (!neverTrustPlugins && toolContext.botDetector.isRunningOnBot) {
+    if (!neverTrustPlugins && botDetector.isRunningOnBot) {
       return true;
     }
     return null;

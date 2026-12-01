@@ -7,14 +7,16 @@ import '../base/file_system.dart';
 import '../build_info.dart';
 import '../cmake.dart';
 import '../cmake_project.dart';
-import '../context/tool_context.dart';
 
 abstract class LinuxApp extends ApplicationPackage {
   LinuxApp({required String projectBundleId}) : super(id: projectBundleId);
 
   /// Creates a new [LinuxApp] from a linux sub project.
-  factory LinuxApp.fromLinuxProject(LinuxProject project, {required ToolContext toolContext}) {
-    return BuildableLinuxApp(project: project, toolContext: toolContext);
+  factory LinuxApp.fromLinuxProject(
+    LinuxProject project, {
+    required BuildDirectoryContext context,
+  }) {
+    return BuildableLinuxApp(project: project, context: context);
   }
 
   /// Creates a new [LinuxApp] from an existing executable.
@@ -45,18 +47,18 @@ class PrebuiltLinuxApp extends LinuxApp {
 }
 
 class BuildableLinuxApp extends LinuxApp {
-  BuildableLinuxApp({required this.project, required this._toolContext})
+  BuildableLinuxApp({required this.project, required this._context})
     : super(projectBundleId: project.parent.manifest.appName);
 
   final LinuxProject project;
-  final ToolContext _toolContext;
+  final BuildDirectoryContext _context;
 
   @override
   String executable(BuildMode buildMode, [String? flavor]) {
     final String? binaryName = getCmakeExecutableName(project);
     final FileSystem fileSystem = project.cmakeFile.fileSystem;
     return fileSystem.path.join(
-      getLinuxBuildDirectory(null, flavor: flavor, toolContext: _toolContext),
+      getLinuxBuildDirectory(null, flavor: flavor, context: _context),
       buildMode.cliName,
       'bundle',
       binaryName,

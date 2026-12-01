@@ -22,8 +22,16 @@ import 'package:standard_message_codec/standard_message_codec.dart';
 
 import '../src/common.dart';
 import '../src/fake_process_manager.dart';
-import '../src/fakes.dart';
 import '../src/package_config.dart';
+
+/// Concrete test implementation of [WriteBundleContext].
+class _TestWriteBundleContext({
+  @override required final Artifacts artifacts,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+}) implements WriteBundleContext;
 
 void main() {
   const shaderLibDir = '/./shader_lib';
@@ -741,7 +749,13 @@ flutter:
       impellerStatus: ImpellerStatus.disabled,
       projectDir: fileSystem.currentDirectory,
       targetPlatform: TargetPlatform.android,
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+      context: _TestWriteBundleContext(
+        artifacts: Artifacts.test(),
+        fs: fileSystem,
+        logger: logger,
+        platform: FakePlatform(),
+        processManager: FakeProcessManager.any(),
+      ),
     );
 
     expect(logger.warningText, contains('Expected Error Text'));
@@ -922,7 +936,7 @@ flutter:
         impellerStatus: ImpellerStatus.disabled,
         projectDir: fileSystem.currentDirectory,
         targetPlatform: TargetPlatform.android,
-        toolContext: FakeToolContext(
+        context: _TestWriteBundleContext(
           artifacts: artifacts,
           fs: fileSystem,
           logger: BufferLogger.test(),
@@ -985,7 +999,7 @@ flutter:
         impellerStatus: ImpellerStatus.disabled,
         projectDir: fileSystem.currentDirectory,
         targetPlatform: TargetPlatform.web_javascript,
-        toolContext: FakeToolContext(
+        context: _TestWriteBundleContext(
           artifacts: artifacts,
           fs: fileSystem,
           logger: BufferLogger.test(),
@@ -1126,7 +1140,7 @@ flutter:
         impellerStatus: ImpellerStatus.disabled,
         projectDir: fileSystem.currentDirectory,
         targetPlatform: TargetPlatform.web_javascript,
-        toolContext: FakeToolContext(
+        context: _TestWriteBundleContext(
           artifacts: artifacts,
           fs: fileSystem,
           logger: BufferLogger.test(),

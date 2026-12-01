@@ -8,7 +8,6 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_apk.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -16,9 +15,10 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/build_non_apple_command_contexts.dart' show TestBuildApkCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -28,8 +28,7 @@ void main() {
   late Platform platform;
   late Cache cache;
   late FakeAnalytics fakeAnalytics;
-  late FakeToolContext toolContext;
-  late FakeAndroidContext androidContext;
+  late TestFlutterCommandContext baseContext;
 
   setUpAll(() {
     Cache.disableLocking();
@@ -46,7 +45,7 @@ void main() {
       fs: fs,
       fakeFlutterVersion: FakeFlutterVersion(),
     );
-    toolContext = FakeToolContext(
+    baseContext = TestFlutterCommandContext(
       cache: cache,
       fs: fs,
       logger: logger,
@@ -54,7 +53,6 @@ void main() {
       processManager: processManager,
       projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig()),
     );
-    androidContext = FakeAndroidContext(androidSdk: FakeAndroidSdk());
   });
 
   void createMinimalProject() {
@@ -87,10 +85,7 @@ flutter:
     createMinimalProject();
 
     final command = BuildApkCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: FakeAndroidContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestBuildApkCommandContext(base: baseContext, androidBuilder: FakeAndroidBuilder()),
     );
 
     expect(
@@ -116,10 +111,12 @@ flutter:
     );
 
     final command = BuildApkCommand(
-      androidBuilder: fakeBuilder,
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestBuildApkCommandContext(
+        analytics: fakeAnalytics,
+        base: baseContext,
+        androidBuilder: fakeBuilder,
+        androidSdk: FakeAndroidSdk(),
+      ),
     );
 
     final CommandRunner<void> runner = createTestCommandRunner(command, fakeAnalytics);
@@ -135,15 +132,17 @@ flutter:
     createMinimalProject();
 
     final command = BuildApkCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestBuildApkCommandContext(
+        base: baseContext,
+        androidBuilder: FakeAndroidBuilder(),
+        androidSdk: FakeAndroidSdk(),
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
+      ),
     );
 
     final CommandRunner<void> runner = TestFlutterCommandRunner(
       featureFlags: TestFeatureFlags(isHcppEnabled: true),
-      toolContext: toolContext,
+      commandContext: baseContext,
     )..addCommand(command);
     await runner.run(<String>['apk', '--no-pub']);
     final Event event = await command.unifiedAnalyticsUsageValues('apk');
@@ -177,10 +176,12 @@ flutter:
     );
 
     final command = BuildApkCommand(
-      androidBuilder: fakeBuilder,
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestBuildApkCommandContext(
+        analytics: fakeAnalytics,
+        base: baseContext,
+        androidBuilder: fakeBuilder,
+        androidSdk: FakeAndroidSdk(),
+      ),
     );
 
     final CommandRunner<void> runner = createTestCommandRunner(command);

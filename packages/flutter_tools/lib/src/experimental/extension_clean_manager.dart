@@ -9,6 +9,7 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../context/context_core.dart';
 import '../features.dart';
 import '../project.dart';
 import 'extension_discovery.dart';
@@ -80,4 +81,14 @@ class ExtensionCleanManager {
       status.stop();
     }
   }
+}
+
+/// Provides access to [ExtensionCleanManager].
+abstract interface class ExtensionCleanManagerProvider {
+  ExtensionCleanManager get extensionCleanManager;
+}
+
+/// Convenience getter for [ExtensionCleanManager] on [HasContext] classes.
+extension ExtensionCleanManagerContextGetter on HasContext<ExtensionCleanManagerProvider> {
+  ExtensionCleanManager get extensionCleanManager => context.extensionCleanManager;
 }

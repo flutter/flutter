@@ -16,10 +16,19 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import 'android_sdk.dart';
 import 'gradle.dart';
+
+/// Dependencies required by [AndroidApk].
+abstract interface class AndroidApkContext
+    implements
+        AndroidSdkProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider {}
 
 /// An application package created from an already built Android APK.
 class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackage {
@@ -36,14 +45,14 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
   /// Creates a new AndroidApk from an existing APK.
   ///
   /// Returns `null` if the APK was invalid or any required tooling was missing.
-  static AndroidApk? fromApk(
-    File apk, {
-    required AndroidSdk androidSdk,
-    required ToolContext toolContext,
-  }) {
-    final ToolContext(:Logger logger, :ProcessManager processManager, :ProcessUtils processUtils) =
-        toolContext;
-    final String? aaptPath = androidSdk.latestVersion?.aaptPath;
+  static AndroidApk? fromApk(File apk, {required AndroidApkContext context}) {
+    final AndroidApkContext(
+      :AndroidSdk? androidSdk,
+      :Logger logger,
+      :ProcessManager processManager,
+      :ProcessUtils processUtils,
+    ) = context;
+    final String? aaptPath = androidSdk?.latestVersion?.aaptPath;
     if (aaptPath == null || !processManager.canRun(aaptPath)) {
       logger.printError(_aaptNotFound);
       return null;
@@ -106,11 +115,10 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
   /// Creates a new AndroidApk based on the information in the Android manifest.
   static Future<AndroidApk?> fromAndroidProject(
     AndroidProject androidProject, {
-    required AndroidSdk? androidSdk,
-    required ToolContext toolContext,
+    required AndroidApkContext context,
     BuildInfo? buildInfo,
   }) async {
-    final ToolContext(:Config config, fs: FileSystem fileSystem, :Logger logger) = toolContext;
+    final AndroidApkContext(:Config config, fs: FileSystem fileSystem, :Logger logger) = context;
     final File apkFile;
     final String filename;
     if (buildInfo == null) {
@@ -132,11 +140,7 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
       if (apkFile.existsSync()) {
         // Grab information from the .apk. The gradle build script might alter
         // the application Id, so we need to look at what was actually built.
-        final AndroidApk? builtApk = AndroidApk.fromApk(
-          apkFile,
-          androidSdk: androidSdk!,
-          toolContext: toolContext,
-        );
+        final AndroidApk? builtApk = AndroidApk.fromApk(apkFile, context: context);
         if (builtApk != null) {
           return builtApk;
         }

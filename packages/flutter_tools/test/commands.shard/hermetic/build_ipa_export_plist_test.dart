@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/ios/code_signing.dart';
 import 'package:flutter_tools/src/project.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/build_apple_command_contexts.dart' show TestBuildIOSCommandContext;
 import '../../src/fakes.dart';
 
 void main() {
@@ -25,10 +26,16 @@ void main() {
     test('generates simple plist for automatic signing', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestBuildIOSCommandContext(
+          botDetector: const FakeBotDetector(false),
+          buildSystem: FakeBuildSystem(),
+          cocoaPods: FakeCocoaPods(),
+          logger: BufferLogger.test(),
+          plistParser: FakePlistParser(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        ),
         verboseHelp: false,
       );
 
@@ -50,10 +57,16 @@ void main() {
     test('falls back to simple plist when profile UUID cannot be found', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestBuildIOSCommandContext(
+          botDetector: const FakeBotDetector(false),
+          buildSystem: FakeBuildSystem(),
+          cocoaPods: FakeCocoaPods(),
+          logger: BufferLogger.test(),
+          plistParser: FakePlistParser(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        ),
         verboseHelp: false,
       );
 
@@ -82,10 +95,16 @@ void main() {
     test('does not enhance plist for debug builds with manual signing', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestBuildIOSCommandContext(
+          botDetector: const FakeBotDetector(false),
+          buildSystem: FakeBuildSystem(),
+          cocoaPods: FakeCocoaPods(),
+          logger: BufferLogger.test(),
+          plistParser: FakePlistParser(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        ),
         verboseHelp: false,
       );
 
@@ -105,10 +124,16 @@ void main() {
     test('handles null buildSettings gracefully', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestBuildIOSCommandContext(
+          botDetector: const FakeBotDetector(false),
+          buildSystem: FakeBuildSystem(),
+          cocoaPods: FakeCocoaPods(),
+          logger: BufferLogger.test(),
+          plistParser: FakePlistParser(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        ),
         verboseHelp: false,
       );
 
@@ -129,10 +154,16 @@ void main() {
     test('generates enhanced plist for manual signing when profile is found', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestBuildIOSCommandContext(
+          botDetector: const FakeBotDetector(false),
+          buildSystem: FakeBuildSystem(),
+          cocoaPods: FakeCocoaPods(),
+          logger: BufferLogger.test(),
+          plistParser: FakePlistParser(),
+          templateRenderer: FakeTemplateRenderer(),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        ),
         verboseHelp: false,
       );
 

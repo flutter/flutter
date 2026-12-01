@@ -2,33 +2,28 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:meta/meta.dart';
-
 import '../base/analyze_size.dart';
 import '../base/common.dart';
-import '../base/file_system.dart';
-import '../base/logger.dart';
-import '../base/template.dart';
+import '../base/platform.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
 import '../features.dart';
 import '../macos/build_macos.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
-import 'build.dart';
+import 'build_subcommand.dart';
+
+/// Dependencies required by [BuildMacosCommand].
+abstract interface class BuildMacosCommandContext
+    implements
+        BuildMacosContext,
+        BuildSystemProvider,
+        FeatureFlagsProvider,
+        FlutterCommandContext {}
 
 /// A command to build a macOS desktop target through a build shell script.
-class BuildMacosCommand extends BuildSubCommand {
-  BuildMacosCommand({
-    required this.appleContext,
-    required this.buildSystem,
-    required this.featureFlags,
-    required this.templateRenderer,
-    required super.toolContext,
-    required super.verboseHelp,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
+  BuildMacosCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -38,24 +33,11 @@ class BuildMacosCommand extends BuildSubCommand {
     argParser.addDescriptor(AppleBuildOptionsBundle.configOnly, verboseHelp: verboseHelp);
   }
 
-  /// Holds Apple-specific dependencies.
-  final AppleContext appleContext;
-
-  /// The build system used to execute targets.
-  final BuildSystem buildSystem;
-
-  /// Feature flags governing macOS desktop builds.
-  @visibleForTesting
-  final FeatureFlags featureFlags;
-
-  /// Renderer used for template generation during pod processing.
-  final TemplateRenderer templateRenderer;
-
   @override
   final name = 'macos';
 
   @override
-  bool get hidden => !featureFlags.isMacOSEnabled || !toolContext.platform.isMacOS;
+  bool get hidden => !featureFlags.isMacOSEnabled || !platform.isMacOS;
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => <DevelopmentArtifact>{
@@ -66,13 +48,12 @@ class BuildMacosCommand extends BuildSubCommand {
   String get description => 'Build a macOS desktop application.';
 
   @override
-  bool get supported => toolContext.platform.isMacOS;
+  bool get supported => platform.isMacOS;
 
   bool get configOnly => getValue(AppleBuildOptionsBundle.configOnly);
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     final BuildInfo buildInfo = await getBuildInfo();
     if (!featureFlags.isMacOSEnabled) {
       throwToolExit(
@@ -84,21 +65,17 @@ class BuildMacosCommand extends BuildSubCommand {
     }
 
     await buildMacOS(
-      analytics: analytics,
-      appleContext: appleContext,
       buildInfo: buildInfo,
       configOnly: configOnly,
-      featureFlags: featureFlags,
+      context: context,
       flutterProject: project,
       sizeAnalyzer: SizeAnalyzer(
-        fileSystem: fs,
+        fileSystem: context.fs,
         logger: logger,
         appFilenamePattern: 'App',
         analytics: analytics,
       ),
       targetOverride: targetFile,
-      templateRenderer: templateRenderer,
-      toolContext: toolContext,
       usingCISystem: usingCISystem,
       verboseLogging: logger.isVerbose || globalResults?[FlutterGlobalOptions.kVerboseFlag] == true,
     );

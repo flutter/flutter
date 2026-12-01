@@ -10,6 +10,7 @@ import 'package:file/file.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
@@ -19,8 +20,16 @@ import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:process/process.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
 import 'test_utils.dart';
+
+/// Concrete test implementation of [AnalysisServerContext].
+class _TestAnalysisServerContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final AnsiTerminal terminal,
+}) implements AnalysisServerContext;
 
 final RegExp launchingOnDeviceRegExp = RegExp(
   r'Launching the Widget Preview Scaffold on [a-zA-Z]+...',
@@ -84,7 +93,7 @@ Future<Stream<String>> startWidgetPreview({
       artifacts.getArtifactPath(Artifact.engineDartSdkPath),
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: platform,

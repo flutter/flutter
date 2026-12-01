@@ -12,7 +12,6 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/depfile.dart';
 import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/bundle_builder.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/dart/package_map.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -31,12 +30,18 @@ const _kRequiredOptions = <String>[
   _kOptionComponentName,
 ];
 
+/// Entry-point dependency wrapper exposing [ToolDependencies] as a
+/// [BuildAssetsContext].
+class _FuchsiaAssetBuilderDependencies extends ToolDependencies implements BuildAssetsContext {
+  _FuchsiaAssetBuilderDependencies(super.other) : super.from();
+}
+
 Future<void> main(List<String> args) async {
   final ToolDependencies toolDeps = await ToolDependencies.bootstrap(
     analytics: const NoOpAnalytics(),
     templateRenderer: const MustacheTemplateRenderer(),
   );
-  await run(args, toolContext: toolDeps.toolContext);
+  await run(args, context: _FuchsiaAssetBuilderDependencies(toolDeps));
 }
 
 Future<void> writeAssetFile(libfs.File outputFile, AssetBundleEntry asset) async {
@@ -45,8 +50,8 @@ Future<void> writeAssetFile(libfs.File outputFile, AssetBundleEntry asset) async
   outputFile.writeAsBytesSync(data);
 }
 
-Future<void> run(List<String> args, {required ToolContext toolContext}) async {
-  final ToolContext(:libfs.FileSystem fs, :Logger logger) = toolContext;
+Future<void> run(List<String> args, {required BuildAssetsContext context}) async {
+  final BuildAssetsContext(:libfs.FileSystem fs, :Logger logger) = context;
   final parser = ArgParser()
     ..addOption(_kOptionPackages, help: 'The .dart_tool/package_config file')
     ..addOption(_kOptionAsset, help: 'The directory where to put temporary files')
@@ -66,7 +71,7 @@ Future<void> run(List<String> args, {required ToolContext toolContext}) async {
         argResults[_kOptionPackages] as String? ??
         findPackageConfigFileOrDefault(fs.currentDirectory).path,
     targetPlatform: TargetPlatform.fuchsia_arm64, // This is not arch specific.
-    toolContext: toolContext,
+    context: context,
   );
 
   if (assets == null) {
@@ -86,12 +91,12 @@ Future<void> run(List<String> args, {required ToolContext toolContext}) async {
     argResults[_kOptionAsset] as String,
     outputMan,
     argResults[_kOptionComponentName] as String,
-    toolContext: toolContext,
+    context: context,
   );
 
   final depfilePath = argResults[_kOptionDepfile] as String?;
   if (depfilePath != null) {
-    await writeDepfile(assets, outputMan, depfilePath, toolContext: toolContext);
+    await writeDepfile(assets, outputMan, depfilePath, context: context);
   }
 }
 
@@ -99,9 +104,9 @@ Future<void> writeDepfile(
   AssetBundle assets,
   String outputManifest,
   String depfilePath, {
-  required ToolContext toolContext,
+  required BuildAssetsContext context,
 }) async {
-  final ToolContext(:libfs.FileSystem fs, :Logger logger) = toolContext;
+  final BuildAssetsContext(:libfs.FileSystem fs, :Logger logger) = context;
   final depfileContent = Depfile(assets.inputFiles, <libfs.File>[fs.file(outputManifest)]);
   final depfileService = DepfileService(fileSystem: fs, logger: logger);
 
@@ -115,9 +120,9 @@ Future<void> writeFuchsiaManifest(
   String outputBase,
   String fileDest,
   String componentName, {
-  required ToolContext toolContext,
+  required BuildAssetsContext context,
 }) async {
-  final libfs.File destFile = toolContext.fs.file(fileDest);
+  final libfs.File destFile = context.fs.file(fileDest);
   await destFile.create(recursive: true);
   final libfs.IOSink outFile = destFile.openWrite();
 

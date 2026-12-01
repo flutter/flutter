@@ -8,11 +8,22 @@ import '../base/deferred_component.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/template.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../project.dart';
 import '../template.dart';
 import 'deferred_components_validator.dart';
+
+/// Dependencies required by [DeferredComponentsPrebuildValidator].
+abstract interface class DeferredComponentsPrebuildValidatorContext
+    implements
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        LoggerProvider,
+        PlatformProvider,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider {}
 
 /// A class to configure and run deferred component setup verification checks
 /// and tasks.
@@ -20,7 +31,8 @@ import 'deferred_components_validator.dart';
 /// Once constructed, checks and tasks can be executed by calling the respective
 /// methods. The results of the checks are stored internally and can be
 /// displayed to the user by calling [displayResults].
-class DeferredComponentsPrebuildValidator extends DeferredComponentsValidator {
+class DeferredComponentsPrebuildValidator extends DeferredComponentsValidator
+    with HasContext<DeferredComponentsPrebuildValidatorContext> {
   /// Constructs a validator instance.
   ///
   /// The [_templatesDir] parameter is optional. If null, the tool's default
@@ -31,19 +43,17 @@ class DeferredComponentsPrebuildValidator extends DeferredComponentsValidator {
   /// change. This defaults to true.
   DeferredComponentsPrebuildValidator(
     Directory projectDir, {
-    required this._templatePathProvider,
-    required this._templateRenderer,
-    required this._toolContext,
+    required this.context,
     super.exitOnFail,
     super.outputDir,
     this._templatesDir,
     super.title,
-  }) : super(projectDir, _toolContext.logger, _toolContext.platform);
+  }) : super(projectDir, context.logger, context.platform);
 
-  final TemplatePathProvider _templatePathProvider;
   final Directory? _templatesDir;
-  final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
+
+  @override
+  final DeferredComponentsPrebuildValidatorContext context;
 
   /// Checks if an android dynamic feature module exists for each deferred
   /// component.
@@ -68,10 +78,8 @@ class DeferredComponentsPrebuildValidator extends DeferredComponentsValidator {
       final androidFiles = _DeferredComponentAndroidFiles(
         name: component.name,
         projectDir: projectDir,
-        templatePathProvider: _templatePathProvider,
-        templateRenderer: _templateRenderer,
         templatesDir: _templatesDir,
-        toolContext: _toolContext,
+        context: context,
       );
       if (!androidFiles.verifyFilesExist()) {
         // generate into temp directory
@@ -215,23 +223,21 @@ class DeferredComponentsPrebuildValidator extends DeferredComponentsValidator {
 
 // Handles a single deferred component's android dynamic feature module
 // directory.
-class _DeferredComponentAndroidFiles {
+class _DeferredComponentAndroidFiles with HasContext<DeferredComponentsPrebuildValidatorContext> {
   _DeferredComponentAndroidFiles({
     required this.name,
     required this.projectDir,
-    required this.templatePathProvider,
-    required this.templateRenderer,
-    required this.toolContext,
+    required this.context,
     this._templatesDir,
   });
 
   // The name of the deferred component.
   final String name;
   final Directory projectDir;
-  final TemplatePathProvider templatePathProvider;
-  final TemplateRenderer templateRenderer;
   final Directory? _templatesDir;
-  final ToolContext toolContext;
+
+  @override
+  final DeferredComponentsPrebuildValidatorContext context;
 
   Directory get androidDir => projectDir.childDirectory('android');
   Directory get componentDir => androidDir.childDirectory(name);
@@ -270,8 +276,6 @@ class _DeferredComponentAndroidFiles {
 
   // generates default build.gradle and AndroidManifest.xml for the deferred component.
   Future<List<File>> _setupComponentFiles(Directory outputDir) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
     Template template;
     if (_templatesDir != null) {
       final Directory templateComponentDir = _templatesDir.childDirectory(
@@ -295,14 +299,14 @@ class _DeferredComponentAndroidFiles {
       );
     }
     final FlutterProject flutterProject = projectFactory.fromDirectory(projectDir);
-    final context = <String, Object>{
+    final templateContext = <String, Object>{
       'androidIdentifier':
           flutterProject.manifest.androidPackage ??
           'com.example.${flutterProject.manifest.appName}',
       'componentName': name,
     };
 
-    template.render(outputDir, context);
+    template.render(outputDir, templateContext);
 
     final generatedFiles = <File>[];
 

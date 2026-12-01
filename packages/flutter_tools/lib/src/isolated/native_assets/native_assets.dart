@@ -12,6 +12,7 @@ import 'package:logging/logging.dart' as logging;
 import 'package:package_config/package_config_types.dart';
 import 'package:process/process.dart';
 
+import '../../android/android_sdk.dart' show AndroidSdkProvider;
 import '../../base/common.dart';
 import '../../base/error_handling_io.dart';
 import '../../base/file_system.dart';
@@ -20,7 +21,6 @@ import '../../base/platform.dart';
 import '../../base/process.dart';
 import '../../build_info.dart';
 import '../../build_system/exceptions.dart';
-import '../../context/android_context.dart' show AndroidSdkProvider;
 import '../../features.dart' show FeatureFlags;
 import '../../windows/visual_studio.dart';
 import 'android/native_assets.dart';

@@ -27,11 +27,11 @@ import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../flutter_manifest.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import 'android_builder.dart';
 import 'android_sdk.dart';
 import 'android_studio.dart';
@@ -46,6 +46,19 @@ import 'migrations/disable_new_dsl_migration.dart';
 import 'migrations/min_sdk_version_migration.dart';
 import 'migrations/multidex_removal_migration.dart';
 import 'migrations/top_level_gradle_build_file_migration.dart';
+
+/// Dependencies required by [AndroidGradleBuilder].
+abstract interface class AndroidGradleBuilderContext
+    implements
+        AnalyticsProvider,
+        AndroidSdkProvider,
+        AndroidStudioProvider,
+        ArtifactsProvider,
+        CacheProvider,
+        FileSystemUtilsProvider,
+        GradleErrorHandlerContext,
+        GradleUtilsProvider,
+        JavaProvider {}
 
 /// The regex to grab variant names from printBuildVariants gradle task
 ///
@@ -162,38 +175,11 @@ Iterable<String> _apkFilesFor(AndroidBuildInfo androidBuildInfo) {
 const kMaxRetryTime = Duration(seconds: 10);
 
 /// An implementation of the [AndroidBuilder] that delegates to gradle.
-class AndroidGradleBuilder implements AndroidBuilder {
-  AndroidGradleBuilder({
-    required Analytics analytics,
-    required AndroidStudio? androidStudio,
-    required GradleUtils gradleUtils,
-    required Java? java,
-    required ToolContext toolContext,
-    AndroidSdk? androidSdk,
-  }) : this.fromContexts(
-         analytics: analytics,
-         androidContext: AndroidContext(
-           androidSdkBuilder: () => androidSdk,
-           androidStudioBuilder: () => androidStudio,
-           gradleUtilsBuilder: () => gradleUtils,
-           javaBuilder: () => java,
-         ),
-         toolContext: toolContext,
-       );
+class AndroidGradleBuilder with HasContext<AndroidGradleBuilderContext> implements AndroidBuilder {
+  AndroidGradleBuilder({required this.context});
 
-  AndroidGradleBuilder.fromContexts({
-    required this._analytics,
-    required this._androidContext,
-    required this._toolContext,
-  });
-
-  final Analytics _analytics;
-  final AndroidContext _androidContext;
-  late final Java? _java = _androidContext.java;
-  late final GradleUtils _gradleUtils = _androidContext.gradleUtils;
-  late final AndroidStudio? _androidStudio = _androidContext.androidStudio;
-  late final AndroidSdk? _androidSdk = _androidContext.androidSdk;
-  final ToolContext _toolContext;
+  @override
+  final AndroidGradleBuilderContext context;
 
   /// Builds the AAR and POM files for the current Flutter module or plugin.
   @override
@@ -205,7 +191,6 @@ class AndroidGradleBuilder implements AndroidBuilder {
     String? outputDirectoryPath,
     required String buildNumber,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     Directory outputDirectory = fs.directory(outputDirectoryPath ?? project.android.buildDirectory);
     if (project.isModule) {
       // Module projects artifacts are located in `build/host`.
@@ -289,11 +274,10 @@ class AndroidGradleBuilder implements AndroidBuilder {
     int? maxRetries,
     _OutputParser? outputParser,
   }) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     final bool usesAndroidX = isAppUsingAndroidX(project.android.hostAppGradleRoot);
     final String? agpVersion = gradle.getAgpVersion(project.android.hostAppGradleRoot, logger);
     if (usesAndroidX) {
-      _analytics.send(
+      analytics.send(
         Event.flutterBuildInfo(
           label: 'app-using-android-x',
           buildType: 'gradle',
@@ -301,7 +285,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
         ),
       );
     } else if (!usesAndroidX) {
-      _analytics.send(
+      analytics.send(
         Event.flutterBuildInfo(
           label: 'app-not-using-android-x',
           buildType: 'gradle',
@@ -350,7 +334,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
         command,
         workingDirectory: project.android.hostAppGradleRoot.path,
         allowReentrantFlutter: true,
-        environment: _java?.gradleEnvironment,
+        environment: java?.gradleEnvironment,
         mapFunction: consumeLog,
       );
     } on ProcessException catch (exception) {
@@ -366,17 +350,15 @@ class AndroidGradleBuilder implements AndroidBuilder {
     postRunTask?.call();
     if (exitCode != 0) {
       if (detectedGradleError == null) {
-        _analytics.send(
+        analytics.send(
           Event.flutterBuildInfo(label: 'gradle-unknown-failure', buildType: 'gradle'),
         );
         return exitCode;
       }
       final GradleBuildStatus status = await detectedGradleError!.handler(
-        gradleUtils: _gradleUtils,
-        java: _java,
         line: detectedGradleErrorLine!,
         project: project,
-        toolContext: _toolContext,
+        context: context,
         usesAndroidX: usesAndroidX,
       );
 
@@ -406,7 +388,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
             );
             if (exitCode == 0) {
               final successEventLabel = 'gradle-${detectedGradleError!.eventLabel}-success';
-              _analytics.send(
+              analytics.send(
                 Event.flutterBuildInfo(
                   label: successEventLabel,
                   buildType: 'gradle',
@@ -420,7 +402,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
         }
       }
       final usageLabel = 'gradle-${detectedGradleError!.eventLabel}-failure';
-      _analytics.send(
+      analytics.send(
         Event.flutterBuildInfo(
           label: usageLabel,
           buildType: 'gradle',
@@ -448,8 +430,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
     AndroidBuildInfo androidBuildInfo,
   ) async {
     if (!androidBuildInfo.buildInfo.androidGradleConfig.skipBuildDependencyValidation) {
-      final Logger logger = _toolContext.logger;
-      final Version? javaVersionObj = _java?.version;
+      final Version? javaVersionObj = java?.version;
       final String? javaVersion = javaVersionObj != null
           ? '${javaVersionObj.major}.${javaVersionObj.minor}.${javaVersionObj.patch}'
           : null;
@@ -506,15 +487,8 @@ To fix this, you can either:
     int retry = 0,
     @visibleForTesting int? maxRetries,
   }) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :FileSystemUtils fileSystemUtils,
-      :FileSystem fs,
-      :Logger logger,
-    ) = _toolContext;
     if (!project.android.isSupportedVersion) {
-      _exitWithUnsupportedProjectMessage(logger.terminal, _analytics);
+      _exitWithUnsupportedProjectMessage(logger.terminal, analytics);
     }
 
     final migrators = <ProjectMigrator>[
@@ -522,8 +496,8 @@ To fix this, you can either:
       AndroidStudioJavaGradleConflictMigration(
         logger,
         project: project.android,
-        androidStudio: _androidStudio,
-        java: _java,
+        androidStudio: androidStudio,
+        java: java,
       ),
       MinSdkVersionMigration(project.android, logger),
       MultidexRemovalMigration(project.android, logger),
@@ -539,8 +513,8 @@ To fix this, you can either:
     // from the local.properties file.
     updateLocalProperties(
       project: project,
-      analytics: _analytics,
-      androidSdk: _androidSdk,
+      analytics: analytics,
+      androidSdk: androidSdk,
       buildInfo: androidBuildInfo.buildInfo,
       cache: cache,
       fileSystemUtils: fileSystemUtils,
@@ -549,7 +523,7 @@ To fix this, you can either:
 
     final options = <String>[];
 
-    final String gradleExecutablePath = _gradleUtils.getExecutable(project);
+    final String gradleExecutablePath = gradleUtils.getExecutable(project);
 
     // All automatically created files should exist.
     if (configOnly) {
@@ -657,7 +631,7 @@ To fix this, you can either:
       },
       postRunTask: () {
         final Duration elapsedDuration = sw.elapsed;
-        _analytics.send(
+        analytics.send(
           Event.timing(
             workflow: 'build',
             variableName: 'gradle',
@@ -681,7 +655,7 @@ To fix this, you can either:
     }
 
     if (isBuildingBundle) {
-      final File bundleFile = findBundleFile(project, buildInfo, logger, _analytics);
+      final File bundleFile = findBundleFile(project, buildInfo, logger, analytics);
 
       if ((buildInfo.mode == BuildMode.release) &&
           !(await _isAabStrippedOfDebugSymbols(
@@ -709,7 +683,7 @@ To fix this, you can either:
     }
     // Gradle produced APKs.
     final Iterable<String> apkFilesPaths = project.isModule
-        ? findApkFilesModule(project, androidBuildInfo, logger, _analytics)
+        ? findApkFilesModule(project, androidBuildInfo, logger, analytics)
         : listApkPaths(androidBuildInfo);
     final Directory apkDirectory = getApkDirectory(project);
 
@@ -720,7 +694,7 @@ To fix this, you can either:
           project: project,
           fileExtension: '.apk',
           logger: logger,
-          analytics: _analytics,
+          analytics: analytics,
         );
       }
 
@@ -755,22 +729,20 @@ To fix this, you can either:
     String aabPath,
     Iterable<CpuArch> targetArchs,
   ) async {
-    final ToolContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) =
-        _toolContext;
-    if (_androidSdk == null) {
+    final AndroidSdk? sdk = androidSdk;
+    if (sdk == null) {
       logger.printTrace(
         'Failed to find android sdk when checking final appbundle for debug symbols.',
       );
       return false;
     }
-    final AndroidSdk androidSdk = _androidSdk;
-    if (!androidSdk.cmdlineToolsAvailable) {
+    if (!sdk.cmdlineToolsAvailable) {
       logger.printTrace(
         'Failed to find cmdline-tools when checking final appbundle for debug symbols.',
       );
       return false;
     }
-    final String? apkAnalyzerPath = androidSdk.getCmdlineToolsPath(apkAnalyzerBinaryName(platform));
+    final String? apkAnalyzerPath = sdk.getCmdlineToolsPath(apkAnalyzerBinaryName(platform));
     if (apkAnalyzerPath == null) {
       logger.printTrace(
         'Failed to find apkanalyzer when checking final appbundle for debug symbols.',
@@ -781,7 +753,7 @@ To fix this, you can either:
     final RunResult result = await processUtils.run(
       <String>[apkAnalyzerPath, 'files', 'list', aabPath],
       workingDirectory: project.android.hostAppGradleRoot.path,
-      environment: _java?.environment,
+      environment: java?.environment,
     );
 
     if (result.exitCode != 0) {
@@ -818,9 +790,7 @@ To fix this, you can either:
     File zipFile,
     AndroidBuildInfo androidBuildInfo,
   ) async {
-    final ToolContext(:FileSystemUtils fileSystemUtils, :FileSystem fs, :Logger logger) =
-        _toolContext;
-    final sizeAnalyzer = SizeAnalyzer(fileSystem: fs, logger: logger, analytics: _analytics);
+    final sizeAnalyzer = SizeAnalyzer(fileSystem: fs, logger: logger, analytics: analytics);
     final String archName = androidBuildInfo.targetArchs.single.androidArchName;
     final BuildInfo buildInfo = androidBuildInfo.buildInfo;
     final File aotSnapshot = fs
@@ -864,13 +834,6 @@ To fix this, you can either:
     required Directory outputDirectory,
     required String buildNumber,
   }) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :FileSystem fs,
-      :Logger logger,
-      :ProcessUtils processUtils,
-    ) = _toolContext;
     final FlutterManifest manifest = project.manifest;
     if (!manifest.isModule) {
       throwToolExit('AARs can only be built for module projects.');
@@ -889,7 +852,7 @@ To fix this, you can either:
       'aar_init_script.gradle',
     );
     final command = <String>[
-      _gradleUtils.getExecutable(project),
+      gradleUtils.getExecutable(project),
       '-I=$initScript',
       '-Pflutter-root=$flutterRoot',
       '-Poutput-dir=${outputDirectory.path}',
@@ -963,13 +926,13 @@ To fix this, you can either:
         command,
         workingDirectory: project.android.hostAppGradleRoot.path,
         allowReentrantFlutter: true,
-        environment: _java?.gradleEnvironment,
+        environment: java?.gradleEnvironment,
       );
     } finally {
       status.stop();
     }
     final Duration elapsedDuration = sw.elapsed;
-    _analytics.send(
+    analytics.send(
       Event.timing(
         workflow: 'build',
         variableName: 'gradle-aar',
@@ -1013,7 +976,7 @@ To fix this, you can either:
         },
         postRunTask: () {
           final Duration elapsedDuration = sw.elapsed;
-          _analytics.send(
+          analytics.send(
             Event.timing(
               workflow: 'print',
               variableName: 'android build variants',
@@ -1024,7 +987,7 @@ To fix this, you can either:
         options: const <String>['-q'],
         project: project,
         localGradleErrors: gradleErrors,
-        gradleExecutablePath: _gradleUtils.getExecutable(project),
+        gradleExecutablePath: gradleUtils.getExecutable(project),
         outputParser: (String line) {
           if (_kBuildVariantRegex.firstMatch(line) case final RegExpMatch match) {
             results.add(match.namedGroup(_kBuildVariantRegexGroupName)!);
@@ -1032,7 +995,7 @@ To fix this, you can either:
         },
       );
     } on Error catch (error) {
-      _toolContext.logger.printError(error.toString());
+      logger.printError(error.toString());
     }
 
     if (exitCode != 0) {
@@ -1047,7 +1010,6 @@ To fix this, you can either:
     String buildVariant, {
     required FlutterProject project,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     final String taskName = _getOutputAppLinkSettingsTaskFor(buildVariant);
     final Directory directory = await project.buildDirectory
         .childDirectory('deeplink_data')
@@ -1066,7 +1028,7 @@ To fix this, you can either:
         },
         postRunTask: () {
           final Duration elapsedDuration = sw.elapsed;
-          _analytics.send(
+          analytics.send(
             Event.timing(
               workflow: 'outputs',
               variableName: 'app link settings',
@@ -1077,7 +1039,7 @@ To fix this, you can either:
         options: <String>['-q', '-PoutputPath=$outputPath'],
         project: project,
         localGradleErrors: gradleErrors,
-        gradleExecutablePath: _gradleUtils.getExecutable(project),
+        gradleExecutablePath: gradleUtils.getExecutable(project),
       );
     } on Error catch (error) {
       logger.printError(error.toString());
@@ -1090,20 +1052,18 @@ To fix this, you can either:
   }
 
   List<String> _getAndroidNdkProvisioningProperties() {
-    final AndroidSdk? androidSdk = _androidSdk;
-    if (androidSdk == null || !androidSdk.directory.existsSync()) {
+    final AndroidSdk? sdk = androidSdk;
+    if (sdk == null || !sdk.directory.existsSync()) {
       return const <String>[];
     }
 
     final properties = <String>[
-      '-P$_kAndroidSdkRootProperty=${androidSdk.directory.path}',
-      '-P$_kInstalledNdkVersionsProperty=${_getInstalledNdkVersionsForGradle(androidSdk).join(',')}',
+      '-P$_kAndroidSdkRootProperty=${sdk.directory.path}',
+      '-P$_kInstalledNdkVersionsProperty=${_getInstalledNdkVersionsForGradle(sdk).join(',')}',
     ];
 
-    final String? sdkManagerPath = androidSdk.sdkManagerPath;
-    if (sdkManagerPath != null &&
-        androidSdk.cmdlineToolsAvailable &&
-        androidSdk.licensesAvailable) {
+    final String? sdkManagerPath = sdk.sdkManagerPath;
+    if (sdkManagerPath != null && sdk.cmdlineToolsAvailable && sdk.licensesAvailable) {
       properties.add('-P$_kSdkManagerPathProperty=$sdkManagerPath');
     }
     return properties;

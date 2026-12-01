@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/commands/logs.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fake_devices.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -25,7 +26,7 @@ void main() {
     late BufferLogger logger;
     late Platform platform;
     late FakeDeviceManager deviceManager;
-    late FakeToolContext toolContext;
+    late TestFlutterCommandContext context;
     const deviceId = 'abc123';
 
     setUp(() {
@@ -33,7 +34,11 @@ void main() {
       logger = BufferLogger.test();
       deviceManager = FakeDeviceManager();
       platform = FakePlatform();
-      toolContext = FakeToolContext(logger: logger, platform: platform);
+      context = TestFlutterCommandContext(
+        deviceManager: deviceManager,
+        logger: logger,
+        platform: platform,
+      );
     });
 
     tearDown(() {
@@ -41,12 +46,12 @@ void main() {
     });
 
     TestFlutterCommandRunner createRunner(LogsCommand command) =>
-        TestFlutterCommandRunner(deviceManager: deviceManager, toolContext: toolContext)
+        TestFlutterCommandRunner(deviceManager: deviceManager, commandContext: context)
           ..addCommand(command);
 
     test('fail with a bad device id', () async {
       final command = LogsCommand(
-        toolContext: toolContext,
+        context: context,
         sigterm: FakeProcessSignal(),
         sigint: FakeProcessSignal(),
       );
@@ -63,7 +68,7 @@ void main() {
       deviceManager.attachedDevices.add(fakeDevice);
       final termSignal = FakeProcessSignal();
       final intSignal = FakeProcessSignal();
-      final command = LogsCommand(toolContext: toolContext, sigterm: termSignal, sigint: intSignal);
+      final command = LogsCommand(context: context, sigterm: termSignal, sigint: intSignal);
       final Future<void> commandFuture = createRunner(command)
           .run(<String>['-d', deviceId, 'logs']);
       intSignal.send(1);
@@ -80,7 +85,7 @@ void main() {
 
       final termSignal = FakeProcessSignal();
       final intSignal = FakeProcessSignal();
-      final command = LogsCommand(toolContext: toolContext, sigterm: termSignal, sigint: intSignal);
+      final command = LogsCommand(context: context, sigterm: termSignal, sigint: intSignal);
 
       final Future<void> commandFuture = createRunner(command)
           .run(<String>['-d', deviceId, 'logs', '--no-adb-log-filtering']);
@@ -99,7 +104,7 @@ void main() {
 
       final termSignal = FakeProcessSignal();
       final intSignal = FakeProcessSignal();
-      final command = LogsCommand(toolContext: toolContext, sigterm: termSignal, sigint: intSignal);
+      final command = LogsCommand(context: context, sigterm: termSignal, sigint: intSignal);
 
       final Future<void> commandFuture = createRunner(command)
           .run(<String>['-d', deviceId, 'logs']);
@@ -115,7 +120,7 @@ void main() {
       deviceManager.attachedDevices.add(fakeDevice);
       final termSignal = FakeProcessSignal();
       final intSignal = FakeProcessSignal();
-      final command = LogsCommand(toolContext: toolContext, sigterm: termSignal, sigint: intSignal);
+      final command = LogsCommand(context: context, sigterm: termSignal, sigint: intSignal);
       final Future<void> commandFuture = createRunner(command)
           .run(<String>['-d', deviceId, 'logs', '--clear']);
       termSignal.send(1);
@@ -131,7 +136,7 @@ void main() {
       deviceManager.attachedDevices.add(fakeDevice);
       final termSignal = FakeProcessSignal();
       final intSignal = FakeProcessSignal();
-      final command = LogsCommand(toolContext: toolContext, sigterm: termSignal, sigint: intSignal);
+      final command = LogsCommand(context: context, sigterm: termSignal, sigint: intSignal);
       final Future<void> commandFuture = createRunner(command)
           .run(<String>['-d', deviceId, 'logs']);
       await pumpEventQueue(times: 5);
@@ -154,8 +159,10 @@ void main() {
       final intSignal = FakeProcessSignal();
       final fakePackageFactory = FakeApplicationPackageFactory();
       final command = LogsCommand(
-        toolContext: toolContext,
-        applicationPackageFactory: fakePackageFactory,
+        context: TestFlutterCommandContext(
+          base: context,
+          applicationPackageFactory: fakePackageFactory,
+        ),
         sigterm: termSignal,
         sigint: intSignal,
       );
@@ -176,7 +183,7 @@ void main() {
       deviceManager.attachedDevices.add(fakeDevice);
       final termSignal = FakeProcessSignal();
       final intSignal = FakeProcessSignal();
-      final command = LogsCommand(toolContext: toolContext, sigterm: termSignal, sigint: intSignal);
+      final command = LogsCommand(context: context, sigterm: termSignal, sigint: intSignal);
       await expectLater(
         () => createRunner(command).run(<String>['-d', deviceId, 'logs']),
         throwsA(

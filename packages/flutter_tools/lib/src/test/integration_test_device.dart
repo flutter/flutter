@@ -12,30 +12,39 @@ import '../artifacts.dart';
 import '../base/dds.dart';
 import '../base/logger.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../device.dart';
 import '../version.dart';
 import '../vmservice.dart';
 import 'test_device.dart';
 
+/// Dependencies required by [IntegrationTestTestDevice].
+abstract interface class IntegrationTestTestDeviceContext
+    implements
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        FlutterVersionProvider,
+        LoggerProvider {}
+
 const kIntegrationTestExtension = 'Flutter.IntegrationTest';
 const kIntegrationTestData = 'data';
 const kIntegrationTestMethod = 'ext.flutter.integrationTest';
 
-class IntegrationTestTestDevice extends TestDevice {
+class IntegrationTestTestDevice extends TestDevice
+    with HasContext<IntegrationTestTestDeviceContext> {
   IntegrationTestTestDevice({
-    required this.applicationPackageFactory,
     required this.compileExpression,
+    required this.context,
     required this.debuggingOptions,
     required this.device,
     required this.id,
-    required super.toolContext,
     required this.userIdentifier,
     this.ddsShutdownTimeout = const Duration(seconds: 5),
     this._vmServiceConnector = connectToVmService,
   });
 
-  final ApplicationPackageFactory applicationPackageFactory;
+  @override
+  final IntegrationTestTestDeviceContext context;
   final int id;
   final Device device;
   final DebuggingOptions debuggingOptions;
@@ -43,7 +52,7 @@ class IntegrationTestTestDevice extends TestDevice {
   final CompileExpression? compileExpression;
   final Duration ddsShutdownTimeout;
   final VMServiceConnector _vmServiceConnector;
-  late final _ddsLauncher = DartDevelopmentService(logger: toolContext.logger);
+  late final _ddsLauncher = DartDevelopmentService(logger: logger);
 
   ApplicationPackage? _applicationPackage;
   final _finished = Completer<void>();
@@ -54,8 +63,6 @@ class IntegrationTestTestDevice extends TestDevice {
   /// [entrypointPath] must be a path to an un-compiled source file.
   @override
   Future<StreamChannel<String>> start(String entrypointPath) async {
-    final ToolContext(:Artifacts artifacts, :FlutterVersion flutterVersion, :Logger logger) =
-        toolContext;
     final TargetPlatform targetPlatform = await device.targetPlatform;
     _applicationPackage = await applicationPackageFactory.getPackageForPlatform(
       targetPlatform,
@@ -156,7 +163,6 @@ class IntegrationTestTestDevice extends TestDevice {
 
   @override
   Future<void> kill() async {
-    final Logger logger = toolContext.logger;
     final ApplicationPackage? applicationPackage = _applicationPackage;
     if (applicationPackage != null) {
       if (!await device.stopApp(applicationPackage, userIdentifier: userIdentifier)) {

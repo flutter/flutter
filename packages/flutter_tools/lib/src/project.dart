@@ -9,7 +9,6 @@ import 'package:glob/glob.dart';
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:xml/xml.dart';
 import 'package:yaml/yaml.dart';
 
@@ -30,7 +29,7 @@ import 'build_info.dart';
 import 'bundle.dart' as bundle;
 import 'cache.dart';
 import 'cmake_project.dart';
-import 'context/tool_context.dart';
+import 'context/context_core.dart';
 import 'convert.dart';
 import 'dart/package_map.dart';
 import 'features.dart';
@@ -38,7 +37,6 @@ import 'flutter_manifest.dart';
 import 'flutter_plugins.dart';
 import 'ios/plist_parser.dart';
 import 'ios/xcodeproj.dart';
-import 'macos/cocoapods.dart';
 import 'macos/xcode.dart';
 import 'migrations/analysis_options_migration.dart';
 import 'package_graph.dart';
@@ -49,6 +47,22 @@ import 'xcode_project.dart';
 
 export 'cmake_project.dart';
 export 'xcode_project.dart';
+
+/// Dependencies required by [AndroidProject.ensureReadyForPlatformSpecificTooling].
+abstract interface class AndroidProjectToolingContext
+    implements
+        CacheProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        gradle.GradleUtilsProvider,
+        LoggerProvider,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider {}
+
+/// Dependencies required by [FlutterProject.ensureReadyForPlatformSpecificTooling]
+/// and [FlutterProject.regeneratePlatformSpecificTooling].
+abstract interface class ProjectToolingContext
+    implements AndroidProjectToolingContext, FlutterPluginsContext, IosProjectToolingContext {}
 
 /// Enum for each officially supported platform.
 enum SupportedPlatform {
@@ -689,35 +703,22 @@ class FlutterProject {
   /// may apply optimizations or changes that are only specific to release builds,
   /// such as not including dev-only dependencies.
   Future<void> regeneratePlatformSpecificTooling({
-    required ToolContext toolContext,
-    required Analytics analytics,
-    required CocoaPods? cocoaPods,
-    required FeatureFlags featureFlags,
-    required gradle.GradleUtils? gradleUtils,
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
+    required ProjectToolingContext context,
     required bool releaseMode,
     DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
     PubspecCache? pubspecCache,
     PackageGraph? packageGraph,
     PackageConfig? packageConfig,
   }) async {
+    final FeatureFlags featureFlags = context.featureFlags;
     return ensureReadyForPlatformSpecificTooling(
-      toolContext: toolContext,
-      analytics: analytics,
+      context: context,
       androidPlatform: android.existsSync(),
-      cocoaPods: cocoaPods,
-      featureFlags: featureFlags,
-      gradleUtils: gradleUtils,
       iosPlatform: ios.existsSync(),
       // TODO(stuartmorgan): Revisit the conditions here once the plans for handling
       // desktop in existing projects are in place.
       linuxPlatform: featureFlags.isLinuxEnabled && linux.existsSync(),
       macOSPlatform: featureFlags.isMacOSEnabled && macos.existsSync(),
-      plistParser: plistParser,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
       windowsPlatform: featureFlags.isWindowsEnabled && windows.existsSync(),
       webPlatform: featureFlags.isWebEnabled && web.existsSync(),
       deprecationBehavior: deprecationBehavior,
@@ -735,14 +736,7 @@ class FlutterProject {
   /// may apply optimizations or changes that are only specific to release builds,
   /// such as not including dev-only dependencies.
   Future<void> ensureReadyForPlatformSpecificTooling({
-    required ToolContext toolContext,
-    required Analytics analytics,
-    required CocoaPods? cocoaPods,
-    required FeatureFlags featureFlags,
-    required gradle.GradleUtils? gradleUtils,
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
+    required ProjectToolingContext context,
     required bool releaseMode,
     bool androidPlatform = false,
     bool iosPlatform = false,
@@ -759,7 +753,7 @@ class FlutterProject {
       return;
     }
 
-    final Logger logger = toolContext.logger;
+    final ProjectToolingContext(:Logger logger, :TemplateRenderer templateRenderer) = context;
 
     final migration = ProjectMigration(<ProjectMigrator>[
       AnalysisOptionsMigration(this, logger, packageConfig: packageConfig),
@@ -780,9 +774,7 @@ class FlutterProject {
     }
     await refreshPluginsList(
       this,
-      cocoaPods: cocoaPods,
-      featureFlags: featureFlags,
-      toolContext: toolContext,
+      context: context,
       iosPlatform: iosPlatform,
       macOSPlatform: macOSPlatform,
       pubspecCache: pubspecCache,
@@ -791,26 +783,18 @@ class FlutterProject {
     );
     if (androidPlatform) {
       await android.ensureReadyForPlatformSpecificTooling(
-        toolContext: toolContext,
-        gradleUtils: gradleUtils,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
+        context: context,
         deprecationBehavior: deprecationBehavior,
       );
     }
     if (iosPlatform) {
-      await ios.ensureReadyForPlatformSpecificTooling(
-        plistParser: plistParser,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-      );
+      await ios.ensureReadyForPlatformSpecificTooling(context: context);
     }
     if (linuxPlatform) {
       await linux.ensureReadyForPlatformSpecificTooling();
     }
     if (macOSPlatform) {
-      await macos.ensureReadyForPlatformSpecificTooling(toolContext: toolContext);
+      await macos.ensureReadyForPlatformSpecificTooling(context: context);
     }
     if (windowsPlatform) {
       await windows.ensureReadyForPlatformSpecificTooling();
@@ -823,16 +807,12 @@ class FlutterProject {
     }
     await injectPlugins(
       this,
-      analytics: analytics,
       androidPlatform: androidPlatform,
-      cocoaPods: cocoaPods,
-      featureFlags: featureFlags,
       iosPlatform: iosPlatform,
       linuxPlatform: linuxPlatform,
       macOSPlatform: macOSPlatform,
       releaseMode: releaseMode,
-      templateRenderer: templateRenderer,
-      toolContext: toolContext,
+      context: context,
       windowsPlatform: windowsPlatform,
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
@@ -1297,18 +1277,18 @@ See the link below for more information:
   }
 
   Future<void> ensureReadyForPlatformSpecificTooling({
-    required ToolContext toolContext,
-    required gradle.GradleUtils? gradleUtils,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
+    required AndroidProjectToolingContext context,
     DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
   }) async {
-    final ToolContext(
+    final AndroidProjectToolingContext(
       :Cache cache,
       :FileSystem fs,
       :FileSystemUtils fileSystemUtils,
+      :gradle.GradleUtils gradleUtils,
       :Logger logger,
-    ) = toolContext;
+      :TemplatePathProvider templatePathProvider,
+      :TemplateRenderer templateRenderer,
+    ) = context;
     if (isModule && _shouldRegenerateFromTemplate(cache: cache, fileSystemUtils: fileSystemUtils)) {
       await _regenerateLibrary(
         fileSystem: fs,
@@ -1685,4 +1665,14 @@ String? versionToParsableString(Version? version) {
   }
 
   return '${version.major}.${version.minor}.${version.patch}';
+}
+
+/// Provides access to [FlutterProjectFactory].
+abstract interface class FlutterProjectFactoryProvider {
+  FlutterProjectFactory get projectFactory;
+}
+
+/// Convenience getter for [FlutterProjectFactory] on [HasContext] classes.
+extension FlutterProjectFactoryContextGetter on HasContext<FlutterProjectFactoryProvider> {
+  FlutterProjectFactory get projectFactory => context.projectFactory;
 }

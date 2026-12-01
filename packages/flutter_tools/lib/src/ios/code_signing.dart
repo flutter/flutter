@@ -7,9 +7,6 @@ library;
 
 import 'dart:async';
 
-import 'package:meta/meta.dart';
-import 'package:process/process.dart';
-
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
@@ -18,10 +15,21 @@ import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart' show utf8;
 import 'plist_parser.dart';
+
+/// Dependencies required by [XcodeCodeSigningSettings] and iOS code signing helpers.
+abstract interface class CodeSigningContext
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        LoggerProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        ProcessUtilsProvider,
+        TerminalProvider {}
 
 typedef _CertificateTeamInfo = ({String teamId, String teamName});
 
@@ -172,8 +180,7 @@ final _certificateCommonNameExtractionPattern = RegExp(r'CN=([a-zA-Z0-9\s:\(\)]+
 /// already set in the Xcode project's build settings.
 Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
   required Map<String, String> buildSettings,
-  required PlistParser plistParser,
-  required ToolContext toolContext,
+  required CodeSigningContext context,
 }) async {
   // If the user already has it set in the project build settings itself,
   // continue with that.
@@ -182,7 +189,7 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
     // If it's Manual, the signing is not automatic.
     final String? codeSignStyle = buildSettings[_codeSignStyleBuildSettingName];
     if (codeSignStyle != _CodeSigningStyle.manual.label) {
-      toolContext.logger.printStatus(
+      context.logger.printStatus(
         'Automatically signing iOS for device deployment using specified development '
         'team in Xcode project: ${buildSettings[_developmentTeamBuildSettingName]}',
       );
@@ -194,7 +201,7 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
     return null;
   }
 
-  final settings = XcodeCodeSigningSettings(plistParser: plistParser, toolContext: toolContext);
+  final settings = XcodeCodeSigningSettings(context: context);
 
   return settings._getCodeSigningBuildSettings();
 }
@@ -208,26 +215,8 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
 ///
 /// If `ios-signing-profile` (manual code-signing with a provisioning profile)
 /// is saved instead, returns `null`.
-Future<String?> getCodeSigningIdentityDevelopmentTeam({
-  required ProcessManager processManager,
-  required Platform platform,
-  required Logger logger,
-  required Config config,
-  required Terminal terminal,
-  required FileSystem fileSystem,
-  required FileSystemUtils fileSystemUtils,
-  required PlistParser plistParser,
-}) async {
-  final settings = XcodeCodeSigningSettings.fromParameters(
-    config: config,
-    fileSystem: fileSystem,
-    fileSystemUtils: fileSystemUtils,
-    logger: logger,
-    platform: platform,
-    plistParser: plistParser,
-    processUtils: ProcessUtils(processManager: processManager, logger: logger),
-    terminal: terminal,
-  );
+Future<String?> getCodeSigningIdentityDevelopmentTeam({required CodeSigningContext context}) async {
+  final settings = XcodeCodeSigningSettings(context: context);
 
   final Map<String, String>? buildSettings = await settings._getCodeSigningBuildSettings(
     shouldExitOnNoCerts: false,
@@ -263,55 +252,11 @@ Directory? getProvisioningProfileDirectory({
   );
 }
 
-class XcodeCodeSigningSettings {
-  XcodeCodeSigningSettings({required PlistParser plistParser, required ToolContext toolContext})
-    : this.fromParameters(
-        config: toolContext.config,
-        fileSystem: toolContext.fs,
-        fileSystemUtils: toolContext.fileSystemUtils,
-        logger: toolContext.logger,
-        platform: toolContext.platform,
-        plistParser: plistParser,
-        processUtils: toolContext.processUtils,
-        terminal: toolContext.terminal,
-      );
+class XcodeCodeSigningSettings with HasContext<CodeSigningContext> {
+  XcodeCodeSigningSettings({required this.context});
 
-  XcodeCodeSigningSettings.fromContexts({
-    required AppleContext appleContext,
-    required ToolContext toolContext,
-  }) : this(plistParser: appleContext.plistParser, toolContext: toolContext);
-
-  XcodeCodeSigningSettings.fromParameters({
-    required this._config,
-    required this._fileSystem,
-    required this._fileSystemUtils,
-    required this._logger,
-    required this._platform,
-    required this._plistParser,
-    required this._processUtils,
-    required this._terminal,
-  });
-
-  @visibleForTesting
-  factory XcodeCodeSigningSettings.test({
-    required Config config,
-    required FileSystem fileSystem,
-    required FileSystemUtils fileSystemUtils,
-    required Logger logger,
-    required Platform platform,
-    required PlistParser plistParser,
-    required ProcessUtils processUtils,
-    required Terminal terminal,
-  }) = XcodeCodeSigningSettings.fromParameters;
-
-  final Config _config;
-  final Logger _logger;
-  final Platform _platform;
-  final ProcessUtils _processUtils;
-  final FileSystem _fileSystem;
-  final FileSystemUtils _fileSystemUtils;
-  final Terminal _terminal;
-  final PlistParser _plistParser;
+  @override
+  final CodeSigningContext context;
 
   /// Config key for saved code-signing identity. A code-signing identity is a
   /// combination of a certificate and the private key that matches the public
@@ -358,8 +303,8 @@ class XcodeCodeSigningSettings {
     bool shouldExitOnNoCerts = true,
     bool automaticCodeSignStyleOnly = false,
   }) async {
-    if (!_platform.isMacOS) {
-      _logger.printTrace('Unable to get code-sign settings on non-Mac platform.');
+    if (!platform.isMacOS) {
+      logger.printTrace('Unable to get code-sign settings on non-Mac platform.');
       return null;
     }
     final bool toolsValidated = await validateCodeSignSearchTools();
@@ -370,12 +315,12 @@ class XcodeCodeSigningSettings {
     final List<String> validCodeSigningIdentities = await getSigningIdentities();
     if (validCodeSigningIdentities.isEmpty) {
       if (shouldExitOnNoCerts) {
-        _logger.printError(noCertificatesInstruction(), emphasis: true);
+        logger.printError(noCertificatesInstruction(), emphasis: true);
         throwToolExit(
           'No development certificates available to code sign app for device deployment',
         );
       } else {
-        _logger.printTrace(
+        logger.printTrace(
           'No development certificates available to code sign app for device deployment',
         );
         return null;
@@ -383,7 +328,7 @@ class XcodeCodeSigningSettings {
     }
 
     final savedProfile =
-        _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignProvisioningProfile) as String?;
+        config.getValue(XcodeCodeSigningSettings.kConfigCodeSignProvisioningProfile) as String?;
 
     if (savedProfile != null) {
       // Provisioning profile should be used for manual signing.
@@ -397,7 +342,7 @@ class XcodeCodeSigningSettings {
       if (validatedProfile == null) {
         return null;
       }
-      _logger.printStatus(
+      logger.printStatus(
         'Provisioning profile "${validatedProfile.name}" selected for iOS code signing',
       );
       return <String, String>{
@@ -408,7 +353,7 @@ class XcodeCodeSigningSettings {
     }
 
     final savedCertChoice =
-        _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate) as String?;
+        config.getValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate) as String?;
 
     String? identity;
     if (savedCertChoice != null) {
@@ -418,7 +363,7 @@ class XcodeCodeSigningSettings {
         printStatus: true,
       );
       if (identity == null) {
-        _logger.printError(
+        logger.printError(
           'Saved signing certificate "$savedCertChoice" is not a valid development '
           'certificate. To clear, use "flutter config --clear-ios-signing-settings"',
         );
@@ -440,7 +385,7 @@ class XcodeCodeSigningSettings {
     if (developmentTeam == null) {
       return null;
     }
-    _logger.printStatus('Developer identity "$identity" selected for iOS code signing');
+    logger.printStatus('Developer identity "$identity" selected for iOS code signing');
     return <String, String>{_developmentTeamBuildSettingName: developmentTeam};
   }
 
@@ -449,7 +394,7 @@ class XcodeCodeSigningSettings {
     List<String> validCodeSigningIdentities,
   ) async {
     final savedProfile =
-        _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignProvisioningProfile) as String?;
+        config.getValue(XcodeCodeSigningSettings.kConfigCodeSignProvisioningProfile) as String?;
     if (savedProfile == null) {
       return null;
     }
@@ -459,7 +404,7 @@ class XcodeCodeSigningSettings {
   /// Get the identity from the Flutter config if it's saved.
   Future<String?> getIdentityFromCertFromConfig(List<String> validCodeSigningIdentities) async {
     final savedCertChoice =
-        _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate) as String?;
+        config.getValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate) as String?;
     if (savedCertChoice == null) {
       return null;
     }
@@ -467,25 +412,25 @@ class XcodeCodeSigningSettings {
   }
 
   void _saveCodeSignIdentity(String identity) {
-    _logger.printStatus('Certificate choice "$identity" saved.');
-    _config.setValue(kConfigCodeSignCertificate, identity);
+    logger.printStatus('Certificate choice "$identity" saved.');
+    config.setValue(kConfigCodeSignCertificate, identity);
   }
 
   void _saveProvisioningProfile(ProvisioningProfile profile) {
-    _logger.printStatus('Provisioning Profile "${profile.name}" saved.');
-    _config.setValue(kConfigCodeSignProvisioningProfile, profile.filePath);
+    logger.printStatus('Provisioning Profile "${profile.name}" saved.');
+    config.setValue(kConfigCodeSignProvisioningProfile, profile.filePath);
   }
 
   /// Validates that command-line tools `security` and `openssl` are available.
   Future<bool> validateCodeSignSearchTools({bool printError = false}) async {
     // If the user's environment is missing the tools needed to find and read
     // certificates, abandon. Tools should be pre-equipped on macOS.
-    if (!await _processUtils.exitsHappy(const <String>['which', 'security']) ||
-        !await _processUtils.exitsHappy(const <String>['which', 'openssl'])) {
+    if (!await processUtils.exitsHappy(const <String>['which', 'security']) ||
+        !await processUtils.exitsHappy(const <String>['which', 'openssl'])) {
       if (printError) {
-        _logger.printError('Unable to validate code-signing tools `security` and/or `openssl`.');
+        logger.printError('Unable to validate code-signing tools `security` and/or `openssl`.');
       } else {
-        _logger.printTrace('Unable to validate code-signing tools `security` and/or `openssl`.');
+        logger.printTrace('Unable to validate code-signing tools `security` and/or `openssl`.');
       }
       return false;
     }
@@ -496,7 +441,7 @@ class XcodeCodeSigningSettings {
   Future<List<String>> getSigningIdentities() async {
     String findIdentityStdout;
     try {
-      findIdentityStdout = (await _processUtils.run(<String>[
+      findIdentityStdout = (await processUtils.run(<String>[
         'security',
         'find-identity',
         '-p',
@@ -504,7 +449,7 @@ class XcodeCodeSigningSettings {
         '-v',
       ], throwOnError: true)).stdout.trim();
     } on ProcessException catch (error) {
-      _logger.printError('Unexpected failure from find-identity: $error.');
+      logger.printError('Unexpected failure from find-identity: $error.');
       return <String>[];
     }
 
@@ -529,9 +474,9 @@ class XcodeCodeSigningSettings {
     String savedProfilePath,
     List<String> validCodeSigningIdentities,
   ) async {
-    final File savedProfile = _fileSystem.file(savedProfilePath);
+    final File savedProfile = fs.file(savedProfilePath);
     if (!savedProfile.existsSync()) {
-      _logger.printError('Unable to find saved provisioning profile $savedProfilePath');
+      logger.printError('Unable to find saved provisioning profile $savedProfilePath');
       return null;
     }
     final ProvisioningProfile? parsedProfile = await parseProvisioningProfile(savedProfile);
@@ -544,7 +489,7 @@ class XcodeCodeSigningSettings {
         return parsedProfile;
       }
     }
-    _logger.printError(
+    logger.printError(
       'Unable to find a valid certificate matching the provisioning profile $savedProfilePath',
     );
     return null;
@@ -556,7 +501,7 @@ class XcodeCodeSigningSettings {
   /// This is a public method that can be used by other parts of flutter_tools
   /// to parse provisioning profiles without pulling in certificate validation logic.
   Future<ProvisioningProfile?> parseProvisioningProfile(File provisioningProfileFile) async {
-    final Directory profilesDirectory = _fileSystem.systemTempDirectory.childDirectory(
+    final Directory profilesDirectory = fs.systemTempDirectory.childDirectory(
       'provisioning_profiles',
     );
     profilesDirectory.createSync(recursive: true);
@@ -564,7 +509,7 @@ class XcodeCodeSigningSettings {
       'decoded_profile_${provisioningProfileFile.basename}.plist',
     );
     try {
-      await _processUtils.run(<String>[
+      await processUtils.run(<String>[
         'security',
         'cms',
         '-D',
@@ -574,22 +519,18 @@ class XcodeCodeSigningSettings {
         decodedProfile.path,
       ], throwOnError: true);
     } on ProcessException catch (error) {
-      _logger.printError('Unexpected failure from security: $error.');
+      logger.printError('Unexpected failure from security: $error.');
       return null;
     }
     if (!decodedProfile.existsSync()) {
-      _logger.printError('Failed to decode ${provisioningProfileFile.basename}');
+      logger.printError('Failed to decode ${provisioningProfileFile.basename}');
       return null;
     }
     try {
-      final Map<String, Object> contents = _plistParser.parseFile(decodedProfile.path);
-      return ProvisioningProfile.fromPlist(
-        provisioningProfileFile.path,
-        contents,
-        fileSystem: _fileSystem,
-      );
+      final Map<String, Object> contents = plistParser.parseFile(decodedProfile.path);
+      return ProvisioningProfile.fromPlist(provisioningProfileFile.path, contents, fileSystem: fs);
     } on Exception catch (e) {
-      _logger.printError('Failed to parse provisioning profile: $e');
+      logger.printError('Failed to parse provisioning profile: $e');
       return null;
     }
   }
@@ -603,7 +544,7 @@ class XcodeCodeSigningSettings {
   ) async {
     final String? commonName = await commonNameForCertificate(certificate);
     if (commonName == null) {
-      _logger.printError('Unable to extract Common Name from certificate.');
+      logger.printError('Unable to extract Common Name from certificate.');
       return null;
     }
     return validCodeSigningIdentities.where((String id) => id.contains(commonName)).firstOrNull;
@@ -613,7 +554,7 @@ class XcodeCodeSigningSettings {
   Future<String?> commonNameForCertificate(File certificate) async {
     final String resultsStdOut;
     try {
-      final RunResult results = await _processUtils.run(<String>[
+      final RunResult results = await processUtils.run(<String>[
         'openssl',
         'x509',
         '-subject',
@@ -624,7 +565,7 @@ class XcodeCodeSigningSettings {
       ], throwOnError: true);
       resultsStdOut = results.stdout;
     } on ProcessException catch (error) {
-      _logger.printError('Unexpected failure from openssl: $error.');
+      logger.printError('Unexpected failure from openssl: $error.');
       return null;
     }
     final String? commonName = _certificateCommonNameExtractionPattern
@@ -642,7 +583,7 @@ class XcodeCodeSigningSettings {
   }) {
     if (validCodeSigningIdentities.contains(identity)) {
       if (printStatus) {
-        _logger.printStatus(
+        logger.printStatus(
           'Found saved certificate choice "$identity". To clear, use "flutter config '
           '--clear-ios-signing-settings".',
         );
@@ -670,12 +611,12 @@ class XcodeCodeSigningSettings {
 
     // If `security`'s output format changes, we'd have to update the above regex.
     if (signingCertificateId == null) {
-      _logger.printError('Unable to parse common name from code-signing certificate $identity');
+      logger.printError('Unable to parse common name from code-signing certificate $identity');
       return null;
     }
     String signingCertificateStdout;
     try {
-      signingCertificateStdout = (await _processUtils.run(<String>[
+      signingCertificateStdout = (await processUtils.run(<String>[
         'security',
         'find-certificate',
         '-c',
@@ -683,11 +624,11 @@ class XcodeCodeSigningSettings {
         '-p',
       ], throwOnError: true)).stdout.trim();
     } on ProcessException catch (error) {
-      _logger.printError('Unexpected error from security: $error');
+      logger.printError('Unexpected error from security: $error');
       return null;
     }
 
-    final Process opensslProcess = await _processUtils.start(const <String>[
+    final Process opensslProcess = await processUtils.start(const <String>[
       'openssl',
       'x509',
       '-subject',
@@ -708,7 +649,7 @@ class XcodeCodeSigningSettings {
     unawaited(opensslProcess.stderr.drain<String?>());
 
     if (await opensslProcess.exitCode != 0) {
-      _logger.printError('Failed to get subject name for code-signing certificate $identity');
+      logger.printError('Failed to get subject name for code-signing certificate $identity');
       return null;
     }
 
@@ -716,9 +657,7 @@ class XcodeCodeSigningSettings {
         .firstMatch(opensslOutput)
         ?.group(1);
     if (teamId == null) {
-      _logger.printError(
-        'Unable to parse development team from code-signing certificate $identity',
-      );
+      logger.printError('Unable to parse development team from code-signing certificate $identity');
       return null;
     }
 
@@ -736,13 +675,13 @@ class XcodeCodeSigningSettings {
   Future<void> selectSettings() async {
     // If terminal UI can't be used, just attempt with the first valid certificate
     // since we can't ask the user.
-    if (!_terminal.stdinHasTerminal) {
-      _logger.printError(
+    if (!terminal.stdinHasTerminal) {
+      logger.printError(
         'Unable to detect stdin for the terminal. Code-signing selection requires stdin.',
       );
       return;
     }
-    _terminal.usesTerminalUi = true;
+    terminal.usesTerminalUi = true;
 
     final bool toolsValidated = await validateCodeSignSearchTools(printError: true);
     if (!toolsValidated) {
@@ -750,12 +689,12 @@ class XcodeCodeSigningSettings {
     }
 
     final savedCertChoice =
-        _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate) as String?;
+        config.getValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate) as String?;
     final savedProfile =
-        _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignProvisioningProfile) as String?;
+        config.getValue(XcodeCodeSigningSettings.kConfigCodeSignProvisioningProfile) as String?;
 
     if (savedCertChoice != null || savedProfile != null) {
-      _logger.printError(
+      logger.printError(
         'Code-signing settings are already set. To reset them, use "flutter config '
         '--clear-ios-signing-settings"',
       );
@@ -764,39 +703,39 @@ class XcodeCodeSigningSettings {
 
     final _CodeSigningStyle? style = await _selectSigningStyle();
     if (style == null) {
-      _logger.printWarning(_codeSignSelectionCanceled);
+      logger.printWarning(_codeSignSelectionCanceled);
       return;
     }
 
     if (style == _CodeSigningStyle.automatic) {
       final List<String> validCodeSigningIdentities = await getSigningIdentities();
       if (validCodeSigningIdentities.isEmpty) {
-        _logger.printError(noCertificatesInstruction(), emphasis: true);
-        _logger.printWarning(_codeSignSelectionCanceled);
+        logger.printError(noCertificatesInstruction(), emphasis: true);
+        logger.printWarning(_codeSignSelectionCanceled);
         return;
       }
       final String? identity = await _selectSigningIdentity(validCodeSigningIdentities);
       if (identity == null) {
-        _logger.printWarning(_codeSignSelectionCanceled);
+        logger.printWarning(_codeSignSelectionCanceled);
         return;
       }
     } else if (style == _CodeSigningStyle.manual) {
       final List<ProvisioningProfile> validProvisioningProfiles = await getProvisioningProfiles();
       if (validProvisioningProfiles.isEmpty) {
-        _logger.printError(
+        logger.printError(
           'No provisioning profiles were found. To learn how to create or download '
           'a provisioning profile, please see '
           'https://developer.apple.com/help/account/manage-provisioning-profiles/create-a-development-provisioning-profile',
           emphasis: true,
         );
-        _logger.printWarning(_codeSignSelectionCanceled);
+        logger.printWarning(_codeSignSelectionCanceled);
         return;
       }
       final ProvisioningProfile? profile = await _selectProvisioningProfile(
         validProvisioningProfiles,
       );
       if (profile == null) {
-        _logger.printWarning(_codeSignSelectionCanceled);
+        logger.printWarning(_codeSignSelectionCanceled);
         return;
       }
       _saveProvisioningProfile(profile);
@@ -805,20 +744,20 @@ class XcodeCodeSigningSettings {
 
   /// Prompt user to select a code-signing style (Automatic or Manual).
   Future<_CodeSigningStyle?> _selectSigningStyle() async {
-    _logger.printStatus('Code Signing Styles:', emphasis: true);
-    _logger.printStatus(
+    logger.printStatus('Code Signing Styles:', emphasis: true);
+    logger.printStatus(
       '  This setting specifies the method used to acquire and locate signing '
       'assets. Choose Automatic to let Xcode automatically create and update '
       'profiles, app IDs, and certificates. Choose Manual to create and update '
       'these yourself on the developer website.',
     );
-    _logger.printStatus('[1]: ${_CodeSigningStyle.automatic.label} (recommended)');
-    _logger.printStatus('[2]: ${_CodeSigningStyle.manual.label}');
-    final String choice = await _terminal.promptForCharInput(
+    logger.printStatus('[1]: ${_CodeSigningStyle.automatic.label} (recommended)');
+    logger.printStatus('[2]: ${_CodeSigningStyle.manual.label}');
+    final String choice = await terminal.promptForCharInput(
       <String>['1', '2', 'q'],
       prompt: 'Select a signing style (or "q" to quit)',
       defaultChoiceIndex: 0, // Just pressing enter chooses the first one.
-      logger: _logger,
+      logger: logger,
       displayAcceptedCharacters: false,
     );
     return switch (choice) {
@@ -851,12 +790,12 @@ class XcodeCodeSigningSettings {
 
     // If terminal UI can't be used, just attempt with the first valid certificate
     // since we can't ask the user.
-    if (!_terminal.stdinHasTerminal) {
+    if (!terminal.stdinHasTerminal) {
       return validCodeSigningIdentities.first;
     }
-    _terminal.usesTerminalUi = true;
+    terminal.usesTerminalUi = true;
 
-    _logger.printStatus(
+    logger.printStatus(
       '\nValid development certificates available (your choice will be saved):',
       emphasis: true,
     );
@@ -873,16 +812,16 @@ class XcodeCodeSigningSettings {
       final String identity = validCodeSigningIdentities[i];
       final _CertificateTeamInfo? info = teamInfoMap[identity];
       if (info != null) {
-        _logger.printStatus('[${i + 1}] $identity | Team: ${info.teamId} ${info.teamName}');
+        logger.printStatus('[${i + 1}] $identity | Team: ${info.teamId} ${info.teamName}');
       } else {
-        _logger.printStatus('[${i + 1}] $identity');
+        logger.printStatus('[${i + 1}] $identity');
       }
     }
-    final String choice = await _terminal.promptForCharInput(
+    final String choice = await terminal.promptForCharInput(
       List<String>.generate(count, (int number) => '${number + 1}')..add('q'),
       prompt: 'Please select a certificate for code signing (or "q" to quit)',
       defaultChoiceIndex: 0, // Just pressing enter chooses the first one.
-      logger: _logger,
+      logger: logger,
       displayAcceptedCharacters: false,
     );
     if (choice == 'q') {
@@ -906,8 +845,8 @@ class XcodeCodeSigningSettings {
   /// Only return non-Xcode-managed profiles with matching valid identities.
   Future<List<ProvisioningProfile>> getProvisioningProfiles({List<String>? validIdentities}) async {
     final Directory? profileDirectory = getProvisioningProfileDirectory(
-      fileSystemUtils: _fileSystemUtils,
-      fileSystem: _fileSystem,
+      fileSystemUtils: fileSystemUtils,
+      fileSystem: fs,
     );
 
     if (profileDirectory == null || !profileDirectory.existsSync()) {
@@ -918,7 +857,7 @@ class XcodeCodeSigningSettings {
 
     final profiles = <ProvisioningProfile>[];
     for (final FileSystemEntity entity in profileDirectory.listSync()) {
-      if (entity is! File || _fileSystem.path.extension(entity.path) != '.mobileprovision') {
+      if (entity is! File || fs.path.extension(entity.path) != '.mobileprovision') {
         continue;
       }
       final ProvisioningProfile? profile = await parseProvisioningProfile(entity);
@@ -948,31 +887,31 @@ class XcodeCodeSigningSettings {
       return null;
     }
 
-    _logger.printStatus(
+    logger.printStatus(
       '\nValid provisioning profiles available (your choice will be saved):',
       emphasis: true,
     );
     var count = 1;
     for (final profile in validatedProfiles) {
-      _logger.printStatus(
+      logger.printStatus(
         '[$count]: ${profile.name} (${profile.teamIdentifier}) | Expires ${profile.expirationDate}',
       );
       count++;
     }
 
-    _logger.printStatus('[$count]: Other (not listed)');
-    final String choice = await _terminal.promptForCharInput(
+    logger.printStatus('[$count]: Other (not listed)');
+    final String choice = await terminal.promptForCharInput(
       List<String>.generate(validatedProfiles.length + 1, (int number) => '${number + 1}')
         ..add('q'),
       prompt: 'Select a provisioning profile (or "q" to quit)',
       defaultChoiceIndex: 0, // Just pressing enter chooses the first one.
-      logger: _logger,
+      logger: logger,
       displayAcceptedCharacters: false,
     );
     if (choice == 'q') {
       return null;
     } else if (choice == '$count') {
-      _logger.printError(
+      logger.printError(
         'If you have already downloaded a provisioning profile, double-click it '
         'in Finder to install it. To learn how to create or download a '
         'provisioning profile, please see '

@@ -6,15 +6,12 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/template.dart';
-import '../isolated/mustache_template.dart';
+import '../cache.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
 
-class IdeConfigCommand extends FlutterCommand {
-  IdeConfigCommand({
-    required super.toolContext,
-    this._templateRenderer = const MustacheTemplateRenderer(),
-  }) {
+class IdeConfigCommand extends FlutterCommand<FlutterCommandContext> {
+  IdeConfigCommand({required super.context}) {
     argParser.addFlag('overwrite', help: 'When performing operations, overwrite existing files.');
     argParser.addFlag(
       'update-templates',
@@ -36,8 +33,6 @@ class IdeConfigCommand extends FlutterCommand {
           'Without this flag, only the child modules will be visible in IDE.',
     );
   }
-
-  final TemplateRenderer _templateRenderer;
 
   @override
   final name = 'ide-config';
@@ -65,38 +60,27 @@ class IdeConfigCommand extends FlutterCommand {
 
   static const _ideName = 'intellij';
   Directory get _templateDirectory {
-    final FileSystem fs = toolContext.fs;
     return fs.directory(
-      fs.path.join(
-        toolContext.cache.flutterRoot,
-        'packages',
-        'flutter_tools',
-        'ide_templates',
-        _ideName,
-      ),
+      fs.path.join(cache.flutterRoot, 'packages', 'flutter_tools', 'ide_templates', _ideName),
     );
   }
 
   Directory get _createTemplatesDirectory {
-    final FileSystem fs = toolContext.fs;
-    return fs.directory(
-      fs.path.join(toolContext.cache.flutterRoot, 'packages', 'flutter_tools', 'templates'),
-    );
+    return fs.directory(fs.path.join(cache.flutterRoot, 'packages', 'flutter_tools', 'templates'));
   }
 
   Directory get _flutterRoot {
-    final FileSystem fs = toolContext.fs;
-    return fs.directory(fs.path.absolute(toolContext.cache.flutterRoot));
+    return fs.directory(fs.path.absolute(cache.flutterRoot));
   }
 
   // Returns true if any entire path element is equal to dir.
   bool _hasDirectoryInPath(FileSystemEntity entity, String dir) {
     String pathStr = entity.absolute.path;
-    while (pathStr.isNotEmpty && toolContext.fs.path.dirname(pathStr) != pathStr) {
-      if (toolContext.fs.path.basename(pathStr) == dir) {
+    while (pathStr.isNotEmpty && fs.path.dirname(pathStr) != pathStr) {
+      if (fs.path.basename(pathStr) == dir) {
         return true;
       }
-      pathStr = toolContext.fs.path.dirname(pathStr);
+      pathStr = fs.path.dirname(pathStr);
     }
     return false;
   }
@@ -125,9 +109,6 @@ class IdeConfigCommand extends FlutterCommand {
 
   // Discovers and syncs with existing configuration files in the Flutter tree.
   void _handleTemplateUpdate() {
-    final FileSystem fs = toolContext.fs;
-    final Logger logger = toolContext.logger;
-
     if (!_flutterRoot.existsSync()) {
       return;
     }
@@ -232,9 +213,6 @@ class IdeConfigCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final FileSystem fs = toolContext.fs;
-    final Logger logger = toolContext.logger;
-
     final List<String> rest = argResults?.rest ?? <String>[];
     if (rest.isNotEmpty) {
       throwToolExit('Currently, the only supported IDE is IntelliJ\n$usage', exitCode: 2);
@@ -245,7 +223,7 @@ class IdeConfigCommand extends FlutterCommand {
       return FlutterCommandResult.success();
     }
 
-    final String flutterRoot = fs.path.absolute(toolContext.cache.flutterRoot);
+    final String flutterRoot = fs.path.absolute(cache.flutterRoot);
     final String dirPath = fs.path.normalize(fs.directory(flutterRoot).absolute.path);
 
     final String? error = _validateFlutterDir(dirPath, fileSystem: fs);
@@ -270,17 +248,19 @@ class IdeConfigCommand extends FlutterCommand {
     return FlutterCommandResult.success();
   }
 
-  int _renderTemplate(String dirPath, Map<String, Object> context) {
-    final FileSystem fs = toolContext.fs;
-    final Logger logger = toolContext.logger;
+  int _renderTemplate(String dirPath, Map<String, Object> templateContext) {
     final template = Template(
       _templateDirectory,
       null,
       fileSystem: fs,
       logger: logger,
-      templateRenderer: _templateRenderer,
+      templateRenderer: templateRenderer,
     );
-    return template.render(fs.directory(dirPath), context, overwriteExisting: boolArg('overwrite'));
+    return template.render(
+      fs.directory(dirPath),
+      templateContext,
+      overwriteExisting: boolArg('overwrite'),
+    );
   }
 }
 

@@ -13,35 +13,41 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/targets/ios.dart';
 import '../cache.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../flutter_plugins.dart';
 import '../ios/plist_parser.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/cocoapod_utils.dart';
+import '../macos/cocoapods.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../version.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 import 'darwin_add_to_app.dart';
 
-abstract class BuildFrameworkCommand extends BuildSubCommand {
+/// Dependencies required by [BuildFrameworkCommand] and its subclasses.
+abstract interface class BuildFrameworkCommandContext
+    implements
+        BuildSystemProvider,
+        CocoaPodsProvider,
+        FlutterCommandContext,
+        PlistParserProvider,
+        ProcessPodsContext,
+        XcodeProvider {}
+
+abstract class BuildFrameworkCommand<C extends BuildFrameworkCommandContext>
+    extends BuildSubCommand<C> {
   BuildFrameworkCommand({
-    required this._appleContext,
-    required this._buildSystem,
     required this.codesign,
-    required this.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger) {
+  }) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       debugMode,
@@ -108,24 +114,9 @@ abstract class BuildFrameworkCommand extends BuildSubCommand {
   );
 
   final DarwinAddToAppCodesigning codesign;
-  final TemplateRenderer templateRenderer;
-
-  final AppleContext _appleContext;
-  final BuildSystem _buildSystem;
-
-  AppleContext get appleContext => _appleContext;
 
   @protected
-  BuildSystem get buildSystem => _buildSystem;
-
-  @protected
-  Cache get cache => toolContext.cache;
-
-  @protected
-  Platform get platform => toolContext.platform;
-
-  @protected
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  BuildSystem get buildSystem => context.buildSystem;
 
   Future<List<BuildInfo>> getBuildInfos() async {
     return <BuildInfo>[
@@ -291,8 +282,6 @@ abstract class BuildFrameworkCommand extends BuildSubCommand {
     Directory hostAppRoot,
     PlistParser plistParser,
   ) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
-
     final File projectFile = hostAppRoot
         .childDirectory('Pods')
         .childDirectory('Pods.xcodeproj')
@@ -458,13 +447,10 @@ List<String> parseVendoredFrameworksFromPbxproj(
 /// contains the Flutter engine and framework code as well as plugins. It can
 /// be integrated into plain Xcode projects without using or other package
 /// managers.
-class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
+class BuildIOSFrameworkCommand extends BuildFrameworkCommand<BuildFrameworkCommandContext> {
   BuildIOSFrameworkCommand({
-    required super.appleContext,
-    required super.buildSystem,
     required super.codesign,
-    required super.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
   }) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
@@ -519,21 +505,13 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
 
   @override
   String get deprecationWarning {
-    return '${toolContext.logger.terminal.warningMark} The "flutter build ios-framework" command is '
+    return '${logger.terminal.warningMark} The "flutter build ios-framework" command is '
         'deprecated and has been replaced by "flutter build swift-package --platform ios". '
         'For more information, see: https://docs.flutter.dev/add-to-app/ios/project-setup\n';
   }
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
-      :Cache cache,
-      :Config config,
-      :FileSystem fs,
-      :Logger logger,
-      :ProcessManager processManager,
-    ) = toolContext;
-
     final String outputArgument =
         getValue(BuildFrameworkCommand.output) ??
         fs.path.join(fs.currentDirectory.path, getBuildDirectory(config, fs), 'ios', 'framework');
@@ -611,10 +589,7 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
           project.ios,
           getIosBuildDirectory(config: config, fileSystem: fs),
           buildInfo.mode,
-          cocoaPods: appleContext.cocoaPods,
-          featureFlags: runner!.featureFlags,
-          templateRenderer: templateRenderer,
-          toolContext: toolContext,
+          context: context,
           forceCocoaPodsOnly: true,
         );
         if (hasPlugins(project)) {
@@ -783,13 +758,6 @@ end
     Directory modeDirectory,
     String? codesignIdentity,
   ) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :FileSystem fs,
-      :Logger logger,
-      :ProcessManager processManager,
-    ) = toolContext;
-
     final Status status = logger.startProgress(' ├─Copying Flutter.xcframework...');
     final String engineCacheFlutterFrameworkDirectory = artifacts.getArtifactPath(
       Artifact.flutterXcframework,
@@ -822,17 +790,6 @@ end
     Directory simulatorBuildOutput,
     String? codesignIdentity,
   ) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :FileSystem fs,
-      :Logger logger,
-      :Platform platform,
-      :ProcessManager processManager,
-      :FlutterProjectFactory projectFactory,
-    ) = toolContext;
-    final AppleContext(:Xcode xcode) = appleContext;
-
     const appFrameworkName = 'App.framework';
     final Status status = logger.startProgress(' ├─Building App.xcframework...');
     final frameworks = <Directory>[];
@@ -868,7 +825,7 @@ end
           platform: platform,
           analytics: analytics,
           androidSdkBuilder: null,
-          featureFlags: runner!.featureFlags,
+          featureFlags: context.featureFlags,
           projectFactory: projectFactory,
           visualStudio: null,
           xcode: xcode,
@@ -914,14 +871,6 @@ end
     Directory modeDirectory,
     String? codesignIdentity,
   ) async {
-    final ToolContext(
-      :FileSystem fs,
-      :Logger logger,
-      :ProcessManager processManager,
-      :ProcessUtils processUtils,
-    ) = toolContext;
-    final AppleContext(:PlistParser plistParser, :Xcode xcode) = appleContext;
-
     final Status status = logger.startProgress(' ├─Building plugins...');
     try {
       var pluginsBuildCommand = <String>[

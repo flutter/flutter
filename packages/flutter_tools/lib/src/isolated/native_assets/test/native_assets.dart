@@ -15,11 +15,9 @@ import '../../../base/logger.dart';
 import '../../../base/platform.dart';
 import '../../../build_info.dart';
 import '../../../cache.dart';
-import '../../../context/tool_context.dart';
 import '../../../features.dart';
 import '../../../native_assets.dart';
 import '../../../project.dart';
-import '../../../windows/visual_studio.dart';
 import '../dart_hook_result.dart';
 import '../native_assets.dart';
 
@@ -34,28 +32,21 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
   @override
   Future<Uri?> build(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-  }) async => (await buildWithHookResult(
-    buildInfo,
-    featureFlags: featureFlags,
-    toolContext: toolContext,
-  )).nativeAssetsManifest;
+    required TestCompilerNativeAssetsContext context,
+  }) async => (await buildWithHookResult(buildInfo, context: context)).nativeAssetsManifest;
 
   @override
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-  }) => testCompilerBuildNativeAssets(
-    buildInfo,
-    featureFlags: featureFlags,
-    toolContext: toolContext,
-  );
+    required TestCompilerNativeAssetsContext context,
+  }) => testCompilerBuildNativeAssets(buildInfo, context: context);
 
   @override
-  String windowsBuildDirectory(FlutterProject project, {required ToolContext toolContext}) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+  String windowsBuildDirectory(
+    FlutterProject project, {
+    required WindowsBuildDirectoryContext context,
+  }) {
+    final WindowsBuildDirectoryContext(:Config config, :FileSystem fs) = context;
     final String buildDir = getBuildDirectory(config, fs);
     return project.directory.uri.resolve('$buildDir/native_assets/windows/').toFilePath();
   }
@@ -74,8 +65,7 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
 /// package can be resolved.
 Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   BuildInfo buildInfo, {
-  required FeatureFlags featureFlags,
-  required ToolContext toolContext,
+  required TestCompilerNativeAssetsContext context,
 }) async {
   final BuildInfo(
     :bool buildNativeAssets,
@@ -86,15 +76,16 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   if (!buildNativeAssets) {
     return (nativeAssetsManifest: null, flutterHookResult: null);
   }
-  final ToolContext(
+  final TestCompilerNativeAssetsContext(
     :Cache cache,
     :Config config,
+    :FeatureFlags featureFlags,
     fs: FileSystem fileSystem,
     :Logger logger,
     :Platform platform,
     :ProcessManager processManager,
     :FlutterProjectFactory projectFactory,
-  ) = toolContext;
+  ) = context;
   final FlutterProject project = projectFactory.fromDirectory(fileSystem.currentDirectory);
   final Uri projectUri = project.directory.uri;
   final String? runPackageName = findRunPackageName(
@@ -164,7 +155,7 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
     ),
     buildDataAssets: true,
     recordedUsesFile: null,
-    visualStudio: platform.isWindows ? VisualStudio(toolContext: toolContext) : null,
+    visualStudio: platform.isWindows ? context.visualStudio : null,
   );
 
   // Then "install" the code assets so they can be used at runtime.

@@ -2,25 +2,30 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:unified_analytics/unified_analytics.dart';
-
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
+import '../base/terminal.dart';
 import '../dart/analysis.dart';
+import '../reporting/analytics_provider.dart';
 import 'analyze_base.dart';
 
-class AnalyzeContinuously extends AnalyzeBase {
+/// Dependencies required by [AnalyzeContinuously].
+abstract interface class AnalyzeContinuouslyContext
+    implements
+        AnalysisServerContext,
+        AnalyticsProvider,
+        AnalyzeBaseContext,
+        ShutdownHooksProvider {}
+
+class AnalyzeContinuously extends AnalyzeBase<AnalyzeContinuouslyContext> {
   AnalyzeContinuously(
     super.argResults,
     List<Directory> repoPackages, {
-    required this._analytics,
+    required super.context,
     required super.suppressAnalytics,
-    required super.toolContext,
   }) : super(repoPackages: repoPackages);
-
-  final Analytics _analytics;
 
   String? analysisTarget;
   bool firstAnalysis = true;
@@ -38,7 +43,7 @@ class AnalyzeContinuously extends AnalyzeBase {
       final dependencies = PackageDependencyTracker();
       dependencies.checkForConflictingDependencies(
         repoPackages,
-        fileSystem: fileSystem,
+        fileSystem: fs,
         flutterRoot: flutterRoot,
       );
 
@@ -47,15 +52,15 @@ class AnalyzeContinuously extends AnalyzeBase {
 
       logger.printTrace('Analyzing Flutter repository:');
     } else {
-      directories = <String>[fileSystem.currentDirectory.path];
-      analysisTarget = fileSystem.currentDirectory.path;
+      directories = <String>[fs.currentDirectory.path];
+      analysisTarget = fs.currentDirectory.path;
     }
 
     final server = AnalysisServer(
       sdkPath,
       directories,
       suppressAnalytics: suppressAnalytics,
-      toolContext: toolContext,
+      context: context,
       protocolTrafficLog: protocolTrafficLog,
       usePlugins: usePlugins,
       trustPlugins: trustPlugins,
@@ -100,7 +105,7 @@ class AnalyzeContinuously extends AnalyzeBase {
       final sortedErrors = <AnalysisError>[];
       final pathsToRemove = <String>[];
       analysisErrors.forEach((String path, List<AnalysisError> errors) {
-        if (fileSystem.isFileSync(path)) {
+        if (fs.isFileSync(path)) {
           sortedErrors.addAll(errors);
         } else {
           pathsToRemove.add(path);
@@ -135,9 +140,9 @@ class AnalyzeContinuously extends AnalyzeBase {
         server.dispose().whenComplete(() {
           exitWithHooks(
             issueCount > 0 ? 1 : 0,
-            analytics: _analytics,
+            analytics: analytics,
             logger: logger,
-            shutdownHooks: toolContext.shutdownHooks,
+            shutdownHooks: shutdownHooks,
           );
         });
       }

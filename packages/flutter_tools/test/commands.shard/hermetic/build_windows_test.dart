@@ -10,7 +10,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_windows.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -21,6 +20,8 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/build_non_apple_command_contexts.dart'
+    show TestBuildWindowsCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -88,13 +89,15 @@ void main() {
     bool verboseHelp = false,
   }) {
     final Logger resolvedLogger = commandLogger ?? logger;
-    final toolContext = FakeToolContext(
+    final context = TestBuildWindowsCommandContext(
+      analytics: fakeAnalytics,
       artifacts: DeferredArtifacts(FakeArtifacts(fileSystem: fileSystem)),
       cache: Cache.test(
         rootOverride: fileSystem.directory(flutterRoot),
         logger: resolvedLogger,
         processManager: processManager,
       ),
+      featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
       fs: fileSystem,
       logger: resolvedLogger,
       os: osUtils ?? FakeOperatingSystemUtils(),
@@ -105,14 +108,9 @@ void main() {
         logger: resolvedLogger,
         config: FakeConfig(),
       ),
-    );
-    return BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
-      toolContext: toolContext,
-      verboseHelp: verboseHelp,
       visualStudio: visualStudio ?? FakeVisualStudio(),
     );
+    return BuildWindowsCommand(context: context, verboseHelp: verboseHelp);
   }
 
   // Returns the command matching the build_windows call to generate CMake

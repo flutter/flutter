@@ -9,6 +9,7 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 
 class PlistParser {
@@ -200,4 +201,14 @@ class PlistParser {
     final Map<String, dynamic> parsed = parseFile(plistFilePath);
     return parsed[key] as T?;
   }
+}
+
+/// Provides access to [PlistParser].
+abstract interface class PlistParserProvider {
+  PlistParser get plistParser;
+}
+
+/// Convenience getter for [PlistParser] on [HasContext] classes.
+extension PlistParserContextGetter on HasContext<PlistParserProvider> {
+  PlistParser get plistParser => context.plistParser;
 }

@@ -10,6 +10,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/dart/analysis.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/widget_preview/analytics.dart';
@@ -66,20 +67,21 @@ void main() {
       detectedNonDartFileChanges = <String>[];
 
       detector = LspPreviewDetector(
-        dtd: fakeDtd,
-        onChangeDetected: detectedChanges.add,
-        onPubspecChangeDetected: detectedPubspecChanges.add,
-        previewAnalytics: previewAnalytics,
-        project: project,
-        suppressAnalytics: false,
-        toolContext: FakeToolContext(
+        context: _TestLspPreviewDetectorContext(
           artifacts: Artifacts.test(),
           fs: fs,
           logger: logger,
           platform: platform,
           processManager: FakeProcessManager.any(),
           shutdownHooks: shutdownHooks,
+          terminal: AnsiTerminal(stdio: FakeStdio(), platform: platform),
         ),
+        dtd: fakeDtd,
+        onChangeDetected: detectedChanges.add,
+        onPubspecChangeDetected: detectedPubspecChanges.add,
+        previewAnalytics: previewAnalytics,
+        project: project,
+        suppressAnalytics: false,
         analysisServerFactory: () async => fakeAnalysisServer,
         onNonDartFileChangeDetected: detectedNonDartFileChanges.add,
         watcherBuilder: (_) => fakeWatcher,
@@ -203,20 +205,21 @@ void main() {
 
       fakeDtd = FakeWidgetPreviewDtdServices()..dtdUri = Uri.parse('ws://127.0.0.1:12345');
       detector = LspPreviewDetector(
-        dtd: fakeDtd,
-        onChangeDetected: detectedChanges.add,
-        onPubspecChangeDetected: detectedPubspecChanges.add,
-        previewAnalytics: previewAnalytics,
-        project: project,
-        suppressAnalytics: false,
-        toolContext: FakeToolContext(
+        context: _TestLspPreviewDetectorContext(
           artifacts: Artifacts.test(),
           fs: fs,
           logger: logger,
           platform: platform,
           processManager: FakeProcessManager.any(),
           shutdownHooks: shutdownHooks,
+          terminal: AnsiTerminal(stdio: FakeStdio(), platform: platform),
         ),
+        dtd: fakeDtd,
+        onChangeDetected: detectedChanges.add,
+        onPubspecChangeDetected: detectedPubspecChanges.add,
+        previewAnalytics: previewAnalytics,
+        project: project,
+        suppressAnalytics: false,
         analysisServerFactory: () async => fakeAnalysisServer,
         watcherBuilder: (_) => fakeWatcher,
       );
@@ -321,3 +324,14 @@ class FakeWidgetPreviewDtdServices extends Fake implements WidgetPreviewDtdServi
         );
   }
 }
+
+/// Concrete test implementation of [LspPreviewDetectorContext].
+class _TestLspPreviewDetectorContext({
+  @override required final Artifacts artifacts,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ShutdownHooks shutdownHooks,
+  @override required final AnsiTerminal terminal,
+}) implements LspPreviewDetectorContext;

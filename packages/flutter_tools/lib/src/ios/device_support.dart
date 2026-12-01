@@ -11,15 +11,23 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/version.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../macos/xcode.dart';
 
+/// Dependencies required by [IOSDeviceSupport].
+abstract interface class DeviceSupportContext
+    implements
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        LoggerProvider,
+        ProcessUtilsProvider,
+        XcodeProvider {}
+
 /// A class to handle preparing the device support for an iOS/iPad device.
-class IOSDeviceSupport {
+class IOSDeviceSupport with HasContext<DeviceSupportContext> {
   IOSDeviceSupport({
-    required this._toolContext,
-    required this._xcode,
+    required this.context,
     required this._deviceId,
     required this._modelCode,
     required this._operatingSystemVersion,
@@ -27,8 +35,8 @@ class IOSDeviceSupport {
     @visibleForTesting this._homeDirectory,
   });
 
-  final ToolContext _toolContext;
-  final Xcode _xcode;
+  @override
+  final DeviceSupportContext context;
 
   final String _deviceId;
   final Directory? _homeDirectory;
@@ -40,7 +48,6 @@ class IOSDeviceSupport {
   ///
   /// Return null if the $HOME directory cannot be found.
   late final Directory? _deviceSupportDirectory = () {
-    final ToolContext(:FileSystem fs, :FileSystemUtils fileSystemUtils) = _toolContext;
     final String? homeDirPath = fileSystemUtils.homeDirPath;
     final Directory? homeDirectory =
         _homeDirectory ?? (homeDirPath == null ? null : fs.directory(homeDirPath));
@@ -62,7 +69,7 @@ class IOSDeviceSupport {
 
   /// Whether the prepareDeviceSupport command is available. Available on Xcode 16.3+.
   late final bool _prepareDeviceSupportCommandAvailable = () {
-    final Version? xcodeVersion = _xcode.currentVersion;
+    final Version? xcodeVersion = xcode.currentVersion;
     if (xcodeVersion == null || xcodeVersion < Version(16, 3, 0)) {
       return false;
     }
@@ -92,7 +99,6 @@ class IOSDeviceSupport {
       return;
     }
 
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     try {
       final Process process = await processUtils.start(_prepareDeviceSupportCommand);
 

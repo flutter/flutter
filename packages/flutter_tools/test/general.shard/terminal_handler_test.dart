@@ -25,6 +25,7 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../src/common.dart';
+import '../src/contexts.dart' show TestFlutterDeviceContext;
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
 
@@ -1339,7 +1340,7 @@ void main() {
     final residentRunner = FakeResidentRunner(
       FlutterDevice(
         FakeDevice(),
-        toolContext: FakeToolContext(
+        context: TestFlutterDeviceContext(
           artifacts: Artifacts.test(),
           fs: fs,
           logger: testLogger,
@@ -1718,7 +1719,7 @@ TerminalHandler setUpTerminalHandler(
   final processInfo = ProcessInfo.test(MemoryFileSystem.test());
   final device = FlutterDevice(
     FakeDevice()..supportsScreenshot = supportsScreenshot,
-    toolContext: FakeToolContext(
+    context: TestFlutterDeviceContext(
       artifacts: Artifacts.test(),
       fs: localFileSystem,
       logger: testLogger,

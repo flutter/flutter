@@ -6,16 +6,20 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/process.dart';
 import '../base/utils.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import 'test_compiler.dart';
 import 'test_config.dart';
+
+/// Dependencies required by [TestGoldenComparator].
+abstract interface class TestGoldenComparatorContext
+    implements FileSystemProvider, LoggerProvider, ProcessManagerProvider {}
 
 /// Runs a [`GoldenFileComparator`](https://api.flutter.dev/flutter/flutter_test/GoldenFileComparator-class.html)
 /// (that might depend on `dart:ui`) in a `flutter_tester`.
@@ -32,26 +36,28 @@ import 'test_config.dart';
 ///
 /// ```dart
 /// final comparator = TestGoldenComparator(
+///   compilerFactory: ...,
+///   context: ...,
 ///   flutterTesterBinPath: '/path/to/flutter_tester',
-///   toolContext: ...,
 /// );
 ///
 /// final result = await comparator.compare(testUri, bytes, goldenKey);
 /// ```
-final class TestGoldenComparator {
+final class TestGoldenComparator with HasContext<TestGoldenComparatorContext> {
   /// Creates a [TestGoldenComparator] instance.
   TestGoldenComparator({
     required this._compilerFactory,
+    required this.context,
     required this._flutterTesterBinPath,
-    required this._toolContext,
     this._environment = const <String, String>{},
   }) {
-    _tempDir = _toolContext.fs.systemTempDirectory.createTempSync('flutter_web_platform.');
+    _tempDir = context.fs.systemTempDirectory.createTempSync('flutter_web_platform.');
   }
 
+  @override
+  final TestGoldenComparatorContext context;
   final String _flutterTesterBinPath;
   late final Directory _tempDir;
-  final ToolContext _toolContext;
   final Map<String, String> _environment;
   final TestCompiler Function() _compilerFactory;
   late final TestCompiler _compiler = _compilerFactory();
@@ -75,7 +81,6 @@ final class TestGoldenComparator {
       return _previousComparator!;
     }
 
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     final String bootstrap = TestGoldenComparatorProcess.generateBootstrap(
       fs.file(testUri),
       testUri,
@@ -97,7 +102,6 @@ final class TestGoldenComparator {
     final File listenerFile = (await _tempDir.createTemp('listener')).childFile('listener.dart');
     await listenerFile.writeAsString(testBootstrap);
 
-    final ToolContext(:Logger logger, :ProcessManager processManager) = _toolContext;
     final TestCompilerResult result = await _compiler.compile(listenerFile.uri);
     switch (result) {
       case TestCompilerFailure(:final String error):

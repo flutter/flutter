@@ -4,6 +4,8 @@
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -30,18 +32,10 @@ void main() {
     test('does not support non-macOS platforms', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: BufferLogger.test(),
-          platform: FakePlatform(operatingSystem: 'macos'),
-        ),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+        context: _macOSDesignedForIPadDevicesContext(
+          hostPlatform: HostPlatform.darwin_arm64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: true),
           platform: FakePlatform(operatingSystem: 'windows'),
-          processManager: FakeProcessManager.any(),
         ),
       );
 
@@ -50,18 +44,10 @@ void main() {
 
     test('discovery not allowed', () async {
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: BufferLogger.test(),
+        context: _macOSDesignedForIPadDevicesContext(
+          hostPlatform: HostPlatform.darwin_arm64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: true),
           platform: FakePlatform(operatingSystem: 'macos'),
-        ),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
         ),
       );
       expect(discoverer.supportsPlatform, isTrue);
@@ -73,18 +59,10 @@ void main() {
     test('no device on x86', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: BufferLogger.test(),
+        context: _macOSDesignedForIPadDevicesContext(
+          hostPlatform: HostPlatform.darwin_x64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: true),
           platform: FakePlatform(operatingSystem: 'macos'),
-        ),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_x64),
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
         ),
       );
       expect(discoverer.supportsPlatform, isTrue);
@@ -96,18 +74,10 @@ void main() {
     test('no device on when iOS development off', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: false),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: BufferLogger.test(),
+        context: _macOSDesignedForIPadDevicesContext(
+          hostPlatform: HostPlatform.darwin_arm64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: false),
           platform: FakePlatform(operatingSystem: 'macos'),
-        ),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
         ),
       );
       expect(discoverer.supportsPlatform, isTrue);
@@ -119,18 +89,10 @@ void main() {
     test('device discovery on arm', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: BufferLogger.test(),
+        context: _macOSDesignedForIPadDevicesContext(
+          hostPlatform: HostPlatform.darwin_arm64,
+          iosWorkflow: FakeIOSWorkflow(canListDevices: true),
           platform: FakePlatform(operatingSystem: 'macos'),
-        ),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
         ),
       );
       expect(discoverer.supportsPlatform, isTrue);
@@ -150,17 +112,7 @@ void main() {
 
   test('MacOSDesignedForIPadDevice properties', () async {
     final device = MacOSDesignedForIPadDevice(
-      mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-        analytics: const NoOpAnalytics(),
-        logger: BufferLogger.test(),
-        platform: FakePlatform(operatingSystem: 'macos'),
-      ),
-      toolContext: FakeToolContext(
-        fs: MemoryFileSystem.test(),
-        logger: BufferLogger.test(),
-        os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
-        processManager: FakeProcessManager.any(),
-      ),
+      context: _macOSDesignedForIPadDevicesContext(hostPlatform: HostPlatform.darwin_arm64),
     );
     expect(device.id, 'mac-designed-for-ipad');
     expect(await device.isLocalEmulator, isFalse);
@@ -191,6 +143,39 @@ void main() {
     );
     expect(device.executablePathForDevice(FakeIOSApp(), BuildInfo.debug), null);
   });
+}
+
+/// Concrete test implementation of [MacOSDesignedForIPadDevicesContext].
+class _TestMacOSDesignedForIPadDevicesContext({
+  @override required final BotDetector botDetector,
+  @override required final FileSystem fs,
+  @override required final IOSWorkflow iosWorkflow,
+  @override required final Logger logger,
+  @override required final MDnsVmServiceDiscovery mdnsVmServiceDiscovery,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+}) implements MacOSDesignedForIPadDevicesContext;
+
+MacOSDesignedForIPadDevicesContext _macOSDesignedForIPadDevicesContext({
+  required HostPlatform hostPlatform,
+  IOSWorkflow? iosWorkflow,
+  Platform? platform,
+}) {
+  return _TestMacOSDesignedForIPadDevicesContext(
+    botDetector: const FakeBotDetector(false),
+    fs: MemoryFileSystem.test(),
+    iosWorkflow: iosWorkflow ?? FakeIOSWorkflow(canListDevices: true),
+    logger: BufferLogger.test(),
+    mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+      analytics: const NoOpAnalytics(),
+      logger: BufferLogger.test(),
+      platform: FakePlatform(operatingSystem: 'macos'),
+    ),
+    os: FakeOperatingSystemUtils(hostPlatform: hostPlatform),
+    platform: platform ?? FakePlatform(operatingSystem: 'macos'),
+    processManager: FakeProcessManager.any(),
+  );
 }
 
 class FakeIOSWorkflow extends Fake implements IOSWorkflow {

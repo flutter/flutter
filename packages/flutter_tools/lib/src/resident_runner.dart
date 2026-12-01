@@ -7,7 +7,6 @@ import 'dart:async';
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import 'android/android_device.dart';
@@ -35,16 +34,17 @@ import 'build_system/tools/shader_compiler.dart';
 import 'bundle.dart';
 import 'cache.dart';
 import 'compile.dart';
-import 'context/tool_context.dart';
+import 'context/context_core.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
-import 'features.dart' show FeatureFlags;
+import 'features.dart';
 import 'hook_runner.dart' show FlutterHookRunner;
 import 'ios/application_package.dart';
 import 'ios/devices.dart';
 import 'macos/xcode.dart';
 import 'project.dart';
+import 'reporting/analytics_provider.dart';
 import 'run_cold.dart';
 import 'run_hot.dart';
 import 'version.dart';
@@ -52,11 +52,50 @@ import 'vmservice.dart';
 import 'web/web_debug_config.dart';
 import 'windows/visual_studio.dart';
 
-class FlutterDevice {
+/// Dependencies required by [FlutterDevice] and [FlutterDevice.create].
+abstract interface class FlutterDeviceContext
+    implements
+        ArtifactsProvider,
+        ConfigProvider,
+        DevFSContext,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ShutdownHooksProvider {}
+
+/// Dependencies required by [ResidentRunner].
+abstract interface class ResidentRunnerContext
+    implements
+        AnalyticsProvider,
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        AssetBundleFactoryProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        TerminalProvider,
+        VisualStudioProvider,
+        XcodeProvider {}
+
+class FlutterDevice with HasContext<FlutterDeviceContext> {
   FlutterDevice(
     this.device, {
     required this.buildInfo,
-    required this._toolContext,
+    required this.context,
     required this.developmentShaderCompiler,
     required this.generator,
     required this.targetPlatform,
@@ -70,14 +109,14 @@ class FlutterDevice {
   /// Create a [FlutterDevice] with optional code generation enabled.
   static Future<FlutterDevice> create(
     Device device, {
-    required ToolContext toolContext,
+    required FlutterDeviceContext context,
     required BuildInfo buildInfo,
     required String? target,
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,
     String? userIdentifier,
   }) async {
-    final ToolContext(
+    final FlutterDeviceContext(
       :Artifacts artifacts,
       :Config config,
       :FileSystem fs,
@@ -85,7 +124,7 @@ class FlutterDevice {
       :Platform platform,
       :ProcessManager processManager,
       :ShutdownHooks shutdownHooks,
-    ) = toolContext;
+    ) = context;
 
     final TargetPlatform targetPlatform = await device.targetPlatform;
 
@@ -116,7 +155,7 @@ class FlutterDevice {
 
     return FlutterDevice(
       device,
-      toolContext: toolContext,
+      context: context,
       buildInfo: buildInfo,
       developmentShaderCompiler: shaderCompiler,
       generator: generator,
@@ -129,7 +168,10 @@ class FlutterDevice {
   final Device? device;
   final ResidentCompiler? generator;
   final BuildInfo buildInfo;
-  final ToolContext _toolContext;
+
+  @override
+  final FlutterDeviceContext context;
+
   final String? userIdentifier;
   final DevelopmentShaderCompiler developmentShaderCompiler;
   final VMServiceConnector _vmServiceConnector;
@@ -161,13 +203,6 @@ class FlutterDevice {
     PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
     required DebuggingOptions debuggingOptions,
   }) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :FlutterVersion flutterVersion,
-      :FileSystem fs,
-      :Logger logger,
-      :FlutterProjectFactory projectFactory,
-    ) = _toolContext;
     this.vmServiceUri ??= Future<Uri>.value(vmServiceUri);
     // FYI, this message is used as a sentinel in tests.
     logger.printTrace('Connecting to service protocol: $vmServiceUri');
@@ -325,18 +360,11 @@ class FlutterDevice {
 
   Future<Uri?> setupDevFS(String fsName, Directory rootDirectory) {
     // One devFS per device. Shared by all running instances.
-    devFS = DevFS(
-      vmService!,
-      fsName,
-      rootDirectory,
-      buildMode: buildInfo.mode,
-      toolContext: _toolContext,
-    );
+    devFS = DevFS(vmService!, fsName, rootDirectory, buildMode: buildInfo.mode, context: context);
     return devFS!.create();
   }
 
   Future<void> startEchoingDeviceLog(DebuggingOptions debuggingOptions) async {
-    final Logger logger = _toolContext.logger;
     if (_loggingSubscription != null) {
       return;
     }
@@ -374,8 +402,6 @@ class FlutterDevice {
   }
 
   Future<int> runHot({required HotRunner hotRunner, String? route}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        _toolContext;
     final prebuiltMode = hotRunner.applicationBinary != null;
     final String modeName = hotRunner.debuggingOptions.buildInfo.mode.friendlyName;
     logger.printStatus(
@@ -435,8 +461,6 @@ class FlutterDevice {
   }
 
   Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        _toolContext;
     final TargetPlatform targetPlatform = await device!.targetPlatform;
     package = await coldRunner.applicationPackageFactory.getPackageForPlatform(
       targetPlatform,
@@ -506,8 +530,6 @@ class FlutterDevice {
     required List<Uri> invalidatedFiles,
     required PackageConfig packageConfig,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        _toolContext;
     final Status devFSStatus = logger.startProgress(
       'Syncing files to device ${device!.displayName}...',
       progressId: 'devFS.update',
@@ -936,38 +958,32 @@ abstract class ResidentHandlers {
 }
 
 // Shared code between different resident application runners.
-abstract class ResidentRunner extends ResidentHandlers {
+abstract class ResidentRunner<C extends ResidentRunnerContext> extends ResidentHandlers
+    with HasContext<C> {
   ResidentRunner(
     this.flutterDevices, {
-    required this.analytics,
-    required this.applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required this.buildSystem,
-    required this.buildTargets,
+    required this.context,
     required this.debuggingOptions,
-    required this.featureFlags,
     required this.target,
-    required this.toolContext,
-    required this.xcode,
     this.dartBuilder,
     String? dillOutputPath,
     this.hotMode = true,
     this.machine = false,
     String? projectRootPath,
     this.stayResident = true,
-  }) : mainPath = toolContext.fs.file(target).absolute.path,
+  }) : mainPath = context.fs.file(target).absolute.path,
        packagesFilePath = debuggingOptions.buildInfo.packageConfigPath,
-       projectRootPath = projectRootPath ?? toolContext.fs.currentDirectory.path,
+       projectRootPath = projectRootPath ?? context.fs.currentDirectory.path,
        _dillOutputPath = dillOutputPath,
        artifactDirectory = dillOutputPath == null
-           ? toolContext.fs.systemTempDirectory.createTempSync('flutter_tool.')
-           : toolContext.fs.file(dillOutputPath).parent,
-       assetBundle = assetBundleFactory.createBundle(),
+           ? context.fs.systemTempDirectory.createTempSync('flutter_tool.')
+           : context.fs.file(dillOutputPath).parent,
+       assetBundle = context.assetBundleFactory.createBundle(),
        commandHelp = CommandHelp(
-         logger: toolContext.logger,
-         terminal: toolContext.terminal,
-         platform: toolContext.platform,
-         outputPreferences: toolContext.outputPreferences,
+         logger: context.logger,
+         terminal: context.terminal,
+         platform: context.platform,
+         outputPreferences: context.outputPreferences,
        ) {
     if (!artifactDirectory.existsSync()) {
       artifactDirectory.createSync(recursive: true);
@@ -975,40 +991,16 @@ abstract class ResidentRunner extends ResidentHandlers {
   }
 
   @override
-  Logger get logger => toolContext.logger;
+  final C context;
 
   @override
-  FileSystem get fileSystem => toolContext.fs;
+  Logger get logger => context.logger;
+
+  @override
+  FileSystem get fileSystem => fs;
 
   @protected
-  Platform get platform => toolContext.platform;
-  @protected
-  Terminal get terminal => toolContext.terminal;
-  @protected
-  OutputPreferences get outputPreferences => toolContext.outputPreferences;
-  @protected
-  Artifacts get artifacts => toolContext.artifacts;
-  @protected
-  Config get config => toolContext.config;
-  @protected
-  Cache get cache => toolContext.cache;
-  @protected
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
-  @protected
-  ProcessManager get processManager => toolContext.processManager;
-  @protected
-  OperatingSystemUtils get osUtils => toolContext.os;
-
-  /// The Xcode installation, or null on platforms without Xcode support.
-  final Xcode? xcode;
-
-  /// The injected dependencies used by this runner.
-  final ToolContext toolContext;
-  final Analytics analytics;
-  final ApplicationPackageFactory applicationPackageFactory;
-  final BuildTargets buildTargets;
-  final BuildSystem buildSystem;
-  final FeatureFlags featureFlags;
+  OperatingSystemUtils get osUtils => os;
 
   @override
   final List<FlutterDevice> flutterDevices;
@@ -1047,8 +1039,8 @@ abstract class ResidentRunner extends ResidentHandlers {
     analytics: analytics,
     androidSdkBuilder: null,
     featureFlags: featureFlags,
-    projectFactory: toolContext.projectFactory,
-    visualStudio: VisualStudio(toolContext: toolContext),
+    projectFactory: projectFactory,
+    visualStudio: visualStudio,
     xcode: xcode,
     projectDir: fileSystem.directory(projectRootPath),
     packageConfigPath: debuggingOptions.buildInfo.packageConfigPath,
@@ -1246,7 +1238,6 @@ abstract class ResidentRunner extends ResidentHandlers {
       return;
     }
     logger.printTrace('Caching compiled dill');
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
     final File outputDill = fs.file(dillOutputPath);
     if (outputDill.existsSync()) {
       final TargetPlatform? targetPlatform = flutterDevices.firstOrNull?.targetPlatform;
@@ -1366,7 +1357,7 @@ abstract class ResidentRunner extends ResidentHandlers {
     }
     logger.printStatus('Lost connection to device.');
 
-    final Version? xcodeVersion = xcode?.currentVersion;
+    final Version? xcodeVersion = xcode.currentVersion;
     for (final FlutterDevice device in flutterDevices) {
       final Device? rawDevice = device.device;
       if (rawDevice is IOSDevice &&

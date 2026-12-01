@@ -17,9 +17,21 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../ios/plist_parser.dart';
+
+/// Dependencies required by [AndroidStudio].
+abstract interface class AndroidStudioContext
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        LoggerProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider {}
 
 @visibleForTesting
 const String kSpotlightMdfindCommand =
@@ -51,11 +63,11 @@ const _androidStudioPreviewId = 'AndroidStudioPreview';
 // and < 4.1 (.AndroidStudio*.*)
 final _dotHomeStudioVersionMatcher = RegExp(r'^\.?(AndroidStudio[^\d]*)([\d.]+)');
 
-class AndroidStudio {
+class AndroidStudio with HasContext<AndroidStudioContext> {
   /// A [version] value of null represents an unknown version.
   AndroidStudio(
     this.directory, {
-    required this._toolContext,
+    required this.context,
     this.configuredPath,
     this.presetPluginsPath,
     this.studioAppName = _androidStudioId,
@@ -64,11 +76,14 @@ class AndroidStudio {
 
   static AndroidStudio? fromMacOSBundle(
     String bundlePath, {
-    required PlistParser plistParser,
-    required ToolContext toolContext,
+    required AndroidStudioContext context,
     String? configuredPath,
   }) {
-    final ToolContext(:FileSystem fs, :FileSystemUtils fileSystemUtils) = toolContext;
+    final AndroidStudioContext(
+      :FileSystem fs,
+      :FileSystemUtils fileSystemUtils,
+      :PlistParser plistParser,
+    ) = context;
 
     final String studioPath = fs.path.join(bundlePath, 'Contents');
     final String plistFile = fs.path.join(studioPath, 'Info.plist');
@@ -118,13 +133,13 @@ class AndroidStudio {
       studioPath,
       configuredPath: configuredPath,
       presetPluginsPath: presetPluginsPath,
-      toolContext: toolContext,
+      context: context,
       version: version,
     );
   }
 
-  static AndroidStudio? fromHomeDot(Directory homeDotDir, {required ToolContext toolContext}) {
-    final FileSystem fs = toolContext.fs;
+  static AndroidStudio? fromHomeDot(Directory homeDotDir, {required AndroidStudioContext context}) {
+    final FileSystem fs = context.fs;
     final Match? versionMatch = _dotHomeStudioVersionMatcher.firstMatch(homeDotDir.basename);
     if (versionMatch?.groupCount != 2) {
       return null;
@@ -161,7 +176,7 @@ class AndroidStudio {
       return AndroidStudio(
         installPath,
         studioAppName: studioAppName,
-        toolContext: toolContext,
+        context: context,
         version: version,
       );
     }
@@ -179,7 +194,8 @@ class AndroidStudio {
   final String? configuredPath;
   final String? presetPluginsPath;
 
-  final ToolContext _toolContext;
+  @override
+  final AndroidStudioContext context;
 
   String? _javaPath;
   bool _isValid = false;
@@ -214,9 +230,6 @@ class AndroidStudio {
     if (presetPluginsPath != null) {
       return presetPluginsPath!;
     }
-
-    final ToolContext(:FileSystem fs, :FileSystemUtils fileSystemUtils, :Platform platform) =
-        _toolContext;
 
     // JetBrains Toolbox writes plugins to a sibling directory with a ".plugins" suffix.
     if (!platform.isMacOS) {
@@ -279,15 +292,12 @@ class AndroidStudio {
   /// In the case that `--android-studio-dir` is configured, the version of
   /// Android Studio found at that location is always returned, even if it is
   /// invalid.
-  static AndroidStudio? latestValid({required ToolContext toolContext, PlistParser? plistParser}) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+  static AndroidStudio? latestValid({required AndroidStudioContext context}) {
+    final AndroidStudioContext(:Config config, :FileSystem fs) = context;
     final Directory? configuredStudioDir = _configuredDir(config: config, fileSystem: fs);
 
     // Find all available Studio installations.
-    final List<AndroidStudio> studios = allInstalled(
-      plistParser: plistParser,
-      toolContext: toolContext,
-    );
+    final List<AndroidStudio> studios = allInstalled(context: context);
     if (studios.isEmpty) {
       return null;
     }
@@ -332,28 +342,20 @@ class AndroidStudio {
     return b.directory.compareTo(a.directory);
   }
 
-  static List<AndroidStudio> allInstalled({
-    required ToolContext toolContext,
-    PlistParser? plistParser,
-  }) {
-    return toolContext.platform.isMacOS
-        ? _allMacOS(plistParser: plistParser, toolContext: toolContext)
-        : _allLinuxOrWindows(toolContext: toolContext);
+  static List<AndroidStudio> allInstalled({required AndroidStudioContext context}) {
+    return context.platform.isMacOS
+        ? _allMacOS(context: context)
+        : _allLinuxOrWindows(context: context);
   }
 
-  static List<AndroidStudio> _allMacOS({
-    required ToolContext toolContext,
-    PlistParser? plistParser,
-  }) {
-    final ToolContext(
+  static List<AndroidStudio> _allMacOS({required AndroidStudioContext context}) {
+    final AndroidStudioContext(
       :Config config,
       :FileSystem fs,
       :FileSystemUtils fileSystemUtils,
       :Logger logger,
       :ProcessManager processManager,
-    ) = toolContext;
-    final PlistParser resolvedPlistParser =
-        plistParser ?? PlistParser(fileSystem: fs, logger: logger, processManager: processManager);
+    ) = context;
     final candidatePaths = <FileSystemEntity>[];
 
     void checkForStudio(String path) {
@@ -428,11 +430,7 @@ class AndroidStudio {
     return candidatePaths
         .map<AndroidStudio?>((FileSystemEntity e) {
           if (configuredStudioDir == null) {
-            return AndroidStudio.fromMacOSBundle(
-              e.path,
-              plistParser: resolvedPlistParser,
-              toolContext: toolContext,
-            );
+            return AndroidStudio.fromMacOSBundle(e.path, context: context);
           }
 
           return AndroidStudio.fromMacOSBundle(
@@ -440,8 +438,7 @@ class AndroidStudio {
             configuredPath: _pathsAreEqual(configuredStudioDir.path, e.path, fileSystem: fs)
                 ? configuredStudioDir.path
                 : null,
-            plistParser: resolvedPlistParser,
-            toolContext: toolContext,
+            context: context,
           );
         })
         .whereType<AndroidStudio>()
@@ -453,13 +450,13 @@ class AndroidStudio {
     _androidStudioPreviewId: _androidStudioPreviewTitle,
   };
 
-  static List<AndroidStudio> _allLinuxOrWindows({required ToolContext toolContext}) {
-    final ToolContext(
+  static List<AndroidStudio> _allLinuxOrWindows({required AndroidStudioContext context}) {
+    final AndroidStudioContext(
       :Config config,
       :FileSystem fs,
       :FileSystemUtils fileSystemUtils,
       :Platform platform,
-    ) = toolContext;
+    ) = context;
     final studios = <AndroidStudio>[];
 
     bool alreadyFoundStudioAt(String path, {Version? newerThan}) {
@@ -505,7 +502,7 @@ class AndroidStudio {
       }
 
       for (final entity in entities) {
-        final AndroidStudio? studio = AndroidStudio.fromHomeDot(entity, toolContext: toolContext);
+        final AndroidStudio? studio = AndroidStudio.fromHomeDot(entity, context: context);
         if (studio != null && !alreadyFoundStudioAt(studio.directory, newerThan: studio.version)) {
           studios.removeWhere((AndroidStudio other) => other.directory == studio.directory);
           studios.add(studio);
@@ -537,7 +534,7 @@ class AndroidStudio {
               final studio = AndroidStudio(
                 installPath,
                 studioAppName: title,
-                toolContext: toolContext,
+                context: context,
                 version: Version.parse(version),
               );
               if (!alreadyFoundStudioAt(studio.directory, newerThan: studio.version)) {
@@ -567,17 +564,13 @@ class AndroidStudio {
           AndroidStudio(
             configuredStudioDir,
             configuredPath: configuredStudioDir,
-            toolContext: toolContext,
+            context: context,
             version: matchingAlreadyFoundInstall.version,
           ),
         );
       } else {
         studios.add(
-          AndroidStudio(
-            configuredStudioDir,
-            configuredPath: configuredStudioDir,
-            toolContext: toolContext,
-          ),
+          AndroidStudio(configuredStudioDir, configuredPath: configuredStudioDir, context: context),
         );
       }
     }
@@ -585,7 +578,7 @@ class AndroidStudio {
     if (platform.isLinux) {
       void checkWellKnownPath(String path) {
         if (fs.isDirectorySync(path) && !alreadyFoundStudioAt(path)) {
-          studios.add(AndroidStudio(path, toolContext: toolContext));
+          studios.add(AndroidStudio(path, context: context));
         }
       }
 
@@ -633,12 +626,6 @@ the configured path by running this command: flutter config --android-studio-dir
   }
 
   void _initAndValidate() {
-    final ToolContext(
-      :FileSystem fs,
-      :Platform platform,
-      :ProcessManager processManager,
-      :ProcessUtils processUtils,
-    ) = _toolContext;
     _isValid = false;
     _validationMessages.clear();
 
@@ -725,4 +712,14 @@ the configured path by running this command: flutter config --android-studio-dir
 
 bool _pathsAreEqual(String path, String other, {required FileSystem fileSystem}) {
   return fileSystem.path.canonicalize(path) == fileSystem.path.canonicalize(other);
+}
+
+/// Provides access to [AndroidStudio].
+abstract interface class AndroidStudioProvider {
+  AndroidStudio? get androidStudio;
+}
+
+/// Convenience getter for [AndroidStudio] on [HasContext] classes.
+extension AndroidStudioContextGetter on HasContext<AndroidStudioProvider> {
+  AndroidStudio? get androidStudio => context.androidStudio;
 }

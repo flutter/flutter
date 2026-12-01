@@ -9,12 +9,18 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/upgrade.dart';
+import 'package:flutter_tools/src/git.dart';
+import 'package:flutter_tools/src/persistent_tool_state.dart';
 import 'package:flutter_tools/src/version.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/project_command_contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -36,20 +42,29 @@ void main() {
   });
 
   CommandRunner<void> createRunner({FlutterVersion? flutterVersion}) {
-    final toolContext = FakeToolContext(
-      cache: Cache.test(flutterRoot: flutterRoot, processManager: processManager),
-      flutterVersion: flutterVersion,
-      fs: fileSystem,
-      logger: logger,
-      processManager: processManager,
-      systemClock: SystemClock.fixed(DateTime.utc(2026)),
-    );
-    final command = UpgradeCommand(
+    final platform = FakePlatform();
+    final processUtils = ProcessUtils(processManager: processManager, logger: logger);
+    final commandContext = TestUpgradeCommandContext(
+      base: TestFlutterCommandContext(
+        cache: Cache.test(flutterRoot: flutterRoot, processManager: processManager),
+        flutterVersion: flutterVersion,
+        processUtils: processUtils,
+        systemClock: SystemClock.fixed(DateTime.utc(2026)),
+      ),
+      botDetector: const FakeBotDetector(false),
       featureFlags: TestFeatureFlags(),
-      toolContext: toolContext,
-      verboseHelp: false,
+      fs: fileSystem,
+      git: Git(currentPlatform: platform, runProcessWith: processUtils),
+      logger: logger,
+      persistentToolState: PersistentToolState.test(
+        directory: fileSystem.currentDirectory,
+        logger: logger,
+      ),
+      platform: platform,
+      processManager: processManager,
     );
-    return createTestCommandRunner(command, null, toolContext);
+    final command = UpgradeCommand(context: commandContext, verboseHelp: false);
+    return createTestCommandRunner(command);
   }
 
   test('can auto-migrate a user from dev to beta', () async {

@@ -2,12 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
+import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/time.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/config.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -16,14 +23,25 @@ import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_features.dart';
 import 'package:flutter_tools/src/flutter_features_config.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
+import 'package:flutter_tools/src/ios/simulators.dart';
+import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
+import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestConfigCommandContext;
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -57,15 +75,17 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
-      final configCommand = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: toolContext,
-        featureFlags: featureFlags,
+      final commandContext = TestConfigCommandContext(
+        androidSdk: null,
+        androidStudio: null,
         extensionManager: manager,
+        featureFlags: featureFlags,
+        java: null,
+        logger: logger,
       );
+      final configCommand = ConfigCommand(context: commandContext);
       final runner = TestFlutterCommandRunner(
-        toolContext: toolContext,
+        commandContext: commandContext,
         featureFlags: featureFlags,
         extensionManager: manager,
       )..addCommand(configCommand);
@@ -94,21 +114,13 @@ void main() {
           clock: const SystemClock(),
           logger: logger,
           validatorsProviderBuilder: ({ExtensionManager? extensionManager}) {
-            final toolContext = FakeToolContext(cache: cache, logger: logger);
             return DoctorValidatorsProvider.create(
-              androidContext: FakeAndroidContext(),
-              androidWorkflow: AndroidWorkflow(
-                androidSdkBuilder: () => null,
+              context: _doctorValidatorsContext(
+                cache: cache,
                 featureFlags: featureFlags,
+                logger: logger,
               ),
-              appleContext: FakeAppleContext(),
               extensionManager: extensionManager,
-              featureFlags: featureFlags,
-              toolContext: toolContext,
-              windowsWorkflow: WindowsWorkflow(
-                featureFlags: featureFlags,
-                platform: toolContext.platform,
-              ),
             );
           },
         );
@@ -149,15 +161,17 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
-      final configCommand = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: toolContext,
-        featureFlags: featureFlags,
+      final commandContext = TestConfigCommandContext(
+        androidSdk: null,
+        androidStudio: null,
         extensionManager: manager,
+        featureFlags: featureFlags,
+        java: null,
+        logger: logger,
       );
+      final configCommand = ConfigCommand(context: commandContext);
       final runner = TestFlutterCommandRunner(
-        toolContext: toolContext,
+        commandContext: commandContext,
         featureFlags: featureFlags,
         extensionManager: manager,
       )..addCommand(configCommand);
@@ -184,21 +198,13 @@ void main() {
         clock: const SystemClock(),
         logger: logger,
         validatorsProviderBuilder: ({ExtensionManager? extensionManager}) {
-          final toolContext = FakeToolContext(cache: cache, logger: logger);
           return DoctorValidatorsProvider.create(
-            androidContext: FakeAndroidContext(),
-            androidWorkflow: AndroidWorkflow(
-              androidSdkBuilder: () => null,
+            context: _doctorValidatorsContext(
+              cache: cache,
               featureFlags: featureFlags,
+              logger: logger,
             ),
-            appleContext: FakeAppleContext(),
             extensionManager: extensionManager,
-            featureFlags: featureFlags,
-            toolContext: toolContext,
-            windowsWorkflow: WindowsWorkflow(
-              featureFlags: featureFlags,
-              platform: toolContext.platform,
-            ),
           );
         },
       );
@@ -256,15 +262,17 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
-      final configCommand = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: toolContext,
-        featureFlags: featureFlags,
+      final commandContext = TestConfigCommandContext(
+        androidSdk: null,
+        androidStudio: null,
         extensionManager: manager,
+        featureFlags: featureFlags,
+        java: null,
+        logger: logger,
       );
+      final configCommand = ConfigCommand(context: commandContext);
       final runner = TestFlutterCommandRunner(
-        toolContext: toolContext,
+        commandContext: commandContext,
         featureFlags: featureFlags,
         extensionManager: manager,
       )..addCommand(configCommand);
@@ -296,7 +304,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
+      final commandContext = TestFlutterCommandContext(logger: logger);
       final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
@@ -305,15 +313,15 @@ void main() {
       final discovery = ExtensionDevices(
         extensionBuildManager: buildManager,
         extensionManager: manager,
-        fileSystem: toolContext.fs,
+        fileSystem: commandContext.fs,
         logger: logger,
       );
       final probeCommand = _ExtensionDevicesProbeCommand(
-        toolContext: toolContext,
+        context: commandContext,
         discovery: discovery,
       );
       final runner = TestFlutterCommandRunner(
-        toolContext: toolContext,
+        commandContext: commandContext,
         featureFlags: featureFlags,
         extensionManager: manager,
       )..addCommand(probeCommand);
@@ -327,8 +335,8 @@ void main() {
   });
 }
 
-final class _ExtensionDevicesProbeCommand extends FlutterCommand {
-  _ExtensionDevicesProbeCommand({required super.toolContext, required this.discovery});
+final class _ExtensionDevicesProbeCommand extends FlutterCommand<FlutterCommandContext> {
+  _ExtensionDevicesProbeCommand({required super.context, required this.discovery});
 
   final ExtensionDevices discovery;
   List<Device> discoveredDevices = const <Device>[];
@@ -344,4 +352,65 @@ final class _ExtensionDevicesProbeCommand extends FlutterCommand {
     discoveredDevices = await discovery.devices();
     return FlutterCommandResult.success();
   }
+}
+
+/// Fake [VisualStudio] for doctor validator tests.
+class _FakeVisualStudio extends Fake implements VisualStudio {}
+
+/// Concrete test implementation of [DoctorValidatorsContext].
+class _TestDoctorValidatorsContext({
+  @override required final AndroidSdk? androidSdk,
+  @override required final AndroidWorkflow androidWorkflow,
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final CocoaPodsValidator cocoapodsValidator,
+  @override required final DeviceManager deviceManager,
+  @override required final FeatureFlags featureFlags,
+  @override required final FileSystem fs,
+  @override required final FlutterVersion flutterVersion,
+  @override required final IOSSimulatorUtils iosSimulatorUtils,
+  @override required final IOSWorkflow iosWorkflow,
+  @override required final Java? java,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final Stdio stdio,
+  @override required final SystemClock systemClock,
+  @override required final UserMessages userMessages,
+  @override required final VisualStudio visualStudio,
+  @override required final WindowsWorkflow windowsWorkflow,
+  @override required final Xcode xcode,
+}) implements DoctorValidatorsContext;
+
+DoctorValidatorsContext _doctorValidatorsContext({
+  required Cache cache,
+  required FeatureFlags featureFlags,
+  required Logger logger,
+}) {
+  final platform = FakePlatform();
+  return _TestDoctorValidatorsContext(
+    androidSdk: null,
+    androidWorkflow: AndroidWorkflow(androidSdkBuilder: () => null, featureFlags: featureFlags),
+    artifacts: Artifacts.test(),
+    cache: cache,
+    cocoapodsValidator: FakeCocoaPodsValidator(),
+    deviceManager: FakeDeviceManager(),
+    featureFlags: featureFlags,
+    flutterVersion: FakeFlutterVersion(),
+    fs: MemoryFileSystem.test(),
+    iosSimulatorUtils: FakeIOSSimulatorUtils(),
+    iosWorkflow: FakeIOSWorkflow(),
+    java: null,
+    logger: logger,
+    os: FakeOperatingSystemUtils(),
+    platform: platform,
+    processManager: FakeProcessManager.any(),
+    stdio: FakeStdio(),
+    systemClock: const SystemClock(),
+    userMessages: UserMessages(),
+    visualStudio: _FakeVisualStudio(),
+    windowsWorkflow: WindowsWorkflow(featureFlags: featureFlags, platform: platform),
+    xcode: FakeXcode(),
+  );
 }

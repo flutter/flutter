@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 
 import '../base/logger.dart';
 import '../base/os.dart';
+import '../context/context_core.dart';
 import '../features.dart';
 import 'config.dart';
 import 'diagnostics.dart';
@@ -192,4 +193,14 @@ class ExtensionManager {
     }
     await _discovery.dispose();
   }
+}
+
+/// Provides access to [ExtensionManager].
+abstract interface class ExtensionManagerProvider {
+  ExtensionManager get extensionManager;
+}
+
+/// Convenience getter for [ExtensionManager] on [HasContext] classes.
+extension ExtensionManagerContextGetter on HasContext<ExtensionManagerProvider> {
+  ExtensionManager get extensionManager => context.extensionManager;
 }

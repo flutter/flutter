@@ -6,6 +6,7 @@ import 'package:file/memory.dart';
 
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -695,21 +696,31 @@ void main() {
         getLinuxBuildDirectory(
           TargetPlatform.linux_arm64,
           flavor: 'prod',
-          toolContext: FakeToolContext(config: config, fs: fileSystem),
+          context: _TestBuildDirectoryContext(
+            config: config,
+            fs: fileSystem,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
         ),
         fileSystem.path.join('custom_build_out', 'linux', 'arm64', 'prod'),
       );
       expect(
         getLinuxBuildDirectory(
           TargetPlatform.linux_riscv64,
-          toolContext: FakeToolContext(config: config, fs: fileSystem),
+          context: _TestBuildDirectoryContext(
+            config: config,
+            fs: fileSystem,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
         ),
         fileSystem.path.join('custom_build_out', 'linux', 'riscv64'),
       );
       expect(
         getLinuxBuildDirectory(
           null,
-          toolContext: FakeToolContext(
+          context: _TestBuildDirectoryContext(
             config: config,
             fs: fileSystem,
             os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.linux_arm64),
@@ -738,7 +749,12 @@ void main() {
       expect(
         () => getLinuxBuildDirectory(
           TargetPlatform.darwin,
-          toolContext: FakeToolContext(config: config, fs: fileSystem),
+          context: _TestBuildDirectoryContext(
+            config: config,
+            fs: fileSystem,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
         ),
         throwsUnsupportedError,
       );
@@ -774,3 +790,11 @@ void main() {
     });
   });
 }
+
+/// Concrete test implementation of [BuildDirectoryContext].
+class _TestBuildDirectoryContext({
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+}) implements BuildDirectoryContext;

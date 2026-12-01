@@ -8,17 +8,23 @@ import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/core_devices.dart';
 import 'package:flutter_tools/src/ios/device_support.dart';
@@ -26,12 +32,15 @@ import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/ios/ios_deploy.dart';
 import 'package:flutter_tools/src/ios/iproxy.dart';
 import 'package:flutter_tools/src/ios/mac.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -40,6 +49,7 @@ import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+import '../../src/test_xcode.dart';
 
 FakeCommand xattrCreatedByBuildSystemCommand(String outputDirPath) {
   return FakeCommand(
@@ -125,8 +135,8 @@ void main() {
         'Runner',
       ], logger);
       fakeXcodeProjectInterpreter = FakeXcodeProjectInterpreter(projectInfo: projectInfo);
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode = createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: fakeXcodeProjectInterpreter,
       );
       fakeAnalytics = getInitializedFakeAnalyticsInstance(
@@ -163,8 +173,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createIOSAppContext(fileSystem),
       );
 
       processManager.addCommand(const FakeCommand(command: kRunReleaseArgs));
@@ -210,8 +219,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createIOSAppContext(fileSystem),
       );
 
       final LaunchResult launchResult = await iosDevice.startApp(
@@ -246,8 +254,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createIOSAppContext(fileSystem),
       );
       fileSystem
           .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -339,8 +346,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createIOSAppContext(fileSystem),
       );
       fileSystem
           .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -447,8 +453,8 @@ void main() {
           projectInfo: projectInfo,
           xcodeVersion: Version(26, 0, 0),
         );
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcode = createTestXcode(
+          processManager: FakeProcessManager.any(),
           xcodeProjectInterpreter: fakeXcodeProjectInterpreter,
         );
         fakeArtifacts = FakeArtifacts(
@@ -477,8 +483,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -576,8 +581,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
 
         fileSystem.directory('build/ios/iphoneos').deleteSync(recursive: true);
@@ -650,8 +654,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _createIOSAppContext(fileSystem),
       );
 
       // The first xcrun call should fail with a
@@ -750,8 +753,8 @@ void main() {
         projectInfo: projectInfo,
         xcodeVersion: Version(16, 0, 0),
       );
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode = createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: fakeXcodeProjectInterpreter,
       );
     });
@@ -781,8 +784,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -843,8 +845,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -902,8 +903,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -945,8 +945,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1019,8 +1018,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1091,8 +1089,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1139,8 +1136,8 @@ void main() {
             projectInfo: projectInfo,
             xcodeVersion: Version(16, 0, 0),
           );
-          xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+          xcode = createTestXcode(
+            processManager: FakeProcessManager.any(),
             xcodeProjectInterpreter: fakeXcodeProjectInterpreter,
           );
         });
@@ -1181,8 +1178,7 @@ void main() {
             flutterProject.ios,
             'flutter',
             'My Super Awesome App',
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: _createIOSAppContext(fileSystem),
           );
           fileSystem
               .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1259,8 +1255,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1331,8 +1326,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1380,8 +1374,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1429,8 +1422,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _createIOSAppContext(fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1521,36 +1513,58 @@ IOSDevice setUpIOSDevice({
 
   logger ??= BufferLogger.test();
   final FileSystem testFileSystem = fileSystem ?? MemoryFileSystem.test();
-  final toolContext = FakeToolContext(
+  final ProcessManager effectiveProcessManager = processManager ?? FakeProcessManager.any();
+  final processUtils = ProcessUtils(logger: logger, processManager: effectiveProcessManager);
+  final config = Config.test();
+  final context = _TestIOSDeviceContext(
+    analytics: analytics ?? FakeExactAnalytics(),
     artifacts: artifacts,
+    botDetector: const FakeBotDetector(false),
     cache: cache,
+    cocoaPods: FakeCocoaPods(),
+    config: config,
+    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+    fileSystemUtils: FileSystemUtils(fileSystem: testFileSystem, platform: macPlatform),
+    flutterVersion: FakeFlutterVersion(),
     fs: testFileSystem,
     logger: logger,
+    mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+      analytics: analytics ?? FakeExactAnalytics(),
+      logger: logger,
+      platform: macPlatform,
+    ),
     os: os ?? FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
     platform: macPlatform,
-    processManager: processManager ?? FakeProcessManager.any(),
+    plistParser: FakePlistParser(),
+    processUtils: processUtils,
+    projectFactory: FlutterProjectFactory(
+      config: config,
+      fileSystem: testFileSystem,
+      logger: logger,
+    ),
+    shutdownHooks: ShutdownHooks(),
+    systemClock: const SystemClock(),
+    templateRenderer: FakeTemplateRenderer(),
+    terminal: AnsiTerminal(stdio: FakeStdio(), platform: macPlatform),
+    userMessages: UserMessages(),
+    xcode: xcode,
+    xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
   );
   return IOSDevice(
     '123',
     name: 'iPhone 1',
     sdkVersion: sdkVersion,
-    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-    toolContext: toolContext,
-    xcode: xcode,
-    xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
-    iProxy: IProxy.test(logger: logger, processManager: processManager ?? FakeProcessManager.any()),
-    iosDeploy: IOSDeploy(toolContext: toolContext),
-    analytics: analytics ?? FakeExactAnalytics(),
-    cocoaPods: FakeCocoaPods(),
+    context: context,
+    iProxy: IProxy.test(logger: logger, processManager: effectiveProcessManager),
+    iosDeploy: IOSDeploy(context: context),
     iMobileDevice: IMobileDevice(
       logger: logger,
-      processManager: processManager ?? FakeProcessManager.any(),
+      processManager: effectiveProcessManager,
       artifacts: artifacts,
       cache: cache,
     ),
     coreDeviceControl: coreDeviceControl ?? FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: coreDeviceLauncher ?? FakeIOSCoreDeviceLauncher(),
-    plistParser: FakePlistParser(),
     xcodeDebug: xcodeDebug ?? FakeXcodeDebug(),
     cpuArch: cpuArchitecture,
     connectionInterface: DeviceConnectionInterface.attached,
@@ -1558,12 +1572,6 @@ IOSDevice setUpIOSDevice({
     isPaired: true,
     devModeEnabled: true,
     isCoreDevice: isCoreDevice,
-    mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-      analytics: analytics ?? FakeExactAnalytics(),
-      logger: logger,
-      platform: macPlatform,
-    ),
-    templateRenderer: FakeTemplateRenderer(),
   );
 }
 
@@ -1881,3 +1889,56 @@ class FakeSharedIOSDeviceLogReader extends SharedIOSDeviceLogReader {
   @override
   Future<void> provideVmService(Object? connectedVmService) async {}
 }
+
+IOSAppContext _createIOSAppContext(FileSystem fileSystem) {
+  return _TestIOSAppContext(
+    cache: Cache.test(processManager: FakeProcessManager.any()),
+    config: Config.test(),
+    fs: fileSystem,
+    logger: BufferLogger.test(),
+    os: FakeOperatingSystemUtils(),
+    platform: macPlatform,
+    plistParser: FakePlistParser(),
+    templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+  );
+}
+
+/// Concrete test implementation of [IOSAppContext].
+class _TestIOSAppContext({
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final TemplatePathProvider templatePathProvider,
+}) implements IOSAppContext;
+
+/// Concrete test implementation of [IOSDeviceContext] and [IOSDeployContext].
+class _TestIOSDeviceContext({
+  @override required final Analytics analytics,
+  @override required final Artifacts artifacts,
+  @override required final BotDetector botDetector,
+  @override required final Cache cache,
+  @override required final CocoaPods cocoaPods,
+  @override required final Config config,
+  @override required final FeatureFlags featureFlags,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final MDnsVmServiceDiscovery mdnsVmServiceDiscovery,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final ProcessUtils processUtils,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final ShutdownHooks shutdownHooks,
+  @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
+  @override required final AnsiTerminal terminal,
+  @override required final UserMessages userMessages,
+  @override required final Xcode xcode,
+  @override required final XcodeProjectInterpreter xcodeProjectInterpreter,
+}) implements IOSDeviceContext, IOSDeployContext;

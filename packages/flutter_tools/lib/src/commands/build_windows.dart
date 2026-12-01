@@ -2,46 +2,32 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:meta/meta.dart';
-
 import '../base/analyze_size.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
-import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../context/tool_context.dart';
 import '../features.dart';
 import '../runner/flutter_command.dart';
 import '../windows/build_windows.dart';
-import '../windows/visual_studio.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
+
+/// Dependencies required by [BuildWindowsCommand].
+abstract interface class BuildWindowsCommandContext
+    implements BuildWindowsContext, FlutterCommandContext {}
 
 /// A command to build a windows desktop target through a build shell script.
-class BuildWindowsCommand extends BuildSubCommand {
-  BuildWindowsCommand({
-    required this.buildSystem,
-    required super.toolContext,
-    required super.verboseHelp,
-    required this._featureFlags,
-    required this._visualStudio,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+class BuildWindowsCommand extends BuildSubCommand<BuildWindowsCommandContext> {
+  BuildWindowsCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[DesktopBuildOptionsBundle()]);
   }
-
-  final BuildSystem buildSystem;
-  final FeatureFlags _featureFlags;
-
-  @visibleForTesting
-  FeatureFlags get featureFlags => _featureFlags;
 
   @override
   final name = 'windows';
 
   @override
-  bool get hidden => !_featureFlags.isWindowsEnabled || !toolContext.platform.isWindows;
+  bool get hidden => !featureFlags.isWindowsEnabled || !platform.isWindows;
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => <DevelopmentArtifact>{
@@ -51,21 +37,12 @@ class BuildWindowsCommand extends BuildSubCommand {
   @override
   String get description => 'Build a Windows desktop application.';
 
-  final VisualStudio _visualStudio;
-
   bool get configOnly => getValue(DesktopBuildOptionsBundle.configOnly);
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
-      :FileSystem fs,
-      :Logger logger,
-      :OperatingSystemUtils os,
-      :Platform platform,
-    ) = toolContext;
-
     final BuildInfo buildInfo = await getBuildInfo();
-    if (!_featureFlags.isWindowsEnabled) {
+    if (!featureFlags.isWindowsEnabled) {
       throwToolExit(
         '"build windows" is not currently supported. To enable, run "flutter config --enable-windows-desktop".',
       );
@@ -83,11 +60,8 @@ class BuildWindowsCommand extends BuildSubCommand {
       project.windows,
       buildInfo,
       targetPlatform,
-      analytics: analytics,
-      featureFlags: _featureFlags,
+      context: context,
       target: targetFile,
-      toolContext: toolContext,
-      visualStudioOverride: _visualStudio,
       sizeAnalyzer: SizeAnalyzer(
         fileSystem: fs,
         logger: logger,

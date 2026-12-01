@@ -10,6 +10,7 @@ import 'package:flutter_tools/src/commands/precache.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -23,11 +24,12 @@ void main() {
 
   test('precache description explains currently enabled platforms', () {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      platform: FakePlatform(environment: <String, String>{}),
-      featureFlags: TestFeatureFlags(),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
 
     expect(command.description, contains('enabled by the current host and Flutter configuration'));
@@ -38,11 +40,12 @@ void main() {
   test('precache should acquire lock', () async {
     final Platform platform = FakePlatform(environment: <String, String>{});
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      platform: platform,
-      featureFlags: TestFeatureFlags(),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: platform,
+      ),
     );
     await createTestCommandRunner(command).run(const <String>['precache']);
 
@@ -55,11 +58,12 @@ void main() {
       environment: <String, String>{'FLUTTER_ROOT': 'flutter', 'FLUTTER_ALREADY_LOCKED': 'true'},
     );
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(),
-      platform: platform,
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: platform,
+      ),
     );
     await createTestCommandRunner(command).run(const <String>['precache']);
 
@@ -68,11 +72,12 @@ void main() {
 
   test('precache downloads web artifacts on dev branch when feature is enabled.', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(isWebEnabled: true),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isWebEnabled: true),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command)
         .run(const <String>['precache', '--web', '--no-android', '--no-ios']);
@@ -89,11 +94,12 @@ void main() {
 
   test('precache does not download web artifacts on dev branch when feature is enabled.', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command)
         .run(const <String>['precache', '--web', '--no-android', '--no-ios']);
@@ -109,11 +115,12 @@ void main() {
 
   test('precache downloads macOS artifacts on dev branch when macOS is enabled.', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command)
         .run(const <String>['precache', '--macos', '--no-android', '--no-ios']);
@@ -132,11 +139,12 @@ void main() {
     'precache does not download macOS artifacts on dev branch when feature is enabled.',
     () async {
       final command = PrecacheCommand(
-        cache: cache,
-        toolContext: FakeToolContext(),
-        logger: BufferLogger.test(),
-        featureFlags: TestFeatureFlags(),
-        platform: FakePlatform(environment: <String, String>{}),
+        context: TestFlutterCommandContext(
+          featureFlags: TestFeatureFlags(),
+          cache: cache,
+          logger: BufferLogger.test(),
+          platform: FakePlatform(environment: <String, String>{}),
+        ),
       );
       await createTestCommandRunner(command)
           .run(const <String>['precache', '--macos', '--no-android', '--no-ios']);
@@ -153,11 +161,12 @@ void main() {
 
   test('precache downloads Windows artifacts on dev branch when feature is enabled.', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isWindowsEnabled: true),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command)
         .run(const <String>['precache', '--windows', '--no-android', '--no-ios']);
@@ -176,11 +185,12 @@ void main() {
     'precache does not download Windows artifacts on dev branch when feature is enabled.',
     () async {
       final command = PrecacheCommand(
-        cache: cache,
-        toolContext: FakeToolContext(),
-        logger: BufferLogger.test(),
-        featureFlags: TestFeatureFlags(),
-        platform: FakePlatform(environment: <String, String>{}),
+        context: TestFlutterCommandContext(
+          featureFlags: TestFeatureFlags(),
+          cache: cache,
+          logger: BufferLogger.test(),
+          platform: FakePlatform(environment: <String, String>{}),
+        ),
       );
       await createTestCommandRunner(command)
           .run(const <String>['precache', '--windows', '--no-android', '--no-ios']);
@@ -197,11 +207,12 @@ void main() {
 
   test('precache downloads Linux artifacts on dev branch when feature is enabled.', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(isLinuxEnabled: true),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command)
         .run(const <String>['precache', '--linux', '--no-android', '--no-ios']);
@@ -220,11 +231,12 @@ void main() {
     'precache does not download Linux artifacts on dev branch when feature is enabled.',
     () async {
       final command = PrecacheCommand(
-        cache: cache,
-        toolContext: FakeToolContext(),
-        logger: BufferLogger.test(),
-        featureFlags: TestFeatureFlags(),
-        platform: FakePlatform(environment: <String, String>{}),
+        context: TestFlutterCommandContext(
+          featureFlags: TestFeatureFlags(),
+          cache: cache,
+          logger: BufferLogger.test(),
+          platform: FakePlatform(environment: <String, String>{}),
+        ),
       );
       await createTestCommandRunner(command)
           .run(const <String>['precache', '--linux', '--no-android', '--no-ios']);
@@ -241,11 +253,12 @@ void main() {
 
   test('precache exits if requesting mismatched artifacts.', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
 
     expect(
@@ -257,17 +270,18 @@ void main() {
 
   test('precache adds artifact flags to requested artifacts', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(
-        isWebEnabled: true,
-        isLinuxEnabled: true,
-        isMacOSEnabled: true,
-        isWindowsEnabled: true,
-        isFuchsiaEnabled: true,
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(
+          isWebEnabled: true,
+          isLinuxEnabled: true,
+          isMacOSEnabled: true,
+          isWindowsEnabled: true,
+          isFuchsiaEnabled: true,
+        ),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
       ),
-      platform: FakePlatform(environment: <String, String>{}),
     );
     await createTestCommandRunner(command).run(const <String>[
       'precache',
@@ -301,11 +315,12 @@ void main() {
 
   test('precache expands android artifacts when the android flag is used', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command).run(const <String>['precache', '--no-ios', '--android']);
     expect(
@@ -322,11 +337,12 @@ void main() {
 
   test('precache adds artifact flags to requested android artifacts', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command).run(const <String>[
       'precache',
@@ -350,11 +366,12 @@ void main() {
 
   test('precache downloads iOS and Android artifacts by default', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
 
     await createTestCommandRunner(command).run(const <String>['precache']);
@@ -374,17 +391,18 @@ void main() {
 
   test('precache --all-platforms gets all artifacts', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(
-        isWebEnabled: true,
-        isLinuxEnabled: true,
-        isMacOSEnabled: true,
-        isWindowsEnabled: true,
-        isFuchsiaEnabled: true,
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(
+          isWebEnabled: true,
+          isLinuxEnabled: true,
+          isMacOSEnabled: true,
+          isWindowsEnabled: true,
+          isFuchsiaEnabled: true,
+        ),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
       ),
-      platform: FakePlatform(environment: <String, String>{}),
     );
 
     await createTestCommandRunner(command).run(const <String>['precache', '--all-platforms']);
@@ -410,11 +428,12 @@ void main() {
 
   test('precache with default artifacts does not override platform filtering', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
 
     await createTestCommandRunner(command).run(const <String>['precache']);
@@ -424,13 +443,17 @@ void main() {
 
   test('precache with explicit artifact options overrides platform filtering', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-      platform: FakePlatform(
-        operatingSystem: 'windows',
-        environment: <String, String>{'FLUTTER_ROOT': 'flutter', 'FLUTTER_ALREADY_LOCKED': 'true'},
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(
+          operatingSystem: 'windows',
+          environment: <String, String>{
+            'FLUTTER_ROOT': 'flutter',
+            'FLUTTER_ALREADY_LOCKED': 'true',
+          },
+        ),
       ),
     );
 
@@ -451,11 +474,12 @@ void main() {
   test('precache deletes artifact stampfiles when --force is provided', () async {
     cache.isUpToDateValue = true;
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-      platform: FakePlatform(environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command).run(const <String>['precache', '--force']);
 
@@ -464,18 +488,19 @@ void main() {
 
   test('precache downloads all enabled platforms if no flags are provided.', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(
-        isWebEnabled: true,
-        isLinuxEnabled: true,
-        isWindowsEnabled: true,
-        isMacOSEnabled: true,
-        isIOSEnabled: false,
-        isAndroidEnabled: false,
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(
+          isWebEnabled: true,
+          isLinuxEnabled: true,
+          isWindowsEnabled: true,
+          isMacOSEnabled: true,
+          isIOSEnabled: false,
+          isAndroidEnabled: false,
+        ),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(environment: <String, String>{}),
       ),
-      platform: FakePlatform(environment: <String, String>{}),
     );
     await createTestCommandRunner(command).run(const <String>['precache']);
 
@@ -494,11 +519,12 @@ void main() {
 
   test('precache --host-arch overrides cache hostPlatformOverride', () async {
     final command = PrecacheCommand(
-      cache: cache,
-      toolContext: FakeToolContext(),
-      logger: BufferLogger.test(),
-      featureFlags: TestFeatureFlags(),
-      platform: FakePlatform(operatingSystem: 'macos', environment: <String, String>{}),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(),
+        cache: cache,
+        logger: BufferLogger.test(),
+        platform: FakePlatform(operatingSystem: 'macos', environment: <String, String>{}),
+      ),
     );
     await createTestCommandRunner(command).run(const <String>['precache', '--host-arch=x64']);
 
@@ -507,6 +533,18 @@ void main() {
 }
 
 class FakeCache extends Fake implements Cache {
+  String _flutterRoot = 'flutter';
+
+  @override
+  String get flutterRoot => _flutterRoot;
+
+  @override
+  set flutterRoot(String? value) {
+    if (value != null) {
+      _flutterRoot = value;
+    }
+  }
+
   bool isUpToDateValue = false;
   bool clearedStampFiles = false;
   bool locked = false;

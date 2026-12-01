@@ -5,6 +5,7 @@
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 
 import '../base/user_messages.dart';
+import '../context/context_core.dart';
 import '../doctor_validator.dart';
 import 'cocoapods.dart';
 
@@ -79,4 +80,14 @@ class CocoaPodsValidator extends DoctorValidator {
     }
     return ValidationResult(status, messages);
   }
+}
+
+/// Provides access to [CocoaPodsValidator].
+abstract interface class CocoaPodsValidatorProvider {
+  CocoaPodsValidator get cocoapodsValidator;
+}
+
+/// Convenience getter for [CocoaPodsValidator] on [HasContext] classes.
+extension CocoaPodsValidatorContextGetter on HasContext<CocoaPodsValidatorProvider> {
+  CocoaPodsValidator get cocoapodsValidator => context.cocoapodsValidator;
 }

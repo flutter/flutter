@@ -5,6 +5,7 @@
 import 'base/common.dart';
 import 'base/file_system.dart';
 import 'cache.dart';
+import 'context/context_core.dart';
 
 /// A validator that runs before the tool runs any command.
 abstract class PreRunValidator {
@@ -46,4 +47,14 @@ class NoOpPreRunValidator implements PreRunValidator {
 
   @override
   void validate() {}
+}
+
+/// Provides access to [PreRunValidator].
+abstract interface class PreRunValidatorProvider {
+  PreRunValidator get preRunValidator;
+}
+
+/// Convenience getter for [PreRunValidator] on [HasContext] classes.
+extension PreRunValidatorContextGetter on HasContext<PreRunValidatorProvider> {
+  PreRunValidator get preRunValidator => context.preRunValidator;
 }

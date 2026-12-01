@@ -15,6 +15,7 @@ import '../base/fingerprint.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/template.dart';
 import '../base/version.dart';
 import '../build_info.dart';
@@ -22,7 +23,6 @@ import '../build_system/build_system.dart';
 import '../build_system/targets/ios.dart';
 import '../build_system/targets/macos.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../features.dart';
@@ -35,11 +35,32 @@ import '../macos/swift_packages.dart';
 import '../macos/xcode.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
 import '../version.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
 import 'darwin_add_to_app.dart';
+
+/// Dependencies required by [BuildSwiftPackageUtils].
+abstract interface class BuildSwiftPackageUtilsContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        CocoaPodsProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FlutterProjectFactoryProvider,
+        ProcessManagerProvider,
+        ProcessPodsContext,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider,
+        XcodeProvider {}
+
+/// Dependencies required by [BuildSwiftPackage].
+abstract interface class BuildSwiftPackageContext
+    implements BuildSwiftPackageUtilsContext, FlutterCommandContext {}
 
 const String _kFileAnIssue =
     'Please file an issue at https://github.com/flutter/flutter/issues/new/choose';
@@ -60,19 +81,8 @@ const List<String> _kSupportedPlatforms = ['ios', 'macos'];
 const String _kCodesignIdentityFile = '.codesign_identity';
 
 /// Create a swift package that can be used to embed a Flutter app inside a native iOS or macOS app.
-class BuildSwiftPackage extends BuildSubCommand {
-  BuildSwiftPackage({
-    required this._analytics,
-    required this._buildSystem,
-    required this._cocoaPods,
-    required this._codesign,
-    required this._featureFlags,
-    required this._templatePathProvider,
-    required this._templateRenderer,
-    required super.toolContext,
-    required super.verboseHelp,
-    required this._xcode,
-  }) : super(logger: toolContext.logger) {
+class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
+  BuildSwiftPackage({required this._codesign, required super.context, required super.verboseHelp}) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       BuildInfoOptions.flavor,
@@ -114,17 +124,10 @@ class BuildSwiftPackage extends BuildSubCommand {
 
   static const availableBuildModes = <BuildMode>[.debug, .profile, .release];
 
-  final BuildSystem _buildSystem;
-  final Xcode? _xcode;
-  final Analytics _analytics;
-  final TemplatePathProvider _templatePathProvider;
-  final TemplateRenderer _templateRenderer;
-  final FeatureFlags _featureFlags;
   final DarwinAddToAppCodesigning _codesign;
-  final CocoaPods _cocoaPods;
 
   @override
-  bool get supported => toolContext.platform.isMacOS;
+  bool get supported => platform.isMacOS;
 
   FlutterDarwinPlatform get _targetPlatform {
     final String platformString = getValue(_platformOption);
@@ -161,8 +164,7 @@ class BuildSwiftPackage extends BuildSubCommand {
     await super.validateCommand();
     _validateTargetPlatform();
     _validateFeatureFlags();
-    final Xcode? xcode = _xcode;
-    if (xcode == null || !xcode.isInstalled) {
+    if (!xcode.isInstalled) {
       throwToolExit(
         'Flutter requires Xcode when using Swift Package Manager. Please ensure '
         'Xcode is installed.',
@@ -196,7 +198,7 @@ class BuildSwiftPackage extends BuildSubCommand {
   ///
   /// Throws a [ToolExit] if the flag is disabled.
   void _validateFeatureFlags() {
-    if (!_featureFlags.isSwiftPackageManagerEnabled) {
+    if (!featureFlags.isSwiftPackageManagerEnabled) {
       throwToolExit(
         'Swift Package Manager is disabled. Ensure it is enabled in your global config ("flutter '
         'config --enable-swift-package-manager") and is not disabled in your Flutter '
@@ -206,16 +208,9 @@ class BuildSwiftPackage extends BuildSubCommand {
   }
 
   late BuildSwiftPackageUtils utils = BuildSwiftPackageUtils(
-    analytics: _analytics,
-    buildSystem: _buildSystem,
-    cocoaPods: _cocoaPods,
-    featureFlags: _featureFlags,
-    flutterRoot: toolContext.cache.flutterRoot,
+    context: context,
+    flutterRoot: cache.flutterRoot,
     project: project,
-    templatePathProvider: _templatePathProvider,
-    templateRenderer: _templateRenderer,
-    toolContext: toolContext,
-    xcode: _xcode!,
   );
   late final pluginRegistrant = FlutterPluginRegistrantSwiftPackage(
     targetPlatform: _targetPlatform,
@@ -253,7 +248,6 @@ class BuildSwiftPackage extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final FileSystem fs = toolContext.fs;
     final String outputArgument =
         getValue(_output) ??
         fs.path.join(fs.currentDirectory.path, 'build', _targetPlatform.name, 'SwiftPackages');
@@ -534,7 +528,7 @@ class FlutterPluginRegistrantSwiftPackage {
     required Directory sourceDirectory,
     required List<Plugin> plugins,
   }) async {
-    final Logger logger = _utils.toolContext.logger;
+    final Logger logger = _utils.context.logger;
     ErrorHandlingFileSystem.deleteIfExists(
       sourceDirectory.childDirectory(kPluginSwiftPackageName),
       recursive: true,
@@ -581,8 +575,11 @@ class FlutterFrameworkDependency {
     required Directory xcframeworkOutput,
     required String? codesignIdentity,
   }) async {
-    final ToolContext(:Artifacts artifacts, :Logger logger, :ProcessManager processManager) =
-        _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(
+      :Artifacts artifacts,
+      :Logger logger,
+      :ProcessManager processManager,
+    ) = _utils.context;
     final Status status = logger.startProgress(
       '   ├─Copying ${_targetPlatform.binaryName}.xcframework...',
     );
@@ -736,7 +733,7 @@ class FlutterPluginSwiftDependencies {
     required List<Plugin> plugins,
     required Directory pluginsDirectory,
   }) async {
-    final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(fs: FileSystem fileSystem, :Logger logger) = _utils.context;
     final Status status = logger.startProgress('Processing plugins...');
     var skipped = true;
     try {
@@ -791,7 +788,7 @@ class FlutterPluginSwiftDependencies {
     })
   >
   _processPlugin(Plugin plugin, Directory pluginsDirectory, Directory cacheDirectory) async {
-    final FileSystem fileSystem = _utils.toolContext.fs;
+    final FileSystem fileSystem = _utils.context.fs;
     final String swiftPackagePath = await _copyPlugin(plugin, pluginsDirectory);
     final File manifest = fileSystem.directory(swiftPackagePath).childFile('Package.swift');
 
@@ -855,7 +852,7 @@ class FlutterPluginSwiftDependencies {
 
   /// Copies the plugin to the [pluginsDirectory] and returns the path to the copied Swift package.
   Future<String> _copyPlugin(Plugin plugin, Directory pluginsDirectory) async {
-    final FileSystem fileSystem = _utils.toolContext.fs;
+    final FileSystem fileSystem = _utils.context.fs;
     final Directory pluginDestination = pluginsDirectory.childDirectory(plugin.name)
       ..createSync(recursive: true);
     // The entire plugin is copied instead of just the Swift package to maintain any relative
@@ -902,7 +899,7 @@ class FlutterPluginSwiftDependencies {
     required File cachedManifest,
     required File cachedVersionFile,
   }) async {
-    final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(fs: FileSystem fileSystem, :Logger logger) = _utils.context;
     final fingerprinter = Fingerprinter(
       fileSystem: fileSystem,
       fingerprintPath: pluginCache.childFile('manifest.fingerprint').path,
@@ -983,7 +980,7 @@ class FlutterPluginSwiftDependencies {
   /// Uses `swift` command line tool to convert Package.swift to json.
   Future<Map<String, Object?>> _parseSwiftPackage(File swiftPackageManifest) async {
     try {
-      final ProcessResult parsedManifest = await _utils.toolContext.processManager.run([
+      final ProcessResult parsedManifest = await _utils.context.processManager.run([
         'swift',
         'package',
         'dump-package',
@@ -1057,7 +1054,7 @@ class FlutterPluginSwiftDependencies {
     required List<String> targetNames,
     required Directory workingDirectory,
   }) async {
-    final ProcessManager processManager = _utils.toolContext.processManager;
+    final ProcessManager processManager = _utils.context.processManager;
     final ProcessResult result = await processManager.run([
       'swift',
       'package',
@@ -1093,7 +1090,7 @@ class FlutterPluginSwiftDependencies {
   (List<SwiftPackagePackageDependency>, List<SwiftPackageTargetDependency>) generateDependencies({
     required Directory packagesForConfiguration,
   }) {
-    final FileSystem fileSystem = _utils.toolContext.fs;
+    final FileSystem fileSystem = _utils.context.fs;
     final List<SwiftPackagePackageDependency> packageDependencies = [];
     final List<SwiftPackageTargetDependency> targetDependencies = [];
     for (final ({
@@ -1154,7 +1151,8 @@ class AppFrameworkAndNativeAssetsDependencies {
     required String targetFile,
     required String? codesignIdentity,
   }) async {
-    final ToolContext(:Logger logger, :ProcessManager processManager) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(:Logger logger, :ProcessManager processManager) =
+        _utils.context;
     final String xcodeBuildConfiguration = buildInfo.mode.uppercaseName;
     final appFrameworks = <Directory>[];
     final Map<String, List<({XcodeSdk sdk, String path})>> nativeAssetFrameworks = {};
@@ -1224,7 +1222,7 @@ class AppFrameworkAndNativeAssetsDependencies {
     required FlutterDarwinPlatform platform,
     required XcodeSdk sdk,
   }) async {
-    final ToolContext(
+    final BuildSwiftPackageUtilsContext(
       :Artifacts artifacts,
       :Cache cache,
       :FlutterVersion flutterVersion,
@@ -1233,7 +1231,7 @@ class AppFrameworkAndNativeAssetsDependencies {
       platform: Platform hostPlatform,
       :ProcessManager processManager,
       :FlutterProjectFactory projectFactory,
-    ) = _utils.toolContext;
+    ) = _utils.context;
     final environment = Environment(
       projectDir: fileSystem.currentDirectory,
       packageConfigPath: packageConfigPath,
@@ -1280,7 +1278,7 @@ class AppFrameworkAndNativeAssetsDependencies {
     Map<String, List<({XcodeSdk sdk, String path})>> nativeAssetFrameworks, {
     required XcodeSdk sdk,
   }) {
-    final FileSystem fileSystem = _utils.toolContext.fs;
+    final FileSystem fileSystem = _utils.context.fs;
     final Map<String, String> deviceAssets = DarwinAddToAppNativeAssets.parseNativeAssetsManifest(
       outputDirectory,
       _targetPlatform,
@@ -1311,8 +1309,8 @@ class AppFrameworkAndNativeAssetsDependencies {
     required String? codesignIdentity,
     required BuildInfo buildInfo,
   }) async {
-    final ToolContext(fs: FileSystem fileSystem, :ProcessManager processManager) =
-        _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(fs: FileSystem fileSystem, :ProcessManager processManager) =
+        _utils.context;
     final List<String> warnings = [];
     for (final List<({XcodeSdk sdk, String path})> assetPaths in nativeAssetFrameworks.values) {
       final String binaryName = fileSystem.file(assetPaths.first.path).basename;
@@ -1398,7 +1396,7 @@ class AppFrameworkAndNativeAssetsDependencies {
 
   /// Defines specific to the platform.
   Future<Map<String, String>> _platformDefines(FlutterDarwinPlatform platform, XcodeSdk sdk) async {
-    final Artifacts artifacts = _utils.toolContext.artifacts;
+    final Artifacts artifacts = _utils.context.artifacts;
     switch (platform) {
       case FlutterDarwinPlatform.ios:
         return <String, String>{
@@ -1450,7 +1448,7 @@ class AppFrameworkAndNativeAssetsDependencies {
       List<SwiftPackageTargetDependency> targetDependencies,
       List<SwiftPackageTarget> packageTargets,
     ) = generateDependenciesFromDirectory(
-      fileSystem: _utils.toolContext.fs,
+      fileSystem: _utils.context.fs,
       directoryName: _kNativeAssets,
       xcframeworkDirectory: xcframeworkOutput.childDirectory(_kNativeAssets),
     );
@@ -1493,7 +1491,8 @@ class CocoaPodPluginDependencies {
         .childDirectory(xcodeBuildConfiguration)
         .childDirectory(_kCocoaPods);
 
-    final ToolContext(:Logger logger, :ProcessManager processManager) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(:Logger logger, :ProcessManager processManager) =
+        _utils.context;
     final Status status = logger.startProgress('   ├─Building CocoaPod frameworks...');
     var skipped = false;
     try {
@@ -1584,15 +1583,12 @@ class CocoaPodPluginDependencies {
   @visibleForTesting
   /// Wrap [processPodsIfNeeded] in a method to be overwritten in tests.
   Future<void> processPods(XcodeBasedProject xcodeProject, BuildInfo buildInfo) async {
-    final ToolContext(:Config config, fs: FileSystem fileSystem) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(:Config config, fs: FileSystem fileSystem) = _utils.context;
     await processPodsIfNeeded(
       xcodeProject,
       _targetPlatform.buildDirectory(config: config, fileSystem: fileSystem),
       buildInfo.mode,
-      cocoaPods: _utils.cocoaPods,
-      featureFlags: _utils.featureFlags,
-      templateRenderer: _utils.templateRenderer,
-      toolContext: _utils.toolContext,
+      context: _utils.context,
       // Normal module builds (like when running "flutter build ios" with a module), do not support
       // SwiftPM. Since "flutter build swift-package" builds Swift packages and CocoaPods
       // separately, we need to force SwiftPM to be enabled so that CocoaPods will skip processing
@@ -1617,7 +1613,7 @@ class CocoaPodPluginDependencies {
     required Directory podsDirectory,
   }) async {
     final String configuration = _configurationForSdkType(sdk, xcodeBuildConfiguration);
-    final ProcessResult buildPluginsResult = await _utils.toolContext.processManager.run(<String>[
+    final ProcessResult buildPluginsResult = await _utils.context.processManager.run(<String>[
       ..._utils.xcode.xcrunCommand(),
       'xcodebuild',
       '-alltargets',
@@ -1655,7 +1651,7 @@ class CocoaPodPluginDependencies {
   ///     > plugin_a.framework
   /// ```
   Future<Map<String, List<Directory>>> _findFrameworks(Directory configurationBuildDir) async {
-    final FileSystem fileSystem = _utils.toolContext.fs;
+    final FileSystem fileSystem = _utils.context.fs;
     final frameworks = <String, List<Directory>>{};
 
     final Iterable<Directory> products = configurationBuildDir
@@ -1733,7 +1729,7 @@ class CocoaPodPluginDependencies {
     required bool buildStatic,
     required File codesignIdentityFile,
   }) {
-    final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(fs: FileSystem fileSystem, :Logger logger) = _utils.context;
     final fingerprintedFiles = <String>[codesignIdentityFile.path];
 
     final File staticStatus =
@@ -1826,7 +1822,7 @@ class CocoaPodPluginDependencies {
     required Directory xcframeworkOutput,
   }) {
     return generateDependenciesFromDirectory(
-      fileSystem: _utils.toolContext.fs,
+      fileSystem: _utils.context.fs,
       directoryName: _kCocoaPods,
       xcframeworkDirectory: xcframeworkOutput.childDirectory(_kCocoaPods),
     );
@@ -1953,7 +1949,7 @@ class FlutterNativeIntegrationSwiftPackage {
   /// Generates bash scripts and xcfilelists to be used for integrating SwiftPM into the
   /// [scriptsDirectory].
   Future<void> _generateScripts(Directory scriptsDirectory) async {
-    final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(fs: FileSystem fileSystem, :Logger logger) = _utils.context;
     ErrorHandlingFileSystem.deleteIfExists(scriptsDirectory, recursive: true);
     final Template scriptsTemplate = await Template.fromName(
       fileSystem.path.join('add_to_app', 'darwin', _kScripts),
@@ -1980,7 +1976,7 @@ class FlutterNativeIntegrationSwiftPackage {
   /// Generate source files for Swift package executable tools to be used for integrating SwiftPM
   /// into the [sourcesDirectory].
   Future<void> _generateToolsSources(Directory sourcesDirectory) async {
-    final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(fs: FileSystem fileSystem, :Logger logger) = _utils.context;
     final Template toolsTemplate = await Template.fromName(
       fileSystem.path.join('add_to_app', 'darwin', _kTools),
       fileSystem: fileSystem,
@@ -1995,7 +1991,7 @@ class FlutterNativeIntegrationSwiftPackage {
   /// Generate source files for Swift package plugins to be used for integrating SwiftPM into the
   /// [pluginsDirectory].
   Future<void> _generatePluginsSources({required Directory pluginsDirectory}) async {
-    final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _utils.toolContext;
+    final BuildSwiftPackageUtilsContext(fs: FileSystem fileSystem, :Logger logger) = _utils.context;
     // Copy swift plugins to be used for integrating SwiftPM into an native project.
     final Template pluginsTemplate = await Template.fromName(
       fileSystem.path.join('add_to_app', 'darwin', 'Plugins'),
@@ -2018,7 +2014,8 @@ class FlutterNativeIntegrationSwiftPackage {
   Future<void> _generateTestSources(Directory testDirectory) async {
     ErrorHandlingFileSystem.deleteIfExists(testDirectory, recursive: true);
     if (_generateTests) {
-      final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _utils.toolContext;
+      final BuildSwiftPackageUtilsContext(fs: FileSystem fileSystem, :Logger logger) =
+          _utils.context;
       final Template testsTemplate = await Template.fromName(
         fileSystem.path.join('add_to_app', 'darwin', _kTests),
         fileSystem: fileSystem,
@@ -2175,35 +2172,24 @@ Future<void> _produceXCFramework({
 /// Helper class that bundles global context variables for easy passing with less boilerplate.
 @visibleForTesting
 class BuildSwiftPackageUtils {
-  BuildSwiftPackageUtils({
-    required this.analytics,
-    required this.buildSystem,
-    required this.cocoaPods,
-    required this.featureFlags,
-    required this.flutterRoot,
-    required this.project,
-    required this.templatePathProvider,
-    required this.templateRenderer,
-    required this.toolContext,
-    required this.xcode,
-  });
+  BuildSwiftPackageUtils({required this.context, required this.flutterRoot, required this.project});
 
-  final Analytics analytics;
-  final BuildSystem buildSystem;
-  final CocoaPods cocoaPods;
-  final FeatureFlags featureFlags;
+  final BuildSwiftPackageUtilsContext context;
   final String flutterRoot;
   final FlutterProject project;
-  final TemplatePathProvider templatePathProvider;
-  final TemplateRenderer templateRenderer;
-  final ToolContext toolContext;
-  final Xcode xcode;
 
-  Artifacts get artifacts => toolContext.artifacts;
-  Cache get cache => toolContext.cache;
-  FileSystem get fileSystem => toolContext.fs;
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
-  Logger get logger => toolContext.logger;
-  Platform get platform => toolContext.platform;
-  ProcessManager get processManager => toolContext.processManager;
+  Analytics get analytics => context.analytics;
+  Artifacts get artifacts => context.artifacts;
+  BuildSystem get buildSystem => context.buildSystem;
+  CocoaPods get cocoaPods => context.cocoaPods;
+  FeatureFlags get featureFlags => context.featureFlags;
+  TemplatePathProvider get templatePathProvider => context.templatePathProvider;
+  TemplateRenderer get templateRenderer => context.templateRenderer;
+  Xcode get xcode => context.xcode;
+  Cache get cache => context.cache;
+  FileSystem get fileSystem => context.fs;
+  FlutterVersion get flutterVersion => context.flutterVersion;
+  Logger get logger => context.logger;
+  Platform get platform => context.platform;
+  ProcessManager get processManager => context.processManager;
 }

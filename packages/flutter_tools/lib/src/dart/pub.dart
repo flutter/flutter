@@ -19,13 +19,24 @@ import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../features.dart';
 import '../git.dart';
 import '../project.dart';
 import '../version.dart';
 import 'package_map.dart';
+
+/// Dependencies required to construct a default [Pub] instance.
+abstract interface class PubServiceContext
+    implements
+        BotDetectorProvider,
+        CacheProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider {}
 
 /// The console environment key used by the pub tool.
 const _kPubEnvironmentKey = 'PUB_ENVIRONMENT';
@@ -107,19 +118,16 @@ enum PubOutputMode {
 /// A handle for interacting with the pub tool.
 abstract class Pub {
   /// Create a default [Pub] instance.
-  factory Pub({
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-    Stdio? stdio,
-  }) {
-    final ToolContext(
+  factory Pub({required PubServiceContext context, Stdio? stdio}) {
+    final PubServiceContext(
       :BotDetector botDetector,
       :Cache cache,
+      :FeatureFlags featureFlags,
       fs: FileSystem fileSystem,
       :Logger logger,
       :Platform platform,
       :ProcessManager processManager,
-    ) = toolContext;
+    ) = context;
     if (stdio != null) {
       return _DefaultPub.test(
         botDetector: botDetector,
@@ -804,4 +812,14 @@ class _DefaultPub implements Pub {
       }
     }
   }
+}
+
+/// Provides access to [Pub].
+abstract interface class PubProvider {
+  Pub get pub;
+}
+
+/// Convenience getter for [Pub] on [HasContext] classes.
+extension PubContextGetter on HasContext<PubProvider> {
+  Pub get pub => context.pub;
 }

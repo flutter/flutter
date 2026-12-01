@@ -3,29 +3,13 @@
 // found in the LICENSE file.
 
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode;
-import 'package:meta/meta.dart';
 
-import '../android/android_builder.dart';
-import '../android/gradle.dart';
-import '../artifacts.dart';
 import '../base/common.dart' show throwToolExit;
-import '../base/config.dart';
 import '../base/file_system.dart';
-import '../base/logger.dart';
-import '../base/template.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
 import '../build_system/targets/extension.dart';
-import '../cache.dart';
-import '../context/android_context.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
 import '../experimental/extension_build_manager.dart';
-import '../features.dart';
-import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
-import '../template.dart';
-import '../windows/visual_studio.dart';
 import 'build_aar.dart';
 import 'build_apk.dart';
 import 'build_appbundle.dart';
@@ -35,190 +19,67 @@ import 'build_ios_framework.dart';
 import 'build_linux.dart';
 import 'build_macos.dart';
 import 'build_macos_framework.dart';
+import 'build_subcommand.dart';
 import 'build_swift_package.dart';
 import 'build_web.dart';
 import 'build_windows.dart';
 import 'darwin_add_to_app.dart';
 
-class BuildCommand extends FlutterCommand {
-  BuildCommand({
-    required AndroidContext androidContext,
-    required AppleContext appleContext,
-    required BuildSystem buildSystem,
-    required FeatureFlags featureFlags,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
-    AndroidBuilder? androidBuilder,
-    this._extensionBuildManager,
-    bool verboseHelp = false,
-  }) : _appleContext = appleContext,
-       super(toolContext: toolContext, verboseHelp: verboseHelp) {
-    final Xcode xcode = appleContext.xcode;
+/// Dependencies required by [BuildCommand].
+abstract interface class BuildCommandContext
+    implements
+        BuildAarCommandContext,
+        BuildApkCommandContext,
+        BuildAppBundleCommandContext,
+        BuildBundleCommandContext,
+        BuildFrameworkCommandContext,
+        BuildIOSCommandContext,
+        BuildLinuxCommandContext,
+        BuildMacosCommandContext,
+        BuildSwiftPackageContext,
+        BuildWebCommandContext,
+        BuildWindowsCommandContext,
+        DarwinAddToAppCodesigningContext,
+        ExtensionBuildSubCommandContext,
+        FlutterCommandContext {}
 
-    final codesign = DarwinAddToAppCodesigning.fromContexts(
-      appleContext: appleContext,
-      toolContext: toolContext,
-    );
-    final AndroidBuilder resolvedAndroidBuilder =
-        androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: analytics,
-          androidContext: androidContext,
-          toolContext: toolContext,
-        );
+class BuildCommand extends FlutterCommand<BuildCommandContext> {
+  BuildCommand({required super.context, super.verboseHelp = false}) {
+    final codesign = DarwinAddToAppCodesigning.fromContext(context: context);
+    _addSubcommand(BuildAarCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildApkCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildAppBundleCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildIOSCommand(context: context, verboseHelp: verboseHelp));
     _addSubcommand(
-      BuildAarCommand(
-        androidBuilder: resolvedAndroidBuilder,
-        androidContext: androidContext,
-        buildSystem: buildSystem,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
+      BuildIOSFrameworkCommand(codesign: codesign, context: context, verboseHelp: verboseHelp),
     );
     _addSubcommand(
-      BuildApkCommand(
-        androidBuilder: resolvedAndroidBuilder,
-        androidContext: androidContext,
-        buildSystem: buildSystem,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
+      BuildMacOSFrameworkCommand(codesign: codesign, context: context, verboseHelp: verboseHelp),
     );
     _addSubcommand(
-      BuildAppBundleCommand(
-        androidBuilder: resolvedAndroidBuilder,
-        androidContext: androidContext,
-        buildSystem: buildSystem,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
+      BuildSwiftPackage(codesign: codesign, context: context, verboseHelp: verboseHelp),
     );
-    _addSubcommand(
-      BuildIOSCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildIOSFrameworkCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
-        codesign: codesign,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildMacOSFrameworkCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
-        codesign: codesign,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildSwiftPackage(
-        analytics: analytics,
-        buildSystem: buildSystem,
-        cocoaPods: appleContext.cocoaPods,
-        codesign: codesign,
-        featureFlags: featureFlags,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-        xcode: xcode,
-      ),
-    );
-
-    _addSubcommand(
-      BuildIOSArchiveCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildBundleCommand(
-        androidContext: androidContext,
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildWebCommand(
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildMacosCommand(
-        appleContext: appleContext,
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildLinuxCommand(
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
-    );
-    _addSubcommand(
-      BuildWindowsCommand(
-        buildSystem: buildSystem,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-        visualStudio: VisualStudio(toolContext: toolContext),
-      ),
-    );
+    _addSubcommand(BuildIOSArchiveCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildBundleCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildWebCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildMacosCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildLinuxCommand(context: context, verboseHelp: verboseHelp));
+    _addSubcommand(BuildWindowsCommand(context: context, verboseHelp: verboseHelp));
   }
-
-  final ExtensionBuildManager? _extensionBuildManager;
 
   @override
   Future<void> initializeDynamicOptions() async {
-    if (_extensionBuildManager case final extensionBuildManager?) {
-      final List<ExtensionBuildTarget> targets = await extensionBuildManager.getBuildTargets();
-      for (final target in targets) {
-        if (!subcommands.containsKey(target.name)) {
-          _addSubcommand(
-            ExtensionBuildSubCommand(
-              buildManager: extensionBuildManager,
-              target: target,
-              toolContext: toolContext,
-              verboseHelp: verboseHelp,
-            ),
-          );
-        } else {
-          final String extensionName = extensionBuildManager.extensionNameForBuildTarget(
-            target.name,
-          );
-          toolContext.logger.printWarning(
-            'Skipping custom build target "${target.name}" from extension "$extensionName" because a subcommand with that name already exists.',
-          );
-        }
+    final List<ExtensionBuildTarget> targets = await extensionBuildManager.getBuildTargets();
+    for (final target in targets) {
+      if (!subcommands.containsKey(target.name)) {
+        _addSubcommand(
+          ExtensionBuildSubCommand(context: context, target: target, verboseHelp: verboseHelp),
+        );
+      } else {
+        final String extensionName = extensionBuildManager.extensionNameForBuildTarget(target.name);
+        context.logger.printWarning(
+          'Skipping custom build target "${target.name}" from extension "$extensionName" because a subcommand with that name already exists.',
+        );
       }
     }
   }
@@ -240,48 +101,25 @@ class BuildCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
-
-  final AppleContext _appleContext;
-
-  /// The Apple-specific context dependencies, exposed for hermetic testing.
-  @visibleForTesting
-  AppleContext get appleContext => _appleContext;
 }
 
-abstract class BuildSubCommand extends FlutterCommand {
-  BuildSubCommand({
-    required this.logger,
-    required super.verboseHelp,
-    super.outputPreferences,
-    required super.toolContext,
-  }) {
-    requiresPubspecYaml();
-    CommonOptions.fatalWarnings.addTo(argParser, verboseHelp: verboseHelp);
-  }
-
-  @protected
-  final Logger logger;
-
-  /// Whether this command is supported and should be shown.
-  bool get supported => true;
-}
+/// Dependencies required by [ExtensionBuildSubCommand].
+abstract interface class ExtensionBuildSubCommandContext
+    implements ExtensionBuildManagerProvider, FlutterCommandContext {}
 
 /// A dynamically registered `flutter build` subcommand backed by a tool extension.
-class ExtensionBuildSubCommand extends BuildSubCommand {
+class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandContext> {
   ExtensionBuildSubCommand({
-    required this._buildManager,
+    required super.context,
     required this.target,
-    required super.toolContext,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger) {
+  }) {
     registerOptionBundle(const BuildModeOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       CommonOptions.target,
       CommonOptions.pub,
     ], verboseHelp: verboseHelp);
   }
-
-  final ExtensionBuildManager _buildManager;
 
   /// The custom build target definition provided by the tool extension.
   final ExtensionBuildTarget target;
@@ -294,26 +132,24 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:Artifacts artifacts, :Cache cache, :Config config, :FileSystem fs) =
-        toolContext;
     final Directory projectDir = fs.currentDirectory;
     final BuildInfo buildInfo = await getBuildInfo();
     final Directory outputDir = resolveExtensionOutputDir(
       buildMode: buildInfo.mode,
-      buildOutputDir: projectDir.childDirectory(getBuildDirectory(config, fs)),
+      buildOutputDir: projectDir.childDirectory(getBuildDirectory(context.config, fs)),
       fileSystem: fs,
       projectDir: projectDir,
       target: target,
     );
     final Map<String, String> resolvedArtifacts = resolveExtensionBuildTargetArtifacts(
-      artifacts: artifacts,
+      artifacts: context.artifacts,
       buildMode: buildInfo.mode,
       target: target,
     );
 
-    final ExtensionBuildResult result = await _buildManager.build(
+    final ExtensionBuildResult result = await extensionBuildManager.build(
       buildMode: buildInfo.mode,
-      flutterRoot: fs.directory(cache.flutterRoot).uri,
+      flutterRoot: fs.directory(context.cache.flutterRoot).uri,
       mainPath: targetFile,
       outputDir: outputDir.uri,
       projectRoot: projectDir.uri,

@@ -10,6 +10,7 @@ import 'base/common.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/template.dart';
+import 'context/context_core.dart';
 import 'dart/package_map.dart';
 
 /// The Kotlin keywords which are not Java keywords.
@@ -474,4 +475,14 @@ String escapeYamlString(String value) {
   }
   result.write('"');
   return result.toString();
+}
+
+/// Provides access to [TemplatePathProvider].
+abstract interface class TemplatePathProviderProvider {
+  TemplatePathProvider get templatePathProvider;
+}
+
+/// Convenience getter for [TemplatePathProvider] on [HasContext] classes.
+extension TemplatePathProviderContextGetter on HasContext<TemplatePathProviderProvider> {
+  TemplatePathProvider get templatePathProvider => context.templatePathProvider;
 }

@@ -4,20 +4,25 @@
 
 import 'dart:async';
 
+import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
@@ -26,18 +31,169 @@ import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_cold.dart';
 import 'package:flutter_tools/src/run_hot.dart';
-import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
+import '../src/contexts.dart' show TestFlutterCommandContext, TestFlutterDeviceContext;
+import '../src/fake_process_manager.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
+
+/// Concrete test implementation of [WebRunnerContext].
+class _TestWebRunnerContext({
+  @override required final Analytics analytics,
+  @override required final ApplicationPackageFactory applicationPackageFactory,
+  @override required final Artifacts artifacts,
+  @override required final AssetBundleFactory assetBundleFactory,
+  @override required final BuildSystem buildSystem,
+  @override required final BuildTargets buildTargets,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FeatureFlags featureFlags,
+  @override required final FlutterHookRunner? flutterHookRunner,
+  @override required final FileSystem fs,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final FlutterVersion flutterVersion,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final OutputPreferences outputPreferences,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final SystemClock systemClock,
+  @override required final AnsiTerminal terminal,
+  @override required final VisualStudio visualStudio,
+  @override required final Xcode xcode,
+}) implements WebRunnerContext;
+
+/// Concrete test implementation of [VisualStudioContext].
+class _TestVisualStudioContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements VisualStudioContext;
+
+WebRunnerContext createWebRunnerContext({
+  Analytics? analytics,
+  ApplicationPackageFactory? applicationPackageFactory,
+  Artifacts? artifacts,
+  AssetBundleFactory? assetBundleFactory,
+  BuildSystem? buildSystem,
+  BuildTargets? buildTargets,
+  Cache? cache,
+  Config? config,
+  FeatureFlags? featureFlags,
+  FlutterHookRunner? flutterHookRunner,
+  FileSystem? fs,
+  FlutterProjectFactory? projectFactory,
+  FlutterVersion? flutterVersion,
+  Logger? logger,
+  OperatingSystemUtils? os,
+  OutputPreferences? outputPreferences,
+  Platform? platform,
+  ProcessManager? processManager,
+  SystemClock? systemClock,
+  AnsiTerminal? terminal,
+  VisualStudio? visualStudio,
+  Xcode? xcode,
+  FlutterCommandContext? commandContext,
+}) {
+  final FileSystem resolvedFs = fs ?? commandContext?.fs ?? MemoryFileSystem.test();
+  final Logger resolvedLogger = logger ?? commandContext?.logger ?? BufferLogger.test();
+  final Platform resolvedPlatform = platform ?? commandContext?.platform ?? FakePlatform();
+  final Config resolvedConfig = config ?? commandContext?.config ?? Config.test();
+  final Cache resolvedCache =
+      cache ?? commandContext?.cache ?? Cache.test(processManager: FakeProcessManager.any());
+  final OperatingSystemUtils resolvedOs = os ?? commandContext?.os ?? FakeOperatingSystemUtils();
+  final ProcessManager resolvedProcessManager =
+      processManager ?? commandContext?.processManager ?? FakeProcessManager.any();
+  return _TestWebRunnerContext(
+    analytics: analytics ?? const NoOpAnalytics(),
+    applicationPackageFactory:
+        applicationPackageFactory ??
+        FlutterApplicationPackageFactory(
+          context: TestFlutterCommandContext(
+            base: commandContext,
+            cache: resolvedCache,
+            config: resolvedConfig,
+            fs: resolvedFs,
+            logger: resolvedLogger,
+            os: resolvedOs,
+            platform: resolvedPlatform,
+            processManager: resolvedProcessManager,
+          ),
+        ),
+    artifacts: artifacts ?? commandContext?.artifacts ?? Artifacts.test(),
+    assetBundleFactory:
+        assetBundleFactory ??
+        AssetBundleFactory.defaultInstance(
+          fileSystem: resolvedFs,
+          flutterRoot: resolvedCache.flutterRoot,
+          logger: resolvedLogger,
+          platform: resolvedPlatform,
+        ),
+    buildSystem:
+        buildSystem ??
+        FlutterBuildSystem(
+          fileSystem: resolvedFs,
+          logger: resolvedLogger,
+          platform: resolvedPlatform,
+        ),
+    buildTargets: buildTargets ?? const BuildTargetsImpl(),
+    cache: resolvedCache,
+    config: resolvedConfig,
+    featureFlags: featureFlags ?? TestFeatureFlags(),
+    flutterHookRunner: flutterHookRunner,
+    fs: resolvedFs,
+    projectFactory:
+        projectFactory ??
+        commandContext?.projectFactory ??
+        FlutterProjectFactory(
+          config: resolvedConfig,
+          fileSystem: resolvedFs,
+          logger: resolvedLogger,
+        ),
+    flutterVersion: flutterVersion ?? commandContext?.flutterVersion ?? FakeFlutterVersion(),
+    logger: resolvedLogger,
+    os: resolvedOs,
+    outputPreferences:
+        outputPreferences ?? commandContext?.outputPreferences ?? OutputPreferences.test(),
+    platform: resolvedPlatform,
+    processManager: resolvedProcessManager,
+    systemClock: systemClock ?? commandContext?.systemClock ?? const SystemClock(),
+    terminal:
+        terminal ??
+        commandContext?.terminal ??
+        AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+    visualStudio:
+        visualStudio ??
+        VisualStudio(
+          context: _TestVisualStudioContext(
+            fs: resolvedFs,
+            logger: resolvedLogger,
+            os: resolvedOs,
+            platform: resolvedPlatform,
+            processUtils: ProcessUtils(
+              processManager: resolvedProcessManager,
+              logger: resolvedLogger,
+            ),
+          ),
+        ),
+    xcode: xcode ?? FakeXcode(),
+  );
+}
 
 HotRunner createHotRunner(
   List<FlutterDevice> flutterDevices, {
@@ -63,39 +219,23 @@ HotRunner createHotRunner(
   ReloadSourcesHelper reloadSourcesHelper = defaultReloadSourcesHelper,
   bool stayResident = true,
   StopwatchFactory stopwatchFactory = const StopwatchFactory(),
-  ToolContext? toolContext,
+  FlutterCommandContext? commandContext,
   Xcode? xcode,
 }) {
-  toolContext ??= FakeToolContext();
-  final ToolContext(:Cache cache, :FileSystem fs, :Logger logger, :Platform platform) = toolContext;
-  buildSystem ??= FlutterBuildSystem(fileSystem: fs, logger: logger, platform: platform);
-
   return HotRunner(
     flutterDevices,
-    analytics: analytics ?? const NoOpAnalytics(),
-    applicationPackageFactory:
-        applicationPackageFactory ??
-        FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-          toolContext: toolContext,
-        ),
-    assetBundleFactory:
-        assetBundleFactory ??
-        AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: cache.flutterRoot,
-          logger: logger,
-          platform: platform,
-        ),
-    buildSystem: buildSystem,
-    buildTargets: buildTargets ?? const BuildTargetsImpl(),
+    context: createWebRunnerContext(
+      analytics: analytics,
+      applicationPackageFactory: applicationPackageFactory,
+      assetBundleFactory: assetBundleFactory,
+      buildSystem: buildSystem,
+      buildTargets: buildTargets,
+      featureFlags: featureFlags,
+      xcode: xcode,
+      commandContext: commandContext,
+    ),
     debuggingOptions: debuggingOptions,
-    featureFlags: featureFlags ?? TestFeatureFlags(),
     target: target,
-    toolContext: toolContext,
-    xcode: xcode,
     applicationBinary: applicationBinary,
     benchmarkMode: benchmarkMode,
     dartBuilder: dartBuilder,
@@ -128,39 +268,24 @@ ColdRunner createColdRunner(
   FeatureFlags? featureFlags,
   bool machine = false,
   bool stayResident = true,
-  ToolContext? toolContext,
+  FlutterCommandContext? commandContext,
   bool traceStartup = false,
   Xcode? xcode,
 }) {
-  toolContext ??= FakeToolContext();
-  final ToolContext(:Cache cache, :FileSystem fs, :Logger logger, :Platform platform) = toolContext;
   return ColdRunner(
     flutterDevices,
-    analytics: analytics ?? const NoOpAnalytics(),
-    applicationPackageFactory:
-        applicationPackageFactory ??
-        FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-          toolContext: toolContext,
-        ),
-    assetBundleFactory:
-        assetBundleFactory ??
-        AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: cache.flutterRoot,
-          logger: logger,
-          platform: platform,
-        ),
-    buildSystem:
-        buildSystem ?? FlutterBuildSystem(fileSystem: fs, logger: logger, platform: platform),
-    buildTargets: buildTargets ?? const BuildTargetsImpl(),
+    context: createWebRunnerContext(
+      analytics: analytics,
+      applicationPackageFactory: applicationPackageFactory,
+      assetBundleFactory: assetBundleFactory,
+      buildSystem: buildSystem,
+      buildTargets: buildTargets,
+      featureFlags: featureFlags,
+      xcode: xcode,
+      commandContext: commandContext,
+    ),
     debuggingOptions: debuggingOptions,
-    featureFlags: featureFlags ?? TestFeatureFlags(),
     target: target,
-    toolContext: toolContext,
-    xcode: xcode,
     applicationBinary: applicationBinary,
     awaitFirstFrameWhenTracing: awaitFirstFrameWhenTracing,
     dartBuilder: dartBuilder,
@@ -320,7 +445,7 @@ class FakeDartDevelopmentServiceException implements DartDevelopmentServiceExcep
 class TestFlutterDevice extends FlutterDevice {
   TestFlutterDevice(super.device, {Future<Uri>? vmServiceUri})
     : super(
-        toolContext: FakeToolContext(artifacts: Artifacts.test()),
+        context: TestFlutterDeviceContext(artifacts: Artifacts.test()),
         generator: FakeResidentCompiler(),
         targetPlatform: .unsupported,
         buildInfo: BuildInfo.debug,
@@ -451,7 +576,7 @@ class FakeDelegateFlutterDevice extends FlutterDevice {
     this.fakeDevFS, {
     Future<Uri>? vmServiceUri,
   }) : super(
-         toolContext: FakeToolContext(artifacts: Artifacts.test()),
+         context: TestFlutterDeviceContext(artifacts: Artifacts.test()),
          targetPlatform: .unsupported,
          buildInfo: buildInfo,
          generator: residentCompiler,

@@ -16,12 +16,16 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/dart/package_map.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/native_assets/dart_hook_result.dart';
 import 'package:flutter_tools/src/isolated/native_assets/native_assets.dart';
 import 'package:flutter_tools/src/isolated/native_assets/targets.dart';
 import 'package:flutter_tools/src/isolated/native_assets/test/native_assets.dart';
+import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:test/fake.dart';
 
@@ -862,9 +866,10 @@ environment:
         flutterHookResult: _,
       ) = await testCompilerBuildNativeAssets(
         buildInfo,
-        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
-        toolContext: FakeToolContext(
+        context: _TestCompilerNativeAssetsContext(
+          cache: FakeCache(fileSystem: hostFileSystem),
           config: Config.test(),
+          featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
           fs: hostFileSystem,
           logger: logger,
           platform: const LocalPlatform(),
@@ -874,6 +879,7 @@ environment:
             fileSystem: hostFileSystem,
             logger: logger,
           ),
+          visualStudio: _FakeVisualStudio(),
         ),
       );
       expect(nativeAssetsManifest, isNotNull);
@@ -924,9 +930,10 @@ environment:
         flutterHookResult: _,
       ) = await testCompilerBuildNativeAssets(
         buildInfo,
-        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
-        toolContext: FakeToolContext(
+        context: _TestCompilerNativeAssetsContext(
+          cache: FakeCache(fileSystem: hostFileSystem),
           config: Config.test(),
+          featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
           fs: hostFileSystem,
           logger: logger,
           platform: const LocalPlatform(),
@@ -936,6 +943,7 @@ environment:
             fileSystem: hostFileSystem,
             logger: logger,
           ),
+          visualStudio: _FakeVisualStudio(),
         ),
       );
       expect(nativeAssetsManifest, isNull);
@@ -946,6 +954,21 @@ environment:
     });
   });
 }
+
+/// Concrete test implementation of [TestCompilerNativeAssetsContext].
+class _TestCompilerNativeAssetsContext({
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FeatureFlags featureFlags,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final VisualStudio visualStudio,
+}) implements TestCompilerNativeAssetsContext;
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}
 
 class _SetCCompilerConfigTarget extends FakeFlutterNativeAssetsBuildRunner {
   _SetCCompilerConfigTarget({

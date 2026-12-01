@@ -9,14 +9,17 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../build_info.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../ios/code_signing.dart';
+import '../ios/plist_parser.dart';
 import '../isolated/native_assets/native_assets_manifest.dart';
 import '../runner/flutter_command.dart' show FlutterOptions;
 import '../xcode_project.dart';
+
+/// Dependencies required by [DarwinAddToAppCodesigning].
+abstract interface class DarwinAddToAppCodesigningContext
+    implements CodeSigningContext, PlistParserProvider {}
 
 /// Helper class to handle codesigning of XCFrameworks for iOS and macOS add-to-app.
 ///
@@ -26,16 +29,11 @@ import '../xcode_project.dart';
 class DarwinAddToAppCodesigning {
   DarwinAddToAppCodesigning({required this._xcodeCodeSigningSettings, required this._logger});
 
-  DarwinAddToAppCodesigning.fromContexts({
-    required AppleContext appleContext,
-    required ToolContext toolContext,
-  }) : this(
-         logger: toolContext.logger,
-         xcodeCodeSigningSettings: XcodeCodeSigningSettings.fromContexts(
-           appleContext: appleContext,
-           toolContext: toolContext,
-         ),
-       );
+  DarwinAddToAppCodesigning.fromContext({required DarwinAddToAppCodesigningContext context})
+    : this(
+        logger: context.logger,
+        xcodeCodeSigningSettings: XcodeCodeSigningSettings(context: context),
+      );
 
   final XcodeCodeSigningSettings _xcodeCodeSigningSettings;
   final Logger _logger;

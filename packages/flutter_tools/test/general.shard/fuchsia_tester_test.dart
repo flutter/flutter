@@ -6,17 +6,28 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
+import 'package:flutter_tools/src/native_assets.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
 import 'package:flutter_tools/src/test/flutter_platform.dart';
+import 'package:flutter_tools/src/test/runner.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
 import 'package:flutter_tools/src/test/test_wrapper.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
@@ -45,7 +56,7 @@ void main() {
         processManager: FakeProcessManager.any(),
         templateRenderer: FakeTemplateRenderer(),
       );
-      final ToolContext(:Artifacts artifacts, :Cache cache) = dependencies.toolContext;
+      final ToolDependencies(:Artifacts artifacts, :Cache cache) = dependencies;
 
       expect(cache.flutterRoot, flutterRoot);
       expect(artifacts.getArtifactPath(Artifact.flutterTester), startsWith(flutterRoot));
@@ -55,9 +66,13 @@ void main() {
   test('fuchsia_tester.run executes hermetically without an ambient AppContext zone', () async {
     final fs = MemoryFileSystem.test();
     final artifacts = Artifacts.test(fileSystem: fs);
-    final toolContext = FakeToolContext(
+    final logger = BufferLogger.test();
+    final config = Config.test();
+    final _TestFuchsiaTesterContext context = _createTestContext(
       artifacts: artifacts,
+      config: config,
       fs: fs,
+      logger: logger,
       platform: FakePlatform(numberOfProcessors: 4),
     );
     final testWrapper = _FakeTestWrapper();
@@ -86,7 +101,7 @@ void main() {
         shell: shellFile.path,
         tests: testsManifestFile.path,
       ),
-      toolContext: toolContext,
+      context: context,
       testWrapper: testWrapper,
     );
 
@@ -118,15 +133,21 @@ void main() {
   });
 
   test(
-    'fuchsia_tester.run collects coverage hermetically using ToolContext.projectFactory',
+    'fuchsia_tester.run collects coverage hermetically using FuchsiaTesterContext.projectFactory',
     () async {
       const appName = 'fuchsia_coverage_app';
       final fs = MemoryFileSystem.test();
       final artifacts = Artifacts.test(fileSystem: fs);
-      final toolContext = FakeToolContext(
+      final logger = BufferLogger.test();
+      final config = Config.test();
+      final projectFactory = FlutterProjectFactory(fileSystem: fs, logger: logger, config: config);
+      final _TestFuchsiaTesterContext context = _createTestContext(
         artifacts: artifacts,
+        config: config,
         fs: fs,
+        logger: logger,
         platform: FakePlatform(numberOfProcessors: 4),
+        projectFactory: projectFactory,
       );
       final fakeVmServiceHost = FakeVmServiceHost(
         requests: <VmServiceExpectation>[
@@ -186,11 +207,11 @@ void main() {
           testDirectory: testDir.path,
           tests: testsManifestFile.path,
         ),
-        toolContext: toolContext,
+        context: context,
         testWrapper: testWrapper,
       );
 
-      expect(toolContext.projectFactory.projects, contains(workDir.path));
+      expect(projectFactory.projects, contains(workDir.path));
       expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
       expect(
         testWrapper.lastPlatformPlugin,
@@ -212,9 +233,13 @@ void main() {
 
   test('fuchsia_tester.run throws ToolExit when shell binary is not a file', () async {
     final fs = MemoryFileSystem.test();
-    final toolContext = FakeToolContext(
+    final logger = BufferLogger.test();
+    final config = Config.test();
+    final _TestFuchsiaTesterContext context = _createTestContext(
       artifacts: Artifacts.test(fileSystem: fs),
+      config: config,
       fs: fs,
+      logger: logger,
     );
     final Directory workDir = fs.currentDirectory.childDirectory('invalid_inputs')
       ..createSync(recursive: true);
@@ -233,7 +258,7 @@ void main() {
           shell: shellAsDir.path,
           tests: testsManifestFile.path,
         ),
-        toolContext: toolContext,
+        context: context,
         testWrapper: _FakeTestWrapper(),
       ),
       throwsToolExit(message: 'Cannot find Flutter shell at'),
@@ -242,9 +267,13 @@ void main() {
 
   test('fuchsia_tester.run throws ToolExit when sdk-root directory is missing', () async {
     final fs = MemoryFileSystem.test();
-    final toolContext = FakeToolContext(
+    final logger = BufferLogger.test();
+    final config = Config.test();
+    final _TestFuchsiaTesterContext context = _createTestContext(
       artifacts: Artifacts.test(fileSystem: fs),
+      config: config,
       fs: fs,
+      logger: logger,
     );
     final Directory workDir = fs.currentDirectory.childDirectory('invalid_inputs')
       ..createSync(recursive: true);
@@ -262,13 +291,72 @@ void main() {
           shell: shellFile.path,
           tests: testsManifestFile.path,
         ),
-        toolContext: toolContext,
+        context: context,
         testWrapper: _FakeTestWrapper(),
       ),
       throwsToolExit(message: 'Cannot find SDK files at'),
     );
   });
 }
+
+_TestFuchsiaTesterContext _createTestContext({
+  required Artifacts artifacts,
+  required Config config,
+  required FileSystem fs,
+  required Logger logger,
+  Platform? platform,
+  FlutterProjectFactory? projectFactory,
+}) {
+  final Platform resolvedPlatform = platform ?? FakePlatform();
+  final processManager = FakeProcessManager.any();
+  return _TestFuchsiaTesterContext(
+    analytics: const NoOpAnalytics(),
+    applicationPackageFactory: _FakeApplicationPackageFactory(),
+    artifacts: artifacts,
+    botDetector: const FakeBotDetector(false),
+    cache: Cache.test(processManager: FakeProcessManager.any()),
+    config: config,
+    flutterVersion: FakeFlutterVersion(),
+    fs: fs,
+    logger: logger,
+    nativeAssetsBuilder: null,
+    os: FakeOperatingSystemUtils(),
+    platform: resolvedPlatform,
+    processManager: processManager,
+    processUtils: ProcessUtils(processManager: processManager, logger: logger),
+    projectFactory:
+        projectFactory ?? FlutterProjectFactory(fileSystem: fs, logger: logger, config: config),
+    shutdownHooks: ShutdownHooks(),
+    systemClock: const SystemClock(),
+    templateRenderer: FakeTemplateRenderer(),
+    terminal: AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+  );
+}
+
+/// Concrete test implementation of [FuchsiaTesterContext].
+class _TestFuchsiaTesterContext({
+  @override required final Analytics analytics,
+  @override required final ApplicationPackageFactory applicationPackageFactory,
+  @override required final Artifacts artifacts,
+  @override required final BotDetector botDetector,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+  @override required final FlutterProjectFactory projectFactory,
+  @override required final ShutdownHooks shutdownHooks,
+  @override required final SystemClock systemClock,
+  @override required final TemplateRenderer templateRenderer,
+  @override required final AnsiTerminal terminal,
+}) implements FuchsiaTesterContext;
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
 
 List<String> _testerArgs({
   required String icudtl,

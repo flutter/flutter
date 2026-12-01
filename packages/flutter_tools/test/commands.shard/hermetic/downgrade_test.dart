@@ -6,13 +6,19 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/downgrade.dart';
+import 'package:flutter_tools/src/git.dart';
 import 'package:flutter_tools/src/persistent_tool_state.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/project_command_contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -40,25 +46,36 @@ void main() {
     bufferLogger = BufferLogger.test(terminal: terminal);
   });
 
-  test('Downgrade exits on unknown channel', () async {
-    final fakeFlutterVersion = FakeFlutterVersion(branch: 'WestSideStory'); // an unknown branch
-    fileSystem.currentDirectory
-        .childFile('.flutter_tool_state')
-        .writeAsStringSync('{"last-active-master-version":"invalid"}');
-    final command = DowngradeCommand(
-      toolContext: FakeToolContext(
-        outputPreferences: OutputPreferences.test(),
-        processManager: processManager,
+  DowngradeCommand createDowngradeCommand(FlutterVersion flutterVersion) {
+    final platform = FakePlatform();
+    final processUtils = ProcessUtils(processManager: processManager, logger: bufferLogger);
+    return DowngradeCommand(
+      context: TestDowngradeCommandContext(
+        base: TestFlutterCommandContext(
+          flutterVersion: flutterVersion,
+          outputPreferences: OutputPreferences.test(),
+          processUtils: processUtils,
+          stdio: stdio,
+          terminal: terminal,
+        ),
+        git: Git(currentPlatform: platform, runProcessWith: processUtils),
         logger: bufferLogger,
         persistentToolState: PersistentToolState.test(
           directory: fileSystem.currentDirectory,
           logger: bufferLogger,
         ),
-        terminal: terminal,
-        stdio: stdio,
-        flutterVersion: fakeFlutterVersion,
+        platform: platform,
+        processManager: processManager,
       ),
     );
+  }
+
+  test('Downgrade exits on unknown channel', () async {
+    final fakeFlutterVersion = FakeFlutterVersion(branch: 'WestSideStory'); // an unknown branch
+    fileSystem.currentDirectory
+        .childFile('.flutter_tool_state')
+        .writeAsStringSync('{"last-active-master-version":"invalid"}');
+    final DowngradeCommand command = createDowngradeCommand(fakeFlutterVersion);
 
     expect(
       createTestCommandRunner(command).run(const ['downgrade']),
@@ -75,20 +92,7 @@ void main() {
       'Downgrade exits on unexpected positional arguments: ${positionalArguments.join(' ')}',
       () async {
         final fakeFlutterVersion = FakeFlutterVersion();
-        final command = DowngradeCommand(
-          toolContext: FakeToolContext(
-            outputPreferences: OutputPreferences.test(),
-            processManager: processManager,
-            logger: bufferLogger,
-            persistentToolState: PersistentToolState.test(
-              directory: fileSystem.currentDirectory,
-              logger: bufferLogger,
-            ),
-            terminal: terminal,
-            stdio: stdio,
-            flutterVersion: fakeFlutterVersion,
-          ),
-        );
+        final DowngradeCommand command = createDowngradeCommand(fakeFlutterVersion);
 
         expect(
           createTestCommandRunner(command).run(<String>['downgrade', ...positionalArguments]),
@@ -109,20 +113,7 @@ void main() {
     processManager.addCommands(const [
       FakeCommand(command: ['git', 'describe', '--tags', 'abcd'], stdout: 'v1.2.3'),
     ]);
-    final command = DowngradeCommand(
-      toolContext: FakeToolContext(
-        outputPreferences: OutputPreferences.test(),
-        processManager: processManager,
-        logger: bufferLogger,
-        persistentToolState: PersistentToolState.test(
-          directory: fileSystem.currentDirectory,
-          logger: bufferLogger,
-        ),
-        terminal: terminal,
-        stdio: stdio,
-        flutterVersion: fakeFlutterVersion,
-      ),
-    );
+    final DowngradeCommand command = createDowngradeCommand(fakeFlutterVersion);
 
     expect(
       createTestCommandRunner(command).run(const ['downgrade']),
@@ -147,20 +138,7 @@ Channel "master" was previously on: v1.2.3.''',
     processManager.addCommands(const [
       FakeCommand(command: ['git', 'describe', '--tags', 'invalid'], exitCode: 1),
     ]);
-    final command = DowngradeCommand(
-      toolContext: FakeToolContext(
-        outputPreferences: OutputPreferences.test(),
-        processManager: processManager,
-        logger: bufferLogger,
-        persistentToolState: PersistentToolState.test(
-          directory: fileSystem.currentDirectory,
-          logger: bufferLogger,
-        ),
-        terminal: terminal,
-        stdio: stdio,
-        flutterVersion: fakeFlutterVersion,
-      ),
-    );
+    final DowngradeCommand command = createDowngradeCommand(fakeFlutterVersion);
 
     expect(
       createTestCommandRunner(command).run(const ['downgrade']),
@@ -179,20 +157,7 @@ Channel "master" was previously on: v1.2.3.''',
     fileSystem.currentDirectory
         .childFile('.flutter_tool_state')
         .writeAsStringSync('{"last-active-master-version":"g6b00b5e88"}');
-    final command = DowngradeCommand(
-      toolContext: FakeToolContext(
-        outputPreferences: OutputPreferences.test(),
-        processManager: processManager,
-        logger: bufferLogger,
-        persistentToolState: PersistentToolState.test(
-          directory: fileSystem.currentDirectory,
-          logger: bufferLogger,
-        ),
-        terminal: terminal,
-        stdio: stdio,
-        flutterVersion: fakeFlutterVersion,
-      ),
-    );
+    final DowngradeCommand command = createDowngradeCommand(fakeFlutterVersion);
 
     terminal.addPrompt(const ['y', 'n'], 'y');
 
@@ -212,20 +177,7 @@ Channel "master" was previously on: v1.2.3.''',
     fileSystem.currentDirectory
         .childFile('.flutter_tool_state')
         .writeAsStringSync('{"last-active-master-version":"g6b00b5e88"}');
-    final command = DowngradeCommand(
-      toolContext: FakeToolContext(
-        outputPreferences: OutputPreferences.test(),
-        processManager: processManager,
-        logger: bufferLogger,
-        persistentToolState: PersistentToolState.test(
-          directory: fileSystem.currentDirectory,
-          logger: bufferLogger,
-        ),
-        terminal: terminal,
-        stdio: stdio,
-        flutterVersion: fakeFlutterVersion,
-      ),
-    );
+    final DowngradeCommand command = createDowngradeCommand(fakeFlutterVersion);
 
     terminal.addPrompt(const ['y', 'n'], 'n');
 
@@ -245,20 +197,7 @@ Channel "master" was previously on: v1.2.3.''',
     fileSystem.currentDirectory
         .childFile('.flutter_tool_state')
         .writeAsStringSync('{"last-active-master-version":"g6b00b5e88"}');
-    final command = DowngradeCommand(
-      toolContext: FakeToolContext(
-        outputPreferences: OutputPreferences.test(),
-        processManager: processManager,
-        logger: bufferLogger,
-        persistentToolState: PersistentToolState.test(
-          directory: fileSystem.currentDirectory,
-          logger: bufferLogger,
-        ),
-        terminal: terminal,
-        stdio: stdio,
-        flutterVersion: fakeFlutterVersion,
-      ),
-    );
+    final DowngradeCommand command = createDowngradeCommand(fakeFlutterVersion);
 
     await createTestCommandRunner(command).run(const ['downgrade']);
 
@@ -276,20 +215,7 @@ Channel "master" was previously on: v1.2.3.''',
       FakeCommand(command: ['git', 'reset', '--hard', 'g6b00b5e88']),
       FakeCommand(command: ['git', 'checkout', 'master', '--']),
     ]);
-    final command = DowngradeCommand(
-      toolContext: FakeToolContext(
-        outputPreferences: OutputPreferences.test(),
-        processManager: processManager,
-        logger: bufferLogger,
-        persistentToolState: PersistentToolState.test(
-          directory: fileSystem.currentDirectory,
-          logger: bufferLogger,
-        ),
-        terminal: terminal,
-        stdio: stdio,
-        flutterVersion: fakeFlutterVersion,
-      ),
-    );
+    final DowngradeCommand command = createDowngradeCommand(fakeFlutterVersion);
 
     await createTestCommandRunner(command).run(const ['downgrade']);
 

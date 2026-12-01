@@ -15,13 +15,13 @@ import 'package:flutter_tools/src/build_system/targets/ios.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
-import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
 import '../../../src/common.dart';
 import '../../../src/fake_process_manager.dart';
 import '../../../src/fakes.dart';
+import '../../../src/test_xcode.dart';
 
 const kBoundaryKey = '4d2d9609-c662-4571-afde-31410f96caa6';
 const kElfAot = '--snapshot_kind=app-aot-elf';
@@ -74,12 +74,10 @@ void main() {
           schemes: <String>['Runner', 'chocolate'],
         ),
       ),
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
+      xcode: createTestXcode(
+        fileSystem: fileSystem,
+        logger: logger,
+        processManager: processManager,
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
     );

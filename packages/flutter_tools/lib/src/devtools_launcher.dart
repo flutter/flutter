@@ -13,6 +13,7 @@ import 'base/common.dart';
 import 'base/io.dart' as io;
 import 'base/logger.dart';
 import 'base/utils.dart';
+import 'context/context_core.dart';
 import 'resident_runner.dart';
 
 /// An implementation of the devtools launcher that uses `dart devtools` to
@@ -112,4 +113,14 @@ class DevtoolsServerLauncher extends DevtoolsLauncher {
       _devToolsProcess!.kill();
     }
   }
+}
+
+/// Provides access to [DevtoolsLauncher].
+abstract interface class DevtoolsLauncherProvider {
+  DevtoolsLauncher get devtoolsLauncher;
+}
+
+/// Convenience getter for [DevtoolsLauncher] on [HasContext] classes.
+extension DevtoolsLauncherContextGetter on HasContext<DevtoolsLauncherProvider> {
+  DevtoolsLauncher get devtoolsLauncher => context.devtoolsLauncher;
 }

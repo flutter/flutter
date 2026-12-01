@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import '../context/context_core.dart';
 import '../convert.dart';
 import '../features.dart';
 import 'io.dart' as io;
@@ -497,4 +498,24 @@ class _TestTerminal implements Terminal {
 
   @override
   String get warningMark => '[!]';
+}
+
+/// Provides access to [AnsiTerminal].
+abstract interface class TerminalProvider {
+  AnsiTerminal get terminal;
+}
+
+/// Convenience getter for [AnsiTerminal] on [HasContext] classes.
+extension TerminalContextGetter on HasContext<TerminalProvider> {
+  AnsiTerminal get terminal => context.terminal;
+}
+
+/// Provides access to [OutputPreferences].
+abstract interface class OutputPreferencesProvider {
+  OutputPreferences get outputPreferences;
+}
+
+/// Convenience getter for [OutputPreferences] on [HasContext] classes.
+extension OutputPreferencesContextGetter on HasContext<OutputPreferencesProvider> {
+  OutputPreferences get outputPreferences => context.outputPreferences;
 }

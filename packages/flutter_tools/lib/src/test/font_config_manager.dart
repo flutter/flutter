@@ -7,19 +7,23 @@ import 'dart:async';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
+
+/// Dependencies required by [FontConfigManager].
+abstract interface class FontConfigManagerContext
+    implements CacheProvider, FileSystemProvider, LoggerProvider {}
 
 /// Manages a Font configuration that can be shared across multiple tests.
-class FontConfigManager {
-  FontConfigManager({required this._toolContext});
+class FontConfigManager with HasContext<FontConfigManagerContext> {
+  FontConfigManager({required this.context});
 
-  final ToolContext _toolContext;
+  @override
+  final FontConfigManagerContext context;
   Directory? _fontsDirectory;
 
   /// Returns a Font configuration that limits font fallback to the artifact
   /// cache directory.
   late final File fontConfigFile = () {
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
     if (_fontsDirectory == null) {
       _fontsDirectory = fs.systemTempDirectory.createTempSync('flutter_test_fonts.');
       logger.printTrace('Using this directory for fonts configuration: ${_fontsDirectory!.path}');
@@ -38,7 +42,7 @@ class FontConfigManager {
 
   Future<void> dispose() async {
     if (_fontsDirectory != null) {
-      _toolContext.logger.printTrace('Deleting ${_fontsDirectory!.path}...');
+      logger.printTrace('Deleting ${_fontsDirectory!.path}...');
       try {
         await _fontsDirectory!.delete(recursive: true);
       } on FileSystemException {

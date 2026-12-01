@@ -5,11 +5,8 @@
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:completion/completion.dart';
-import 'package:file/file.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import '../android/gradle_utils.dart';
-import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/bot_detector.dart';
 import '../base/common.dart';
@@ -19,29 +16,44 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../cache.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
-import '../dart/pub.dart';
 import '../device.dart';
-import '../doctor.dart';
+import '../devtools_launcher.dart';
 import '../experimental/extension_manager.dart';
 import '../features.dart';
-import '../ios/plist_parser.dart';
-import '../macos/cocoapods.dart';
+import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
-import '../template.dart';
 import '../tester/flutter_tester.dart';
 import '../version.dart';
 import '../web/web_device.dart';
 import 'flutter_command.dart';
 import 'local_engine.dart';
+
+/// Dependencies required by [FlutterCommandRunner].
+abstract interface class FlutterCommandRunnerContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        DeviceManagerProvider,
+        DevtoolsLauncherProvider,
+        ExtensionManagerProvider,
+        FeatureFlagsProvider,
+        FlutterVersionProvider,
+        LocalEngineArtifactsContext,
+        LocalEngineLocatorProvider,
+        LoggerProvider,
+        OutputPreferencesProvider,
+        ShutdownHooksProvider,
+        StdioProvider,
+        SystemClockProvider,
+        UserMessagesProvider {}
 
 /// Common flutter command line options.
 abstract final class FlutterGlobalOptions {
@@ -71,38 +83,27 @@ abstract final class FlutterGlobalOptions {
   static const kExtensionsFlag = 'extensions';
 }
 
-class FlutterCommandRunner extends CommandRunner<void> {
-  FlutterCommandRunner({
-    required this.analytics,
-    required this._androidContext,
-    required this.applicationPackageFactory,
-    required this.cocoaPods,
-    required this.deviceManager,
-    required this.devtoolsLauncher,
-    required this.doctor,
-    required this._extensionManager,
-    required this.featureFlags,
-    required this.plistParser,
-    required this.pub,
-    required this.templatePathProvider,
-    required this.templateRenderer,
-    required this.toolContext,
-    this._verboseHelp = false,
-  }) : _argParser = _createInitialArgParser(toolContext.outputPreferences),
-       super(
-         'flutter',
-         'Manage your Flutter app development.\n'
-             '\n'
-             'Common commands:\n'
-             '\n'
-             '  flutter create <output directory>\n'
-             '    Create a new Flutter project in the specified directory.\n'
-             '\n'
-             '  flutter run [options]\n'
-             '    Run your Flutter application on an attached device or in an emulator.',
-       ) {
+class FlutterCommandRunner extends CommandRunner<void>
+    with HasContext<FlutterCommandRunnerContext> {
+  FlutterCommandRunner({required this.context, this._verboseHelp = false})
+    : _argParser = _createInitialArgParser(context.outputPreferences),
+      super(
+        'flutter',
+        'Manage your Flutter app development.\n'
+            '\n'
+            'Common commands:\n'
+            '\n'
+            '  flutter create <output directory>\n'
+            '    Create a new Flutter project in the specified directory.\n'
+            '\n'
+            '  flutter run [options]\n'
+            '    Run your Flutter application on an attached device or in an emulator.',
+      ) {
     _populateOptions(argParser, verboseHelp: _verboseHelp);
   }
+
+  @override
+  final FlutterCommandRunnerContext context;
 
   static ArgParser _createInitialArgParser(OutputPreferences outputPreferences) {
     return ArgParser(
@@ -306,7 +307,6 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
   @override
   String get usageFooter {
-    final OutputPreferences outputPreferences = toolContext.outputPreferences;
     return wrapText(
       'Run "flutter help -v" for verbose help output, including less commonly used options.',
       columnWidth: outputPreferences.wrapColumn,
@@ -317,7 +317,6 @@ class FlutterCommandRunner extends CommandRunner<void> {
   @override
   String get usage {
     final String usageWithoutDescription = super.usage.substring(description.length + 2);
-    final OutputPreferences outputPreferences = toolContext.outputPreferences;
     final String prefix = wrapText(
       description,
       shouldWrap: outputPreferences.wrapText,
@@ -348,47 +347,17 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
   }
 
-  final AndroidContext _androidContext;
-  final ExtensionManager _extensionManager;
-
   /// The [Analytics] instance.
-  final Analytics analytics;
-
-  /// The [ApplicationPackageFactory] instance.
-  final ApplicationPackageFactory applicationPackageFactory;
-
-  /// The [CocoaPods] instance.
-  final CocoaPods cocoaPods;
+  Analytics get analytics => context.analytics;
 
   /// The [DeviceManager] instance.
-  final DeviceManager deviceManager;
+  DeviceManager get deviceManager => context.deviceManager;
 
   /// The [DevtoolsLauncher] instance.
-  final DevtoolsLauncher devtoolsLauncher;
-
-  /// The [Doctor] instance.
-  final Doctor doctor;
-
-  /// The [GradleUtils] instance from [AndroidContext].
-  GradleUtils get gradleUtils => _androidContext.gradleUtils;
-
-  /// The [PlistParser] instance.
-  final PlistParser plistParser;
-
-  /// The [Pub] instance.
-  final Pub pub;
-
-  /// The [TemplatePathProvider] instance.
-  final TemplatePathProvider templatePathProvider;
-
-  /// The [TemplateRenderer] instance.
-  final TemplateRenderer templateRenderer;
-
-  /// The [ToolContext] instance.
-  final ToolContext toolContext;
+  DevtoolsLauncher get devtoolsLauncher => context.devtoolsLauncher;
 
   /// The [FeatureFlags] instance.
-  final FeatureFlags featureFlags;
+  FeatureFlags get featureFlags => context.featureFlags;
 
   // See https://github.com/flutter/flutter/issues/145158.
   late bool _machineFlagPresentInAnyCliArg;
@@ -416,7 +385,6 @@ class FlutterCommandRunner extends CommandRunner<void> {
     await super.run(args);
     if (exitWithCodeOne) {
       // No need to print anything because the help was already printed.
-      final ToolContext(:Logger logger, :ShutdownHooks shutdownHooks) = toolContext;
       await exitWithHooks(1, analytics: analytics, logger: logger, shutdownHooks: shutdownHooks);
     }
   }
@@ -427,7 +395,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
   Future<void> _initializeDynamicOptions(Iterable<String> args) async {
     final (:Command<void>? command, :bool extensionsEnabled) = _findTargetCommand(args);
     if (!extensionsEnabled) {
-      _extensionManager.disable();
+      extensionManager.disable();
       return;
     }
     if (!featureFlags.isToolExtensionsEnabled) {
@@ -525,7 +493,6 @@ class FlutterCommandRunner extends CommandRunner<void> {
   /// }
   /// ```
   Future<bool> _shouldCheckForUpdates(ArgResults topLevelResults) async {
-    final ToolContext(:BotDetector botDetector, :Stdio stdio) = toolContext;
     // Check if the user has explicitly requested a version check.
     final bool versionCheckFlag =
         topLevelResults[FlutterGlobalOptions.kVersionCheckFlag] as bool? ?? false;
@@ -564,20 +531,6 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
   @override
   Future<void> runCommand(ArgResults topLevelResults) async {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :FlutterVersion flutterVersion,
-      :LocalEngineLocator localEngineLocator,
-      :Logger logger,
-      :OperatingSystemUtils os,
-      :OutputPreferences outputPreferences,
-      :Platform platform,
-      :Stdio stdio,
-      :SystemClock systemClock,
-      :UserMessages userMessages,
-    ) = toolContext;
-
     // If the flag for enabling or disabling telemetry is passed in,
     // we will return out
     if (topLevelResults.wasParsed(FlutterGlobalOptions.kDisableAnalyticsFlag) ||
@@ -642,13 +595,10 @@ class FlutterCommandRunner extends CommandRunner<void> {
       packagePath: topLevelResults[FlutterGlobalOptions.kPackagesOption] as String?,
     );
     if (engineBuildPaths != null) {
-      final Artifacts localArtifacts = Artifacts.getLocalEngine(
-        engineBuildPaths,
-        toolContext: toolContext,
-      );
+      final Artifacts localArtifacts = Artifacts.getLocalEngine(engineBuildPaths, context: context);
       // Update the artifacts the commands were created with.
-      if (artifacts is DeferredArtifacts) {
-        artifacts.resolve(localArtifacts);
+      if (artifacts case final DeferredArtifacts deferredArtifacts) {
+        deferredArtifacts.resolve(localArtifacts);
       }
     }
 
@@ -663,7 +613,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     if (!((topLevelResults[FlutterGlobalOptions.kExtensionsFlag] as bool?) ?? true)) {
-      _extensionManager.disable();
+      extensionManager.disable();
     }
 
     // Required to support `flutter --version` before artifacts are cached.
@@ -722,7 +672,6 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
   /// Get the root directories of the repo - the directories containing Dart packages.
   List<String> getRepoRoots() {
-    final ToolContext(:Cache cache, :FileSystem fs) = toolContext;
     final String root = fs.path.absolute(cache.flutterRoot);
     // not bin, and not the root
     return <String>['dev', 'examples', 'packages'].map<String>((String item) {
@@ -732,7 +681,6 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
   /// Get all pub packages in the Flutter repo.
   List<Directory> getRepoPackages() {
-    final FileSystem fs = toolContext.fs;
     return getRepoRoots()
         .expand<String>((String root) => _gatherProjectPaths(fs, root))
         .map<Directory>((String dir) => fs.directory(dir))

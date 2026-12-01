@@ -13,13 +13,20 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
+import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/git.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/project_validator.dart';
+import 'package:process/process.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart' show TestFlutterCommandContext;
+import '../src/contexts/sdk_command_contexts.dart' show TestAnalyzeCommandContext;
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
 import 'test_utils.dart';
@@ -46,19 +53,34 @@ void main() {
         operatingSystemUtils: cache.osUtils,
       );
       final config = Config.test(logger: loggerTest);
-      final toolContext = FakeToolContext(
-        artifacts: artifacts,
-        cache: cache,
-        config: config,
+      final commandContext = TestAnalyzeCommandContext(
+        base: TestFlutterCommandContext(
+          artifacts: artifacts,
+          cache: cache,
+          config: config,
+          os: cache.osUtils,
+          terminal: AnsiTerminal(stdio: Stdio(), platform: platform),
+        ),
+        botDetector: const FakeBotDetector(false),
         fs: fileSystem,
         logger: loggerTest,
-        os: cache.osUtils,
         platform: platform,
         processManager: processManager,
-        terminal: AnsiTerminal(stdio: Stdio(), platform: platform),
+        shutdownHooks: ShutdownHooks(),
       );
       final Java? java = Java.find(
-        androidStudioBuilder: () => AndroidStudio.latestValid(toolContext: toolContext),
+        androidStudioBuilder: () => AndroidStudio.latestValid(
+          context: _TestAndroidStudioContext(
+            config: config,
+            fileSystemUtils: commandContext.fileSystemUtils,
+            fs: fileSystem,
+            logger: loggerTest,
+            platform: platform,
+            plistParser: commandContext.plistParser,
+            processManager: processManager,
+            processUtils: commandContext.processUtils,
+          ),
+        ),
         config: config,
         fileSystem: fileSystem,
         logger: loggerTest,
@@ -68,13 +90,20 @@ void main() {
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[
           GeneralInfoProjectValidator(
-            androidContext: FakeAndroidContext(java: java),
-            logger: loggerTest,
-            processManager: processManager,
+            context: _TestProjectValidatorContext(
+              cache: cache,
+              featureFlags: TestFeatureFlags(),
+              fs: fileSystem,
+              git: Git(currentPlatform: platform, runProcessWith: commandContext.processUtils),
+              java: java,
+              logger: loggerTest,
+              platform: platform,
+              processManager: processManager,
+            ),
           ),
         ],
+        context: commandContext,
         suppressAnalytics: true,
-        toolContext: toolContext,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -182,3 +211,27 @@ void main() {
     });
   });
 }
+
+/// Concrete test implementation of [AndroidStudioContext].
+class _TestAndroidStudioContext({
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final ProcessManager processManager,
+  @override required final ProcessUtils processUtils,
+}) implements AndroidStudioContext;
+
+/// Concrete test implementation of [ProjectValidatorContext].
+class _TestProjectValidatorContext({
+  @override required final Cache cache,
+  @override required final FeatureFlags featureFlags,
+  @override required final FileSystem fs,
+  @override required final Git git,
+  @override required final Java? java,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+}) implements ProjectValidatorContext;

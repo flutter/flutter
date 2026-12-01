@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
@@ -19,10 +20,21 @@ import 'package:flutter_tools/src/dart/analysis.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestAnalyzeCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 import 'analysis_server_mock.dart';
+
+/// Concrete test implementation of [AnalysisServerContext].
+class _TestAnalysisServerContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final AnsiTerminal terminal,
+}) implements AnalysisServerContext;
 
 void main() {
   setUpAll(() {
@@ -97,7 +109,7 @@ void main() {
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
@@ -147,7 +159,7 @@ void main() {
         'Artifact.engineDartSdkPath',
         <String>[tempDir.path],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalysisServerContext(
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(),
@@ -219,7 +231,7 @@ void main() {
         'Artifact.engineDartSdkPath',
         <String>[tempDir.path],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalysisServerContext(
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(),
@@ -271,7 +283,7 @@ void main() {
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
@@ -319,7 +331,7 @@ void main() {
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
@@ -367,7 +379,7 @@ void main() {
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
@@ -408,17 +420,19 @@ void main() {
     final artifacts = Artifacts.test();
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
-      suppressAnalytics: false,
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
+      context: TestAnalyzeCommandContext(
+        base: TestFlutterCommandContext(artifacts: artifacts),
+        botDetector: const FakeBotDetector(false),
         fs: MemoryFileSystem.test(),
         logger: BufferLogger.test(),
         platform: FakePlatform(),
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
       ),
+      suppressAnalytics: false,
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(commandContext: command.context);
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -447,17 +461,19 @@ void main() {
     final artifacts = Artifacts.test();
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
+      context: TestAnalyzeCommandContext(
+        base: TestFlutterCommandContext(artifacts: artifacts),
+        botDetector: const FakeBotDetector(false),
         fs: MemoryFileSystem.test(),
         logger: BufferLogger.test(),
         platform: FakePlatform(),
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
       ),
+      suppressAnalytics: true,
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(commandContext: command.context);
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -486,17 +502,19 @@ void main() {
     final artifacts = Artifacts.test();
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
+      context: TestAnalyzeCommandContext(
+        base: TestFlutterCommandContext(artifacts: artifacts),
+        botDetector: const FakeBotDetector(false),
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
       ),
+      suppressAnalytics: true,
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(commandContext: command.context);
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -538,17 +556,19 @@ void main() {
     final artifacts = Artifacts.test();
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
+      context: TestAnalyzeCommandContext(
+        base: TestFlutterCommandContext(artifacts: artifacts),
+        botDetector: const FakeBotDetector(false),
         fs: MemoryFileSystem.test(),
         logger: logger,
         platform: FakePlatform(),
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
       ),
+      suppressAnalytics: true,
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(commandContext: command.context);
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -592,17 +612,19 @@ void main() {
     final artifacts = Artifacts.test();
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
+      context: TestAnalyzeCommandContext(
+        base: TestFlutterCommandContext(artifacts: artifacts),
+        botDetector: const FakeBotDetector(false),
         fs: MemoryFileSystem.test(),
         logger: logger,
         platform: FakePlatform(),
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
       ),
+      suppressAnalytics: true,
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(commandContext: command.context);
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -640,17 +662,19 @@ void main() {
     final artifacts = Artifacts.test();
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
+      context: TestAnalyzeCommandContext(
+        base: TestFlutterCommandContext(artifacts: artifacts),
+        botDetector: const FakeBotDetector(false),
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
       ),
+      suppressAnalytics: true,
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(commandContext: command.context);
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -709,15 +733,16 @@ void main() {
 
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
-        suppressAnalytics: true,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
+        context: TestAnalyzeCommandContext(
+          base: TestFlutterCommandContext(artifacts: Artifacts.test()),
           botDetector: FakeBotDetector(isRunningOnBot),
           fs: MemoryFileSystem.test(),
           logger: BufferLogger.test(),
           platform: FakePlatform(),
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
         ),
+        suppressAnalytics: true,
       );
 
       unawaited(

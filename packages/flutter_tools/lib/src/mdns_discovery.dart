@@ -13,6 +13,7 @@ import 'base/io.dart';
 import 'base/logger.dart';
 import 'base/platform.dart';
 import 'build_info.dart';
+import 'context/context_core.dart';
 import 'convert.dart';
 import 'device.dart';
 
@@ -665,4 +666,14 @@ Future<Uri> buildVMServiceUri(
         : hostVmservicePort;
   }
   return Uri(scheme: 'http', host: host, port: actualHostPort, path: path);
+}
+
+/// Provides access to [MDnsVmServiceDiscovery].
+abstract interface class MDnsVmServiceDiscoveryProvider {
+  MDnsVmServiceDiscovery get mdnsVmServiceDiscovery;
+}
+
+/// Convenience getter for [MDnsVmServiceDiscovery] on [HasContext] classes.
+extension MDnsVmServiceDiscoveryContextGetter on HasContext<MDnsVmServiceDiscoveryProvider> {
+  MDnsVmServiceDiscovery get mdnsVmServiceDiscovery => context.mdnsVmServiceDiscovery;
 }

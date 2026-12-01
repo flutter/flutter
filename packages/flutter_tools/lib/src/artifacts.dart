@@ -4,17 +4,26 @@
 
 import 'package:file/memory.dart';
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 
 import 'base/common.dart';
 import 'base/file_system.dart';
 import 'base/os.dart';
 import 'base/platform.dart';
+import 'base/process.dart';
 import 'base/user_messages.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
 import 'cache.dart';
-import 'context/tool_context.dart';
+import 'context/context_core.dart';
+
+/// Dependencies required by [Artifacts.getLocalEngine] and [CachedLocalEngineArtifacts].
+abstract interface class LocalEngineArtifactsContext
+    implements
+        CacheProvider,
+        FileSystemProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider {}
 
 //////////////////////////////////////////////////////////////////////
 //                                                                  //
@@ -307,10 +316,14 @@ abstract class Artifacts {
 
   static Artifacts getLocalEngine(
     EngineBuildPaths engineBuildPaths, {
-    required ToolContext toolContext,
+    required LocalEngineArtifactsContext context,
   }) {
-    final ToolContext(:Cache cache, :FileSystem fs, :OperatingSystemUtils os, :Platform platform) =
-        toolContext;
+    final LocalEngineArtifactsContext(
+      :Cache cache,
+      :FileSystem fs,
+      :OperatingSystemUtils os,
+      :Platform platform,
+    ) = context;
     Artifacts artifacts = CachedArtifacts(
       fileSystem: fs,
       platform: platform,
@@ -322,7 +335,7 @@ abstract class Artifacts {
         engineBuildPaths.hostEngine!,
         engineOutPath: engineBuildPaths.targetEngine!,
         parent: artifacts,
-        toolContext: toolContext,
+        context: context,
       );
     }
     if (engineBuildPaths.webSdk != null) {
@@ -1031,15 +1044,13 @@ String _getMacOSFrameworkDsymPath(
 }
 
 /// Manages the artifacts of a locally built engine.
-class CachedLocalEngineArtifacts implements Artifacts {
+class CachedLocalEngineArtifacts with HasContext<LocalEngineArtifactsContext> implements Artifacts {
   CachedLocalEngineArtifacts(
     this._hostEngineOutPath, {
     required String engineOutPath,
-    required this._toolContext,
+    required this.context,
     Artifacts? parent,
   }) {
-    final ToolContext(:Cache cache, :FileSystem fs, :OperatingSystemUtils os, :Platform platform) =
-        _toolContext;
     localEngineInfo = LocalEngineInfo(
       fileSystem: fs,
       hostOutPath: _hostEngineOutPath,
@@ -1054,12 +1065,14 @@ class CachedLocalEngineArtifacts implements Artifacts {
   late final LocalEngineInfo localEngineInfo;
 
   final String _hostEngineOutPath;
-  final ToolContext _toolContext;
+
+  @override
+  final LocalEngineArtifactsContext context;
+
   late final Artifacts _backupCache;
 
   @override
   FileSystemEntity getHostArtifact(HostArtifact artifact) {
-    final ToolContext(:FileSystem fs, :Platform platform) = _toolContext;
     switch (artifact) {
       case HostArtifact.impellerc:
       case HostArtifact.libtessellator:
@@ -1095,8 +1108,7 @@ class CachedLocalEngineArtifacts implements Artifacts {
     BuildMode? mode,
     EnvironmentType? environmentType,
   }) {
-    final ToolContext(:FileSystem fs, :OperatingSystemUtils os, platform: Platform hostPlatform) =
-        _toolContext;
+    final Platform hostPlatform = context.platform;
     platform ??= _currentHostPlatform(hostPlatform, os);
     platform = _mapTargetPlatform(platform);
     final isDirectoryArtifact = artifact == Artifact.flutterPatchedSdkPath;
@@ -1208,18 +1220,17 @@ class CachedLocalEngineArtifacts implements Artifacts {
 
   @override
   String getEngineType(TargetPlatform platform, [BuildMode? mode]) {
-    return _toolContext.fs.path.basename(localEngineInfo.targetOutPath);
+    return fs.path.basename(localEngineInfo.targetOutPath);
   }
 
   String _getFlutterPatchedSdkPath(BuildMode? buildMode) {
-    return _toolContext.fs.path.join(
+    return fs.path.join(
       localEngineInfo.targetOutPath,
       buildMode == BuildMode.release ? 'flutter_patched_sdk_product' : 'flutter_patched_sdk',
     );
   }
 
   String _getDartSdkPath() {
-    final ToolContext(:FileSystem fs, :OperatingSystemUtils os, :Platform platform) = _toolContext;
     final String builtPath = fs.path.join(_hostEngineOutPath, 'dart-sdk');
     if (fs.isDirectorySync(fs.path.join(builtPath, 'bin'))) {
       return builtPath;
@@ -1250,8 +1261,6 @@ class CachedLocalEngineArtifacts implements Artifacts {
       'clang_arm64',
       'clang_riscv64',
     ];
-    final ToolContext(:FileSystem fs, :Platform platform, :ProcessManager processManager) =
-        _toolContext;
     final String genSnapshotName = artifact.getFileName(platform);
     for (final clangDir in clangDirs) {
       final String genSnapshotPath = fs.path.join(
@@ -1267,10 +1276,9 @@ class CachedLocalEngineArtifacts implements Artifacts {
   }
 
   String _flutterTesterPath(TargetPlatform platform) {
-    final ToolContext(:FileSystem fs, platform: Platform hostPlatform) = _toolContext;
     return fs.path.join(
       localEngineInfo.hostOutPath,
-      Artifact.flutterTester.getFileName(hostPlatform),
+      Artifact.flutterTester.getFileName(context.platform),
     );
   }
 
@@ -1575,4 +1583,14 @@ String _getPrebuiltTarget(Platform platform, OperatingSystemUtils operatingSyste
     case TargetPlatform.unsupported:
       TargetPlatform.throwUnsupportedTarget();
   }
+}
+
+/// Provides access to [Artifacts].
+abstract interface class ArtifactsProvider {
+  Artifacts get artifacts;
+}
+
+/// Convenience getter for [Artifacts] on [HasContext] classes.
+extension ArtifactsContextGetter on HasContext<ArtifactsProvider> {
+  Artifacts get artifacts => context.artifacts;
 }

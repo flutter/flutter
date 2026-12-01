@@ -5,17 +5,17 @@
 import '../base/file_system.dart';
 import '../base/fingerprint.dart';
 import '../base/logger.dart';
-import '../base/template.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../darwin/darwin.dart';
-import '../features.dart';
 import '../flutter_plugins.dart';
 import '../plugins.dart';
 import '../project.dart';
 import 'cocoapods.dart';
 import 'swift_package_manager.dart';
+
+/// Dependencies required by [processPodsIfNeeded].
+abstract interface class ProcessPodsContext implements CacheProvider, FlutterPluginsContext {}
 
 /// For a given build, determines whether dependencies have changed since the
 /// last call to processPods, then calls processPods with that information.
@@ -23,14 +23,12 @@ Future<void> processPodsIfNeeded(
   XcodeBasedProject xcodeProject,
   String buildDirectory,
   BuildMode buildMode, {
-  required CocoaPods? cocoaPods,
-  required FeatureFlags featureFlags,
-  required TemplateRenderer templateRenderer,
-  required ToolContext toolContext,
+  required ProcessPodsContext context,
   bool forceCocoaPodsOnly = false,
   bool forceSwiftPM = false,
 }) async {
-  final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = toolContext;
+  final ProcessPodsContext(:Cache cache, :CocoaPods cocoaPods, :FileSystem fs, :Logger logger) =
+      context;
   final FlutterProject project = xcodeProject.parent;
 
   // When using Swift Package Manager, the Podfile may not exist so if there
@@ -43,9 +41,7 @@ Future<void> processPodsIfNeeded(
   // Ensure that the plugin list is up to date, since hasPlugins relies on it.
   await refreshPluginsList(
     project,
-    cocoaPods: cocoaPods,
-    featureFlags: featureFlags,
-    toolContext: toolContext,
+    context: context,
     iosPlatform: project.ios.existsSync(),
     macOSPlatform: project.macos.existsSync(),
     forceCocoaPodsOnly: forceCocoaPodsOnly,
@@ -68,14 +64,11 @@ Future<void> processPodsIfNeeded(
 
     // If CocoaPods has been deintegrated, add it back.
     if (!xcodeProject.podfile.existsSync()) {
-      await cocoaPods?.setupPodfile(xcodeProject);
+      await cocoaPods.setupPodfile(xcodeProject);
     }
 
     // Generate an empty Swift Package Manager manifest to invalidate fingerprinter
-    final swiftPackageManager = SwiftPackageManager(
-      templateRenderer: templateRenderer,
-      toolContext: toolContext,
-    );
+    final swiftPackageManager = SwiftPackageManager(context: context);
     final FlutterDarwinPlatform platform = xcodeProject is IosProject
         ? FlutterDarwinPlatform.ios
         : FlutterDarwinPlatform.macos;
@@ -103,13 +96,11 @@ Future<void> processPodsIfNeeded(
     logger: logger,
   );
 
-  final bool didPodInstall =
-      await cocoaPods?.processPods(
-        xcodeProject: xcodeProject,
-        buildMode: buildMode,
-        dependenciesChanged: !fingerprinter.doesFingerprintMatch(),
-      ) ??
-      false;
+  final bool didPodInstall = await cocoaPods.processPods(
+    xcodeProject: xcodeProject,
+    buildMode: buildMode,
+    dependenciesChanged: !fingerprinter.doesFingerprintMatch(),
+  );
   if (didPodInstall) {
     fingerprinter.writeFingerprint();
   }

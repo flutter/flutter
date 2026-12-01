@@ -32,6 +32,7 @@ import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/module_metadata.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/web_template.dart';
 import 'package:logging/logging.dart' as logging;
 import 'package:meta/meta.dart';
@@ -44,6 +45,17 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fake_web_devfs.dart';
 import '../../src/fakes.dart';
 import '../../src/throwing_pub.dart';
+
+/// Concrete test implementation of [WebAssetServerContext].
+class _TestWebAssetServerContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+}) implements WebAssetServerContext;
 
 const kTransparentImage = <int>[
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
@@ -68,11 +80,12 @@ void main() {
   late FakeHttpServer httpServer;
   late BufferLogger logger;
   late Artifacts artifacts;
+  late Cache cache;
   late Config config;
   late FileSystem fs;
   late FlutterVersion flutterVersion;
   late Platform platform;
-  late FakeToolContext toolContext;
+  late WebDevFSContext webDevFSContext;
 
   setUpAll(() async {
     packages = PackageConfig(<Package>[
@@ -105,7 +118,7 @@ void main() {
       );
       flutterVersion = FakeFlutterVersion();
       final os = FakeOperatingSystemUtils();
-      final cache = FlutterCache(
+      cache = FlutterCache(
         flutterRoot: '',
         fileSystem: fs,
         isLocalEngineBuilder: () => artifacts.localEngineInfo != null,
@@ -123,14 +136,16 @@ void main() {
             platform: platform,
             operatingSystemUtils: os,
           );
-      toolContext = FakeToolContext(
+      webDevFSContext = TestWebDevFSContext(
         artifacts: artifacts,
         cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        os: os,
         platform: platform,
+        processManager: FakeProcessManager.any(),
       );
       webAssetServer = WebAssetServer(
         httpServer,
@@ -138,7 +153,15 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: toolContext,
+        context: _TestWebAssetServerContext(
+          artifacts: artifacts,
+          cache: cache,
+          config: config,
+          fs: fs,
+          flutterVersion: flutterVersion,
+          logger: logger,
+          platform: platform,
+        ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
       );
@@ -156,7 +179,7 @@ void main() {
 
   runInTestbed('WebDevFS.assetPathsToEvict is mutable and can be cleared/modified', () {
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       entrypoint: Uri.parse('org-dartlang-app:///main.dart'),
     );
 
@@ -385,12 +408,14 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: false,
@@ -410,12 +435,14 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: false,
@@ -437,12 +464,14 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -463,12 +492,14 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -529,12 +560,14 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: true,
@@ -919,7 +952,7 @@ void main() {
       ..output = const CompilerOutput('a', 0, <Uri>[]);
 
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1007,7 +1040,7 @@ void main() {
       final residentCompiler = FakeResidentCompiler()
         ..output = const CompilerOutput('a', 0, <Uri>[]);
 
-      final WebDevFS webDevFS = createWebDevFS(toolContext: toolContext);
+      final WebDevFS webDevFS = createWebDevFS(context: webDevFSContext);
 
       webDevFS.ddcModuleLoaderJS.createSync(recursive: true);
       webDevFS.flutterJs.createSync(recursive: true);
@@ -1090,7 +1123,7 @@ void main() {
       final residentCompiler = FakeResidentCompiler()
         ..output = const CompilerOutput('a', 0, <Uri>[]);
 
-      final WebDevFS webDevFS = createWebDevFS(toolContext: toolContext);
+      final WebDevFS webDevFS = createWebDevFS(context: webDevFSContext);
 
       webDevFS.ddcModuleLoaderJS.createSync(recursive: true);
       webDevFS.flutterJs.createSync(recursive: true);
@@ -1173,7 +1206,7 @@ void main() {
       final residentCompiler = FakeResidentCompiler()
         ..output = const CompilerOutput('a', 0, <Uri>[]);
 
-      final WebDevFS webDevFS = createWebDevFS(toolContext: toolContext);
+      final WebDevFS webDevFS = createWebDevFS(context: webDevFSContext);
       webDevFS.ddcModuleLoaderJS.createSync(recursive: true);
       webDevFS.flutterJs.createSync(recursive: true);
       webDevFS.stackTraceMapper.createSync(recursive: true);
@@ -1248,7 +1281,7 @@ void main() {
       final residentCompiler = FakeResidentCompiler()
         ..output = const CompilerOutput('a', 0, <Uri>[]);
 
-      final WebDevFS webDevFS = createWebDevFS(toolContext: toolContext);
+      final WebDevFS webDevFS = createWebDevFS(context: webDevFSContext);
 
       webDevFS.ddcModuleLoaderJS.createSync(recursive: true);
       webDevFS.flutterJs.createSync(recursive: true);
@@ -1335,7 +1368,7 @@ void main() {
       ..output = const CompilerOutput('a', 0, <Uri>[]);
 
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1425,7 +1458,7 @@ void main() {
       outputFile.parent.childFile('a.map').writeAsStringSync('{}');
       outputFile.parent.childFile('a.metadata').writeAsStringSync('{}');
       final WebDevFS webDevFS = createWebDevFS(
-        toolContext: toolContext,
+        context: webDevFSContext,
         useSseForDebugProxy: true,
         useSseForDebugBackend: true,
         useSseForInjectedClient: true,
@@ -1482,7 +1515,7 @@ void main() {
     outputFile.parent.childFile('a.map').writeAsStringSync('{}');
 
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1504,7 +1537,7 @@ void main() {
     outputFile.parent.childFile('a.map').writeAsStringSync('{}');
 
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1526,7 +1559,7 @@ void main() {
     outputFile.parent.childFile('a.json').writeAsStringSync('{}');
     outputFile.parent.childFile('a.map').writeAsStringSync('{}');
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1564,7 +1597,7 @@ void main() {
       https: HttpsConfig(certPath: dummyCertPath, certKeyPath: dummyCertKeyPath),
     );
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1595,7 +1628,7 @@ void main() {
       const DartDevelopmentServiceConfiguration(enable: false),
       Uri.base,
       null,
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: Artifacts.test(),
         cache: Cache.test(processManager: FakeProcessManager.any()),
         config: config,
@@ -1632,7 +1665,7 @@ void main() {
       const DartDevelopmentServiceConfiguration(enable: false),
       Uri.base,
       null,
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: Artifacts.test(),
         cache: Cache.test(processManager: FakeProcessManager.any()),
         config: config,
@@ -1879,12 +1912,14 @@ void main() {
       InternetAddress.anyIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: false,
@@ -1910,7 +1945,7 @@ void main() {
     outputFile.parent.childFile('a.map').writeAsStringSync('{}');
     outputFile.parent.childFile('a.metadata').writeAsStringSync('{}');
     final WebDevFS webDevFS = createWebDevFS(
-      toolContext: toolContext,
+      context: webDevFSContext,
       useSseForDebugProxy: true,
       useSseForDebugBackend: true,
       useSseForInjectedClient: true,
@@ -1947,12 +1982,14 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -1999,12 +2036,14 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -2058,12 +2097,14 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
+          cache: cache,
           config: config,
           fs: fs,
           flutterVersion: flutterVersion,
           logger: logger,
+          platform: platform,
         ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
@@ -2113,12 +2154,14 @@ const config = {
       InternetAddress.anyIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
+        cache: cache,
         config: config,
         fs: fs,
         flutterVersion: flutterVersion,
         logger: logger,
+        platform: platform,
       ),
       webRenderer: WebRendererMode.canvaskit,
       useLocalCanvasKit: false,
@@ -2156,7 +2199,7 @@ const config = {
         ..output = const CompilerOutput('a.lib.js', 0, <Uri>[]);
 
       final WebDevFS webDevFS = createWebDevFS(
-        toolContext: toolContext,
+        context: webDevFSContext,
         useSseForDebugProxy: true,
         useSseForDebugBackend: true,
         useSseForInjectedClient: true,

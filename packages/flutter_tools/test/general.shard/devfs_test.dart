@@ -153,8 +153,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: osUtils,
@@ -172,8 +173,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: .debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: FakeOperatingSystemUtils(),
@@ -324,8 +326,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: osUtils,
@@ -368,8 +371,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: osUtils,
@@ -439,8 +443,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: FakeOperatingSystemUtils(),
@@ -484,8 +489,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: FakeOperatingSystemUtils(),
@@ -531,8 +537,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: FakeOperatingSystemUtils(),
@@ -585,8 +592,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: FakeOperatingSystemUtils(),
@@ -665,8 +673,9 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
+        config: Config.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
         os: FakeOperatingSystemUtils(),
@@ -719,7 +728,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      toolContext: FakeToolContext(
+      context: _TestDevFSContext(
         artifacts: Artifacts.test(),
         config: Config.test(),
         fs: fileSystem,
@@ -837,7 +846,7 @@ void main() {
         'test',
         fileSystem.currentDirectory,
         buildMode: BuildMode.debug,
-        toolContext: FakeToolContext(
+        context: _TestDevFSContext(
           artifacts: Artifacts.test(),
           config: Config.test(),
           fs: fileSystem,
@@ -898,7 +907,7 @@ void main() {
         'test',
         fileSystem.currentDirectory,
         buildMode: BuildMode.debug,
-        toolContext: FakeToolContext(
+        context: _TestDevFSContext(
           artifacts: Artifacts.test(),
           config: Config.test(),
           fs: fileSystem,
@@ -990,7 +999,7 @@ void main() {
         'test',
         fileSystem.currentDirectory,
         buildMode: BuildMode.debug,
-        toolContext: FakeToolContext(
+        context: _TestDevFSContext(
           artifacts: artifacts,
           config: Config.test(),
           fs: fileSystem,
@@ -1071,7 +1080,7 @@ void main() {
         'test',
         fileSystem.currentDirectory,
         buildMode: BuildMode.debug,
-        toolContext: FakeToolContext(
+        context: _TestDevFSContext(
           artifacts: artifacts,
           config: Config.test(),
           fs: fileSystem,
@@ -1428,3 +1437,13 @@ class FakeShaderCompiler implements DevelopmentShaderCompiler {
   @override
   bool areDependenciesModified(DevFSContent shaderContent) => false;
 }
+
+/// Concrete test implementation of [DevFSContext].
+class _TestDevFSContext({
+  @override required final Artifacts artifacts,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final ProcessManager processManager,
+}) implements DevFSContext;

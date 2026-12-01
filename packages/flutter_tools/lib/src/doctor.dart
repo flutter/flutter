@@ -20,14 +20,13 @@ import 'base/logger.dart';
 import 'base/net.dart';
 import 'base/os.dart';
 import 'base/platform.dart';
+import 'base/process.dart';
 import 'base/terminal.dart';
 import 'base/time.dart';
 import 'base/user_messages.dart';
 import 'base/utils.dart';
 import 'cache.dart';
-import 'context/android_context.dart';
-import 'context/apple_context.dart';
-import 'context/tool_context.dart';
+import 'context/context_core.dart';
 import 'custom_devices/custom_device_workflow.dart';
 import 'device.dart';
 import 'doctor_validator.dart';
@@ -55,6 +54,32 @@ import 'windows/visual_studio_validator.dart';
 import 'windows/windows_version_validator.dart';
 import 'windows/windows_workflow.dart';
 
+/// Dependencies required by [DoctorValidatorsProvider].
+abstract interface class DoctorValidatorsContext
+    implements
+        AndroidSdkProvider,
+        AndroidWorkflowProvider,
+        ArtifactsProvider,
+        CacheProvider,
+        CocoaPodsValidatorProvider,
+        DeviceManagerProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterVersionProvider,
+        IOSSimulatorUtilsProvider,
+        IOSWorkflowProvider,
+        JavaProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        StdioProvider,
+        SystemClockProvider,
+        UserMessagesProvider,
+        VisualStudioProvider,
+        WindowsWorkflowProvider,
+        XcodeProvider {}
+
 const _kIntelMacWarning = ValidationMessage.hint(
   'Flutter is deprecating support for Intel-based Macs. '
   'A future version of Flutter will require an Apple Silicon Mac to build applications.',
@@ -63,26 +88,14 @@ const _kIntelMacWarning = ValidationMessage.hint(
 abstract class DoctorValidatorsProvider {
   /// Create a [DoctorValidatorsProvider] with explicit options.
   factory DoctorValidatorsProvider.create({
-    required AndroidContext androidContext,
-    required AndroidWorkflow androidWorkflow,
-    required AppleContext appleContext,
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-    required WindowsWorkflow windowsWorkflow,
-    DeviceManager? deviceManager,
+    required DoctorValidatorsContext context,
     ExtensionManager? extensionManager,
     HttpClientFactory? httpClientFactory,
   }) {
     return _DefaultDoctorValidatorsProvider(
-      androidContext: androidContext,
-      androidWorkflow: androidWorkflow,
-      appleContext: appleContext,
-      deviceManager: deviceManager,
+      context: context,
       extensionManager: extensionManager,
-      featureFlags: featureFlags,
       httpClientFactory: httpClientFactory,
-      toolContext: toolContext,
-      windowsWorkflow: windowsWorkflow,
     );
   }
 
@@ -90,54 +103,37 @@ abstract class DoctorValidatorsProvider {
   List<Workflow> get workflows;
 }
 
-class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
+class _DefaultDoctorValidatorsProvider
+    with HasContext<DoctorValidatorsContext>
+    implements DoctorValidatorsProvider {
   _DefaultDoctorValidatorsProvider({
-    required this._androidContext,
-    required this.androidWorkflow,
-    required this._appleContext,
-    required this.featureFlags,
-    required this._toolContext,
-    required this.windowsWorkflow,
-    this._deviceManager,
+    required this.context,
     this.extensionManager,
     this._httpClientFactory,
   });
 
+  @override
+  final DoctorValidatorsContext context;
   List<DoctorValidator>? _validators;
   List<Workflow>? _workflows;
-  final AndroidContext _androidContext;
-  final AndroidWorkflow androidWorkflow;
-  final AppleContext _appleContext;
-  final DeviceManager? _deviceManager;
-  final FeatureFlags featureFlags;
   final ExtensionManager? extensionManager;
   final HttpClientFactory? _httpClientFactory;
-  final ToolContext _toolContext;
-  final WindowsWorkflow windowsWorkflow;
 
-  Platform get _platform => _toolContext.platform;
+  late final linuxWorkflow = LinuxWorkflow(platform: platform, featureFlags: featureFlags);
 
-  late final linuxWorkflow = LinuxWorkflow(platform: _platform, featureFlags: featureFlags);
+  late final webWorkflow = WebWorkflow(platform: platform, featureFlags: featureFlags);
 
-  late final webWorkflow = WebWorkflow(platform: _platform, featureFlags: featureFlags);
-
-  late final macOSWorkflow = MacOSWorkflow(platform: _platform, featureFlags: featureFlags);
+  late final macOSWorkflow = MacOSWorkflow(platform: platform, featureFlags: featureFlags);
 
   late final customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: featureFlags);
 
-  GroupedValidator _createAndroidValidators({
-    required Logger logger,
-    required OperatingSystemUtils os,
-    required Platform platform,
-    required ProcessManager processManager,
-    required Stdio stdio,
-    required UserMessages userMessages,
-  }) {
-    final AndroidContext(:AndroidSdk? androidSdk, :Java? java) = _androidContext;
+  GroupedValidator _createAndroidValidators() {
+    final AndroidSdk? sdk = androidSdk;
+    final Java? javaInstance = java;
     return GroupedValidator(<DoctorValidator>[
       AndroidValidator(
-        androidSdk: androidSdk,
-        java: java,
+        androidSdk: sdk,
+        java: javaInstance,
         logger: logger,
         osUtils: os,
         platform: platform,
@@ -145,8 +141,8 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
         userMessages: userMessages,
       ),
       AndroidLicenseValidator(
-        androidSdk: androidSdk,
-        java: java,
+        androidSdk: sdk,
+        java: javaInstance,
         logger: logger,
         platform: platform,
         processManager: processManager,
@@ -161,25 +157,6 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
     if (_validators != null) {
       return _validators!;
     }
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :FlutterVersion flutterVersion,
-      :FileSystem fs,
-      :Logger logger,
-      :OperatingSystemUtils os,
-      :Platform platform,
-      :ProcessManager processManager,
-      :Stdio stdio,
-      :SystemClock systemClock,
-      :UserMessages userMessages,
-    ) = _toolContext;
-    final AppleContext(
-      :CocoaPodsValidator cocoapodsValidator,
-      :IOSSimulatorUtils iosSimulatorUtils,
-      :IOSWorkflow iosWorkflow,
-      :Xcode xcode,
-    ) = _appleContext;
     final proxyValidator = ProxyValidator(platform: platform);
     return _validators = <DoctorValidator>[
       FlutterValidator(
@@ -199,15 +176,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
           processLister: ProcessLister(processManager),
           versionExtractor: WindowsVersionExtractor(processManager: processManager, logger: logger),
         ),
-      if (androidWorkflow.appliesToHostPlatform)
-        _createAndroidValidators(
-          logger: logger,
-          os: os,
-          platform: platform,
-          processManager: processManager,
-          stdio: stdio,
-          userMessages: userMessages,
-        ),
+      if (androidWorkflow.appliesToHostPlatform) _createAndroidValidators(),
       if (iosWorkflow.appliesToHostPlatform || macOSWorkflow.appliesToHostPlatform)
         GroupedValidator(<DoctorValidator>[
           XcodeValidator(
@@ -235,13 +204,9 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
         for (final DiagnosticsExtension extension in manager.diagnosticsExtensions)
           ExtensionDoctorValidator(extension: extension, logger: logger),
       if (windowsWorkflow.appliesToHostPlatform)
-        VisualStudioValidator(
-          userMessages: userMessages,
-          visualStudio: VisualStudio(toolContext: _toolContext),
-        ),
+        VisualStudioValidator(userMessages: userMessages, visualStudio: visualStudio),
       if (proxyValidator.shouldShow) proxyValidator,
-      if (_deviceManager case final DeviceManager deviceManager when deviceManager.canListAnything)
-        DeviceValidator(deviceManager: deviceManager),
+      if (deviceManager.canListAnything) DeviceValidator(deviceManager: deviceManager),
       HttpHostValidator(
         platform: platform,
         featureFlags: featureFlags,
@@ -252,7 +217,6 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
 
   @override
   List<Workflow> get workflows {
-    final IOSWorkflow iosWorkflow = _appleContext.iosWorkflow;
     return _workflows ??= <Workflow>[
       if (iosWorkflow.appliesToHostPlatform) iosWorkflow,
       if (androidWorkflow.appliesToHostPlatform) androidWorkflow,
@@ -915,4 +879,14 @@ class DoctorText {
       return 'encountered exception: $error\n\n${trace.toString().trim()}\n';
     }
   }
+}
+
+/// Provides access to [Doctor].
+abstract interface class DoctorProvider {
+  Doctor get doctor;
+}
+
+/// Convenience getter for [Doctor] on [HasContext] classes.
+extension DoctorContextGetter on HasContext<DoctorProvider> {
+  Doctor get doctor => context.doctor;
 }

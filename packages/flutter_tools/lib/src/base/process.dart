@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../context/context_core.dart';
 import '../convert.dart';
 import 'async_guard.dart';
 import 'exit.dart';
@@ -712,4 +713,34 @@ Future<int> exitWithHooks(
 
   await completer.future;
   return code;
+}
+
+/// Provides access to [ProcessManager].
+abstract interface class ProcessManagerProvider {
+  ProcessManager get processManager;
+}
+
+/// Convenience getter for [ProcessManager] on [HasContext] classes.
+extension ProcessManagerContextGetter on HasContext<ProcessManagerProvider> {
+  ProcessManager get processManager => context.processManager;
+}
+
+/// Provides access to [ProcessUtils].
+abstract interface class ProcessUtilsProvider {
+  ProcessUtils get processUtils;
+}
+
+/// Convenience getter for [ProcessUtils] on [HasContext] classes.
+extension ProcessUtilsContextGetter on HasContext<ProcessUtilsProvider> {
+  ProcessUtils get processUtils => context.processUtils;
+}
+
+/// Provides access to [ShutdownHooks].
+abstract interface class ShutdownHooksProvider {
+  ShutdownHooks get shutdownHooks;
+}
+
+/// Convenience getter for [ShutdownHooks] on [HasContext] classes.
+extension ShutdownHooksContextGetter on HasContext<ShutdownHooksProvider> {
+  ShutdownHooks get shutdownHooks => context.shutdownHooks;
 }

@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -31,22 +32,26 @@ void main() {
     late FileSystem fileSystem;
     late BufferLogger logger;
     late FakeDeviceManager deviceManager;
-    late FakeToolContext toolContext;
+    late TestFlutterCommandContext context;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
       fileSystem.file('pubspec.yaml').createSync(recursive: true);
       logger = BufferLogger.test();
       deviceManager = FakeDeviceManager();
-      toolContext = FakeToolContext(fs: fileSystem, logger: logger);
+      context = TestFlutterCommandContext(
+        deviceManager: deviceManager,
+        fs: fileSystem,
+        logger: logger,
+      );
     });
 
     TestFlutterCommandRunner createRunner(InstallCommand command) =>
-        TestFlutterCommandRunner(deviceManager: deviceManager, toolContext: toolContext)
+        TestFlutterCommandRunner(deviceManager: deviceManager, commandContext: context)
           ..addCommand(command);
 
     test('returns 0 when Android is connected and ready for an install', () async {
-      final command = InstallCommand(toolContext: toolContext, verboseHelp: false);
+      final command = InstallCommand(context: context, verboseHelp: false);
       command.applicationPackages = FakeApplicationPackageFactory(FakeAndroidApk());
 
       final device = FakeAndroidDevice();
@@ -57,7 +62,7 @@ void main() {
     });
 
     test('returns 1 when targeted device is not Android with --device-user', () async {
-      final command = InstallCommand(toolContext: toolContext, verboseHelp: false);
+      final command = InstallCommand(context: context, verboseHelp: false);
       command.applicationPackages = FakeApplicationPackageFactory(FakeAndroidApk());
 
       final device = FakeIOSDevice();
@@ -70,7 +75,7 @@ void main() {
     });
 
     test('returns 0 when iOS is connected and ready for an install', () async {
-      final command = InstallCommand(toolContext: toolContext, verboseHelp: false);
+      final command = InstallCommand(context: context, verboseHelp: false);
       command.applicationPackages = FakeApplicationPackageFactory(FakeIOSApp());
 
       final device = FakeIOSDevice();
@@ -81,7 +86,7 @@ void main() {
     });
 
     test('fails when prebuilt binary not found', () async {
-      final command = InstallCommand(toolContext: toolContext, verboseHelp: false);
+      final command = InstallCommand(context: context, verboseHelp: false);
       command.applicationPackages = FakeApplicationPackageFactory(FakeAndroidApk());
 
       final device = FakeAndroidDevice();
@@ -94,7 +99,7 @@ void main() {
     });
 
     test('succeeds using prebuilt binary', () async {
-      final command = InstallCommand(toolContext: toolContext, verboseHelp: false);
+      final command = InstallCommand(context: context, verboseHelp: false);
       command.applicationPackages = FakeApplicationPackageFactory(FakeAndroidApk());
 
       final device = FakeAndroidDevice();
@@ -107,7 +112,7 @@ void main() {
 
     test('passes flavor to application package', () async {
       const flavor = 'free';
-      final command = InstallCommand(toolContext: toolContext, verboseHelp: false);
+      final command = InstallCommand(context: context, verboseHelp: false);
       final fakeAppFactory = FakeApplicationPackageFactory(FakeIOSApp());
       command.applicationPackages = fakeAppFactory;
 
@@ -120,7 +125,7 @@ void main() {
     });
 
     test('uninstalls app when --uninstall-only is provided and app is installed', () async {
-      final command = InstallCommand(toolContext: toolContext, verboseHelp: false);
+      final command = InstallCommand(context: context, verboseHelp: false);
       command.applicationPackages = FakeApplicationPackageFactory(FakeAndroidApk());
 
       final device = FakeAndroidDevice(appInstalled: true);
@@ -132,7 +137,7 @@ void main() {
     });
 
     test('skips uninstall when --uninstall-only is provided and app is not installed', () async {
-      final command = InstallCommand(toolContext: toolContext, verboseHelp: false);
+      final command = InstallCommand(context: context, verboseHelp: false);
       command.applicationPackages = FakeApplicationPackageFactory(FakeAndroidApk());
 
       final device = FakeAndroidDevice();

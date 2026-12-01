@@ -7,28 +7,42 @@ import 'dart:async';
 import 'package:args/command_runner.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
+import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/doctor.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_workflow.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/doctor_validator.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
+import 'package:flutter_tools/src/ios/simulators.dart';
+import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/workflow.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide Category;
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestDoctorCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -558,17 +572,13 @@ void main() {
     final featureFlags = TestFeatureFlags(isWebEnabled: true);
     final platform = FakePlatform();
     final List<Workflow> workflows = DoctorValidatorsProvider.create(
-      androidContext: FakeAndroidContext(),
-      androidWorkflow: AndroidWorkflow(androidSdkBuilder: () => null, featureFlags: featureFlags),
-      appleContext: FakeAppleContext(),
-      featureFlags: featureFlags,
-      toolContext: FakeToolContext(
+      context: _doctorValidatorsContext(
         cache: Cache.test(processManager: fakeProcessManager),
+        featureFlags: featureFlags,
         fs: fs,
         platform: platform,
         processManager: fakeProcessManager,
       ),
-      windowsWorkflow: WindowsWorkflow(featureFlags: featureFlags, platform: platform),
     ).workflows;
     expect(workflows, contains(isA<WebWorkflow>()));
   });
@@ -577,17 +587,13 @@ void main() {
     final featureFlags = TestFeatureFlags(areCustomDevicesEnabled: true);
     final platform = FakePlatform();
     final List<Workflow> workflows = DoctorValidatorsProvider.create(
-      androidContext: FakeAndroidContext(),
-      androidWorkflow: AndroidWorkflow(androidSdkBuilder: () => null, featureFlags: featureFlags),
-      appleContext: FakeAppleContext(),
-      featureFlags: featureFlags,
-      toolContext: FakeToolContext(
+      context: _doctorValidatorsContext(
         cache: Cache.test(processManager: fakeProcessManager),
+        featureFlags: featureFlags,
         fs: fs,
         platform: platform,
         processManager: fakeProcessManager,
       ),
-      windowsWorkflow: WindowsWorkflow(featureFlags: featureFlags, platform: platform),
     ).workflows;
     expect(workflows, contains(isA<CustomDeviceWorkflow>()));
   });
@@ -614,22 +620,18 @@ void main() {
       devtoolsDir.childFile('version.json').writeAsStringSync('{"version": "123"}');
       final platform = FakePlatform();
       final List<DoctorValidator> validators = DoctorValidatorsProvider.create(
-        androidContext: FakeAndroidContext(),
-        androidWorkflow: AndroidWorkflow(androidSdkBuilder: () => null, featureFlags: featureFlags),
-        appleContext: FakeAppleContext(),
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
+        context: _doctorValidatorsContext(
           cache: Cache.test(
             rootOverride: fs.directory('/path/to/flutter'),
             fileSystem: fs,
             processManager: fakeProcessManager,
           ),
+          featureFlags: featureFlags,
           flutterVersion: initialVersion,
           fs: fs,
           platform: platform,
           processManager: fakeProcessManager,
         ),
-        windowsWorkflow: WindowsWorkflow(featureFlags: featureFlags, platform: platform),
       ).validators;
       final FlutterValidator flutterValidator = validators.whereType<FlutterValidator>().first;
       final ValidationResult result = await flutterValidator.validate();
@@ -840,13 +842,13 @@ void main() {
   group('DoctorCommand', () {
     test('executes diagnose via injected Doctor', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
-      final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
+      final commandContext = TestDoctorCommandContext(
+        androidSdk: null,
         doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        java: null,
       );
-      expect(command.toolContext, same(fakeToolContext));
+      final command = DoctorCommand(context: commandContext);
+      expect(command.context, same(commandContext));
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await runner.run(<String>['doctor']);
@@ -857,11 +859,8 @@ void main() {
 
     test('passes verbose flag to doctor.diagnose', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: fakeToolContext,
-        doctor: fakeDoctor,
+        context: TestDoctorCommandContext(androidSdk: null, doctor: fakeDoctor, java: null),
         verbose: true,
       );
 
@@ -874,11 +873,8 @@ void main() {
 
     test('passes --android-licenses to doctor.diagnose', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: TestDoctorCommandContext(androidSdk: null, doctor: fakeDoctor, java: null),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -890,28 +886,23 @@ void main() {
     });
 
     test(
-      'lazily constructs AndroidLicenseValidator from AndroidContext only for --android-licenses',
+      'lazily resolves androidSdk and java from DoctorCommandContext only for --android-licenses',
       () async {
         var sdkEvaluations = 0;
         var javaEvaluations = 0;
-        final androidContext = AndroidContext(
-          androidSdkBuilder: () {
-            sdkEvaluations++;
-            return FakeAndroidSdk();
-          },
-          androidStudioBuilder: () => null,
-          gradleUtilsBuilder: FakeGradleUtils.new,
-          javaBuilder: () {
-            javaEvaluations++;
-            return FakeJava();
-          },
-        );
         final fakeDoctor = FakeDiagnoseDoctor();
-        final fakeToolContext = FakeToolContext();
         final command = DoctorCommand(
-          androidContext: androidContext,
-          doctor: fakeDoctor,
-          toolContext: fakeToolContext,
+          context: _LazyDoctorCommandContext(
+            doctor: fakeDoctor,
+            androidSdkBuilder: () {
+              sdkEvaluations++;
+              return FakeAndroidSdk();
+            },
+            javaBuilder: () {
+              javaEvaluations++;
+              return FakeJava();
+            },
+          ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -929,11 +920,8 @@ void main() {
 
     test('checks remote artifacts when flag provided', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: TestDoctorCommandContext(androidSdk: null, doctor: fakeDoctor, java: null),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -944,11 +932,8 @@ void main() {
 
     test('throws ToolExit on missing remote artifacts', () async {
       final fakeDoctor = FakeDiagnoseDoctor(checkRemoteArtifactsResult: true);
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: TestDoctorCommandContext(androidSdk: null, doctor: fakeDoctor, java: null),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1534,6 +1519,9 @@ class FakeDeviceManager extends Fake implements DeviceManager {
   List<Device> devices = <Device>[];
 
   @override
+  bool get canListAnything => false;
+
+  @override
   Future<List<Device>> getAllDevices({DeviceDiscoveryFilter? filter}) async => devices;
 
   @override
@@ -1610,5 +1598,89 @@ class FakeDiagnoseDoctor extends Fake implements Doctor {
   }
 }
 
+/// Lazy test implementation of [DoctorCommandContext].
+class _LazyDoctorCommandContext extends TestFlutterCommandContext implements DoctorCommandContext {
+  _LazyDoctorCommandContext({
+    required Doctor super.doctor,
+    required this._androidSdkBuilder,
+    required this._javaBuilder,
+  });
+
+  final AndroidSdk? Function() _androidSdkBuilder;
+  final Java? Function() _javaBuilder;
+
+  @override
+  late final AndroidSdk? androidSdk = _androidSdkBuilder();
+
+  @override
+  late final ExtensionManager extensionManager = FakeExtensionManager();
+
+  @override
+  late final Java? java = _javaBuilder();
+}
+
 DoctorValidatorsProvider _fakeValidatorsProviderBuilder({ExtensionManager? extensionManager}) =>
     FakeDoctorValidatorsProvider();
+
+/// Fake [VisualStudio] for doctor validator tests.
+class _FakeVisualStudio extends Fake implements VisualStudio {}
+
+/// Concrete test implementation of [DoctorValidatorsContext].
+class _TestDoctorValidatorsContext({
+  @override required final AndroidSdk? androidSdk,
+  @override required final AndroidWorkflow androidWorkflow,
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final CocoaPodsValidator cocoapodsValidator,
+  @override required final DeviceManager deviceManager,
+  @override required final FeatureFlags featureFlags,
+  @override required final FileSystem fs,
+  @override required final FlutterVersion flutterVersion,
+  @override required final IOSSimulatorUtils iosSimulatorUtils,
+  @override required final IOSWorkflow iosWorkflow,
+  @override required final Java? java,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final Stdio stdio,
+  @override required final SystemClock systemClock,
+  @override required final UserMessages userMessages,
+  @override required final VisualStudio visualStudio,
+  @override required final WindowsWorkflow windowsWorkflow,
+  @override required final Xcode xcode,
+}) implements DoctorValidatorsContext;
+
+DoctorValidatorsContext _doctorValidatorsContext({
+  required Cache cache,
+  required FeatureFlags featureFlags,
+  required FileSystem fs,
+  required Platform platform,
+  required ProcessManager processManager,
+  FlutterVersion? flutterVersion,
+}) {
+  return _TestDoctorValidatorsContext(
+    androidSdk: null,
+    androidWorkflow: AndroidWorkflow(androidSdkBuilder: () => null, featureFlags: featureFlags),
+    artifacts: Artifacts.test(),
+    cache: cache,
+    cocoapodsValidator: FakeCocoaPodsValidator(),
+    deviceManager: FakeDeviceManager(),
+    featureFlags: featureFlags,
+    flutterVersion: flutterVersion ?? FakeFlutterVersion(),
+    fs: fs,
+    iosSimulatorUtils: FakeIOSSimulatorUtils(),
+    iosWorkflow: FakeIOSWorkflow(),
+    java: null,
+    logger: BufferLogger.test(),
+    os: FakeOperatingSystemUtils(),
+    platform: platform,
+    processManager: processManager,
+    stdio: FakeStdio(),
+    systemClock: const SystemClock(),
+    userMessages: UserMessages(),
+    visualStudio: _FakeVisualStudio(),
+    windowsWorkflow: WindowsWorkflow(featureFlags: featureFlags, platform: platform),
+    xcode: FakeXcode(),
+  );
+}

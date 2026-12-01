@@ -15,9 +15,21 @@ import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/version.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../convert.dart';
 import 'java.dart';
+
+/// Dependencies required by [AndroidSdk].
+abstract interface class AndroidSdkContext
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider {}
 
 // ANDROID_SDK_ROOT is deprecated.
 // See https://developer.android.com/studio/command-line/variables.html#envar
@@ -47,14 +59,16 @@ final _sdkVersionRe = RegExp(r'^ro.build.version.sdk=([0-9]+)$');
 // $ANDROID_HOME/platforms/android-22/android.jar
 // $ANDROID_HOME/platforms/android-23/android.jar
 // $ANDROID_HOME/platforms/android-N/android.jar
-class AndroidSdk {
-  AndroidSdk(this.directory, {required this._toolContext, this._java});
+class AndroidSdk with HasContext<AndroidSdkContext> {
+  AndroidSdk(this.directory, {required this.context, this._java});
 
   /// The Android SDK root directory.
   final Directory directory;
 
+  @override
+  final AndroidSdkContext context;
+
   final Java? _java;
-  final ToolContext _toolContext;
 
   FileSystem get _fileSystem => directory.fileSystem;
 
@@ -94,15 +108,15 @@ class AndroidSdk {
   /// the SDK on demand.
   bool get licensesAvailable => directory.childDirectory('licenses').existsSync();
 
-  static AndroidSdk? locateAndroidSdk({required ToolContext toolContext}) {
-    final ToolContext(
+  static AndroidSdk? locateAndroidSdk({required AndroidSdkContext context}) {
+    final AndroidSdkContext(
       :Config config,
       :FileSystem fs,
       :FileSystemUtils fileSystemUtils,
       :Logger logger,
       :OperatingSystemUtils os,
       :Platform platform,
-    ) = toolContext;
+    ) = context;
 
     String? findAndroidHomeDir() {
       String? androidHomeDir;
@@ -178,7 +192,7 @@ class AndroidSdk {
       return null;
     }
 
-    return AndroidSdk(fs.directory(androidHomeDir), toolContext: toolContext);
+    return AndroidSdk(fs.directory(androidHomeDir), context: context);
   }
 
   static bool validSdkDirectory(String dir, {required FileSystem fileSystem}) {
@@ -204,9 +218,7 @@ class AndroidSdk {
     return _latestVersion;
   }
 
-  late final String? adbPath = getPlatformToolsPath(
-    _toolContext.platform.isWindows ? 'adb.exe' : 'adb',
-  );
+  late final String? adbPath = getPlatformToolsPath(platform.isWindows ? 'adb.exe' : 'adb');
 
   String? get emulatorPath => getEmulatorPath();
 
@@ -214,7 +226,6 @@ class AndroidSdk {
 
   /// Locate the path for storing AVD emulator images. Returns null if none found.
   String? getAvdPath() {
-    final Platform platform = _toolContext.platform;
     final String? avdHome = platform.environment['ANDROID_AVD_HOME'];
     final String? home = platform.environment['HOME'];
     final searchPaths = <String>[
@@ -255,7 +266,6 @@ class AndroidSdk {
   /// Validate the Android SDK. This returns an empty list if there are no
   /// issues; otherwise, it returns a list of issues found.
   List<String> validateSdkWellFormed() {
-    final ProcessManager processManager = _toolContext.processManager;
     if (adbPath == null || !processManager.canRun(adbPath)) {
       return <String>['Android SDK file not found: ${adbPath ?? 'adb'}.'];
     }
@@ -298,7 +308,6 @@ class AndroidSdk {
   }
 
   String? getEmulatorPath() {
-    final Platform platform = _toolContext.platform;
     final binaryName = platform.isWindows ? 'emulator.exe' : 'emulator';
     // Emulator now lives inside "emulator" but used to live inside "tools" so
     // try both.
@@ -364,7 +373,6 @@ class AndroidSdk {
   }
 
   String? getAvdManagerPath() {
-    final Platform platform = _toolContext.platform;
     return getCmdlineToolsPath(platform.isWindows ? 'avdmanager.bat' : 'avdmanager');
   }
 
@@ -387,7 +395,6 @@ class AndroidSdk {
   ///    [directory]/ndk/\<version\>/. If multiple versions exist, use the
   ///    newest.
   Iterable<Directory> getNdkDirectoriesInResolutionOrder() {
-    final ToolContext(:Config config, :Platform platform) = _toolContext;
     final ndkDirectories = <Directory>[];
     String? androidNdkHomeDir;
     if (config.containsKey('android-ndk')) {
@@ -426,7 +433,6 @@ class AndroidSdk {
   }
 
   String? getNdkBinaryPath(String binaryName) {
-    final Platform platform = _toolContext.platform;
     for (final Directory androidNdkHomeDir in getNdkDirectoriesInResolutionOrder()) {
       final File executable = androidNdkHomeDir
           .childDirectory('toolchains')
@@ -444,17 +450,14 @@ class AndroidSdk {
   }
 
   String? getNdkClangPath() {
-    final Platform platform = _toolContext.platform;
     return getNdkBinaryPath(platform.isWindows ? 'clang.exe' : 'clang');
   }
 
   String? getNdkArPath() {
-    final Platform platform = _toolContext.platform;
     return getNdkBinaryPath(platform.isWindows ? 'llvm-ar.exe' : 'llvm-ar');
   }
 
   String? getNdkLdPath() {
-    final Platform platform = _toolContext.platform;
     return getNdkBinaryPath(platform.isWindows ? 'ld.lld.exe' : 'ld.lld');
   }
 
@@ -463,7 +466,6 @@ class AndroidSdk {
   /// This method should be called in a case where the tooling may have updated
   /// SDK artifacts, such as after running a gradle build.
   void reinitialize() {
-    final ProcessManager processManager = _toolContext.processManager;
     _reinitialized = true;
     var buildTools = <Version>[]; // 19.1.0, 22.0.1, ...
 
@@ -544,15 +546,12 @@ class AndroidSdk {
 
   /// Returns the filesystem path of the Android SDK manager tool.
   String? get sdkManagerPath {
-    final Platform platform = _toolContext.platform;
     final executable = platform.isWindows ? 'sdkmanager.bat' : 'sdkmanager';
     return getCmdlineToolsPath(executable, skipOldTools: true);
   }
 
   /// Returns the version of the Android SDK manager tool or null if not found.
   String? get sdkManagerVersion {
-    final ToolContext(:Logger logger, :ProcessManager processManager, :ProcessUtils processUtils) =
-        _toolContext;
     if (sdkManagerPath == null || !processManager.canRun(sdkManagerPath)) {
       throwToolExit(
         'Android sdkmanager not found. Update to the latest Android SDK and ensure that '
@@ -656,4 +655,15 @@ class AndroidSdkVersion implements Comparable<AndroidSdkVersion> {
     }
     return null;
   }
+}
+
+/// Provides lazy access to the configured [AndroidSdk].
+abstract interface class AndroidSdkProvider {
+  /// The configured [AndroidSdk], or `null` if no Android SDK is available.
+  AndroidSdk? get androidSdk;
+}
+
+/// Convenience getter for [AndroidSdk] on [HasContext] classes.
+extension AndroidSdkContextGetter on HasContext<AndroidSdkProvider> {
+  AndroidSdk? get androidSdk => context.androidSdk;
 }

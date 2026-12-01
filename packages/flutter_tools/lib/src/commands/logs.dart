@@ -14,15 +14,10 @@ import '../device.dart';
 import '../runner/flutter_command.dart';
 
 /// Show log output for running Flutter apps.
-class LogsCommand extends FlutterCommand {
-  LogsCommand({
-    required super.toolContext,
-    ApplicationPackageFactory? applicationPackageFactory,
-    ProcessSignal? sigint,
-    ProcessSignal? sigterm,
-  }) : _sigint = sigint ?? ProcessSignal.sigint,
-       _sigterm = sigterm ?? ProcessSignal.sigterm {
-    applicationPackages = applicationPackageFactory;
+class LogsCommand extends FlutterCommand<FlutterCommandContext> {
+  LogsCommand({required super.context, ProcessSignal? sigint, ProcessSignal? sigterm})
+    : _sigint = sigint ?? ProcessSignal.sigint,
+      _sigterm = sigterm ?? ProcessSignal.sigterm {
     argParser.addFlag(
       'clear',
       negatable: false,
@@ -64,7 +59,6 @@ class LogsCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Logger logger = toolContext.logger;
     final Device cachedDevice = device!;
     if (boolArg('clear')) {
       cachedDevice.clearLogs();

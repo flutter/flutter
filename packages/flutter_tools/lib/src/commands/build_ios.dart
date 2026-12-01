@@ -18,14 +18,11 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../doctor_validator.dart';
@@ -38,18 +35,22 @@ import '../macos/cocoapods.dart';
 import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
-import 'build.dart';
+import 'build_subcommand.dart';
+
+/// Dependencies required by [BuildIOSCommand].
+abstract interface class BuildIOSCommandContext
+    implements
+        BuildIOSContext,
+        BuildSystemProvider,
+        CocoaPodsProvider,
+        FlutterCommandContext,
+        XcodeProjectInterpreterProvider,
+        XcodeProvider {}
 
 /// Builds an .app for an iOS app to be used for local testing on an iOS device
 /// or simulator. Can only be run on a macOS host.
-class BuildIOSCommand extends _BuildIOSSubCommand {
-  BuildIOSCommand({
-    required super.appleContext,
-    required super.buildSystem,
-    required super.templateRenderer,
-    required super.toolContext,
-    required super.verboseHelp,
-  }) {
+class BuildIOSCommand extends _BuildIOSSubCommand<BuildIOSCommandContext> {
+  BuildIOSCommand({required super.context, required super.verboseHelp}) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       DebuggingOptionDescriptors.publishPort,
       AppleBuildOptionsBundle.configOnly,
@@ -81,8 +82,7 @@ class BuildIOSCommand extends _BuildIOSSubCommand {
   bool get configOnly => getValue(AppleBuildOptionsBundle.configOnly);
 
   @override
-  Directory _outputAppDirectory(String xcodeResultOutput) =>
-      toolContext.fs.directory(xcodeResultOutput).parent;
+  Directory _outputAppDirectory(String xcodeResultOutput) => fs.directory(xcodeResultOutput).parent;
 }
 
 /// The key that uniquely identifies an image file in an image asset.
@@ -120,14 +120,8 @@ class _ImageAssetFileKey {
 /// App Store submission.
 ///
 /// Can only be run on a macOS host.
-class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
-  BuildIOSArchiveCommand({
-    required super.appleContext,
-    required super.buildSystem,
-    required super.templateRenderer,
-    required super.toolContext,
-    required super.verboseHelp,
-  }) {
+class BuildIOSArchiveCommand extends _BuildIOSSubCommand<BuildIOSCommandContext> {
+  BuildIOSArchiveCommand({required super.context, required super.verboseHelp}) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[_exportMethod, _exportOptionsPlist]);
   }
 
@@ -174,14 +168,11 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
   String? get exportOptionsPlist => getValue(_exportOptionsPlist);
 
   @override
-  Directory _outputAppDirectory(String xcodeResultOutput) => toolContext.fs
-      .directory(xcodeResultOutput)
-      .childDirectory('Products')
-      .childDirectory('Applications');
+  Directory _outputAppDirectory(String xcodeResultOutput) =>
+      fs.directory(xcodeResultOutput).childDirectory('Products').childDirectory('Applications');
 
   @override
   Future<void> validateCommand() async {
-    final FileSystem fs = toolContext.fs;
     final String? exportOptions = exportOptionsPlist;
     if (exportOptions != null) {
       if (wasParsed(_exportMethod)) {
@@ -208,7 +199,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     String contentsJsonDirName, {
     required bool requiresSize,
   }) {
-    final Directory contentsJsonDirectory = toolContext.fs.directory(contentsJsonDirName);
+    final Directory contentsJsonDirectory = fs.directory(contentsJsonDirName);
     if (!contentsJsonDirectory.existsSync()) {
       return <_ImageAssetFileKey, String>{};
     }
@@ -273,7 +264,6 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     required String templateImageDirName,
     required String projectImageDirName,
   }) {
-    final FileSystem fs = toolContext.fs;
     return projectImageInfoMap.entries.any((MapEntry<_ImageAssetFileKey, String> entry) {
       final String projectFileName = entry.value;
       final String? templateFileName = templateImageInfoMap[entry.key];
@@ -295,7 +285,6 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     required Map<_ImageAssetFileKey, String> imageInfoMap,
     required String imageDirName,
   }) {
-    final FileSystem fs = toolContext.fs;
     return imageInfoMap.entries
         .where((MapEntry<_ImageAssetFileKey, String> entry) {
           final String fileName = entry.value;
@@ -422,8 +411,6 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     final BuildableIOSApp app = await buildableIOSApp;
 
     final String plistPath = app.builtInfoPlistPathAfterArchive;
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
-    final AppleContext(:PlistParser plistParser) = _appleContext;
 
     if (!fs.file(plistPath).existsSync()) {
       logger.printError('Invalid iOS archive. Does not contain Info.plist.');
@@ -491,14 +478,6 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
-      :FileSystem fs,
-      :OperatingSystemUtils os,
-      :ProcessUtils processUtils,
-      :Terminal terminal,
-    ) = toolContext;
-    final AppleContext(:PlistParser plistParser, :Xcode xcode) = _appleContext;
-
     final BuildInfo buildInfo = await cachedBuildInfo;
     final FlutterCommandResult xcarchiveResult = await super.runCommand();
 
@@ -563,10 +542,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
           buildInfo,
         );
         // Create XcodeCodeSigningSettings for dependency injection into createExportPlist
-        final codeSigningSettings = XcodeCodeSigningSettings.fromContexts(
-          appleContext: _appleContext,
-          toolContext: toolContext,
-        );
+        final codeSigningSettings = XcodeCodeSigningSettings(context: context);
         generatedExportPlist = await createExportPlist(
           exportMethod: exportMethod,
           app: app,
@@ -709,7 +685,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
           profileSpecifier,
           codeSigningSettings: codeSigningSettings,
           fileSystem: fileSystem,
-          fileSystemUtils: fileSystemUtils ?? toolContext.fileSystemUtils,
+          fileSystemUtils: fileSystemUtils ?? this.fileSystemUtils,
         );
 
         if (profileUuid != null) {
@@ -854,11 +830,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
 
     // Use provided or create new XcodeCodeSigningSettings instance
     final XcodeCodeSigningSettings settings =
-        codeSigningSettings ??
-        XcodeCodeSigningSettings.fromContexts(
-          appleContext: _appleContext,
-          toolContext: toolContext,
-        );
+        codeSigningSettings ?? XcodeCodeSigningSettings(context: context);
 
     // Search for profiles matching the specifier (could be name or UUID)
     await for (final FileSystemEntity entity in profileDirectory.list()) {
@@ -887,7 +859,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
   // are now deprecated. The new equivalents are 'app-store-connect', 'release-testing',
   // and 'debugging'.
   String _getVersionAppropriateExportMethod(String method) {
-    final Version? currVersion = _appleContext.xcode.currentVersion;
+    final Version? currVersion = xcode.currentVersion;
     if (currVersion != null) {
       if (currVersion >= Version(15, 4, 0)) {
         switch (method) {
@@ -905,14 +877,8 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
   }
 }
 
-abstract class _BuildIOSSubCommand extends BuildSubCommand {
-  _BuildIOSSubCommand({
-    required this._appleContext,
-    required this._buildSystem,
-    required this._templateRenderer,
-    required super.toolContext,
-    required super.verboseHelp,
-  }) : super(logger: toolContext.logger) {
+abstract class _BuildIOSSubCommand<C extends BuildIOSCommandContext> extends BuildSubCommand<C> {
+  _BuildIOSSubCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -928,15 +894,8 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
     help: 'Codesign the application bundle (only available on device builds).',
   );
 
-  final AppleContext _appleContext;
-  final BuildSystem _buildSystem;
-  final TemplateRenderer _templateRenderer;
-
   @visibleForTesting
-  AppleContext get appleContext => _appleContext;
-
-  @visibleForTesting
-  BuildSystem get buildSystem => _buildSystem;
+  BuildSystem get buildSystem => context.buildSystem;
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
@@ -971,27 +930,10 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
   Directory _outputAppDirectory(String xcodeResultOutput);
 
   @override
-  bool get supported => toolContext.platform.isMacOS;
+  bool get supported => platform.isMacOS;
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
-      :Artifacts artifacts,
-      fileSystemUtils: FileSystemUtils fsUtils,
-      :FileSystem fs,
-      :Logger logger,
-      :OperatingSystemUtils os,
-      :Platform platform,
-      :ProcessUtils processUtils,
-      :Terminal terminal,
-    ) = toolContext;
-    final AppleContext(
-      :CocoaPods cocoaPods,
-      :PlistParser plistParser,
-      :Xcode xcode,
-      :XcodeProjectInterpreter xcodeProjectInterpreter,
-    ) = _appleContext;
-
     defaultBuildMode = environmentType == EnvironmentType.simulator
         ? BuildMode.debug
         : BuildMode.release;
@@ -1025,14 +967,9 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
         globalResults?[FlutterGlobalOptions.kDeviceIdOption] as String? ??
         platform.environment['FLUTTER_DEVICE_ID'];
     final XcodeBuildResult result = await buildXcodeProject(
-      analytics: analytics,
       app: app,
       buildInfo: buildInfo,
-      featureFlags: runner!.featureFlags,
-      plistParser: plistParser,
-      templateRenderer: _templateRenderer,
-      toolContext: toolContext,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
+      context: context,
       targetOverride: targetFile,
       environmentType: environmentType,
       codesign: shouldCodesign,
@@ -1045,8 +982,6 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
           await disablePortPublication,
       verboseLogging:
           logger.isVerbose || (globalResults?[FlutterGlobalOptions.kVerboseFlag] == true),
-      cocoaPods: cocoaPods,
-      xcode: xcode,
     );
     xcodeBuildResult = result;
 
@@ -1108,8 +1043,8 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
         outputDirectory: appDirectory,
         type: 'ios',
       );
-      final File outputFile = fsUtils.getUniqueFile(
-        fs.directory(fsUtils.homeDirPath).childDirectory('.flutter-devtools'),
+      final File outputFile = fileSystemUtils.getUniqueFile(
+        fs.directory(fileSystemUtils.homeDirPath).childDirectory('.flutter-devtools'),
         'ios-code-size-analysis',
         'json',
       )..writeAsStringSync(jsonEncode(output));

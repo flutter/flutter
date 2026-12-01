@@ -10,9 +10,10 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/test_compiler.dart';
@@ -314,6 +315,19 @@ environment:
   });
 }
 
+/// Concrete test implementation of [TestCompilerContext].
+class _TestTestCompilerContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ShutdownHooks shutdownHooks,
+  @override required final TemplateRenderer templateRenderer,
+}) implements TestCompilerContext;
+
 class FakeTestCompiler extends TestCompiler {
   FakeTestCompiler(
     super.buildInfo,
@@ -327,20 +341,26 @@ class FakeTestCompiler extends TestCompiler {
     super.precompiledDillPath,
     ProcessManager? processManager,
     ShutdownHooks? shutdownHooks,
-    super.templateRenderer = const MustacheTemplateRenderer(),
+    TemplateRenderer templateRenderer = const MustacheTemplateRenderer(),
     super.testTimeRecorder,
-    ToolContext? toolContext,
+    TestCompilerContext? context,
   }) : super(
-         toolContext:
-             toolContext ??
-             FakeToolContext(
+         context:
+             context ??
+             _TestTestCompilerContext(
                artifacts: artifacts ?? FakeArtifacts(),
+               cache: FakeCache(
+                 fileSystem:
+                     fileSystem ??
+                     (flutterProject?.directory.fileSystem ?? MemoryFileSystem.test()),
+               ),
                config: config ?? Config.test(),
                fs: fileSystem ?? (flutterProject?.directory.fileSystem ?? MemoryFileSystem.test()),
                logger: logger ?? BufferLogger.test(),
                platform: platform ?? FakePlatform(),
                processManager: processManager ?? FakeProcessManager.any(),
                shutdownHooks: shutdownHooks ?? FakeShutdownHooks(),
+               templateRenderer: templateRenderer,
              ),
        );
 

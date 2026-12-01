@@ -5,7 +5,6 @@
 import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 
 import 'android/android_emulator.dart';
 import 'android/android_sdk.dart';
@@ -14,47 +13,42 @@ import 'android/java.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/process.dart';
-import 'context/tool_context.dart';
+import 'context/context_core.dart';
 import 'device.dart';
 import 'ios/ios_emulators.dart';
-import 'ios/ios_workflow.dart';
-import 'macos/xcode.dart';
+
+/// Dependencies required by [EmulatorManager].
+abstract interface class EmulatorManagerContext
+    implements
+        AndroidSdkProvider,
+        AndroidWorkflowProvider,
+        FileSystemProvider,
+        IOSEmulatorsContext,
+        JavaProvider,
+        ProcessManagerProvider {}
 
 /// A class to get all available emulators.
-class EmulatorManager {
-  EmulatorManager({
-    required AndroidWorkflow androidWorkflow,
-    required IOSWorkflow? iosWorkflow,
-    required this._javaBuilder,
-    required this._toolContext,
-    required Xcode? xcode,
-    this._androidSdkBuilder,
-  }) {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessManager processManager) =
-        _toolContext;
-    _androidEmulators = AndroidEmulators(
-      androidSdkBuilder: _androidSdkBuilder,
-      androidWorkflow: androidWorkflow,
-      fileSystem: fs,
-      logger: logger,
-      processManager: processManager,
-    );
-    _emulatorDiscoverers.add(
-      IOSEmulators(iosWorkflow: iosWorkflow, toolContext: _toolContext, xcode: xcode),
-    );
-    _emulatorDiscoverers.add(_androidEmulators);
-  }
+class EmulatorManager with HasContext<EmulatorManagerContext> {
+  EmulatorManager({required this.context});
 
-  final AndroidSdk? Function()? _androidSdkBuilder;
-  late final AndroidSdk? _androidSdk = _androidSdkBuilder?.call();
-  final Java? Function() _javaBuilder;
-  late final Java? _java = _javaBuilder();
-  late final AndroidEmulators _androidEmulators;
-  final ToolContext _toolContext;
+  late final AndroidSdk? _androidSdk = androidSdk;
+  late final Java? _java = java;
+  late final AndroidEmulators _androidEmulators = AndroidEmulators(
+    androidSdkBuilder: () => androidSdk,
+    androidWorkflow: androidWorkflow,
+    fileSystem: fs,
+    logger: logger,
+    processManager: processManager,
+  );
+  @override
+  final EmulatorManagerContext context;
 
   // Constructing EmulatorManager is cheap; they only do expensive work if some
   // of their methods are called.
-  final _emulatorDiscoverers = <EmulatorDiscovery>[];
+  late final _emulatorDiscoverers = <EmulatorDiscovery>[
+    IOSEmulators(context: context),
+    _androidEmulators,
+  ];
 
   Future<List<Emulator>> getEmulatorsMatching(String searchText) async {
     final List<Emulator> emulators = await getAllAvailableEmulators();
@@ -162,7 +156,7 @@ class EmulatorManager {
           .trim();
     }
 
-    final RunResult runResult = await _toolContext.processUtils.run(<String>[
+    final RunResult runResult = await processUtils.run(<String>[
       avdManagerPath,
       'create',
       'avd',
@@ -185,10 +179,7 @@ class EmulatorManager {
 
   Future<String?> _getPreferredAvailableDevice(String avdManagerPath) async {
     final args = <String>[avdManagerPath, 'list', 'device', '-c'];
-    final RunResult runResult = await _toolContext.processUtils.run(
-      args,
-      environment: _java?.environment,
-    );
+    final RunResult runResult = await processUtils.run(args, environment: _java?.environment);
     if (runResult.exitCode != 0) {
       return null;
     }
@@ -212,10 +203,7 @@ class EmulatorManager {
     // It seems that to get the available list of images, we need to send a
     // request to create without the image and it'll provide us a list :-(
     final args = <String>[avdManagerPath, 'create', 'avd', '-n', 'temp'];
-    final RunResult runResult = await _toolContext.processUtils.run(
-      args,
-      environment: _java?.environment,
-    );
+    final RunResult runResult = await processUtils.run(args, environment: _java?.environment);
 
     // Get the list of IDs that match our criteria
     final List<String> availableIDs = runResult.stderr
@@ -345,4 +333,14 @@ class CreateEmulatorResult {
   final String emulatorName;
   final String? output;
   final String? error;
+}
+
+/// Provides access to [EmulatorManager].
+abstract interface class EmulatorManagerProvider {
+  EmulatorManager get emulatorManager;
+}
+
+/// Convenience getter for [EmulatorManager] on [HasContext] classes.
+extension EmulatorManagerContextGetter on HasContext<EmulatorManagerProvider> {
+  EmulatorManager get emulatorManager => context.emulatorManager;
 }

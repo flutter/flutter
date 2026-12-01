@@ -6,23 +6,44 @@ import 'dart:async';
 import 'dart:io' hide Directory, File;
 
 import 'package:dwds/dwds.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/net.dart';
+import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/isolated/devfs_web.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:package_config/package_config.dart';
+import 'package:process/process.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
+
+/// Concrete test implementation of [WebDevFSContext].
+class TestWebDevFSContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+}) implements WebDevFSContext;
 
 /// Helper function to create a [WebDevFS] with sensible defaults.
 WebDevFS createWebDevFS({
@@ -46,10 +67,10 @@ WebDevFS createWebDevFS({
   bool useDwdsWebSocketConnection = false,
   bool webCrossOriginIsolation = false,
   bool testMode = true,
-  required ToolContext toolContext,
+  required WebDevFSContext context,
   Map<String, String> webDefines = const <String, String>{},
 }) {
-  final FileSystem fs = toolContext.fs;
+  final FileSystem fs = context.fs;
   return WebDevFS(
     packagesFilePath: packagesFilePath,
     urlTunneller: urlTunneller,
@@ -62,7 +83,7 @@ WebDevFS createWebDevFS({
     useLocalCanvasKit: useLocalCanvasKit,
     rootDirectory: rootDirectory ?? fs.currentDirectory,
     useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-    toolContext: toolContext,
+    context: context,
     testMode: testMode,
     webConfig: WebDebugConfig(
       useSseForDebugProxy: useSseForDebugProxy,

@@ -55,6 +55,7 @@ import 'dart:io'
 import 'package:file/file.dart';
 import 'package:meta/meta.dart';
 
+import '../context/context_core.dart';
 import 'async_guard.dart';
 import 'platform.dart';
 
@@ -459,4 +460,24 @@ Future<List<NetworkInterface>> listNetworkInterfaces({
     type: type,
   );
   return interfaces.map((io.NetworkInterface interface) => NetworkInterface(interface)).toList();
+}
+
+/// Provides access to [ProcessInfo].
+abstract interface class ProcessInfoProvider {
+  ProcessInfo get processInfo;
+}
+
+/// Convenience getter for [ProcessInfo] on [HasContext] classes.
+extension ProcessInfoContextGetter on HasContext<ProcessInfoProvider> {
+  ProcessInfo get processInfo => context.processInfo;
+}
+
+/// Provides access to [Stdio].
+abstract interface class StdioProvider {
+  Stdio get stdio;
+}
+
+/// Convenience getter for [Stdio] on [HasContext] classes.
+extension StdioContextGetter on HasContext<StdioProvider> {
+  Stdio get stdio => context.stdio;
 }

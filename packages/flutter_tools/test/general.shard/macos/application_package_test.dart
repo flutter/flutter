@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
@@ -17,7 +18,6 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart' show FakeToolContext;
 
 void main() {
   group('PrebuiltMacOSApp', () {
@@ -25,21 +25,26 @@ void main() {
     late FileSystem fileSystem;
     late BufferLogger logger;
     late FakePlistUtils plistParser;
-    late FakeToolContext toolContext;
+    late MacOSAppContext context;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
       os = FakeOperatingSystemUtils();
       logger = BufferLogger.test();
       plistParser = FakePlistUtils(fileSystem);
-      toolContext = FakeToolContext(fs: fileSystem, logger: logger, os: os);
+      context = _TestMacOSAppContext(
+        config: Config.test(),
+        fs: fileSystem,
+        logger: logger,
+        os: os,
+        plistParser: plistParser,
+      );
     });
 
     test('Error on non-existing file', () {
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('not_existing.app'),
-        plistParser: plistParser,
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -50,8 +55,7 @@ void main() {
       fileSystem.directory('regular_folder').createSync();
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('regular_folder'),
-        plistParser: plistParser,
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -62,8 +66,7 @@ void main() {
       fileSystem.directory('bundle.app').createSync();
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        plistParser: plistParser,
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -81,8 +84,7 @@ void main() {
           .writeAsStringSync(badPlistData);
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        plistParser: plistParser,
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -100,8 +102,7 @@ void main() {
           .writeAsStringSync(badPlistDataNoExecutable);
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        plistParser: plistParser,
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -119,11 +120,7 @@ void main() {
           .writeAsStringSync(plistData);
       fileSystem.file(fileSystem.path.join(appDirectory, executableName)).createSync();
       final macosApp =
-          MacOSApp.fromPrebuiltApp(
-                fileSystem.file('bundle.app'),
-                plistParser: plistParser,
-                toolContext: toolContext,
-              )!
+          MacOSApp.fromPrebuiltApp(fileSystem.file('bundle.app'), context: context)!
               as PrebuiltMacOSApp;
 
       expect(logger.errorText, isEmpty);
@@ -136,8 +133,7 @@ void main() {
       fileSystem.file('app.zip').createSync();
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        plistParser: plistParser,
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -157,8 +153,7 @@ void main() {
       };
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        plistParser: plistParser,
-        toolContext: toolContext,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -184,11 +179,7 @@ void main() {
             .createSync();
       };
       final macosApp =
-          MacOSApp.fromPrebuiltApp(
-                fileSystem.file('app.zip'),
-                plistParser: plistParser,
-                toolContext: toolContext,
-              )!
+          MacOSApp.fromPrebuiltApp(fileSystem.file('app.zip'), context: context)!
               as PrebuiltMacOSApp;
 
       expect(logger.errorText, isEmpty);
@@ -200,8 +191,7 @@ void main() {
     test('Success with project', () {
       final macosApp = MacOSApp.fromMacOSProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).macos,
-        plistParser: plistParser,
-        toolContext: toolContext,
+        context: context,
       );
 
       expect(logger.errorText, isEmpty);
@@ -212,11 +202,7 @@ void main() {
     test('Chooses the correct directory for application.', () {
       final MacOSProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory)
           .macos;
-      final macosApp = MacOSApp.fromMacOSProject(
-        project,
-        plistParser: plistParser,
-        toolContext: toolContext,
-      ) as BuildableMacOSApp;
+      final macosApp = MacOSApp.fromMacOSProject(project, context: context) as BuildableMacOSApp;
 
       const vanillaApp = BuildInfo(
         BuildMode.debug,
@@ -238,6 +224,15 @@ void main() {
     });
   });
 }
+
+/// Concrete test implementation of [MacOSAppContext].
+class _TestMacOSAppContext({
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final PlistParser plistParser,
+}) implements MacOSAppContext;
 
 class FakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {
   FakeOperatingSystemUtils();

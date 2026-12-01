@@ -25,10 +25,13 @@ import 'package:meta/meta.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestCleanCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_flutter_command_runner.dart';
+import '../../src/test_xcode.dart';
 
 void main() {
   group('clean command', () {
@@ -38,8 +41,8 @@ void main() {
     setUp(() {
       Cache.disableLocking();
       xcodeProjectInterpreter = FakeXcodeProjectInterpreter();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode = createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: xcodeProjectInterpreter,
       );
     });
@@ -759,25 +762,25 @@ CleanCommand createCleanCommand({
   final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
   final Logger resolvedLogger = logger ?? BufferLogger.test();
   return CleanCommand(
-    extensionCleanManager: extensionCleanManager,
-    toolContext: FakeToolContext(
-      fs: resolvedFs,
-      logger: resolvedLogger,
-      platform: resolvedPlatform,
-      processManager: resolvedProcessManager,
-      processUtils:
-          processUtils ??
-          ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger),
-      systemClock: systemClock ?? const SystemClock(),
-      terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
-      userMessages: userMessages ?? UserMessages(),
-      config: config ?? Config.test(directory: resolvedFs.directory('/')),
-      stdio: FakeStdio(),
+    context: TestCleanCommandContext(
+      base: TestFlutterCommandContext(
+        config: config ?? Config.test(directory: resolvedFs.directory('/')),
+        fs: resolvedFs,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
+        processManager: resolvedProcessManager,
+        processUtils:
+            processUtils ??
+            ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger),
+        stdio: FakeStdio(),
+        systemClock: systemClock ?? const SystemClock(),
+        terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+        userMessages: userMessages ?? UserMessages(),
+      ),
+      extensionCleanManager: extensionCleanManager,
+      xcode: xcode ?? createTestXcode(processManager: resolvedProcessManager),
+      xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
     ),
     verbose: verbose,
-    xcode:
-        xcode ??
-        Xcode.test(toolContext: FakeToolContext.macosHost(processManager: resolvedProcessManager)),
-    xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
   );
 }

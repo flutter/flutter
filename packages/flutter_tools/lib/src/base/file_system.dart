@@ -8,6 +8,7 @@ import 'package:file/file.dart';
 import 'package:file/local.dart' as local_fs;
 import 'package:meta/meta.dart';
 
+import '../context/context_core.dart';
 import 'common.dart';
 import 'io.dart';
 import 'logger.dart';
@@ -338,4 +339,24 @@ extension FileSystemLocking on FileSystem {
       }
     }
   }
+}
+
+/// Provides access to [FileSystem].
+abstract interface class FileSystemProvider {
+  FileSystem get fs;
+}
+
+/// Convenience getter for [FileSystem] on [HasContext] classes.
+extension FileSystemContextGetter on HasContext<FileSystemProvider> {
+  FileSystem get fs => context.fs;
+}
+
+/// Provides access to [FileSystemUtils].
+abstract interface class FileSystemUtilsProvider {
+  FileSystemUtils get fileSystemUtils;
+}
+
+/// Convenience getter for [FileSystemUtils] on [HasContext] classes.
+extension FileSystemUtilsContextGetter on HasContext<FileSystemUtilsProvider> {
+  FileSystemUtils get fileSystemUtils => context.fileSystemUtils;
 }

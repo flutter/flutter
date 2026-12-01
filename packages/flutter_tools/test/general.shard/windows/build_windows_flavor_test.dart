@@ -8,7 +8,6 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/cmake.dart';
 import 'package:flutter_tools/src/commands/build_windows.dart';
@@ -19,10 +18,11 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/build_non_apple_command_contexts.dart'
+    show TestBuildWindowsCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 const flutterRoot = r'C:\flutter';
@@ -167,12 +167,14 @@ void main() {
       buildCommand('Release', flavor: 'apple'),
     ]);
 
-    final toolContext = FakeToolContext(
+    final context = TestBuildWindowsCommandContext(
+      analytics: fakeAnalytics,
       cache: Cache.test(
         rootOverride: fileSystem.directory(flutterRoot),
         logger: BufferLogger.test(),
         processManager: processManager,
       ),
+      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
       fs: fileSystem,
       logger: BufferLogger.test(),
       os: FakeOperatingSystemUtils(),
@@ -183,14 +185,9 @@ void main() {
         logger: BufferLogger.test(),
         config: FakeConfig(),
       ),
-    );
-    final command = BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      toolContext: toolContext,
-      verboseHelp: false,
       visualStudio: fakeVisualStudio,
     );
+    final command = BuildWindowsCommand(context: context, verboseHelp: false);
 
     await createTestCommandRunner(
       command,
@@ -212,12 +209,14 @@ void main() {
       buildCommand('Release'),
     ]);
 
-    final toolContext = FakeToolContext(
+    final context = TestBuildWindowsCommandContext(
+      analytics: fakeAnalytics,
       cache: Cache.test(
         rootOverride: fileSystem.directory(flutterRoot),
         logger: BufferLogger.test(),
         processManager: processManager,
       ),
+      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
       fs: fileSystem,
       logger: BufferLogger.test(),
       os: FakeOperatingSystemUtils(),
@@ -228,14 +227,9 @@ void main() {
         logger: BufferLogger.test(),
         config: FakeConfig(),
       ),
-    );
-    final command = BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      toolContext: toolContext,
-      verboseHelp: false,
       visualStudio: fakeVisualStudio,
     );
+    final command = BuildWindowsCommand(context: context, verboseHelp: false);
 
     await createTestCommandRunner(
       command,

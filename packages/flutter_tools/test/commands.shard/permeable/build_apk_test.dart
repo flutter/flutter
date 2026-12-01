@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/version.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_apk.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -27,14 +26,15 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/build_non_apple_command_contexts.dart' show TestBuildApkCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
     show
-        FakeAndroidContext,
+        FakeBotDetector,
         FakeFlutterVersion,
         FakeOperatingSystemUtils,
         FakeSignals,
-        FakeToolContext,
         TestFeatureFlags;
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -42,7 +42,7 @@ import '../../src/test_flutter_command_runner.dart';
 final localFs = LocalFileSystem.test(signals: FakeSignals());
 const Platform localPlatform = LocalPlatform();
 
-FakeToolContext _createLocalToolContext({
+TestFlutterCommandContext _createLocalCommandContext({
   Logger? logger,
   OperatingSystemUtils? os,
   ProcessManager? processManager,
@@ -59,7 +59,7 @@ FakeToolContext _createLocalToolContext({
     platform: localPlatform,
     processManager: resolvedProcessManager,
   );
-  return FakeToolContext(
+  return TestFlutterCommandContext(
     cache: cache,
     fs: localFs,
     logger: resolvedLogger,
@@ -74,7 +74,7 @@ Future<String> _createAppProject(
   Directory tempDir, {
   List<String> arguments = const <String>['--no-pub', '--template=app'],
 }) {
-  return createProject(tempDir, arguments: arguments, toolContext: _createLocalToolContext());
+  return createProject(tempDir, arguments: arguments, commandContext: _createLocalCommandContext());
 }
 
 void main() {
@@ -1116,33 +1116,44 @@ Future<BuildApkCommand> runBuildApkCommand(
   final Analytics resolvedAnalytics = analytics ?? const NoOpAnalytics();
   final Logger resolvedLogger = logger ?? BufferLogger.test();
   final os = FakeOperatingSystemUtils();
-  final FakeToolContext toolContext = _createLocalToolContext(
+  final TestFlutterCommandContext commandContext = _createLocalCommandContext(
     logger: resolvedLogger,
     os: os,
     processManager: processManager,
     projectFactory: projectFactory,
   );
-  final androidContext = FakeAndroidContext(
-    androidSdk: androidSdk,
-    androidStudio: androidStudio,
-    gradleUtils: GradleUtils(
-      cache: toolContext.cache,
-      logger: resolvedLogger,
-      operatingSystemUtils: os,
-      platform: localPlatform,
-    ),
+  final gradleUtils = GradleUtils(
+    cache: commandContext.cache,
+    logger: resolvedLogger,
+    operatingSystemUtils: os,
+    platform: localPlatform,
   );
   final command = BuildApkCommand(
-    androidBuilder:
-        androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: resolvedAnalytics,
-          androidContext: androidContext,
-          toolContext: toolContext,
-        ),
-    androidContext: androidContext,
-    buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-    toolContext: toolContext,
+    context: TestBuildApkCommandContext(
+      analytics: resolvedAnalytics,
+      base: commandContext,
+      androidBuilder:
+          androidBuilder ??
+          AndroidGradleBuilder(
+            context: TestAndroidGradleBuilderContext(
+              analytics: resolvedAnalytics,
+              androidSdk: androidSdk,
+              androidStudio: androidStudio,
+              artifacts: commandContext.artifacts,
+              botDetector: const FakeBotDetector(false),
+              cache: commandContext.cache,
+              fileSystemUtils: commandContext.fileSystemUtils,
+              fs: commandContext.fs,
+              gradleUtils: gradleUtils,
+              java: null,
+              logger: commandContext.logger,
+              platform: commandContext.platform,
+              processUtils: commandContext.processUtils,
+            ),
+          ),
+      androidSdk: androidSdk,
+      featureFlags: featureFlags,
+    ),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
     command,

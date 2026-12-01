@@ -4,41 +4,47 @@
 
 import '../base/common.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
-import '../context/tool_context.dart';
+import '../context/context_core.dart';
 import '../device.dart';
 import '../emulator.dart';
 import '../macos/xcode.dart';
 import 'ios_workflow.dart';
 import 'simulators.dart';
 
-class IOSEmulators extends EmulatorDiscovery {
-  IOSEmulators({required this._iosWorkflow, required this._toolContext, required this._xcode});
+/// Dependencies required by [IOSEmulator] and [getEmulators].
+abstract interface class IOSEmulatorContext
+    implements LoggerProvider, ProcessUtilsProvider, XcodeProvider {}
 
-  final IOSWorkflow? _iosWorkflow;
-  final ToolContext _toolContext;
-  final Xcode? _xcode;
+/// Dependencies required by [IOSEmulators].
+abstract interface class IOSEmulatorsContext
+    implements IOSEmulatorContext, IOSWorkflowProvider, PlatformProvider {}
 
-  @override
-  bool get supportsPlatform => _toolContext.platform.isMacOS;
-
-  @override
-  bool get canListAnything => _iosWorkflow?.canListEmulators ?? false;
+class IOSEmulators extends EmulatorDiscovery with HasContext<IOSEmulatorsContext> {
+  IOSEmulators({required this.context});
 
   @override
-  Future<List<Emulator>> get emulators async =>
-      getEmulators(toolContext: _toolContext, xcode: _xcode);
+  final IOSEmulatorsContext context;
+
+  @override
+  bool get supportsPlatform => platform.isMacOS;
+
+  @override
+  bool get canListAnything => iosWorkflow.canListEmulators;
+
+  @override
+  Future<List<Emulator>> get emulators async => getEmulators(context: context);
 
   @override
   bool get canLaunchAnything => canListAnything;
 }
 
-class IOSEmulator extends Emulator {
-  const IOSEmulator(String id, {required this._toolContext, required this._xcode})
-    : super(id, true);
+class IOSEmulator extends Emulator with HasContext<IOSEmulatorContext> {
+  const IOSEmulator(String id, {required this.context}) : super(id, true);
 
-  final ToolContext _toolContext;
-  final Xcode _xcode;
+  @override
+  final IOSEmulatorContext context;
 
   @override
   String get name => 'iOS Simulator';
@@ -54,11 +60,10 @@ class IOSEmulator extends Emulator {
 
   @override
   Future<void> launch({bool coldBoot = false}) async {
-    final String? simulatorPath = _xcode.getSimulatorPath();
+    final String? simulatorPath = xcode.getSimulatorPath();
     if (simulatorPath == null) {
       throwToolExit('Could not find Simulator app');
     }
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     Future<bool> launchSimulator(List<String> additionalArgs) async {
       final args = <String>['open', ...additionalArgs, '-a', simulatorPath];
 
@@ -82,11 +87,11 @@ class IOSEmulator extends Emulator {
 }
 
 /// Return the list of iOS Simulators (there can only be zero or one).
-List<IOSEmulator> getEmulators({required ToolContext toolContext, required Xcode? xcode}) {
-  final String? simulatorPath = xcode?.getSimulatorPath();
+List<IOSEmulator> getEmulators({required IOSEmulatorContext context}) {
+  final String? simulatorPath = context.xcode.getSimulatorPath();
   if (simulatorPath == null) {
     return <IOSEmulator>[];
   }
 
-  return <IOSEmulator>[IOSEmulator(iosSimulatorId, toolContext: toolContext, xcode: xcode!)];
+  return <IOSEmulator>[IOSEmulator(iosSimulatorId, context: context)];
 }

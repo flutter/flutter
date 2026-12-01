@@ -20,12 +20,10 @@ import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/project_migrator.dart';
-import '../base/template.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../device.dart';
@@ -61,6 +59,26 @@ import 'plist_parser.dart';
 import 'xcode_build_settings.dart';
 import 'xcodeproj.dart';
 import 'xcresult.dart';
+
+/// Dependencies required by [removeExtendedAttributesForProject].
+abstract interface class RemoveExtendedAttributesContext
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        ProcessUtilsProvider,
+        XcodeProjectInterpreterProvider {}
+
+/// Dependencies required by [buildXcodeProject].
+abstract interface class BuildIOSContext
+    implements
+        BotDetectorProvider,
+        CodeSigningContext,
+        ProcessPodsContext,
+        RemoveExtendedAttributesContext,
+        SwiftPackageManagerIntegrationMigrationContext,
+        XcodeBuildSettingsContext,
+        XcodeProvider {}
 
 const kConcurrentRunFailureMessage1 = 'database is locked';
 const kConcurrentRunFailureMessage2 = 'there are two concurrent builds running';
@@ -119,16 +137,9 @@ class IMobileDevice {
 }
 
 Future<XcodeBuildResult> buildXcodeProject({
-  required Analytics analytics,
   required BuildableIOSApp app,
   required BuildInfo buildInfo,
-  required CocoaPods cocoaPods,
-  required FeatureFlags featureFlags,
-  required PlistParser plistParser,
-  required TemplateRenderer templateRenderer,
-  required ToolContext toolContext,
-  required Xcode xcode,
-  required XcodeProjectInterpreter xcodeProjectInterpreter,
+  required BuildIOSContext context,
   String? targetOverride,
   EnvironmentType environmentType = EnvironmentType.physical,
   CpuArch? activeArch,
@@ -139,16 +150,22 @@ Future<XcodeBuildResult> buildXcodeProject({
   bool disablePortPublication = false,
   bool verboseLogging = false,
 }) async {
-  final ToolContext(
+  final BuildIOSContext(
+    :Analytics analytics,
     :Artifacts artifacts,
     :BotDetector botDetector,
+    :CocoaPods cocoaPods,
     :Config config,
+    :FeatureFlags featureFlags,
     :FileSystem fs,
     :Logger logger,
     :OperatingSystemUtils os,
     :Platform platform,
+    :PlistParser plistParser,
     :ProcessUtils processUtils,
-  ) = toolContext;
+    :Xcode xcode,
+    :XcodeProjectInterpreter xcodeProjectInterpreter,
+  ) = context;
   final bool isVerbose = verboseLogging || logger.isVerbose;
 
   if (!upgradePbxProjWithFlutterAssets(app.project, logger)) {
@@ -173,7 +190,6 @@ Future<XcodeBuildResult> buildXcodeProject({
       app.project,
       darwinPlatform,
       buildInfo,
-      analytics: analytics,
       crashReportSenderFactory: botDetector.isRunningOnBot
           ? null
           : () => CrashReportSender(
@@ -182,9 +198,7 @@ Future<XcodeBuildResult> buildXcodeProject({
               operatingSystemUtils: os,
               analytics: analytics,
             ),
-      plistParser: plistParser,
-      toolContext: toolContext,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
+      context: context,
     ),
     SwiftPackageManagerGitignoreMigration(project, logger),
     MetalAPIValidationMigrator.ios(app.project, logger),
@@ -227,11 +241,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     featureFlags: featureFlags,
   );
 
-  await removeExtendedAttributesForProject(
-    xcodeProject: app.project,
-    toolContext: toolContext,
-    xcodeProjectInterpreter: xcodeProjectInterpreter,
-  );
+  await removeExtendedAttributesForProject(xcodeProject: app.project, context: context);
 
   final XcodeProjectInfo? projectInfo = await app.project.projectInfo();
   if (projectInfo == null) {
@@ -379,8 +389,7 @@ Future<XcodeBuildResult> buildXcodeProject({
   if (codesign && environmentType == EnvironmentType.physical) {
     autoSigningConfigs = await getCodeSigningIdentityDevelopmentTeamBuildSetting(
       buildSettings: buildSettings,
-      plistParser: plistParser,
-      toolContext: toolContext,
+      context: context,
     );
   }
 
@@ -388,7 +397,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     project: project,
     targetOverride: targetOverride,
     buildInfo: buildInfo,
-    toolContext: toolContext,
+    context: context,
     printWarnings: true,
   );
   if (app.project.usesSwiftPackageManager) {
@@ -401,15 +410,7 @@ Future<XcodeBuildResult> buildXcodeProject({
       );
     }
   }
-  await processPodsIfNeeded(
-    project.ios,
-    buildDirectoryPath,
-    buildInfo.mode,
-    cocoaPods: cocoaPods,
-    featureFlags: featureFlags,
-    templateRenderer: templateRenderer,
-    toolContext: toolContext,
-  );
+  await processPodsIfNeeded(project.ios, buildDirectoryPath, buildInfo.mode, context: context);
   if (configOnly) {
     return XcodeBuildResult(success: true);
   }
@@ -836,15 +837,15 @@ bool publicHeadersChanged({
 /// See https://github.com/flutter/flutter/pull/81435.
 Future<void> removeExtendedAttributesForProject({
   required XcodeBasedProject xcodeProject,
-  required ToolContext toolContext,
-  required XcodeProjectInterpreter xcodeProjectInterpreter,
+  required RemoveExtendedAttributesContext context,
 }) async {
-  final ToolContext(
+  final RemoveExtendedAttributesContext(
     :Config config,
     fs: FileSystem fileSystem,
     :Logger logger,
     :ProcessUtils processUtils,
-  ) = toolContext;
+    :XcodeProjectInterpreter xcodeProjectInterpreter,
+  ) = context;
   final Directory projectDirectory = xcodeProject.parent.directory;
   final futures = <Future<void>>[];
 

@@ -5,10 +5,13 @@
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/bundle.dart' show getDefaultCachedKernelPath;
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart'
     show TargetModel, ddcFrontEndOptions, kDdcLibraryBundleFlags;
 import 'package:flutter_tools/src/test/web_test_compiler.dart';
@@ -18,6 +21,19 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+
+/// Concrete test implementation of [WebTestCompilerContext].
+class _TestWebTestCompilerContext({
+  @override required final Analytics analytics,
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final ProcessManager processManager,
+  @override required final ShutdownHooks shutdownHooks,
+}) implements WebTestCompilerContext;
 
 void main() {
   late FakeAnalytics fakeAnalytics;
@@ -91,9 +107,10 @@ void main() {
       ),
     ]);
     final compiler = WebTestCompiler(
-      analytics: fakeAnalytics,
-      toolContext: FakeToolContext(
+      context: _TestWebTestCompilerContext(
+        analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
+        cache: FakeCache(fileSystem: fileSystem),
         config: config,
         fs: fileSystem,
         logger: logger,
@@ -197,9 +214,10 @@ void main() {
           ),
         ]);
         final compiler = WebTestCompiler(
-          analytics: fakeAnalytics,
-          toolContext: FakeToolContext(
+          context: _TestWebTestCompilerContext(
+            analytics: fakeAnalytics,
             artifacts: Artifacts.test(),
+            cache: FakeCache(fileSystem: fileSystem),
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -279,9 +297,10 @@ void main() {
       ),
     ]);
     final compiler = WebTestCompiler(
-      analytics: fakeAnalytics,
-      toolContext: FakeToolContext(
+      context: _TestWebTestCompilerContext(
+        analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
+        cache: FakeCache(fileSystem: fileSystem),
         config: config,
         fs: fileSystem,
         logger: logger,

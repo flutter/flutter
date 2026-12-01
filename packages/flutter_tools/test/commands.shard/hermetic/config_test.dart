@@ -27,6 +27,8 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestConfigCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/fakes.dart' as fakes;
@@ -81,30 +83,31 @@ void main() {
     final Platform resolvedPlatform = platform ?? FakePlatform();
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
     return ConfigCommand(
-      verboseHelp: verboseHelp,
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      extensionManager: extensionManager,
-      androidContext: FakeAndroidContext(
+      context: TestConfigCommandContext(
+        analytics: fakeAnalytics,
         androidSdk: androidSdk,
         androidStudio: androidStudio,
-        java: java,
-      ),
-      toolContext: FakeToolContext(
-        config:
-            config ??
-            (fileSystem != null
-                ? Config.test(directory: resolvedFs.directory('/'))
-                : defaultConfig),
-        logger: resolvedLogger,
-        flutterVersion: flutterVersion ?? fakeFlutterVersion,
-        platform: resolvedPlatform,
+        extensionManager: extensionManager,
+        base: TestFlutterCommandContext(
+          config:
+              config ??
+              (fileSystem != null
+                  ? Config.test(directory: resolvedFs.directory('/'))
+                  : defaultConfig),
+          flutterVersion: flutterVersion ?? fakeFlutterVersion,
+          processUtils:
+              processUtils ??
+              ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager),
+          terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+        ),
+        featureFlags: featureFlags ?? TestFeatureFlags(),
         fs: resolvedFs,
+        java: java,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
         processManager: resolvedProcessManager,
-        processUtils:
-            processUtils ??
-            ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager),
-        terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
       ),
+      verboseHelp: verboseHelp,
     );
   }
 
@@ -352,7 +355,7 @@ void main() {
       );
     });
 
-    test('resolves dependencies from injected ToolContext on write', () async {
+    test('resolves dependencies from injected ConfigCommandContext on write', () async {
       final fakeInjectedConfig = Config.test(name: 'injected', directory: fs.directory('/'));
       final fakeInjectedLogger = BufferLogger.test();
 
@@ -371,7 +374,7 @@ void main() {
       expect(testLogger.statusText, isNot(contains('Setting "enable-web" value to "true"')));
     });
 
-    test('resolves dependencies from injected ToolContext on read', () async {
+    test('resolves dependencies from injected ConfigCommandContext on read', () async {
       final fakeLocalConfig = FakeConfig();
       final fakeLocalLogger = BufferLogger.test();
       final ConfigCommand configCommand = createConfigCommand(

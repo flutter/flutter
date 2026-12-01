@@ -36,6 +36,7 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -285,16 +286,17 @@ void main() {
             ),
           ],
         );
-        final toolContext = FakeToolContext(logger: logger);
-        final devicesCommand = DevicesCommand(
+        final context = TestFlutterCommandContext(
           deviceManager: testDeviceManager,
           doctor: FakeDoctor(),
-          toolContext: toolContext,
+          featureFlags: featureFlags,
+          logger: logger,
         );
+        final devicesCommand = DevicesCommand(context: context);
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: featureFlags,
-          toolContext: toolContext,
+          commandContext: context,
         )..addCommand(devicesCommand);
 
         await runner.run(<String>['devices']);
@@ -425,16 +427,17 @@ flutter:
             ),
           ],
         );
-        final toolContext = FakeToolContext(logger: logger);
-        final devicesCommand = DevicesCommand(
+        final context = TestFlutterCommandContext(
           deviceManager: testDeviceManager,
           doctor: FakeDoctor(),
-          toolContext: toolContext,
+          featureFlags: featureFlags,
+          logger: logger,
         );
+        final devicesCommand = DevicesCommand(context: context);
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: featureFlags,
-          toolContext: toolContext,
+          commandContext: context,
         )..addCommand(devicesCommand);
 
         await runner.run(<String>['devices']);
@@ -473,17 +476,17 @@ flutter:
         );
         final intSignal = _FakeProcessSignal();
         final termSignal = _FakeProcessSignal();
-        final toolContext = FakeToolContext(logger: logger);
-        final logsCommand = LogsCommand(
+        final context = TestFlutterCommandContext(
           applicationPackageFactory: _FakeApplicationPackageFactory(),
-          sigint: intSignal,
-          sigterm: termSignal,
-          toolContext: toolContext,
+          deviceManager: deviceManager,
+          featureFlags: featureFlags,
+          logger: logger,
         );
+        final logsCommand = LogsCommand(sigint: intSignal, sigterm: termSignal, context: context);
         final runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
           featureFlags: featureFlags,
-          toolContext: toolContext,
+          commandContext: context,
         )..addCommand(logsCommand);
 
         final Future<void> commandFuture = runner.run(<String>[

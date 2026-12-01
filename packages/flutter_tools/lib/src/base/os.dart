@@ -9,6 +9,7 @@ import 'package:flutter_tools_core/flutter_tools_core.dart' show HostPlatform;
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 
+import '../context/context_core.dart';
 import 'common.dart';
 import 'file_system.dart';
 import 'io.dart';
@@ -618,4 +619,14 @@ String? findProjectRoot(FileSystem fileSystem, [String? directory]) {
     }
     currentDirectory = currentDirectory.parent;
   }
+}
+
+/// Provides access to [OperatingSystemUtils].
+abstract interface class OperatingSystemUtilsProvider {
+  OperatingSystemUtils get os;
+}
+
+/// Convenience getter for [OperatingSystemUtils] on [HasContext] classes.
+extension OperatingSystemUtilsContextGetter on HasContext<OperatingSystemUtilsProvider> {
+  OperatingSystemUtils get os => context.os;
 }

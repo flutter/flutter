@@ -3,17 +3,22 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
 import 'package:flutter_tools/src/ios/code_signing.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+import '../../src/fakes.dart' show FakePlistParser, FakeStdio;
 
 void main() {
   group('DarwinAddToAppCodesigning', () {
@@ -490,19 +495,39 @@ Available identities:
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
 
-    test('fromContexts constructor initializes dependencies', () {
-      final appleContext = FakeAppleContext(plistParser: FakePlistParser());
-      final toolContext = FakeToolContext(logger: BufferLogger.test());
-
-      final addtoAppCodesigning = DarwinAddToAppCodesigning.fromContexts(
-        appleContext: appleContext,
-        toolContext: toolContext,
+    test('fromContext constructor initializes dependencies', () {
+      final logger = BufferLogger.test();
+      final fs = MemoryFileSystem.test();
+      final platform = FakePlatform(operatingSystem: 'macos');
+      final addtoAppCodesigning = DarwinAddToAppCodesigning.fromContext(
+        context: _TestDarwinAddToAppCodesigningContext(
+          config: Config.test(),
+          fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: platform),
+          fs: fs,
+          logger: logger,
+          platform: platform,
+          plistParser: FakePlistParser(),
+          processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
+          terminal: AnsiTerminal(stdio: FakeStdio(), platform: platform),
+        ),
       );
 
       expect(addtoAppCodesigning, isNotNull);
     });
   });
 }
+
+/// Concrete test implementation of [DarwinAddToAppCodesigningContext].
+class _TestDarwinAddToAppCodesigningContext({
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final ProcessUtils processUtils,
+  @override required final AnsiTerminal terminal,
+}) implements DarwinAddToAppCodesigningContext;
 
 class FakeXcodeCodeSigningSettings extends Fake implements XcodeCodeSigningSettings {
   FakeXcodeCodeSigningSettings({

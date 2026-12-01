@@ -4,6 +4,8 @@
 
 import 'dart:io' as io show Platform, stdin, stdout;
 
+import '../context/context_core.dart';
+
 /// Provides API parity with the `Platform` class in `dart:io`, but using
 /// instance properties rather than static properties. This difference enables
 /// the use of these APIs in tests, where you can provide mock implementations.
@@ -259,4 +261,14 @@ class FakePlatform extends Platform {
 
   @override
   String localeName;
+}
+
+/// Provides access to [Platform].
+abstract interface class PlatformProvider {
+  Platform get platform;
+}
+
+/// Convenience getter for [Platform] on [HasContext] classes.
+extension PlatformContextGetter on HasContext<PlatformProvider> {
+  Platform get platform => context.platform;
 }

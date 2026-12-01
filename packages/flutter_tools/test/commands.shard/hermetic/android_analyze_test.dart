@@ -11,6 +11,7 @@ import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -18,6 +19,8 @@ import 'package:flutter_tools/src/project_validator.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart' show TestFlutterCommandContext;
+import '../../src/contexts/sdk_command_contexts.dart' show TestAnalyzeCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -30,14 +33,16 @@ void main() {
     final processManager = FakeProcessManager.empty();
     final AnalyzeCommand command = FakeAndroidAnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
-        artifacts: Artifacts.test(),
+      context: TestAnalyzeCommandContext(
+        base: TestFlutterCommandContext(artifacts: Artifacts.test()),
+        botDetector: const FakeBotDetector(false),
         fs: fileSystem,
         logger: logger,
         platform: platform,
         processManager: processManager,
+        shutdownHooks: ShutdownHooks(),
       ),
+      suppressAnalytics: true,
     );
     fileSystem.currentDirectory.childFile('pubspec.yaml').createSync();
     expect(command.shouldRunPub, isTrue);
@@ -65,15 +70,17 @@ void main() {
       builder = FakeAndroidBuilder();
       command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
-        androidBuilder: builder,
-        suppressAnalytics: true,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
+        context: TestAnalyzeCommandContext(
+          androidBuilder: builder,
+          base: TestFlutterCommandContext(artifacts: Artifacts.test()),
+          botDetector: const FakeBotDetector(false),
           fs: fileSystem,
           logger: logger,
           platform: platform,
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
         ),
+        suppressAnalytics: true,
       );
       runner = createTestCommandRunner(command);
       tempDir = fileSystem.systemTempDirectory.createTempSync('flutter_tools_packages_test.');
@@ -157,8 +164,8 @@ class FakeAndroidBuilder extends Fake implements AndroidBuilder {
 class FakeAndroidAnalyzeCommand extends AnalyzeCommand {
   FakeAndroidAnalyzeCommand({
     required super.allProjectValidators,
+    required super.context,
     required super.suppressAnalytics,
-    required super.toolContext,
   });
 
   @override

@@ -7,6 +7,7 @@ library;
 
 import 'base/file_system.dart';
 import 'build_info.dart';
+import 'context/context_core.dart';
 
 abstract class ApplicationPackageFactory {
   /// Create an [ApplicationPackage] for the given platform.
@@ -38,4 +39,14 @@ abstract class PrebuiltApplicationPackage implements ApplicationPackage {
   /// The same ApplicationPackage should be able to be recreated by passing
   /// the file to [FlutterApplicationPackageFactory.getPackageForPlatform].
   FileSystemEntity get applicationPackage;
+}
+
+/// Provides access to [ApplicationPackageFactory].
+abstract interface class ApplicationPackageFactoryProvider {
+  ApplicationPackageFactory get applicationPackageFactory;
+}
+
+/// Convenience getter for [ApplicationPackageFactory] on [HasContext] classes.
+extension ApplicationPackageFactoryContextGetter on HasContext<ApplicationPackageFactoryProvider> {
+  ApplicationPackageFactory get applicationPackageFactory => context.applicationPackageFactory;
 }

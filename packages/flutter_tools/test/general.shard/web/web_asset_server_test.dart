@@ -17,16 +17,29 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/isolated/release_asset_server.dart';
 import 'package:flutter_tools/src/isolated/web_asset_server.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/devfs_proxy.dart';
 import 'package:flutter_tools/src/web/web_constants.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:shelf/shelf.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+
+/// Concrete test implementation of [WebAssetServerContext].
+class _TestWebAssetServerContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+}) implements WebAssetServerContext;
 
 const kTransparentImage = <int>[
   0x89,
@@ -429,7 +442,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -461,7 +474,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -492,7 +505,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -525,7 +538,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -556,7 +569,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -587,7 +600,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -617,7 +630,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -651,7 +664,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -691,7 +704,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
           cache: Cache.test(processManager: FakeProcessManager.any()),
           config: Config.test(),
@@ -746,7 +759,7 @@ void main() {
           const DartDevelopmentServiceConfiguration(enable: false),
           Uri.base,
           null,
-          toolContext: FakeToolContext(
+          context: _TestWebAssetServerContext(
             artifacts: Artifacts.test(),
             cache: Cache.test(processManager: FakeProcessManager.any()),
             config: Config.test(),
@@ -811,8 +824,9 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: Artifacts.test(),
+          cache: Cache.test(processManager: FakeProcessManager.any()),
           config: config,
           fs: fileSystem,
           flutterVersion: FakeFlutterVersion(),
@@ -860,7 +874,7 @@ void main() {
           const DartDevelopmentServiceConfiguration(enable: false),
           Uri.base,
           null,
-          toolContext: FakeToolContext(
+          context: _TestWebAssetServerContext(
             artifacts: Artifacts.test(),
             cache: Cache.test(processManager: FakeProcessManager.any()),
             config: Config.test(),
@@ -1034,7 +1048,7 @@ void main() {
             const DartDevelopmentServiceConfiguration(enable: false),
             Uri.base,
             null,
-            toolContext: FakeToolContext(
+            context: _TestWebAssetServerContext(
               artifacts: Artifacts.test(),
               cache: Cache.test(processManager: FakeProcessManager.any()),
               config: Config.test(),

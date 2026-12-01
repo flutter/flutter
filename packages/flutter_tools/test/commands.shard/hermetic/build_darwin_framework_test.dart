@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_ios_framework.dart';
 import 'package:flutter_tools/src/commands/build_macos_framework.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -23,6 +22,7 @@ import 'package:flutter_tools/src/xcode_project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts/build_apple_command_contexts.dart' show TestBuildFrameworkCommandContext;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -1788,7 +1788,6 @@ class FakeDarwinAddToAppCodesigning extends Fake implements DarwinAddToAppCodesi
 }
 
 BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
-  AppleContext? appleContext,
   Artifacts? artifacts,
   BuildSystem? buildSystem,
   Cache? cache,
@@ -1814,30 +1813,31 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
   final Cache effectiveCache =
       cache ??
       Cache.test(
-        processManager: effectiveProcessManager,
+        processManager: FakeProcessManager.any(),
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
   return BuildIOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
+    context: TestBuildFrameworkCommandContext(
       artifacts: artifacts,
-      flutterVersion: flutterVersion,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
       cache: effectiveCache,
+      cocoaPods: FakeCocoaPods(),
+      flutterVersion: flutterVersion,
       fs: effectiveFileSystem,
       logger: effectiveLogger,
       platform: effectivePlatform,
+      plistParser: FakePlistParser(),
       processManager: effectiveProcessManager,
+      templateRenderer: const MustacheTemplateRenderer(),
+      xcode: FakeXcode(),
     ),
     verboseHelp: verboseHelp,
   );
 }
 
 BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
-  AppleContext? appleContext,
   Artifacts? artifacts,
   BuildSystem? buildSystem,
   Cache? cache,
@@ -1863,23 +1863,25 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
   final Cache effectiveCache =
       cache ??
       Cache.test(
-        processManager: effectiveProcessManager,
+        processManager: FakeProcessManager.any(),
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
   return BuildMacOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
+    context: TestBuildFrameworkCommandContext(
       artifacts: artifacts,
-      flutterVersion: flutterVersion,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
       cache: effectiveCache,
+      cocoaPods: FakeCocoaPods(),
+      flutterVersion: flutterVersion,
       fs: effectiveFileSystem,
       logger: effectiveLogger,
       platform: effectivePlatform,
+      plistParser: FakePlistParser(),
       processManager: effectiveProcessManager,
+      templateRenderer: const MustacheTemplateRenderer(),
+      xcode: FakeXcode(),
     ),
     verboseHelp: verboseHelp,
   );

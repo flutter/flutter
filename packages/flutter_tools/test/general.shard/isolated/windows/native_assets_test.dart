@@ -30,6 +30,15 @@ import '../../../src/fakes.dart';
 import '../../../src/package_config.dart';
 import '../fake_native_assets_build_runner.dart';
 
+/// Concrete test implementation of [VisualStudioContext].
+class _TestVisualStudioContext({
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+  @override required final Platform platform,
+  @override required final ProcessUtils processUtils,
+}) implements VisualStudioContext;
+
 void main() {
   late FakeProcessManager processManager;
   late Environment environment;
@@ -250,16 +259,17 @@ void main() {
     );
     await msvcBinDir.create(recursive: true);
 
+    final Platform windowsPlatform = FakePlatform(
+      operatingSystem: 'windows',
+      environment: <String, String>{'PROGRAMFILES(X86)': r'C:\Program Files (x86)\'},
+    );
     final visualStudio = VisualStudio(
-      toolContext: FakeToolContext(
+      context: _TestVisualStudioContext(
         fs: fileSystem,
         logger: logger,
         os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.windows_x64),
-        platform: FakePlatform(
-          operatingSystem: 'windows',
-          environment: <String, String>{'PROGRAMFILES(X86)': r'C:\Program Files (x86)\'},
-        ),
-        processManager: vswhereProcessManager,
+        platform: windowsPlatform,
+        processUtils: ProcessUtils(processManager: vswhereProcessManager, logger: logger),
       ),
     );
     expect(visualStudio.clPath, msvcBinDir.childFile('cl.exe').path);
@@ -293,12 +303,12 @@ void main() {
       final CCompilerConfig? result = await cCompilerConfigWindows(
         throwIfNotFound: false,
         visualStudio: VisualStudio(
-          toolContext: FakeToolContext(
+          context: _TestVisualStudioContext(
             fs: fileSystem,
             logger: logger,
             os: FakeOperatingSystemUtils(),
             platform: windowsPlatform,
-            processManager: FakeProcessManager.any(),
+            processUtils: ProcessUtils(processManager: FakeProcessManager.any(), logger: logger),
           ),
         ),
       );
@@ -310,12 +320,12 @@ void main() {
         cCompilerConfigWindows(
           throwIfNotFound: true,
           visualStudio: VisualStudio(
-            toolContext: FakeToolContext(
+            context: _TestVisualStudioContext(
               fs: fileSystem,
               logger: logger,
               os: FakeOperatingSystemUtils(),
               platform: windowsPlatform,
-              processManager: FakeProcessManager.any(),
+              processUtils: ProcessUtils(processManager: FakeProcessManager.any(), logger: logger),
             ),
           ),
         ),
