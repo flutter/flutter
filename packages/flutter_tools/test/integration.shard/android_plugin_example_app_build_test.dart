@@ -179,7 +179,10 @@ android.useAndroidX=true''');
         .childDirectory('android')
         .childFile('gradle.properties');
     expect(gradleProperties, exists);
-    // Replace the template's opt-outs and keep the other properties.
+    // Replace the template's opt-outs and keep the other properties. Both
+    // properties change together: with android.newDsl=true, the Kotlin plugin
+    // template needs built-in Kotlin.
+    // https://github.com/flutter/flutter/issues/180137
     final Iterable<String> otherProperties = gradleProperties.readAsLinesSync().where(
       (String line) => !line.contains('android.newDsl') && !line.contains('android.builtInKotlin'),
     );
@@ -202,14 +205,31 @@ android.useAndroidX=true''');
       );
     }
 
-    // A migration that wrote an opt-out back would make the builds pass
-    // without the new DSL or built-in Kotlin.
-    final List<String> properties = gradleProperties.readAsLinesSync();
-    expect(properties, containsAll(<String>['android.newDsl=true', 'android.builtInKotlin=true']));
+    // Ask Gradle for the values it uses, which include an opt-out written back
+    // to gradle.properties in any form and any -P or environment override, so
+    // none of them can make the builds above pass for the wrong reason.
+    final Directory exampleAndroidDir = exampleAppDir.childDirectory('android');
+    final ProcessResult properties = processManager.runSync(<String>[
+      exampleAndroidDir.childFile(platform.isWindows ? 'gradlew.bat' : 'gradlew').path,
+      '-q',
+      ':app:properties',
+    ], workingDirectory: exampleAndroidDir.path);
     expect(
-      properties.where((String line) => line.endsWith('=false')).toList(),
-      isEmpty,
-      reason: properties.join('\n'),
+      properties.exitCode,
+      0,
+      reason: 'gradlew :app:properties failed:\n${properties.stderr}\n${properties.stdout}',
+    );
+    final List<String> propertyLines = (properties.stdout as String)
+        .split('\n')
+        .map((String line) => line.trim())
+        .where(
+          (String line) =>
+              line.startsWith('android.newDsl:') || line.startsWith('android.builtInKotlin:'),
+        )
+        .toList();
+    expect(
+      propertyLines,
+      unorderedEquals(<String>['android.newDsl: true', 'android.builtInKotlin: true']),
     );
   }
 
