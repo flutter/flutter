@@ -560,6 +560,7 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
     FlutterDartProject* project = [[FlutterDartProject alloc] initWithSettings:settings];
     FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:project];
     XCTAssertTrue(engine.enableEmbedderAPI);
+    [mockMainBundle stopMocking];
   }
 }
 
