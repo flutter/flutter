@@ -302,19 +302,24 @@ void main() {
     final File outputFile = fileSystem.file('/path/to/main.dart.dill.incremental')
       ..createSync(recursive: true);
 
-    // Simulate frontend_server overwriting the shared output file as soon as
-    // each COMPILE_EXPRESSION_JS command arrives on stdin.
-    stdinController.stream.listen((List<int> bytes) {
-      for (final String line in utf8.decode(bytes).split('\n')) {
-        if (!line.startsWith('{')) {
-          continue;
-        }
-        final decoded = json.decode(line) as Map<String, Object?>;
-        if (decoded['type'] != 'COMPILE_EXPRESSION_JS') {
-          continue;
-        }
-        final data = decoded['data']! as Map<String, Object?>;
-        final expression = data['expression']! as String;
+    // Simulate frontend_server handling JSON_INPUT commands and overwriting the
+    // shared output file as soon as each COMPILE_EXPRESSION_JS command arrives.
+    var expectingJson = false;
+    stdinController.stream.transform(utf8.decoder).transform(const LineSplitter()).listen((
+      String line,
+    ) {
+      if (line == 'JSON_INPUT') {
+        expectingJson = true;
+        return;
+      }
+      if (!expectingJson) {
+        return;
+      }
+      expectingJson = false;
+      if (json.decode(line) case {
+        'type': 'COMPILE_EXPRESSION_JS',
+        'data': {'expression': final String expression},
+      }) {
         outputFile.writeAsStringSync('js:$expression');
         stdoutController.add(utf8.encode('result def\ndef ${outputFile.path} 0\n'));
       }

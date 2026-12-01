@@ -93,8 +93,16 @@ void main() {
     expectResult(result, true, "InternalError: frontend server failed to compile 'a'");
   });
 
+  // Regression test for https://github.com/Dart-Code/Dart-Code/issues/6507.
+  //
+  // frontend_server reuses the same output file path across expression
+  // compilations. When a second concurrent request runs, it can overwrite that
+  // file before WebExpressionCompiler resumes from await. Verify that
+  // WebExpressionCompiler decodes CompilerOutput.expressionData (which
+  // StdoutHandler reads synchronously before advancing the request queue)
+  // instead of re-reading the potentially overwritten file from disk.
   test('WebExpressionCompiler prefers expressionData over outputFilename', () async {
-    fileSystem.file('compilerOutput').writeAsStringSync('overwritten');
+    fileSystem.file('compilerOutput').writeAsStringSync('overwritten by concurrent request');
     final ResidentCompiler residentCompiler = FakeResidentCompiler(
       CompilerOutput(
         'compilerOutput',
