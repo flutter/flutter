@@ -13,19 +13,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// The Flutter content painted above a platform view.
 ///
-/// `FlutterPlatformViewsController` displays the content in two views. `view` renders it to a
-/// surface the size of the Flutter view, and `clippingView` clips `view` to `rect`. Resizing a
-/// surface reallocates its textures, so the controller resizes `clippingView` when `rect` changes
-/// and leaves `view` the size of the Flutter view.
+/// The content is rendered to `layer`, which `IOSExternalViewEmbedder` creates.
+/// `FlutterPlatformViewsController` displays `layer` in a view the size of the Flutter view, inside
+/// a clipping view that clips it to `rect`. Resizing a layer's surface reallocates its textures, so
+/// the controller resizes the clipping view when `rect` changes and leaves `layer` the size of the
+/// Flutter view.
 @interface FlutterPlatformViewOverlay : NSObject
 
-/// The view that the Flutter content is rendered to.
+/// The layer that the Flutter content is rendered to.
 ///
-/// This view is the size of the Flutter view.
-@property(nonatomic, readonly) UIView* view;
-
-/// The superview of `view`, which clips it to `rect`.
-@property(nonatomic, readonly) UIView* clippingView;
+/// `IOSExternalViewEmbedder` reuses overlay layers across frames, so the controller can reuse the
+/// views it creates for each one.
+@property(nonatomic, readonly) CALayer* layer;
 
 /// The region of the Flutter view that the Flutter content covers, in physical pixels.
 ///
@@ -35,9 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)init NS_UNAVAILABLE;
 
-- (instancetype)initWithView:(UIView*)view
-                clippingView:(UIView*)clippingView
-                        rect:(CGRect)rect NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithLayer:(CALayer*)layer rect:(CGRect)rect NS_DESIGNATED_INITIALIZER;
 
 @end
 
@@ -55,10 +52,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// The overlays in the frame, keyed by the ID of the platform view that each one is painted above.
 @property(nonatomic, readonly, copy) NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>* overlays;
 
-/// The clipping views of the overlays that an earlier frame used and this frame does not.
+/// The layers of the overlays that an earlier frame used and this frame does not.
 ///
-/// `FlutterPlatformViewsController` removes them from the Flutter view in `presentFrame:`.
-@property(nonatomic, readonly, copy) NSArray<UIView*>* unusedOverlayViews;
+/// `FlutterPlatformViewsController` removes them, and the views it created for them, from the
+/// Flutter view in `presentFrame:`.
+@property(nonatomic, readonly, copy) NSArray<CALayer*>* unusedOverlayLayers;
 
 /// The number of physical pixels per point in the frame.
 ///
@@ -77,7 +75,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)initWithLayers:(NSArray<FlutterPlatformViewLayer*>*)layers
                       overlays:(NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>*)overlays
-            unusedOverlayViews:(NSArray<UIView*>*)unusedOverlayViews
+           unusedOverlayLayers:(NSArray<CALayer*>*)unusedOverlayLayers
               devicePixelRatio:(CGFloat)devicePixelRatio
                        present:(void (^)(void))present NS_DESIGNATED_INITIALIZER;
 
