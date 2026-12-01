@@ -5,26 +5,17 @@
 #ifndef FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWSCONTROLLER_H_
 #define FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWSCONTROLLER_H_
 
-#include <Metal/Metal.h>
-#include <memory>
-#include <unordered_map>
-#include <unordered_set>
-
-#include "flutter/flow/surface.h"
-#include "flutter/fml/task_runner.h"
-#include "flutter/fml/trace_event.h"
-#include "impeller/base/thread_safety.h"
+#import <UIKit/UIKit.h>
 
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlatformViews.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewResponder.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
-#import "flutter/shell/platform/darwin/ios/ios_context.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class FlutterPlatformViewFrame;
 @class FlutterPlatformViewLayer;
 @class FlutterTouchInterceptingView;
 @class FlutterClippingMaskViewPool;
@@ -67,22 +58,18 @@ NS_ASSUME_NONNULL_BEGIN
 /// the next frame.
 - (void)reset;
 
-/// @brief Encode rendering for the Flutter overlay views and queue up perform platform view
-/// mutations.
+/// @brief Sets the intrinsic content size of the Flutter view to `frameSize`.
 ///
-/// `compositionOrder` is the IDs of the platform views in the frame, in composition order.
-/// `compositionParams` and `slices` are keyed by view ID.
+/// Must run on the platform thread.
+- (void)performResize:(CGSize)frameSize;
+
+/// @brief Update the buffers and mutate the platform views in CATransaction on the platform thread.
 ///
-/// Called from the raster thread.
-- (void)submitFrame:(std::unique_ptr<flutter::SurfaceFrame>)frame
-       withIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext
-            frameSize:(flutter::DlISize)frameSize
-     devicePixelRatio:(CGFloat)devicePixelRatio
-     compositionOrder:(const std::vector<int64_t>&)compositionOrder
-    compositionParams:
-        (const std::unordered_map<int64_t, flutter::EmbeddedViewParams>&)compositionParams
-               slices:(std::unordered_map<int64_t, std::unique_ptr<flutter::EmbedderViewSlice>>&)
-                          slices;
+/// This method composites only the platform views whose layers in `frame` differ from the layers
+/// they were last composited with.
+///
+/// Must run on the platform thread.
+- (void)presentFrame:(FlutterPlatformViewFrame*)frame;
 
 /// @brief Handler for platform view message channels.
 - (void)onMethodCall:(FlutterMethodCall*)call result:(FlutterResult)result;
