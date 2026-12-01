@@ -94,15 +94,13 @@ void testMain() {
 
       expectSemanticsTree(owner(), '<sem><input type="text" /></sem>');
 
-      // TODO(yjbanov): this used to attempt to test that value="hello" but the
-      //                test was a false positive. We should revise this test and
-      //                make sure it tests the right things:
-      //                https://github.com/flutter/flutter/issues/147200
+      // `outerHTML` does not include the `value` property, so it is checked
+      // on the element directly.
       final SemanticsObject node = owner().debugSemanticsTree![0]!;
       final textFieldRole = node.semanticRole! as SemanticTextField;
       final inputElement = textFieldRole.editableElement as DomHTMLInputElement;
       expect(inputElement.tagName.toLowerCase(), 'input');
-      expect(inputElement.value, '');
+      expect(inputElement.value, 'hello');
       expect(inputElement.disabled, isFalse);
       expect(inputElement.getAttribute('aria-required'), isNull);
     });
@@ -148,6 +146,70 @@ void testMain() {
       expect(inputElement.autocomplete, 'email');
     });
 
+    test('active editing preserves strategy inputmode and autocapitalize across updates', () {
+      final config = InputConfiguration(
+        viewId: kImplicitViewId,
+        inputType: EngineInputType.number,
+        inputAction: 'TextInputAction.next',
+        textCapitalization: const TextCapitalizationConfig.fromInputConfiguration(
+          'TextCapitalization.words',
+        ),
+      );
+      strategy.enable(config, onChange: (_, _) {}, onAction: (_) {});
+
+      final SemanticsObject node = createTextFieldSemantics(value: '42', isFocused: true);
+      final inputElement =
+          (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+
+      expect(inputElement.getAttribute('inputmode'), 'numeric');
+      expect(inputElement.getAttribute('enterkeyhint'), 'next');
+      expect(inputElement.getAttribute('autocapitalize'), 'words');
+
+      // A subsequent semantics update must not wipe `inputmode` or
+      // `autocapitalize` while focused.
+      createTextFieldSemantics(value: '423', isFocused: true);
+      expect(inputElement.getAttribute('inputmode'), 'numeric');
+      expect(inputElement.getAttribute('autocapitalize'), 'words');
+
+      // An email semantics update while focused must not overwrite them either.
+      createTextFieldSemantics(
+        value: '4234',
+        isFocused: true,
+        inputType: ui.SemanticsInputType.email,
+      );
+      expect(inputElement.getAttribute('inputmode'), 'numeric');
+      expect(inputElement.getAttribute('autocapitalize'), 'words');
+
+      // Reconfiguring via `applyConfiguration` updates/clears stale attributes.
+      //
+      // This uses `sentences` rather than the default `TextCapitalization.none`
+      // because Firefox rewrites `autocapitalize="off"` to its `none` alias on
+      // a focused input.
+      strategy.applyConfiguration(
+        InputConfiguration(
+          viewId: kImplicitViewId,
+          inputAction: 'TextInputAction.none',
+          textCapitalization: const TextCapitalizationConfig.fromInputConfiguration(
+            'TextCapitalization.sentences',
+          ),
+        ),
+      );
+      expect(inputElement.getAttribute('inputmode'), isNull);
+      expect(inputElement.getAttribute('enterkeyhint'), isNull);
+      expect(inputElement.getAttribute('autocapitalize'), 'sentences');
+
+      strategy.disable();
+
+      // Once inactive, semantics updates restore email defaults / clear non-email.
+      createTextFieldSemantics(value: '423', inputType: ui.SemanticsInputType.email);
+      expect(inputElement.getAttribute('inputmode'), 'email');
+      expect(inputElement.getAttribute('autocapitalize'), 'none');
+
+      createTextFieldSemantics(value: '423');
+      expect(inputElement.getAttribute('inputmode'), isNull);
+      expect(inputElement.getAttribute('autocapitalize'), isNull);
+    });
+
     test('renders a disabled text field', () {
       createTextFieldSemantics(isEnabled: false, value: 'hello');
       expectSemanticsTree(owner(), '''<sem><input /></sem>''');
@@ -156,6 +218,44 @@ void testMain() {
       final inputElement = textFieldRole.editableElement as DomHTMLInputElement;
       expect(inputElement.tagName.toLowerCase(), 'input');
       expect(inputElement.disabled, isTrue);
+      // A disabled field is never focused, so its value has to come from
+      // semantics for screen readers to read it.
+      expect(inputElement.value, 'hello');
+    });
+
+    test('updates the value of a field that is not being edited', () {
+      final SemanticsObject node = createTextFieldSemantics(value: 'hello');
+      final inputElement =
+          (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+      expect(inputElement.value, 'hello');
+
+      createTextFieldSemantics(value: 'bye');
+      expect(inputElement.value, 'bye');
+    });
+
+    test('renders the value of a multi-line field that is not being edited', () {
+      final SemanticsObject node = createTextFieldSemantics(value: 'hello', isMultiline: true);
+      final textArea =
+          (node.semanticRole! as SemanticTextField).editableElement as DomHTMLTextAreaElement;
+      expect(textArea.value, 'hello');
+    });
+
+    test('does not write the masked value of an obscured field', () {
+      final SemanticsObject node = createTextFieldSemantics(value: '•••', isObscured: true);
+      final inputElement =
+          (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+      expect(inputElement.value, '');
+    });
+
+    test('does not write the value of a field owned by an autofill group', () {
+      final SemanticsObject node = createTextFieldSemantics(value: 'hello');
+      final inputElement =
+          (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+      inputElement.name = 'username';
+      inputElement.value = 'autofilled';
+
+      createTextFieldSemantics(value: 'bye');
+      expect(inputElement.value, 'autofilled');
     });
 
     test('sends a SemanticsAction.focus action when browser requests focus', () async {
@@ -929,6 +1029,30 @@ void testMain() {
       expect(placeholder, isNotNull);
       expect(form.formElement!.contains(placeholder), isTrue);
       expect(dormantForms[form.formIdentifier], form);
+    });
+
+    // See https://github.com/flutter/flutter/issues/195174
+    test('hides synthetic autofill elements from assistive technology', () {
+      final (form: EngineAutofillForm form, textField: SemanticTextField textField) =
+          activateGroup();
+
+      // The synthetic element created for the non-focused member.
+      final DomHTMLElement password = form.elements['field2']!;
+      expect(password.getAttribute('aria-hidden'), 'true');
+      expect(password.tabIndex, -1);
+
+      // The focused member is the real semantics element and stays exposed.
+      expect(textField.editableElement.getAttribute('aria-hidden'), isNull);
+
+      strategy.disable();
+
+      // The synthetic placeholder created on blur stays in the dormant form for
+      // the rest of the session, so it must be hidden as well.
+      final DomHTMLElement placeholder = form.elements['field1']!;
+      expect(placeholder, isNot(same(textField.editableElement)));
+      expect(placeholder.getAttribute('aria-hidden'), 'true');
+      expect(placeholder.tabIndex, -1);
+      expect(textField.editableElement.getAttribute('aria-hidden'), isNull);
     });
 
     // See https://github.com/flutter/flutter/issues/192102
