@@ -1656,7 +1656,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_1
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -1685,7 +1684,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_2
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -1714,7 +1712,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_3
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -1743,7 +1740,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_4
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -1772,7 +1768,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_5
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -1801,7 +1796,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_6
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -1830,7 +1824,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_7
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -1859,7 +1852,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_8
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -1888,7 +1880,6 @@ targets:
       - DEPS
 
   - name: Linux tool_integration_tests_9
-    bringup: true
     recipe: flutter/flutter_drone
     timeout: 60
     properties:
@@ -2950,7 +2941,6 @@ targets:
   - name: Linux_pixel_7pro complex_layout_scroll_perf_impeller_no_fixed_perf__timeline_summary_noisy
     recipe: devicelab/devicelab_drone
     presubmit: false
-    bringup: true
     timeout: 60
     properties:
       tags: >
@@ -3637,7 +3627,6 @@ targets:
   - name: Linux_pixel_7pro new_gallery_impeller_no_fixed_perf__transition_perf_noisy
     recipe: devicelab/devicelab_drone
     presubmit: false
-    bringup: true
     timeout: 60
     properties:
       tags: >
