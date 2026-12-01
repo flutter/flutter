@@ -24,6 +24,7 @@ const String _kLuciEnvName = 'LUCI_CONTEXT';
 
 const String _skiaGoldHost = 'https://flutter-gold.skia.org';
 const String _instance = 'flutter';
+const Duration _kMaxPostKillDrainTimeout = Duration(seconds: 1);
 
 /// Timeout and total attempt limit for a single `goldctl` command invocation.
 ///
@@ -280,26 +281,46 @@ interface class SkiaGoldClient {
       return process.run(command);
     }
     final (:Duration timeout, :int maxAttempts) = _goldctlTimeoutPolicy;
+    final Duration drainTimeout = timeout < _kMaxPostKillDrainTimeout
+        ? timeout
+        : _kMaxPostKillDrainTimeout;
     var stdout = '';
     var stderr = '';
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       final io.Process goldctl = await process.start(command);
-      final Future<String> stdoutFuture = io.systemEncoding.decodeStream(goldctl.stdout);
-      final Future<String> stderrFuture = io.systemEncoding.decodeStream(goldctl.stderr);
+      final stdoutBuffer = _ProcessOutputBuffer(goldctl.stdout);
+      final stderrBuffer = _ProcessOutputBuffer(goldctl.stderr);
       try {
         final int exitCode = await goldctl.exitCode.timeout(timeout);
-        return io.ProcessResult(goldctl.pid, exitCode, await stdoutFuture, await stderrFuture);
+        await (stdoutBuffer.done, stderrBuffer.done).wait;
+        stdoutBuffer.throwIfError();
+        stderrBuffer.throwIfError();
+        return io.ProcessResult(
+          goldctl.pid,
+          exitCode,
+          stdoutBuffer.decode(allowMalformed: false),
+          stderrBuffer.decode(allowMalformed: false),
+        );
       } on TimeoutException {
         // Wait for the killed process to exit, so it can't race the next
         // attempt on the files in the work directory.
         goldctl.kill(io.ProcessSignal.sigkill);
         await goldctl.exitCode;
-        stdout = await stdoutFuture;
-        stderr = await stderrFuture;
+        try {
+          await (stdoutBuffer.done, stderrBuffer.done).wait.timeout(drainTimeout);
+        } on TimeoutException {
+          // A grandchild holding the pipe FDs open keeps stdout/stderr from
+          // closing after the direct child exits; stop waiting so retries
+          // cannot hang.
+        }
+        stdout = stdoutBuffer.decode(allowMalformed: true);
+        stderr = stderrBuffer.decode(allowMalformed: true);
         _stderr.writeln(
           'goldctl did not finish within ${timeout.inSeconds}s '
           '(attempt $attempt of $maxAttempts): ${command.join(' ')}',
         );
+      } finally {
+        await (stdoutBuffer.cancel(), stderrBuffer.cancel()).wait;
       }
     }
     throw SkiaGoldProcessError(
@@ -770,5 +791,52 @@ interface class SkiaGoldClient {
     final String jsonTrace = json.encode(sorted);
     final md5Sum = md5.convert(utf8.encode(jsonTrace)).toString();
     return md5Sum;
+  }
+}
+
+final class _ProcessOutputBuffer {
+  _ProcessOutputBuffer(Stream<List<int>> stream) {
+    _subscription = stream.listen(
+      _bytes.add,
+      onError: (Object error, StackTrace stackTrace) {
+        _error = (error, stackTrace);
+        if (!_done.isCompleted) {
+          _done.complete();
+        }
+      },
+      onDone: () {
+        if (!_done.isCompleted) {
+          _done.complete();
+        }
+      },
+      cancelOnError: true,
+    );
+  }
+
+  final BytesBuilder _bytes = BytesBuilder();
+  final Completer<void> _done = Completer<void>();
+  late final StreamSubscription<List<int>> _subscription;
+  (Object, StackTrace)? _error;
+
+  Future<void> get done => _done.future;
+
+  Future<void> cancel() => _subscription.cancel();
+
+  void throwIfError() {
+    if (_error case (final Object error, final StackTrace stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  String decode({required bool allowMalformed}) {
+    final Uint8List bytes = _bytes.toBytes();
+    if (!allowMalformed) {
+      return io.systemEncoding.decode(bytes);
+    }
+    try {
+      return io.systemEncoding.decode(bytes);
+    } on FormatException {
+      return utf8.decode(bytes, allowMalformed: true);
+    }
   }
 }

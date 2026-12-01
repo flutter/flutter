@@ -802,6 +802,95 @@ void main() {
         fixture.dispose();
       }
     });
+
+    test(
+      'addImg [post-submit] tolerates truncated UTF-8 when a timed-out process is killed',
+      () async {
+        final fixture = _TestFixture();
+        try {
+          final hangingProcesses = <_HangingProcess>[];
+          final SkiaGoldClient client = createClient(
+            fixture,
+            environment: postsubmitEnv,
+            goldctlTimeoutPolicy: timeoutPolicy,
+            onRun: runGit,
+            onStart: (FakeCommandLogEntry entry) {
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+                return FakeProcess();
+              }
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+                final process = _HangingProcess.withBytes(
+                  stdout: <int>[...utf8.encode('partial-out'), 0xE2, 0x82],
+                  stderr: <int>[...utf8.encode('partial-err'), 0xF0, 0x9F],
+                );
+                hangingProcesses.add(process);
+                return process;
+              }
+              return _startUnhandled(entry);
+            },
+          );
+
+          await expectLater(
+            client.addImg(
+              'test-name.foo',
+              io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+              screenshotSize: 1000,
+            ),
+            throwsA(
+              isA<SkiaGoldProcessError>()
+                  .having((e) => e.stdout, 'stdout', 'partial-out\uFFFD')
+                  .having((e) => e.stderr, 'stderr', 'partial-err\uFFFD'),
+            ),
+          );
+          expect(hangingProcesses, hasLength(2));
+        } finally {
+          fixture.dispose();
+        }
+      },
+    );
+
+    test(
+      'addImg [post-submit] does not hang when killed process leaves stdout/stderr pipes open',
+      () async {
+        final fixture = _TestFixture();
+        try {
+          final hangingProcess = _HangingProcess.withUnclosedPipes(
+            stdout: 'grandchild-stdout',
+            stderr: 'grandchild-stderr',
+          );
+          var imgtestAddCount = 0;
+          final SkiaGoldClient client = createClient(
+            fixture,
+            environment: postsubmitEnv,
+            goldctlTimeoutPolicy: timeoutPolicy,
+            onRun: runGit,
+            onStart: (FakeCommandLogEntry entry) {
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+                return FakeProcess();
+              }
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+                imgtestAddCount++;
+                return imgtestAddCount == 1 ? hangingProcess : FakeProcess();
+              }
+              return _startUnhandled(entry);
+            },
+          );
+
+          await client.addImg(
+            'test-name.foo',
+            io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+            screenshotSize: 1000,
+          );
+
+          expect(imgtestAddCount, 2);
+          expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+          expect(hangingProcess.stdoutCancelled, isTrue);
+          expect(hangingProcess.stderrCancelled, isTrue);
+        } finally {
+          fixture.dispose();
+        }
+      },
+    );
   });
 
   test('getExpectationsForTest returns the latest positive digest', () async {
@@ -946,16 +1035,44 @@ io.Process _startUnhandled(FakeCommandLogEntry entry) {
 
 /// A fake [io.Process] that never exits until it is killed.
 final class _HangingProcess implements io.Process {
-  _HangingProcess({String stdout = ''}) {
+  _HangingProcess({String stdout = '', String stderr = ''}) : _closeStreamsOnKill = true {
     _stdout.add(io.systemEncoding.encode(stdout));
+    _stderr.add(io.systemEncoding.encode(stderr));
   }
 
+  _HangingProcess.withBytes({required List<int> stdout, required List<int> stderr})
+    : _closeStreamsOnKill = true {
+    _stdout.add(stdout);
+    _stderr.add(stderr);
+  }
+
+  _HangingProcess.withUnclosedPipes({required String stdout, required String stderr})
+    : _closeStreamsOnKill = false {
+    _stdout.add(io.systemEncoding.encode(stdout));
+    _stderr.add(io.systemEncoding.encode(stderr));
+  }
+
+  final bool _closeStreamsOnKill;
   final Completer<int> _exitCode = Completer<int>();
-  final StreamController<List<int>> _stdout = StreamController<List<int>>();
-  final StreamController<List<int>> _stderr = StreamController<List<int>>();
+  late final StreamController<List<int>> _stdout = StreamController<List<int>>(
+    onCancel: () {
+      stdoutCancelled = true;
+    },
+  );
+  late final StreamController<List<int>> _stderr = StreamController<List<int>>(
+    onCancel: () {
+      stderrCancelled = true;
+    },
+  );
 
   /// The signals passed to [kill], in order.
   final List<io.ProcessSignal> killSignals = <io.ProcessSignal>[];
+
+  /// Whether the [stdout] stream subscription was cancelled.
+  bool stdoutCancelled = false;
+
+  /// Whether the [stderr] stream subscription was cancelled.
+  bool stderrCancelled = false;
 
   @override
   Future<int> get exitCode => _exitCode.future;
@@ -964,8 +1081,10 @@ final class _HangingProcess implements io.Process {
   bool kill([io.ProcessSignal signal = io.ProcessSignal.sigterm]) {
     killSignals.add(signal);
     if (!_exitCode.isCompleted) {
-      _stdout.close();
-      _stderr.close();
+      if (_closeStreamsOnKill) {
+        _stdout.close();
+        _stderr.close();
+      }
       _exitCode.complete(-9);
     }
     return true;
