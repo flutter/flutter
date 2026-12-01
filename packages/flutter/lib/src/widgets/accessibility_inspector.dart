@@ -178,13 +178,14 @@ class AccessibilityInspector {
 
     final issues = <Map<String, Object?>>[];
 
-    final evaluations = <AccessibilityEvaluation>[
-      MinimumTapTargetEvaluation(size: minSize),
-      const LabeledTapTargetEvaluation(),
-      const UnlabeledLeafNodeEvaluation(),
+    final evaluations = <(AccessibilityEvaluationType, AccessibilityEvaluation)>[
+      (AccessibilityEvaluationType.minimumTapTarget, MinimumTapTargetEvaluation(size: minSize)),
+      (AccessibilityEvaluationType.labeledTapTarget, const LabeledTapTargetEvaluation()),
+      (AccessibilityEvaluationType.unlabeledLeafNode, const UnlabeledLeafNodeEvaluation()),
     ];
 
-    for (final evaluation in evaluations) {
+    for (final (AccessibilityEvaluationType type, AccessibilityEvaluation evaluation)
+        in evaluations) {
       final AccessibilityEvaluationResult result = await evaluation.evaluate(
         WidgetsBinding.instance,
       );
@@ -192,7 +193,7 @@ class AccessibilityInspector {
         if (violation.node.owner == semanticsOwner) {
           issues.add(<String, Object?>{
             AccessibilityInspectorKeys.nodeId: violation.node.id,
-            AccessibilityInspectorKeys.rule: evaluation.type.name,
+            AccessibilityInspectorKeys.rule: type.name,
             AccessibilityInspectorKeys.description: violation.reason,
           });
         }

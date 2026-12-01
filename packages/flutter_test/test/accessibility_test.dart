@@ -1130,6 +1130,28 @@ void main() {
     await expectLater(tester, meetsGuideline(textContrastGuideline));
     handle.dispose();
   });
+
+  testWidgets('guidelines throw FlutterError when semantics is disabled', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(_boilerplate(const Text('hello')));
+    for (final guideline in const <AccessibilityGuideline>[
+      androidTapTargetGuideline,
+      labeledTapTargetGuideline,
+      textContrastGuideline,
+    ]) {
+      await expectLater(
+        guideline.evaluate(tester),
+        throwsA(
+          isA<FlutterError>().having(
+            (FlutterError error) => error.message,
+            'message',
+            contains('Accessibility evaluations require semantics to be enabled.'),
+          ),
+        ),
+      );
+    }
+  }, semanticsEnabled: false);
 }
 
 Widget _boilerplate(Widget child, {bool? useMaterial3}) {

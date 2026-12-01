@@ -789,12 +789,9 @@ mixin WidgetsBinding
                 final double largeRatio = double.parse(minLargeTextContrastRatio);
                 final AccessibilityEvaluationResult result = await MinimumTextContrastEvaluation(
                   targetContrastRatio: (double? fontSize, {required bool bold}) {
-                    final double size = fontSize ?? 12.0;
-                    if ((bold && size >= MinimumTextContrastEvaluation.kBoldTextMinimumSize) ||
-                        size >= MinimumTextContrastEvaluation.kLargeTextMinimumSize) {
-                      return largeRatio;
-                    }
-                    return normalRatio;
+                    return MinimumTextContrastEvaluation.isLargeText(fontSize, bold: bold)
+                        ? largeRatio
+                        : normalRatio;
                   },
                 ).evaluate(this);
                 return _formatEvaluationResult(result.violations);
