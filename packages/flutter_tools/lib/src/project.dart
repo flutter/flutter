@@ -913,37 +913,9 @@ class AndroidProject extends FlutterProjectPlatform {
     'android {[\\S\\s]+namespace\\s*=?\\s*[\'"](.+)[\'"]',
   );
   static final _applicationIdPattern = RegExp('^\\s*applicationId\\s*=?\\s*[\'"](.*)[\'"]\\s*\$');
-  static final _imperativeKotlinPluginPattern = RegExp(
-    '^\\s*apply plugin\\:\\s+[\'"]kotlin-android[\'"]\\s*\$',
-  );
-
   static final _kotlinCompilerOptionsPattern = RegExp(
     r'kotlin\s*\{[\s\S]*?compilerOptions\s*\{[^}]*\}',
   );
-
-  /// Examples of strings that this regex matches:
-  /// - `id "kotlin-android"`
-  /// - `id("kotlin-android")`
-  /// - `id ( "kotlin-android" ) `
-  /// - `id "org.jetbrains.kotlin.android"`
-  /// - `id("org.jetbrains.kotlin.android")`
-  /// - `id ( "org.jetbrains.kotlin.android" )`
-  /// - `kotlin("android")`
-  /// - any of the above followed by `version "..."`
-  /// - `alias(libs.plugins.kotlin.android)` or
-  ///   `alias(libs.plugins.jetbrains.kotlin.android)`, the catalog names that
-  ///   Android Studio project templates use
-  static final _declarativeKotlinPluginPatterns = <RegExp>[
-    RegExp('^\\s*id\\s*\\(?\\s*[\'"]kotlin-android[\'"]\\s*\\)?$_versionSuffix\\s*\$'),
-    RegExp(
-      '^\\s*id\\s*\\(?\\s*[\'"]org\\.jetbrains\\.kotlin\\.android[\'"]\\s*\\)?$_versionSuffix\\s*\$',
-    ),
-    RegExp('^\\s*kotlin\\s*\\(\\s*"android"\\s*\\)$_versionSuffix\\s*\$'),
-    RegExp(r'^\s*alias\s*\(\s*libs\.plugins\.(?:jetbrains\.)?kotlin\.android\s*\)\s*$'),
-  ];
-
-  /// An optional plugin version, as in `id("org.jetbrains.kotlin.android") version "2.4.20"`.
-  static const _versionSuffix = r'''(?:\s+version\s*\(?\s*['"][^'"]*['"]\s*\)?)?''';
 
   /// Pattern used to find the assignment of the "group" property in Gradle.
   /// Expected example: `group "dev.flutter.plugin"`
@@ -1043,19 +1015,21 @@ class AndroidProject extends FlutterProjectPlatform {
   /// Whether the app module's Gradle build file applies the `kotlin-android`
   /// (`org.jetbrains.kotlin.android`) plugin. Other modules, such as plugins,
   /// are not checked.
+  ///
+  /// Uses [GradleNewDslScanner.appliesKotlinAndroidPlugin], so a declaration
+  /// with `apply false`, or one guarded by the AGP version,
+  /// `android.builtInKotlin`, or `android.newDsl`, does not count.
   bool get appliesKotlinAndroidPlugin {
-    if (!appGradleFile.existsSync()) {
+    final File buildFile = appGradleFile;
+    try {
+      return buildFile.existsSync() &&
+          GradleNewDslScanner.appliesKotlinAndroidPlugin(
+            buildFile.readAsStringSync(),
+            isKotlinDsl: buildFile.path.endsWith('.kts'),
+          );
+    } on FileSystemException {
       return false;
     }
-    if (firstMatchInFile(appGradleFile, _imperativeKotlinPluginPattern) != null) {
-      return true;
-    }
-    for (final RegExp pattern in _declarativeKotlinPluginPatterns) {
-      if (firstMatchInFile(appGradleFile, pattern) != null) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /// Paths of Gradle build files blocking `android.newDsl=true`.
@@ -1117,6 +1091,9 @@ class AndroidProject extends FlutterProjectPlatform {
         try {
           dependencies = computeTransitiveDependencies(parent, packageConfig);
         } on ToolExit {
+          // computeTransitiveDependencies exits the tool when package_graph.json
+          // is missing or out of date. Here that only means the plugins are
+          // unknown, so the newDsl opt-out stays.
           return null;
         }
         final String appName = parent.manifest.appName;

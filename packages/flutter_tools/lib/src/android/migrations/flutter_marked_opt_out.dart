@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import '../gradle_properties.dart';
+
 /// An opt-out that Flutter writes to `gradle.properties` as a marker comment
 /// directly followed by a `<property>=false` entry.
 ///
@@ -9,16 +11,18 @@
 /// value, belongs to the developer.
 class FlutterMarkedOptOut {
   /// Creates an opt-out for [property] written below any of [markers].
-  FlutterMarkedOptOut({required String property, required this.markers})
-    : _falseEntry = RegExp(
-        // Any `=`, `:`, or whitespace separator that `.properties` files allow.
-        '^\\s*${RegExp.escape(property)}(?:\\s*[=:]\\s*|\\s+)false\\s*\$',
-      );
+  FlutterMarkedOptOut({required this.property, required this.markers});
+
+  /// The `gradle.properties` key that the opt-out sets to `false`.
+  final String property;
 
   /// The comments that Flutter writes above the `false` entry.
   final Set<String> markers;
 
-  final RegExp _falseEntry;
+  bool _isFalseEntry(String line) {
+    final GradlePropertyEntry? entry = parseGradlePropertyLine(line);
+    return entry != null && entry.key == property && entry.value.trimRight() == 'false';
+  }
 
   /// Whether [fileContents] contains a marker line directly followed by the
   /// `false` entry.
@@ -35,7 +39,7 @@ class FlutterMarkedOptOut {
     for (var i = 0; i < lines.length; i++) {
       if (markers.contains(lines[i].trim()) &&
           i + 1 < lines.length &&
-          _falseEntry.hasMatch(lines[i + 1])) {
+          _isFalseEntry(lines[i + 1])) {
         i++;
         continue;
       }

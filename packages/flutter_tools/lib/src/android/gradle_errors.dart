@@ -14,6 +14,7 @@ import '../base/process.dart';
 import '../base/terminal.dart';
 import '../context/tool_context.dart';
 import '../project.dart';
+import 'gradle_properties.dart';
 import 'gradle_utils.dart' as utils;
 import 'java.dart';
 import 'migrations/disable_new_dsl_migration.dart';
@@ -967,8 +968,6 @@ For instructions on how to opt out, see: $kOptOutOfNewDslDocsUrl
   eventLabel: 'use-new-agp-dsl-error',
 );
 
-final _newDslPropertyPattern = RegExp(r'^android\.newDsl(?:\s*[=:]\s*|\s+)(\S.*?)\s*$');
-
 String _gradlePropertiesDisplayPath(FlutterProject project) {
   final File propertiesFile = project.android.hostAppGradleRoot.childFile('gradle.properties');
   final FileSystem fs = project.directory.fileSystem;
@@ -986,18 +985,11 @@ bool _isNewDslDisabledInGradleProperties(FlutterProject project) {
     if (!propertiesFile.existsSync()) {
       return false;
     }
-    bool? isDisabled;
-    for (final String rawLine in propertiesFile.readAsLinesSync()) {
-      final String trimmed = rawLine.trimLeft();
-      if (trimmed.isEmpty || trimmed.startsWith('#') || trimmed.startsWith('!')) {
-        continue;
-      }
-      final RegExpMatch? match = _newDslPropertyPattern.firstMatch(trimmed);
-      if (match != null) {
-        isDisabled = match.group(1)!.toLowerCase() == 'false';
-      }
-    }
-    return isDisabled ?? false;
+    final String? value = lastGradlePropertyValue(
+      propertiesFile.readAsStringSync(),
+      'android.newDsl',
+    );
+    return value?.trimRight().toLowerCase() == 'false';
   } on FileSystemException {
     return false;
   } on FormatException {

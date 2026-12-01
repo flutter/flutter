@@ -2107,6 +2107,32 @@ Caused by: java.lang.ClassCastException: class com.android.build.gradle.internal
       expect(unwrappedBox, isNot(contains('To build now, set android.newDsl=false')));
     });
 
+    test(
+      'treats bare android.newDsl line after android.newDsl=false as overriding the false setting',
+      () async {
+        // As in java.util.Properties, the bare key sets android.newDsl to ''.
+        fileSystem.currentDirectory.childDirectory('android').childFile('gradle.properties')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('android.newDsl=false\nandroid.newDsl\n');
+        final FlutterProject project = FlutterProject.fromDirectoryTest(
+          fileSystem.currentDirectory,
+        );
+
+        await legacyVariantApiErrorHandler.handler(
+          gradleUtils: FakeGradleUtils(),
+          line: r"> Could not get unknown property 'applicationVariants' for object of type com.android.build.gradle.internal.dsl.ApplicationExtensionImpl$AgpDecorated.",
+          project: project,
+          toolContext: toolContext,
+          usesAndroidX: true, // Unused by legacyVariantApiErrorHandler.
+        );
+
+        expect(
+          unwrapBoxText(testLogger.statusText),
+          contains('To build now, set android.newDsl=false in android/gradle.properties.'),
+        );
+      },
+    );
+
     test('handles invalid UTF-8 bytes or FormatException when reading gradle.properties without crashing', () async {
       final File invalidUtf8Properties =
           fileSystem.currentDirectory.childDirectory('android').childFile('gradle.properties')
@@ -2366,7 +2392,7 @@ class _FormatExceptionFile extends Fake implements File {
   bool existsSync() => true;
 
   @override
-  List<String> readAsLinesSync({Encoding encoding = utf8}) {
+  String readAsStringSync({Encoding encoding = utf8}) {
     throw const FormatException('Invalid UTF-8 byte');
   }
 }
