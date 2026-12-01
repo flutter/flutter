@@ -1763,6 +1763,46 @@ dev_dependencies:
       expect(testRunner.lastDebuggingOptionsValue.enableFlutterGpu, true);
     });
 
+    test('Enables the iOS embedder API', () async {
+      final testRunner = FakeFlutterTestRunner(0);
+
+      final testCommand = TestCommand(
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: '',
+          logger: logger,
+          platform: toolContext.platform,
+        ),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+        testRunner: testRunner,
+      );
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>['test', '--no-pub', '--enable-embedder-api']);
+      expect(testRunner.lastDebuggingOptionsValue.enableEmbedderApi, isTrue);
+    });
+
+    test('Leaves the iOS embedder API disabled by default', () async {
+      final testRunner = FakeFlutterTestRunner(0);
+
+      final testCommand = TestCommand(
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: '',
+          logger: logger,
+          platform: toolContext.platform,
+        ),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+        testRunner: testRunner,
+      );
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>['test', '--no-pub']);
+      expect(testRunner.lastDebuggingOptionsValue.enableEmbedderApi, isFalse);
+    });
+
     test('forwards an explicit --[no-]enable-hcpp as a launch override', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
@@ -2167,6 +2207,7 @@ resolution: workspace
           'machine',
           'enable-flutter-gpu',
           'enable-hcpp',
+          'enable-embedder-api',
           'deprecated-js-interop',
           'fatal-warnings',
           'experimental-faster-testing',
