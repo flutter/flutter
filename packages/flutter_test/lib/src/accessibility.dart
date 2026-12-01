@@ -137,18 +137,15 @@ class MinimumTapTargetGuideline extends AccessibilityGuideline {
   final String link;
 
   @override
-  FutureOr<Evaluation> evaluate(WidgetTester tester) {
-    final FutureOr<AccessibilityEvaluationResult> result = MinimumTapTargetEvaluation(
+  FutureOr<Evaluation> evaluate(WidgetTester tester) async {
+    final AccessibilityEvaluationResult result = await MinimumTapTargetEvaluation(
       size: size,
       shouldSkipNode: shouldSkipNode,
     ).evaluate(tester.binding);
-    String formatReason(AccessibilityViolation violation) => '${violation.reason}See also: $link';
-    if (result is Future<AccessibilityEvaluationResult>) {
-      return result.then(
-        (AccessibilityEvaluationResult r) => _toEvaluation(r, formatReason: formatReason),
-      );
-    }
-    return _toEvaluation(result, formatReason: formatReason);
+    return _toEvaluation(
+      result,
+      formatReason: (AccessibilityViolation violation) => '${violation.reason}\nSee also: $link',
+    );
   }
 
   /// {@macro flutter.widgets.accessibility_evaluations.minimumTapTarget.shouldSkipNode}
@@ -171,12 +168,10 @@ class LabeledTapTargetGuideline extends AccessibilityGuideline {
   String get description => 'Tappable widgets should have a semantic label';
 
   @override
-  FutureOr<Evaluation> evaluate(WidgetTester tester) {
-    final FutureOr<AccessibilityEvaluationResult> result = const LabeledTapTargetEvaluation()
-        .evaluate(tester.binding);
-    if (result is Future<AccessibilityEvaluationResult>) {
-      return result.then(_toEvaluation);
-    }
+  FutureOr<Evaluation> evaluate(WidgetTester tester) async {
+    final AccessibilityEvaluationResult result = await const LabeledTapTargetEvaluation().evaluate(
+      tester.binding,
+    );
     return _toEvaluation(result);
   }
 }
@@ -204,8 +199,6 @@ class MinimumTextContrastGuideline extends AccessibilityGuideline {
   /// {@macro flutter.widgets.accessibility_evaluations.minimumTextContrast.kMinimumRatioLargeText}
   static const double kMinimumRatioLargeText = 3.0;
 
-  static const double _kDefaultFontSize = 12.0;
-
   @override
   Future<Evaluation> evaluate(WidgetTester tester) async {
     final evaluation = MinimumTextContrastEvaluation(
@@ -213,9 +206,22 @@ class MinimumTextContrastGuideline extends AccessibilityGuideline {
       isNodeOffScreen: isNodeOffScreen,
       targetContrastRatio: targetContrastRatio,
     );
-    final AccessibilityEvaluationResult result = (await tester.binding
-        .runAsync<AccessibilityEvaluationResult>(() async => evaluation.evaluate(tester.binding)))!;
-    return _toEvaluation(result);
+    Object? error;
+    StackTrace? stackTrace;
+    final AccessibilityEvaluationResult? result = await tester.binding
+        .runAsync<AccessibilityEvaluationResult?>(() async {
+          try {
+            return await evaluation.evaluate(tester.binding);
+          } catch (e, s) {
+            error = e;
+            stackTrace = s;
+            return null;
+          }
+        });
+    if (error != null) {
+      Error.throwWithStackTrace(error!, stackTrace!);
+    }
+    return _toEvaluation(result!);
   }
 
   /// Returns whether text contrast evaluation should be skipped for [data].
@@ -266,12 +272,9 @@ class MinimumTextContrastGuidelineAAA extends MinimumTextContrastGuideline {
 
   @override
   double targetContrastRatio(double? fontSize, {required bool bold}) {
-    final double fontSizeOrDefault = fontSize ?? MinimumTextContrastGuideline._kDefaultFontSize;
-    if ((bold && fontSizeOrDefault >= MinimumTextContrastGuideline.kBoldTextMinimumSize) ||
-        fontSizeOrDefault >= MinimumTextContrastGuideline.kLargeTextMinimumSize) {
-      return kAAAMinimumRatioLargeText;
-    }
-    return kAAAMinimumRatioNormalText;
+    return MinimumTextContrastEvaluation.isLargeText(fontSize, bold: bold)
+        ? kAAAMinimumRatioLargeText
+        : kAAAMinimumRatioNormalText;
   }
 
   @override

@@ -2,8 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:ui' show FlutterView;
+import 'dart:ui' as ui show FlutterView, Image;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +51,7 @@ void main() {
         result.violations.first.reason,
         contains('expected tap target size of at least Size(48.0, 48.0)'),
       );
+      expect(result.violations.first.reason, isNot(endsWith('\n')));
       handle.dispose();
     });
 
@@ -342,7 +344,7 @@ void main() {
         shouldSkipNode: (SemanticsNode node) =>
             MinimumTextContrastEvaluation.defaultShouldSkipNode(node) || node.label == 'exempt',
         targetContrastRatio: (double? fontSize, {required bool bold}) => 10.0,
-        isNodeOffScreen: (Rect paintBounds, FlutterView window) => false,
+        isNodeOffScreen: (Rect paintBounds, ui.FlutterView window) => false,
       );
       final SemanticsHandle handle = tester.ensureSemantics();
 
@@ -396,6 +398,113 @@ void main() {
         'medium',
         'partially offscreen',
       ]);
+      handle.dispose();
+    });
+
+    test('isLargeText classifies normal, bold, large, and null font sizes', () {
+      expect(MinimumTextContrastEvaluation.isLargeText(null, bold: false), isFalse);
+      expect(MinimumTextContrastEvaluation.isLargeText(null, bold: true), isFalse);
+      expect(MinimumTextContrastEvaluation.isLargeText(13.0, bold: true), isFalse);
+      expect(MinimumTextContrastEvaluation.isLargeText(14.0, bold: false), isFalse);
+      expect(MinimumTextContrastEvaluation.isLargeText(14.0, bold: true), isTrue);
+      expect(MinimumTextContrastEvaluation.isLargeText(17.0, bold: false), isFalse);
+      expect(MinimumTextContrastEvaluation.isLargeText(18.0, bold: false), isTrue);
+      expect(MinimumTextContrastEvaluation.isLargeText(18.0, bold: true), isTrue);
+    });
+
+    testWidgets('fails for low contrast Text.rich and EditableText', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final controller = TextEditingController(text: 'editable');
+      addTearDown(controller.dispose);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      const style = TextStyle(color: Color(0xFFEEEEEE), fontSize: 14);
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: ColoredBox(
+            color: const Color(0xFFFFFFFF),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                const Text.rich(
+                  TextSpan(
+                    text: 'rich ',
+                    style: style,
+                    children: <InlineSpan>[TextSpan(text: 'text')],
+                  ),
+                ),
+                SizedBox(
+                  width: 200,
+                  child: EditableText(
+                    controller: controller,
+                    focusNode: focusNode,
+                    style: style,
+                    cursorColor: const Color(0xFF000000),
+                    backgroundCursorColor: const Color(0xFF000000),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
+      expect(result!.violations, hasLength(2));
+      expect(
+        result.violations.map((AccessibilityViolation v) {
+          final SemanticsData data = v.node.getSemanticsData();
+          return data.label.isEmpty ? data.value : data.label;
+        }),
+        unorderedEquals(<String>['rich text', 'editable']),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('disposes rendered image when a callback throws', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        const TestWidgetsApp(
+          home: ColoredBox(color: Color(0xFFFFFFFF), child: Text('hello')),
+        ),
+      );
+      final createdImages = <ui.Image>{};
+      final disposedImages = <ui.Image>{};
+      void listener(ObjectEvent event) {
+        final Object object = event.object;
+        if (object is ui.Image) {
+          if (event is ObjectCreated) {
+            createdImages.add(object);
+          } else if (event is ObjectDisposed) {
+            disposedImages.add(object);
+          }
+        }
+      }
+
+      FlutterMemoryAllocations.instance.addListener(listener);
+      Object? caught;
+      try {
+        final throwingEvaluation = MinimumTextContrastEvaluation(
+          shouldSkipNode: (SemanticsNode node) => throw StateError('callback error'),
+        );
+        await tester.runAsync<void>(() async {
+          try {
+            await throwingEvaluation.evaluate(tester.binding);
+          } catch (error) {
+            caught = error;
+          }
+        });
+      } finally {
+        FlutterMemoryAllocations.instance.removeListener(listener);
+      }
+      expect(
+        caught,
+        isA<StateError>().having((StateError error) => error.message, 'message', 'callback error'),
+      );
+      expect(createdImages, isNotEmpty);
+      expect(disposedImages, containsAll(createdImages));
       handle.dispose();
     });
   });
@@ -916,90 +1025,6 @@ void main() {
       );
       handle.dispose();
     });
-
-    testWidgets('respects custom shouldSkipNode, minContrastRatio, and isNodeOffScreen', (
-      WidgetTester tester,
-    ) async {
-      final customEvaluation = MinimumNonTextContrastEvaluation(
-        minContrastRatio: 5.0,
-        shouldSkipNode: (SemanticsNode node) =>
-            MinimumNonTextContrastEvaluation.defaultShouldSkipNode(node) ||
-            node.tooltip == 'exempt',
-        isNodeOffScreen: (Rect paintBounds, FlutterView window) => false,
-      );
-      final SemanticsHandle handle = tester.ensureSemantics();
-
-      await tester.pumpWidget(
-        TestWidgetsApp(
-          home: ColoredBox(
-            color: const Color(0xFFFFFFFF),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: <Widget>[
-                Positioned(
-                  top: 10,
-                  left: 10,
-                  child: Semantics(
-                    button: true,
-                    container: true,
-                    tooltip: 'exempt',
-                    child: const SizedBox.square(
-                      dimension: 50,
-                      child: ColoredBox(color: Color(0xFFEEEEEE)),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 80,
-                  left: 10,
-                  child: Semantics(
-                    button: true,
-                    container: true,
-                    tooltip: 'medium',
-                    child: const SizedBox.square(
-                      dimension: 50,
-                      child: ColoredBox(color: Color(0xFF767676)),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 150,
-                  left: -60,
-                  child: Semantics(
-                    button: true,
-                    container: true,
-                    tooltip: 'offscreen',
-                    child: const SizedBox(
-                      width: 120,
-                      height: 50,
-                      child: ColoredBox(color: Color(0xFFEEEEEE)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      final AccessibilityEvaluationResult? defaultResult = await tester
-          .runAsync<AccessibilityEvaluationResult>(() async {
-            return evaluation.evaluate(tester.binding);
-          });
-      expect(defaultResult!.violations.map((AccessibilityViolation v) => v.node.tooltip), <String>[
-        'exempt',
-      ]);
-
-      final AccessibilityEvaluationResult? customResult = await tester
-          .runAsync<AccessibilityEvaluationResult>(() async {
-            return customEvaluation.evaluate(tester.binding);
-          });
-      expect(customResult!.violations.map((AccessibilityViolation v) => v.node.tooltip), <String>[
-        'medium',
-        'offscreen',
-      ]);
-      handle.dispose();
-    });
   });
 
   group('TitleEvaluation', () {
@@ -1014,7 +1039,7 @@ void main() {
       );
       final AccessibilityEvaluationResult? result = await tester
           .runAsync<AccessibilityEvaluationResult>(() async {
-            return await evaluation.evaluate(tester.binding);
+            return evaluation.evaluate(tester.binding);
           });
       expect(result!.violations, isEmpty);
       handle.dispose();
@@ -1042,7 +1067,7 @@ void main() {
       );
       final AccessibilityEvaluationResult? result = await tester
           .runAsync<AccessibilityEvaluationResult>(() async {
-            return await evaluation.evaluate(tester.binding);
+            return evaluation.evaluate(tester.binding);
           });
       expect(result!.violations, isEmpty);
       handle.dispose();
@@ -1055,7 +1080,7 @@ void main() {
       );
       final AccessibilityEvaluationResult? result = await tester
           .runAsync<AccessibilityEvaluationResult>(() async {
-            return await evaluation.evaluate(tester.binding);
+            return evaluation.evaluate(tester.binding);
           });
       expect(result!.violations, hasLength(1));
       expect(
@@ -1082,7 +1107,7 @@ void main() {
       );
       final AccessibilityEvaluationResult? result = await tester
           .runAsync<AccessibilityEvaluationResult>(() async {
-            return await evaluation.evaluate(tester.binding);
+            return evaluation.evaluate(tester.binding);
           });
       expect(result!.violations, hasLength(1));
       expect(
@@ -1091,5 +1116,62 @@ void main() {
       );
       handle.dispose();
     });
+
+    testWidgets('returns empty violations when rootSemanticsNode is null', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const Directionality(textDirection: TextDirection.ltr, child: SizedBox()),
+      );
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
+      expect(result.violations, isEmpty);
+      handle.dispose();
+    }, semanticsEnabled: false);
   });
+
+  testWidgets('built-in evaluations throw FlutterError when semantics is disabled', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const Directionality(textDirection: TextDirection.ltr, child: SizedBox()),
+    );
+    const evaluations = <AccessibilityEvaluation>[
+      MinimumTapTargetEvaluation(size: Size(48.0, 48.0)),
+      LabeledTapTargetEvaluation(),
+      MinimumTextContrastEvaluation(),
+      MinimumNonTextContrastEvaluation(),
+      UnlabeledLeafNodeEvaluation(),
+      TitleEvaluation(),
+    ];
+    for (final evaluation in evaluations) {
+      await expectLater(
+        evaluation.evaluate(tester.binding),
+        throwsA(
+          isA<FlutterError>().having(
+            (FlutterError error) => error.message,
+            'message',
+            contains('Accessibility evaluations require semantics to be enabled.'),
+          ),
+        ),
+      );
+    }
+  }, semanticsEnabled: false);
+
+  testWidgets('custom AccessibilityEvaluation subclass only needs to implement evaluate', (
+    WidgetTester tester,
+  ) async {
+    const customEvaluation = _CustomEvaluation();
+    final AccessibilityEvaluationResult result = await customEvaluation.evaluate(tester.binding);
+    expect(result.violations, isEmpty);
+  });
+}
+
+class _CustomEvaluation extends AccessibilityEvaluation {
+  const _CustomEvaluation();
+
+  @override
+  Future<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) async {
+    return const AccessibilityEvaluationResult(<AccessibilityViolation>[]);
+  }
 }
