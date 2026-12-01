@@ -2551,8 +2551,21 @@ public class PlatformViewsControllerTest {
   @Implements(FlutterJNI.class)
   public static class ShadowFlutterJNI {
     private static SparseArray<ByteBuffer> replies = new SparseArray<>();
+    static boolean lastHcViewsAlive = false;
+    static boolean lastSynchronizeToNativeViewHierarchy = true;
+    static boolean lastRootSurfaceTransparent = false;
 
     public ShadowFlutterJNI() {}
+
+    @Implementation
+    public void updateHybridCompositionState(
+        boolean hcViewsAlive,
+        boolean synchronizeToNativeViewHierarchy,
+        boolean rootSurfaceTransparent) {
+      lastHcViewsAlive = hcViewsAlive;
+      lastSynchronizeToNativeViewHierarchy = synchronizeToNativeViewHierarchy;
+      lastRootSurfaceTransparent = rootSurfaceTransparent;
+    }
 
     @Implementation
     public boolean getIsSoftwareRenderingEnabled() {

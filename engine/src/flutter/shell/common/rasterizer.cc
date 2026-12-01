@@ -718,6 +718,7 @@ std::unique_ptr<FrameItem> Rasterizer::DrawToSurfacesUnsafe(
   frame_timings_recorder.RecordRasterStart(fml::TimePoint::Now());
 
   // Second traverse: draw all layer trees.
+  bool any_draw_succeeded = false;
   std::vector<std::unique_ptr<LayerTreeTask>> resubmitted_tasks;
   for (std::unique_ptr<LayerTreeTask>& task : tasks) {
     int64_t view_id = task->view_id;
@@ -731,6 +732,7 @@ std::unique_ptr<FrameItem> Rasterizer::DrawToSurfacesUnsafe(
     auto& view_record = EnsureViewRecord(task->view_id);
     view_record.last_draw_status = status;
     if (status == DrawSurfaceStatus::kSuccess) {
+      any_draw_succeeded = true;
       view_record.last_successful_task = std::make_unique<LayerTreeTask>(
           view_id, std::move(layer_tree), device_pixel_ratio);
     } else if (status == DrawSurfaceStatus::kRetry) {
@@ -743,11 +745,16 @@ std::unique_ptr<FrameItem> Rasterizer::DrawToSurfacesUnsafe(
   frame_timings_recorder.RecordRasterEnd(
       NOT_SLIMPELLER(&compositor_context_->raster_cache()));
 
-  FireNextFrameCallbackIfPresent();
+  if (any_draw_succeeded) {
+    FireNextFrameCallbackIfPresent();
+  }
 
 #if !SLIMPELLER
   if (surface_->GetContext()) {
-    surface_->GetContext()->performDeferredCleanup(kSkiaCleanupExpiration);
+    auto context_switch = surface_->MakeRenderContextCurrent();
+    if (context_switch && context_switch->GetResult()) {
+      surface_->GetContext()->performDeferredCleanup(kSkiaCleanupExpiration);
+    }
   }
 #endif  //  !SLIMPELLER
 
@@ -818,7 +825,8 @@ DrawSurfaceStatus Rasterizer::DrawToSurfaceUnsafe(
       // something that still need to be figured out.
       bool force_full_repaint =
           external_view_embedder_ &&
-          (!raster_thread_merger_ || raster_thread_merger_->IsMerged());
+          (!raster_thread_merger_ || raster_thread_merger_->IsMerged()) &&
+          !external_view_embedder_->SupportsPartialRepaint();
 
       damage = std::make_unique<FrameDamage>();
       auto existing_damage = frame->framebuffer_info().existing_damage;
@@ -854,12 +862,15 @@ DrawSurfaceStatus Rasterizer::DrawToSurfaceUnsafe(
 
     frame->set_submit_info(submit_info);
 
+    bool embedder_submit_succeeded = true;
     if (external_view_embedder_ &&
         (!raster_thread_merger_ || raster_thread_merger_->IsMerged())) {
       FML_DCHECK(!frame->IsSubmitted());
       external_view_embedder_->SubmitFlutterView(
           view_id, surface_->GetContext(), surface_->GetAiksContext(),
           std::move(frame));
+      embedder_submit_succeeded =
+          external_view_embedder_->DidLastSubmitSucceed();
     } else {
       frame->Submit();
     }
@@ -867,13 +878,17 @@ DrawSurfaceStatus Rasterizer::DrawToSurfaceUnsafe(
 #if !SLIMPELLER
     // Do not update raster cache metrics for kResubmit because that status
     // indicates that the frame was not actually painted.
-    if (frame_status != RasterStatus::kResubmit) {
+    if (frame_status != RasterStatus::kResubmit && embedder_submit_succeeded) {
       compositor_context_->raster_cache().EndFrame();
     }
 #endif  //  !SLIMPELLER
 
     if (frame_status == RasterStatus::kResubmit) {
       return DrawSurfaceStatus::kRetry;
+    }
+
+    if (!embedder_submit_succeeded) {
+      return DrawSurfaceStatus::kFailed;
     } else {
       FML_CHECK(frame_status == RasterStatus::kSuccess);
       return DrawSurfaceStatus::kSuccess;

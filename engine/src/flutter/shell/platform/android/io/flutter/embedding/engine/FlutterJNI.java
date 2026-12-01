@@ -818,6 +818,28 @@ public class FlutterJNI {
   }
 
   @UiThread
+  public void updateHybridCompositionState(
+      boolean hcViewsAlive,
+      boolean synchronizeToNativeViewHierarchy,
+      boolean rootSurfaceTransparent) {
+    ensureRunningOnMainThread();
+    if (!isAttached()) {
+      return;
+    }
+    nativeUpdateHybridCompositionState(
+        nativeShellHolderId,
+        hcViewsAlive,
+        synchronizeToNativeViewHierarchy,
+        rootSurfaceTransparent);
+  }
+
+  private native void nativeUpdateHybridCompositionState(
+      long nativeShellHolderId,
+      boolean hcViewsAlive,
+      boolean synchronizeToNativeViewHierarchy,
+      boolean rootSurfaceTransparent);
+
+  @UiThread
   public void setPlatformViewsController2(
       @NonNull PlatformViewsController2 platformViewsController2) {
     ensureRunningOnMainThread();

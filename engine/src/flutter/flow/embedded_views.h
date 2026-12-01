@@ -520,6 +520,14 @@ class ExternalViewEmbedder {
   // |RasterThreadMerger| instance.
   virtual bool SupportsDynamicThreadMerging();
 
+  // Whether the embedder permits partial repaint when `SubmitFlutterView` is
+  // active.
+  virtual bool SupportsPartialRepaint() const { return false; }
+
+  // Whether the most recent `SubmitFlutterView` succeeded. Returning `false`
+  // keeps `next_frame_callback_` armed until a subsequent frame succeeds.
+  virtual bool DidLastSubmitSucceed() const { return true; }
+
   // Called when the rasterizer is being torn down.
   // This method provides a way to release resources associated with the current
   // embedder.
