@@ -295,7 +295,7 @@ class RecordingFinalizer implements Finalizer {
   /// attached to it.
   void collect(Object target) {
     for (final ({Object target, Object value, Object? detach}) pair in pairsFor(target)) {
-      (pair.value as UniqueRef<dynamic>).collect();
+      (pair.value as UniqueRef<Object?>).collect();
     }
   }
 }

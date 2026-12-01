@@ -171,19 +171,21 @@ Future<void> testMain() async {
       expect(finalizer.registeredPairs, isEmpty);
       expect(_pictureRecorderCounters(), isEmpty);
 
-      final canvas = ui.Canvas(recorder);
+      final canvas = ui.Canvas(recorder) as EngineCanvas;
+      final BackendCanvas backendCanvas = canvas.backendCanvas;
       canvas.drawImage(image, ui.Offset.zero, ui.Paint());
       image.dispose();
       expect(source.debugIsClosed, isFalse);
 
+      expect(finalizer.pairsFor(recorder), isEmpty);
       final List<({Object target, Object value, Object? detach})> pairs = finalizer.pairsFor(
-        recorder,
+        backendCanvas,
       );
       expect(pairs, hasLength(1));
-      expect(pairs.single.value, isA<UniqueRef<dynamic>>());
+      expect(pairs.single.value, isA<UniqueRef<Object?>>());
       expect(_pictureRecorderCounters(), <String, int>{'PictureRecorder Created': 1});
 
-      finalizer.collect(recorder);
+      finalizer.collect(backendCanvas);
 
       expect(_pictureRecorderCounters(), <String, int>{
         'PictureRecorder Created': 1,
@@ -191,7 +193,7 @@ Future<void> testMain() async {
         'PictureRecorder Deleted': 1,
       });
       expect(source.debugIsClosed, isTrue);
-      expect(finalizer.pairsFor(recorder), isEmpty);
+      expect(finalizer.pairsFor(backendCanvas), isEmpty);
     });
 
     test('collecting a finished recorder leaves its picture and the recorded image '
@@ -201,12 +203,14 @@ Future<void> testMain() async {
       final RecordingFinalizer finalizer = _useRecordingFinalizer();
 
       final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
+      final canvas = ui.Canvas(recorder) as EngineCanvas;
+      final BackendCanvas backendCanvas = canvas.backendCanvas;
+      canvas.drawImage(image, ui.Offset.zero, ui.Paint());
       final ui.Picture picture = recorder.endRecording();
       image.dispose();
 
-      expect(finalizer.pairsFor(recorder), isEmpty);
-      finalizer.collect(recorder);
+      expect(finalizer.pairsFor(backendCanvas), isEmpty);
+      finalizer.collect(backendCanvas);
       expect(_pictureRecorderCounters(), <String, int>{
         'PictureRecorder Created': 1,
         'PictureRecorder Deleted': 1,

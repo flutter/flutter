@@ -4,6 +4,7 @@
 
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
@@ -24,12 +25,9 @@ import 'package:ui/ui.dart' as ui;
 class EngineCanvas implements LayerCanvas {
   /// Creates a canvas that forwards every operation to the given backend.
   ///
-  /// When recording, [recorder] is the picture recorder that owns the native
-  /// canvas, and [tracker] retains the image sources drawn into it. Canvases
-  /// that draw directly into a surface pass neither.
-  EngineCanvas(this._backend, {ui.PictureRecorder? recorder, PictureImageTracker? tracker})
-    : _recorder = recorder,
-      _tracker = tracker;
+  /// When recording, [tracker] retains the image sources drawn into it.
+  /// Canvases that draw directly into a surface pass null.
+  EngineCanvas(this._backend, {PictureImageTracker? tracker}) : _tracker = tracker;
 
   /// Starts recording into [recorder] and returns the recording canvas.
   ///
@@ -48,13 +46,11 @@ class EngineCanvas implements LayerCanvas {
 
   BackendCanvas _backend;
 
-  // Holds a reference to the recorder to prevent premature garbage collection
-  // of the recorder while this canvas is active. This ensures the recorder's
-  // finalizer does not run prematurely to release tracked image sources.
-  // ignore: unused_field
-  ui.PictureRecorder? _recorder;
-
   PictureImageTracker? _tracker;
+
+  /// The backend canvas that receives drawing commands from this canvas.
+  @visibleForTesting
+  BackendCanvas get backendCanvas => _backend;
 
   /// Detaches this canvas from its finished recording.
   ///
@@ -63,7 +59,6 @@ class EngineCanvas implements LayerCanvas {
   void invalidate() {
     _backend = const _InvalidatedBackendCanvas();
     _tracker = null;
-    _recorder = null;
   }
 
   @override

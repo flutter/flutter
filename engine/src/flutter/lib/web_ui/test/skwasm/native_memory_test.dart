@@ -35,6 +35,15 @@ int _livePictureCount() => withStackScope((StackScope scope) {
   return counts[20];
 });
 
+/// The number of native picture recorders currently alive.
+///
+/// The index matches `pictureRecorderCount` in `SkwasmRenderer.dumpDebugInfo`.
+int _livePictureRecorderCount() => withStackScope((StackScope scope) {
+  final Pointer<Uint32> counts = scope.allocUint32Array(28);
+  skwasmGetLiveObjectCounts(counts);
+  return counts[21];
+});
+
 void testMain() {
   setUpUnitTests(setUpTestViewDimensions: false);
 
@@ -154,18 +163,23 @@ void testMain() {
       final mockFinalizer = _MockFinalizer();
       UniqueRef.finalizer = mockFinalizer;
       try {
+        final int baseline = _livePictureRecorderCount();
         final recorder = ui.PictureRecorder();
-        final canvas = ui.Canvas(recorder);
+        expect(_livePictureRecorderCount(), baseline);
+        final canvas = ui.Canvas(recorder) as EngineCanvas;
+        final BackendCanvas backendCanvas = canvas.backendCanvas;
+        expect(_livePictureRecorderCount(), baseline + 1);
         canvas.drawImage(image, ui.Offset.zero, ui.Paint());
 
         image.dispose();
         expect(source.debugIsClosed, isFalse);
 
         expect(mockFinalizer.registeredPairs, hasLength(1));
-        expect(mockFinalizer.registeredPairs.single.target, same(recorder));
-        expect(mockFinalizer.registeredPairs.single.value, isA<UniqueRef<dynamic>>());
+        expect(mockFinalizer.registeredPairs.single.target, same(backendCanvas));
+        expect(mockFinalizer.registeredPairs.single.value, isA<UniqueRef<Object?>>());
 
-        mockFinalizer.trigger(recorder);
+        mockFinalizer.trigger(backendCanvas);
+        expect(_livePictureRecorderCount(), baseline);
         expect(source.debugIsClosed, isTrue);
       } finally {
         UniqueRef.finalizer = originalFinalizer;
@@ -272,8 +286,8 @@ class _MockFinalizer extends NativeMemoryFinalizer {
         .where((pair) => identical(pair.target, target))
         .toList();
     for (final match in matches) {
-      if (match.value is UniqueRef<dynamic>) {
-        (match.value as UniqueRef<dynamic>).collect();
+      if (match.value is UniqueRef<Object?>) {
+        (match.value as UniqueRef<Object?>).collect();
       }
     }
   }

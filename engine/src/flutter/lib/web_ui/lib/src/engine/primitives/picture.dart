@@ -199,12 +199,6 @@ class EnginePictureRecorder implements ui.PictureRecorder {
   /// Creates an idle picture recorder.
   EnginePictureRecorder();
 
-  /// Retains the image sources drawn into the recording canvas.
-  ///
-  /// Ownership passes to the recorded picture when [endRecording] is called,
-  /// if any image sources were recorded.
-  final PictureImageTracker tracker = PictureImageTracker();
-
   _RecorderState _state = _RecorderState.idle;
   EngineCanvas? _recordingCanvas;
   UniqueRef<_RecordingSession>? _sessionRef;
@@ -246,14 +240,15 @@ class EnginePictureRecorder implements ui.PictureRecorder {
       backendRecorder.dispose();
       rethrow;
     }
+    final tracker = PictureImageTracker();
     _sessionRef = UniqueRef<_RecordingSession>(
-      this,
+      backendCanvas,
       _RecordingSession(backendRecorder, tracker),
       'PictureRecorder',
       onDispose: _RecordingSession.dispose,
     );
     _state = _RecorderState.recording;
-    return _recordingCanvas = EngineCanvas(backendCanvas, recorder: this, tracker: tracker);
+    return _recordingCanvas = EngineCanvas(backendCanvas, tracker: tracker);
   }
 
   @override
@@ -278,6 +273,7 @@ class EnginePictureRecorder implements ui.PictureRecorder {
       sessionRef.dispose();
     }
 
+    final PictureImageTracker tracker = session.tracker;
     final result = EnginePicture(backendPicture, tracker.isEmpty ? null : tracker);
     // Invoke the handler here rather than in the picture constructor so that
     // [EnginePicture.approximateBytesUsed] is available to it.

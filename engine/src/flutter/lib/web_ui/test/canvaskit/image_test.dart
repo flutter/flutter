@@ -258,21 +258,22 @@ void testMain() {
     UniqueRef.finalizer = mockFinalizer;
     try {
       final recorder = ui.PictureRecorder();
-      final canvas = ui.Canvas(recorder);
+      final canvas = ui.Canvas(recorder) as EngineCanvas;
+      final BackendCanvas backendCanvas = canvas.backendCanvas;
       canvas.drawImage(image, ui.Offset.zero, ui.Paint());
 
       image.dispose();
       // Image is retained by the unended recorder's tracker.
       expect(source.debugIsClosed, isFalse);
 
-      // Verify the recording registered a single finalizer on the recorder.
+      // Verify the recording registered a single finalizer on the backend canvas.
       expect(mockFinalizer.registeredPairs, hasLength(1));
       final _MockPair pair = mockFinalizer.registeredPairs.single;
-      expect(pair.target, same(recorder));
-      expect(pair.value, isA<UniqueRef<dynamic>>());
+      expect(pair.target, same(backendCanvas));
+      expect(pair.value, isA<UniqueRef<Object?>>());
 
-      // Simulate GC collection of the abandoned recorder.
-      (pair.value as UniqueRef<dynamic>).collect();
+      // Simulate GC collection of the abandoned recording.
+      (pair.value as UniqueRef<Object?>).collect();
       expect(source.debugIsClosed, isTrue);
     } finally {
       UniqueRef.finalizer = originalFinalizer;
@@ -391,8 +392,8 @@ class _MockFinalizer implements Finalizer {
         .where((_MockPair pair) => identical(pair.target, target))
         .toList();
     for (final pair in pairs) {
-      if (pair.value is UniqueRef<dynamic>) {
-        (pair.value as UniqueRef<dynamic>).collect();
+      if (pair.value is UniqueRef<Object?>) {
+        (pair.value as UniqueRef<Object?>).collect();
       }
     }
   }
