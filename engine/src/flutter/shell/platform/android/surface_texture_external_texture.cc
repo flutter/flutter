@@ -43,10 +43,10 @@ void SurfaceTextureExternalTexture::Paint(PaintContext& context,
     return;
   }
   // When frozen, only process a frame if there is nothing to draw, like before
-  // the first frame or after losing the GL context.
+  // the first frame or after the GL context is recreated.
   //
-  // TODO(camsim99): Keep the frozen frame after losing the GL context instead
-  // of processing the newest one.
+  // TODO(camsim99): Keep the frozen frame after the GL context is recreated
+  // instead of processing the newest one.
   // https://github.com/flutter/flutter/issues/197636
   const bool should_process_frame =
       !freeze || state_ != AttachmentState::kAttached || dl_image_ == nullptr;

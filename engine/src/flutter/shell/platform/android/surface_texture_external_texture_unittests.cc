@@ -47,8 +47,6 @@ class TestSurfaceTextureExternalTexture : public SurfaceTextureExternalTexture {
   int draw_count() const { return draw_count_; }
 
  private:
-  mutable int draw_count_ = 0;
-
   // |SurfaceTextureExternalTexture|
   void ProcessFrame(PaintContext& context, const SkRect& bounds) override {
     if (state_ == AttachmentState::kUninitialized) {
@@ -64,6 +62,8 @@ class TestSurfaceTextureExternalTexture : public SurfaceTextureExternalTexture {
                  const DlImageSampling sampling) const override {
     draw_count_++;
   }
+
+  mutable int draw_count_ = 0;
 };
 
 class SurfaceTextureExternalTextureTest : public ::testing::Test {
@@ -81,7 +81,7 @@ class SurfaceTextureExternalTextureTest : public ::testing::Test {
   }
 
   void AllowJniCalls() {
-    // Simulate a producer that always has a new frame.
+    // Always report a new frame so frozen tests catch it being processed.
     EXPECT_CALL(*jni_, SurfaceTextureShouldUpdate(_))
         .Times(AnyNumber())
         .WillRepeatedly(Return(true));
@@ -115,6 +115,7 @@ TEST_F(SurfaceTextureExternalTextureTest,
   EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(1);
 
   Paint(/*freeze=*/true);
+  EXPECT_EQ(texture_->draw_count(), 1);
 }
 
 TEST_F(SurfaceTextureExternalTextureTest,
@@ -124,6 +125,7 @@ TEST_F(SurfaceTextureExternalTextureTest,
   Paint(/*freeze=*/true);
   Paint(/*freeze=*/true);
   Paint(/*freeze=*/true);
+  EXPECT_EQ(texture_->draw_count(), 3);
 }
 
 TEST_F(SurfaceTextureExternalTextureTest, UnfrozenProcessesEveryPaint) {
@@ -188,6 +190,7 @@ TEST_F(SurfaceTextureExternalTextureTest, DoesNotProcessFramesWhileDetached) {
   EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(0);
   Paint(/*freeze=*/false);
   Paint(/*freeze=*/true);
+  EXPECT_EQ(texture_->draw_count(), 0);
 }
 
 }  // namespace
