@@ -1195,6 +1195,38 @@ android { namespace = "a" }
           }
         });
 
+        test('checks only the dependencies of a zero-plugin app in a pub workspace, whose '
+            'package_config.json lists every workspace package', () {
+          final FileSystem fileSystem = MemoryFileSystem.test();
+          final FlutterProject project = createTestProject(fileSystem);
+          final Directory otherWorkspacePlugin = fileSystem.directory('/pub/workspace_plugin');
+          otherWorkspacePlugin.childDirectory('android').childFile('build.gradle')
+            ..createSync(recursive: true)
+            ..writeAsStringSync(migratedPlugin);
+          writePackageConfigFiles(
+            directory: project.directory,
+            mainLibName: 'hello',
+            packages: <String, String>{'workspace_plugin': otherWorkspacePlugin.uri.toString()},
+            // The app does not depend on the other workspace package.
+            dependencies: const <String>[],
+          );
+
+          expect(project.flutterPluginsDependenciesFile.existsSync(), isFalse);
+          expect(project.android.newDslBlockingBuildFiles, isEmpty);
+        });
+
+        test('returns null when package_graph.json is missing for a zero-plugin app', () {
+          final FileSystem fileSystem = MemoryFileSystem.test();
+          final FlutterProject project = createTestProject(fileSystem);
+          writePackageConfigFiles(directory: project.directory, mainLibName: 'hello');
+          project.directory
+              .childDirectory('.dart_tool')
+              .childFile('package_graph.json')
+              .deleteSync();
+
+          expect(project.android.newDslBlockingBuildFiles, isNull);
+        });
+
         test('returns null for malformed .flutter-plugins-dependencies shapes', () {
           for (final badContents in <String>[
             '{',
