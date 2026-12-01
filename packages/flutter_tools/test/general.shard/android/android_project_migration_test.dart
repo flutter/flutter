@@ -681,12 +681,8 @@ android.newDsl  :  false
             '$kBuiltInKotlinTemplateMarker\nandroid.builtInKotlin=false';
         const builtInKotlinMigratorPair =
             '$kBuiltInKotlinMigratorMarker\nandroid.builtInKotlin=false';
-        const newDslTemplatePair = '''
-# This newDsl flag was added by the Flutter template
-android.newDsl=false''';
-        const newDslMigratorPair = '''
-# This newDsl flag was added automatically by Flutter migrator
-android.newDsl=false''';
+        const newDslTemplatePair = '$kNewDslTemplateMarker\nandroid.newDsl=false';
+        const newDslMigratorPair = '$kNewDslMigratorMarker\nandroid.newDsl=false';
 
         Future<void> runMigrators() async {
           await ProjectMigration(builtInKotlinAndNewDslMigrators(project, bufferLogger)).run();
@@ -756,6 +752,14 @@ $newDslMigratorPair
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
           expect(bufferLogger.warningText, isEmpty);
+        });
+
+        test('does not scan build files when there is no Flutter-marked opt-out', () async {
+          topLevelGradlePropertiesFile.writeAsStringSync('android.builtInKotlin=false\n');
+
+          await RemoveBuiltInKotlinOptOutMigration(project, bufferLogger).migrate();
+
+          expect(project.newDslBlockingBuildFilesCalls, 0);
         });
 
         test('keeps an opt-out without a Flutter marker', () async {

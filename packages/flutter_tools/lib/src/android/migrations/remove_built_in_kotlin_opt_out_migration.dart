@@ -58,10 +58,10 @@ class RemoveBuiltInKotlinOptOutMigration extends ProjectMigrator {
     // plugins are unknown.
     final List<String>? blocking = _project.newDslBlockingBuildFiles;
     if (blocking == null || blocking.isNotEmpty) {
-      logger.printTrace(
-        'Keeping the android.builtInKotlin=false opt-out because '
-        '${blocking == null ? 'the plugin build files are unknown' : 'the following build files block the new DSL: ${blocking.join(', ')}'}.',
-      );
+      final reason = blocking == null
+          ? 'the plugin build files are unknown'
+          : 'the following build files block the new DSL: ${blocking.join(', ')}';
+      logger.printTrace('Keeping the android.builtInKotlin=false opt-out because $reason.');
       return;
     }
     processFileLines(_gradlePropertiesFile);
