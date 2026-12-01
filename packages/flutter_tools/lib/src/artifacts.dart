@@ -554,9 +554,8 @@ class CachedArtifacts implements Artifacts {
       case Artifact.genSnapshotX64:
         assert(mode != BuildMode.debug, 'Artifact $artifact only available in non-debug mode.');
 
-        // TODO(cbracken): Build Android gen_snapshot as Arm64 binary to run
-        // natively on Apple Silicon. See:
-        // https://github.com/flutter/flutter/issues/152281
+        // The macOS host gen_snapshot for Android is a universal binary, but
+        // it's only published under darwin-x64.
         HostPlatform hostPlatform = getCurrentHostPlatform(
           operatingSystemUtils: _operatingSystemUtils,
           platform: _platform,
