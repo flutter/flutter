@@ -46,9 +46,9 @@ class FlCompositorOpenGLTest : public flutter::testing::LinuxTest {
 TEST_F(FlCompositorOpenGLTest, NewDoesNotUseRenderContext) {
   compositor = fl_compositor_opengl_new(opengl_manager);
 
-  EXPECT_NE(epoxy.egl_current_context, EGL_NO_CONTEXT);
-  EXPECT_NE(epoxy.egl_current_context,
-            fl_opengl_manager_get_context(opengl_manager));
+  EGLContext context = epoxy.egl_current_context;
+  EXPECT_NE(context, EGL_NO_CONTEXT);
+  EXPECT_NE(context, fl_opengl_manager_get_context(opengl_manager));
 }
 
 // The layers replace the target contents, so a frame with nothing to
