@@ -439,5 +439,36 @@ TEST_P(TextContentsTest, SimpleSubpixel80) {
   EXPECT_RECT_NEAR(uv_rect, Rect::MakeXYWH(1.0, 1.0, 54, 52));
 }
 
+TEST(TextContentsTest, DarkTextCoverageGammaRamp) {
+  constexpr Scalar kFull = 1.0f / 1.26f;
+
+  // Above kDarkTextLumaRange the ramp is the identity: mid greys, light greys
+  // and chromatic colours keep the appearance they have today. This is the
+  // regression that is easiest to reintroduce.
+  EXPECT_FLOAT_EQ(TextContents::ComputeDarkTextCoverageGamma(0.26f), 1.0f);
+  EXPECT_FLOAT_EQ(TextContents::ComputeDarkTextCoverageGamma(0.44f), 1.0f);
+  EXPECT_FLOAT_EQ(TextContents::ComputeDarkTextCoverageGamma(1.0f), 1.0f);
+
+  // At or below kDarkTextLumaFull the correction is saturated. The near-blacks
+  // themes actually use for body text must get full strength, not a partial
+  // one — an earlier linear fade gave #1A1A1A only 64% and #212121 only 54%.
+  EXPECT_FLOAT_EQ(TextContents::ComputeDarkTextCoverageGamma(0.0f), kFull);
+  EXPECT_FLOAT_EQ(TextContents::ComputeDarkTextCoverageGamma(0.102f), kFull);
+  EXPECT_FLOAT_EQ(TextContents::ComputeDarkTextCoverageGamma(0.129f), kFull);
+  EXPECT_FLOAT_EQ(TextContents::ComputeDarkTextCoverageGamma(0.20f), kFull);
+
+  // Across the fade window the ramp is monotonically increasing and
+  // continuous: it rises from kFull at 0.20 to 1.0 at 0.26 with no jump.
+  Scalar previous = TextContents::ComputeDarkTextCoverageGamma(0.20f);
+  for (int i = 1; i <= 60; ++i) {
+    const Scalar luma = 0.20f + 0.06f * i / 60;
+    const Scalar gamma = TextContents::ComputeDarkTextCoverageGamma(luma);
+    EXPECT_GE(gamma, previous - 1e-6f);
+    EXPECT_LE(gamma, 1.0f);
+    previous = gamma;
+  }
+  EXPECT_NEAR(previous, 1.0f, 1e-6f);
+}
+
 }  // namespace testing
 }  // namespace impeller
