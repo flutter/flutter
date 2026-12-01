@@ -1489,22 +1489,23 @@ void main() {
             }
           ''');
 
-        await dummyCommandRunner.run(<String>['dummy', '--dart-define-from-file=config.json']);
-        await expectLater(
-          dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
-          throwsA(
-            isA<ToolExit>().having(
-              (ToolExit error) => error.message,
-              'message',
-              allOf(
-                contains('Dart define "MY_ENV_VALUE" cannot contain newline characters.'),
-                isNot(contains('json')),
-                isNot(contains('foo')),
+          await dummyCommandRunner.run(<String>['dummy', '--dart-define-from-file=config.json']);
+          await expectLater(
+            dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
+            throwsA(
+              isA<ToolExit>().having(
+                (ToolExit error) => error.message,
+                'message',
+                allOf(
+                  contains('Dart define "MY_ENV_VALUE" cannot contain newline characters.'),
+                  isNot(contains('json')),
+                  isNot(contains('foo')),
+                ),
               ),
             ),
-          ),
-        );
-      });
+          );
+        },
+      );
 
       test('throws a ToolExit when --dart-define contains newline characters', () async {
         fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
@@ -1554,26 +1555,29 @@ void main() {
         );
       });
 
-      test('throws a ToolExit without leaking define when --dart-define has no equals sign', () async {
-        fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
-        fileSystem.file('pubspec.yaml').createSync();
+      test(
+        'throws a ToolExit without leaking define when --dart-define has no equals sign',
+        () async {
+          fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+          fileSystem.file('pubspec.yaml').createSync();
 
-        await dummyCommandRunner.run(<String>['dummy', '--dart-define', 'SECRET\nDEFINE']);
-        await expectLater(
-          dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
-          throwsA(
-            isA<ToolExit>().having(
-              (ToolExit error) => error.message,
-              'message',
-              allOf(
-                contains('Dart defines cannot contain newline characters.'),
-                isNot(contains('SECRET')),
-                isNot(contains('DEFINE')),
+          await dummyCommandRunner.run(<String>['dummy', '--dart-define', 'SECRET\nDEFINE']);
+          await expectLater(
+            dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
+            throwsA(
+              isA<ToolExit>().having(
+                (ToolExit error) => error.message,
+                'message',
+                allOf(
+                  contains('Dart defines cannot contain newline characters.'),
+                  isNot(contains('SECRET')),
+                  isNot(contains('DEFINE')),
+                ),
               ),
             ),
-          ),
-        );
-      });
+          );
+        },
+      );
     });
 
     group('--flavor', () {
