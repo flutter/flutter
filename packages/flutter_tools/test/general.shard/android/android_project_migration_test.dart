@@ -5,6 +5,7 @@
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
+import 'package:flutter_tools/src/android/gradle.dart';
 import 'package:flutter_tools/src/android/gradle_errors.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/android/migrations/android_studio_java_gradle_conflict_migration.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_tools/src/android/migrations/remove_new_dsl_opt_out_migr
 import 'package:flutter_tools/src/android/migrations/top_level_gradle_build_file_migration.dart';
 import 'package:flutter_tools/src/base/file_system.dart' show LocalFileSystem;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/project_migrator.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
@@ -639,6 +641,20 @@ android.builtInKotlin=false''';
             disableNewDslMigration: disableNewDslMigration,
           ).migrate();
         }
+
+        test('AndroidGradleBuilder runs the opt-out migrators in their load-bearing order', () {
+          expect(
+            builtInKotlinAndNewDslMigrators(
+              project,
+              bufferLogger,
+            ).map((ProjectMigrator migrator) => migrator.runtimeType),
+            <Type>[
+              DisableBuiltInKotlinMigration,
+              DisableNewDslMigration,
+              RemoveNewDslOptOutMigration,
+            ],
+          );
+        });
 
         test('DisableNewDslMigration standalone does not add the opt-out when built-in Kotlin is enabled', () async {
           const contents = 'android.useAndroidX=true\nandroid.builtInKotlin=true\n';

@@ -162,6 +162,25 @@ Iterable<String> _apkFilesFor(AndroidBuildInfo androidBuildInfo) {
 // The maximum time to wait before the tool retries a Gradle build.
 const kMaxRetryTime = Duration(seconds: 10);
 
+/// The migrators for `android.builtInKotlin` and `android.newDsl` in
+/// `gradle.properties`, in the order they must run:
+/// 1. [DisableBuiltInKotlinMigration] writes `android.builtInKotlin=false`
+///    when `gradle.properties` has no `android.builtInKotlin` entry.
+/// 2. [DisableNewDslMigration] reads `android.builtInKotlin` and adds
+///    `android.newDsl=false` unless the project is ready for the new DSL.
+/// 3. [RemoveNewDslOptOutMigration] removes a pre-existing Flutter-added
+///    `android.newDsl=false` marker pair once the project becomes ready,
+///    skipping any opt-out added by [DisableNewDslMigration] in the same run.
+@visibleForTesting
+List<ProjectMigrator> builtInKotlinAndNewDslMigrators(AndroidProject project, Logger logger) {
+  final disableNewDslMigration = DisableNewDslMigration(project, logger);
+  return <ProjectMigrator>[
+    DisableBuiltInKotlinMigration(project, logger),
+    disableNewDslMigration,
+    RemoveNewDslOptOutMigration(project, logger, disableNewDslMigration: disableNewDslMigration),
+  ];
+}
+
 /// An implementation of the [AndroidBuilder] that delegates to gradle.
 class AndroidGradleBuilder implements AndroidBuilder {
   AndroidGradleBuilder({
@@ -518,7 +537,6 @@ To fix this, you can either:
       _exitWithUnsupportedProjectMessage(logger.terminal, _analytics);
     }
 
-    final disableNewDslMigration = DisableNewDslMigration(project.android, logger);
     final migrators = <ProjectMigrator>[
       TopLevelGradleBuildFileMigration(project.android, logger),
       AndroidStudioJavaGradleConflictMigration(
@@ -530,21 +548,7 @@ To fix this, you can either:
       MinSdkVersionMigration(project.android, logger),
       MultidexRemovalMigration(project.android, logger),
       CmakeAndroid16kPagesMigration(project.android, logger),
-      // Relative order among the next three migrators is load-bearing:
-      // 1. DisableBuiltInKotlinMigration writes `android.builtInKotlin=false`
-      //    when `gradle.properties` has no `android.builtInKotlin` entry.
-      // 2. DisableNewDslMigration reads `android.builtInKotlin` and adds
-      //    `android.newDsl=false` unless the project is ready for the new DSL.
-      // 3. RemoveNewDslOptOutMigration removes a pre-existing Flutter-added
-      //    `android.newDsl=false` marker pair once the project becomes ready,
-      //    skipping any opt-out added by DisableNewDslMigration on the same run.
-      DisableBuiltInKotlinMigration(project.android, logger),
-      disableNewDslMigration,
-      RemoveNewDslOptOutMigration(
-        project.android,
-        logger,
-        disableNewDslMigration: disableNewDslMigration,
-      ),
+      ...builtInKotlinAndNewDslMigrators(project.android, logger),
     ];
 
     final migration = ProjectMigration(migrators);
