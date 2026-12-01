@@ -338,6 +338,22 @@ android.builtInKotlin    false
           );
         });
 
+        test('skip if a bare Built-in Kotlin key exists', () async {
+          // java.util.Properties reads a bare key as an empty value.
+          const contents = 'android.builtInKotlin\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
+
+          await DisableBuiltInKotlinMigration(project, bufferLogger).migrate();
+
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(
+            bufferLogger.traceText,
+            contains(
+              'The developer has already configured the Built-In Kotlin flag, skipping migration.',
+            ),
+          );
+        });
+
         test('create gradle.properties file and add the Built-in Kotlin flag if gradle.properties file is missing', () async {
           final androidProjectMigration = DisableBuiltInKotlinMigration(project, bufferLogger);
           expect(topLevelGradlePropertiesFile.existsSync(), isFalse);

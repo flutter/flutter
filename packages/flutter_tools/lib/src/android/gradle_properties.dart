@@ -57,6 +57,19 @@ String? lastGradlePropertyValue(String contents, String key) {
   return value;
 }
 
+/// Reads [value] as a boolean: `true` or `false`, ignoring case, and without
+/// trimming, as Kotlin's `String.toBoolean()` reads `true`.
+///
+/// Returns null for any other value, including a value with trailing
+/// whitespace, which the Android Gradle Plugin rejects.
+bool? parseGradlePropertyBool(String value) {
+  return switch (value.toLowerCase()) {
+    'true' => true,
+    'false' => false,
+    _ => null,
+  };
+}
+
 bool _isWhitespace(String char) => char == ' ' || char == '\t' || char == '\f';
 
 bool _isSeparator(String char) => char == '=' || char == ':';

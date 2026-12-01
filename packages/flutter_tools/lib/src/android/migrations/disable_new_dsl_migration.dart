@@ -25,8 +25,8 @@ const String _newDslFlagText = '$kNewDslMigratorMarker\nandroid.newDsl=false';
 /// `String.toBoolean()`. Trailing whitespace (such as `'true '`) or a bare
 /// `android.builtInKotlin` line without a value evaluates to `false`.
 bool hasBuiltInKotlinEnabled(String gradleProperties) {
-  return (lastGradlePropertyValue(gradleProperties, 'android.builtInKotlin') ?? '').toLowerCase() ==
-      'true';
+  final String? value = lastGradlePropertyValue(gradleProperties, 'android.builtInKotlin');
+  return value != null && parseGradlePropertyBool(value) == true;
 }
 
 bool _hasNewDslEntry(String gradleProperties) =>
