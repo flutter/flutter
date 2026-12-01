@@ -1456,10 +1456,6 @@ void _handleMacOSException(
     errorBuffer.writeln(
       'The binary was built with the incorrect architecture to run on this machine.',
     );
-    errorBuffer.writeln(
-      'If you are on an ARM Apple Silicon Mac, Flutter requires the Rosetta translation environment. Try running:',
-    );
-    errorBuffer.writeln('  sudo softwareupdate --install-rosetta --agree-to-license');
     _throwFileSystemException(errorBuffer.toString());
   }
   if (errorCode == eagain) {
