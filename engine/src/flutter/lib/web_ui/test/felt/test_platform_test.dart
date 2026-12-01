@@ -294,6 +294,7 @@ void main() {
     for (final url in <String>[
       'http://localhost/packages/my_pkg/a.js',
       'http://localhost/nested/packages/my_pkg/a.js',
+      'http://localhost/a:b/packages/my_pkg/a.js',
     ]) {
       final shelf.Response response = await handler(shelf.Request('GET', Uri.parse(url)));
       expect(response.statusCode, HttpStatus.ok, reason: url);

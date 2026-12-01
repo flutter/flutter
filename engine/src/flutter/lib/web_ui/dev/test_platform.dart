@@ -248,7 +248,8 @@ shelf.Handler createPackageUrlHandler(PackageConfig config) {
       packageName,
       () => createStaticHandler(rootPath),
     );
-    final String prefix = request.url.path.split('/').take(packagesIndex + 2).join('/');
+    final String remainingPath = request.requestedUri.path.substring(request.handlerPath.length);
+    final String prefix = remainingPath.split('/').take(packagesIndex + 2).join('/');
     return staticHandler(request.change(path: prefix));
   };
 }
