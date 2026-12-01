@@ -3178,12 +3178,12 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
     }
   }
 
-  // The IDs of the pointers that are currently down and whose down event was
-  // a TestBindingEventSource.test event.
+  /// The IDs of the pointers that are currently down and whose down event was
+  /// a [TestBindingEventSource.test] event.
   final Set<int> _testSourcedPointers = <int>{};
 
-  // The IDs of the test-sourced pointers for which cancelPointer has queued a
-  // PointerCancelEvent that has not been handled yet.
+  /// The IDs of the test-sourced pointers for which [cancelPointer] has queued
+  /// a [PointerCancelEvent] that has not been handled yet.
   final Set<int> _pendingTestPointerCancels = <int>{};
 
   @override
