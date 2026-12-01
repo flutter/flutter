@@ -1276,8 +1276,8 @@ const float kFloatCompareEpsilon = 0.001;
 }
 
 - (void)testFlutterScrollableSemanticsObjectDoesNotScrollToTopOnStatusBarTap {
-  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
-      new flutter::testing::MockAccessibilityBridge());
+  flutter::testing::MockAccessibilityBridge mock_bridge;
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(&mock_bridge);
   fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
 
   flutter::SemanticsNode node;
