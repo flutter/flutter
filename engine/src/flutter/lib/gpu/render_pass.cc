@@ -98,8 +98,12 @@ void RenderPass::End() {
   }
 }
 
-void RenderPass::SetPipeline(RenderPipeline& pipeline) {
-  const std::shared_ptr<const RenderPipeline::Core>& core = pipeline.GetCore();
+void RenderPass::SetPipeline(RenderPipeline* pipeline) {
+  if (!pipeline) {
+    pipeline_core_ = nullptr;
+    return;
+  }
+  const std::shared_ptr<const RenderPipeline::Core>& core = pipeline->GetCore();
   if (pipeline_core_ == core) {
     return;
   }
@@ -442,7 +446,7 @@ Dart_Handle InternalFlutterGpu_RenderPass_End(
 void InternalFlutterGpu_RenderPass_BindPipeline(
     flutter::gpu::RenderPass* wrapper,
     flutter::gpu::RenderPipeline* pipeline) {
-  wrapper->SetPipeline(*pipeline);
+  wrapper->SetPipeline(pipeline);
 }
 
 void InternalFlutterGpu_RenderPass_BindVertexBufferDevice(

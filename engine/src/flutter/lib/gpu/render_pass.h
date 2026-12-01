@@ -63,7 +63,9 @@ class RenderPass : public RefCountedDartWrappable<RenderPass> {
   /// nothing if a later command already ended it.
   void End();
 
-  void SetPipeline(RenderPipeline& pipeline);
+  /// Binds the pipeline for subsequent draws. A null pipeline clears the
+  /// binding, and draws fail until another one is bound.
+  void SetPipeline(RenderPipeline* pipeline);
 
   /// Set the face culling mode for subsequent draws.
   void SetCullMode(impeller::CullMode mode);

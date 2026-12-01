@@ -296,7 +296,7 @@ class FlutterGpuRecordingTest : public ::testing::Test {
     const impeller::SamplerDescriptor sampler;
     for (size_t i = 0; i < draws; i++) {
       pass.ClearBindings();
-      pass.SetPipeline(*pipeline_);
+      pass.SetPipeline(pipeline_.get());
       pass.SetCullMode(i % 2 == 0 ? impeller::CullMode::kBackFace
                                   : impeller::CullMode::kFrontFace);
       pass.BindVertexBuffer(0, *buffer_, 0, 1024);
@@ -376,7 +376,7 @@ TEST_F(FlutterGpuRecordingTest, KnownBuildFailuresFailDrawsWhenRecorded) {
   auto first_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
   auto first = MakePass();
   ASSERT_TRUE(first->Begin(*first_buffer));
-  first->SetPipeline(*pipeline_);
+  first->SetPipeline(pipeline_.get());
   EXPECT_TRUE(first->Draw(3, 1, /*indexed=*/false));
   first->End();
   EXPECT_EQ(last_pass_->draws, 0u);
@@ -385,7 +385,7 @@ TEST_F(FlutterGpuRecordingTest, KnownBuildFailuresFailDrawsWhenRecorded) {
   auto second_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
   auto second = MakePass();
   ASSERT_TRUE(second->Begin(*second_buffer));
-  second->SetPipeline(*pipeline_);
+  second->SetPipeline(pipeline_.get());
   EXPECT_FALSE(second->Draw(3, 1, /*indexed=*/false));
 
   // Different state is unaffected.
@@ -394,13 +394,31 @@ TEST_F(FlutterGpuRecordingTest, KnownBuildFailuresFailDrawsWhenRecorded) {
   second->End();
 }
 
+TEST_F(FlutterGpuRecordingTest, DrawsFailWithoutAPipeline) {
+  auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
+  auto pass = MakePass();
+  ASSERT_TRUE(pass->Begin(*command_buffer));
+  EXPECT_FALSE(pass->Draw(3, 1, /*indexed=*/false));
+
+  pass->SetPipeline(pipeline_.get());
+  EXPECT_TRUE(pass->Draw(3, 1, /*indexed=*/false));
+
+  pass->SetPipeline(nullptr);
+  EXPECT_FALSE(pass->Draw(3, 1, /*indexed=*/false));
+
+  pass->SetPipeline(pipeline_.get());
+  EXPECT_TRUE(pass->Draw(3, 1, /*indexed=*/false));
+  pass->End();
+  EXPECT_EQ(last_pass_->draws, 2u);
+}
+
 // An individual bind overrides a set member by coming after it, and sets go in
 // slots, so rebinding one per draw must not accumulate bindings.
 TEST_F(FlutterGpuRecordingTest, ReplayFollowsBindingRules) {
   auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
   auto pass = MakePass();
   ASSERT_TRUE(pass->Begin(*command_buffer));
-  pass->SetPipeline(*pipeline_);
+  pass->SetPipeline(pipeline_.get());
 
   auto set = fml::MakeRefCounted<BindingSet>();
   ASSERT_TRUE(set->AddUniform(*vertex_, 0, buffer_->GetBuffer(), 256, 64));
@@ -437,7 +455,7 @@ TEST_F(FlutterGpuRecordingTest, ReplayKeepsDrawState) {
   auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
   auto pass = MakePass();
   ASSERT_TRUE(pass->Begin(*command_buffer));
-  pass->SetPipeline(*pipeline_);
+  pass->SetPipeline(pipeline_.get());
   pass->BindVertexBuffer(0, *buffer_, 0, 64);
   pass->BindVertexBuffer(1, *buffer_, 64, 64);
   pass->BindIndexBuffer(*buffer_, 128, 64, impeller::IndexType::k32bit);

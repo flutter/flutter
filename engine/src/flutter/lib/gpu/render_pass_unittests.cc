@@ -140,7 +140,7 @@ TEST(FlutterGpuRenderPassTest, PipelineStateMutationsMarkStateDirty) {
 
   render_pass->ClearPipelineStateDirtyForTesting();
   auto pipeline = MakeRenderPipeline();
-  render_pass->SetPipeline(*pipeline);
+  render_pass->SetPipeline(pipeline.get());
   EXPECT_TRUE(render_pass->IsPipelineStateDirtyForTesting());
 }
 
@@ -152,14 +152,27 @@ TEST(FlutterGpuRenderPassTest, BindingAPipelineDoesNotRetainItsWrapper) {
   auto pipeline = MakeRenderPipeline();
   std::weak_ptr<const RenderPipeline::Core> core = pipeline->GetCore();
 
-  render_pass->SetPipeline(*pipeline);
+  render_pass->SetPipeline(pipeline.get());
   EXPECT_TRUE(pipeline->HasOneRef());
 
   pipeline = nullptr;
   EXPECT_FALSE(core.expired());
 
   auto other = MakeRenderPipeline();
-  render_pass->SetPipeline(*other);
+  render_pass->SetPipeline(other.get());
+  EXPECT_TRUE(core.expired());
+}
+
+TEST(FlutterGpuRenderPassTest, BindingANullPipelineReleasesTheCore) {
+  auto render_pass = fml::MakeRefCounted<RenderPass>();
+  auto pipeline = MakeRenderPipeline();
+  std::weak_ptr<const RenderPipeline::Core> core = pipeline->GetCore();
+
+  render_pass->SetPipeline(pipeline.get());
+  pipeline = nullptr;
+  EXPECT_FALSE(core.expired());
+
+  render_pass->SetPipeline(nullptr);
   EXPECT_TRUE(core.expired());
 }
 
@@ -174,14 +187,14 @@ TEST(FlutterGpuRenderPassTest, RedundantPipelineStateAssignmentsAreIgnored) {
   render_pass->SetWindingOrder(impeller::WindingOrder::kCounterClockwise);
   render_pass->SetPrimitiveType(impeller::PrimitiveType::kTriangleStrip);
   render_pass->SetPolygonMode(impeller::PolygonMode::kLine);
-  render_pass->SetPipeline(*pipeline);
+  render_pass->SetPipeline(pipeline.get());
 
   render_pass->ClearPipelineStateDirtyForTesting();
   render_pass->SetCullMode(impeller::CullMode::kBackFace);
   render_pass->SetWindingOrder(impeller::WindingOrder::kCounterClockwise);
   render_pass->SetPrimitiveType(impeller::PrimitiveType::kTriangleStrip);
   render_pass->SetPolygonMode(impeller::PolygonMode::kLine);
-  render_pass->SetPipeline(*pipeline);
+  render_pass->SetPipeline(pipeline.get());
   InternalFlutterGpu_RenderPass_SetColorBlendEnable(render_pass.get(), 0,
                                                     false);
   InternalFlutterGpu_RenderPass_SetDepthWriteEnable(render_pass.get(), false);
@@ -200,7 +213,7 @@ TEST(FlutterGpuRenderPassTest, DrawsRecordPipelineStateOnlyWhenItChanges) {
   auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context);
   auto render_pass = MakeBegunRenderPass(*command_buffer);
   auto pipeline = MakeRenderPipeline();
-  render_pass->SetPipeline(*pipeline);
+  render_pass->SetPipeline(pipeline.get());
 
   EXPECT_TRUE(render_pass->Draw(3, 1, /*indexed=*/false));
   EXPECT_TRUE(render_pass->Draw(3, 1, /*indexed=*/false));
@@ -221,7 +234,7 @@ TEST(FlutterGpuRenderPassTest, EndedPassesRecordNothing) {
   auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context);
   auto render_pass = MakeBegunRenderPass(*command_buffer);
   auto pipeline = MakeRenderPipeline();
-  render_pass->SetPipeline(*pipeline);
+  render_pass->SetPipeline(pipeline.get());
   EXPECT_TRUE(render_pass->Draw(3, 1, /*indexed=*/false));
 
   {
@@ -241,7 +254,7 @@ TEST(FlutterGpuRenderPassTest, PassesEndedByALaterPassRecordNothing) {
   auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context);
   auto first = MakeBegunRenderPass(*command_buffer);
   auto pipeline = MakeRenderPipeline();
-  first->SetPipeline(*pipeline);
+  first->SetPipeline(pipeline.get());
 
   impeller::ScopedValidationDisable disable_validation;
   auto second = MakeBegunRenderPass(*command_buffer);
