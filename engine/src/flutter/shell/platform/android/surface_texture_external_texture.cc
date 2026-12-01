@@ -133,6 +133,8 @@ void SurfaceTextureExternalTexture::Attach(int gl_tex_id) {
   state_ = AttachmentState::kAttached;
 }
 
+// TODO(camsim99): Unused. Remove along with SurfaceTextureWrapper.shouldUpdate.
+// https://github.com/flutter/flutter/issues/197719
 bool SurfaceTextureExternalTexture::ShouldUpdate() {
   return jni_facade_->SurfaceTextureShouldUpdate(
       fml::jni::ScopedJavaLocalRef<jobject>(surface_texture_));
