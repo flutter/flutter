@@ -234,6 +234,23 @@ void main() {
     expect(runContentAwareHash(), processStdout('63a6c6dc494d9a2fc3e78e8505e878d129429246'));
   });
 
+  test('generates a hash for GitHub merge_group from detached HEAD', () {
+    // This test validates GitHub Actions merge_group workflows that check out
+    // github.sha (detached HEAD) rather than the gh-readonly-queue branch.
+    initGitRepoWithBlankInitialCommit(branch: 'main');
+    writeFileAndCommit(testRoot.deps, 'deps changed');
+
+    final String headSha = gitShaFor('HEAD');
+    run('git', <String>['checkout', '-f', headSha]);
+    expect(
+      (run('git', <String>['rev-parse', '--abbrev-ref', 'HEAD']).stdout as String).trim(),
+      equals('HEAD'),
+    );
+
+    environment['GITHUB_EVENT_NAME'] = 'merge_group';
+    expect(runContentAwareHash(), processStdout('63a6c6dc494d9a2fc3e78e8505e878d129429246'));
+  });
+
   test('generates a hash based on merge-base in local detached HEAD', () {
     // This test validates the workflow with a detached HEAD, which is common
     // when working with jj.
