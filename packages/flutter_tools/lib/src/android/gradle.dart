@@ -170,7 +170,7 @@ const kMaxRetryTime = Duration(seconds: 10);
 ///    `android.builtInKotlin` entry.
 /// 2. [RemoveBuiltInKotlinOptOutMigration] removes a Flutter-added
 ///    `android.builtInKotlin=false` marker pair when the app does not apply
-///    kotlin-android.
+///    kotlin-android and no scanned build file blocks the new DSL.
 /// 3. [DisableNewDslMigration] reads `android.builtInKotlin` and adds
 ///    `android.newDsl=false` unless the project is ready for the new DSL.
 /// 4. [RemoveNewDslOptOutMigration] removes a pre-existing Flutter-added
