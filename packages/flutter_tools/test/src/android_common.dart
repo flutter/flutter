@@ -159,10 +159,14 @@ class VersionTuple {
 /// Creates a new Flutter project with the specified AGP, Gradle, and Kotlin
 /// versions and then tries to call `flutter build apk`, returning the
 /// ProcessResult.
+///
+/// When [builtInKotlin] is false, the project sets `android.builtInKotlin=false`,
+/// so the Flutter Gradle plugin applies the Kotlin Gradle plugin.
 Future<ProcessResult> buildFlutterApkWithSpecifiedDependencyVersions({
   required VersionTuple versions,
   required Directory tempDir,
   bool skipChecking = false,
+  bool builtInKotlin = true,
 }) async {
   // Create a new flutter project.
   final String flutterBin = fileSystem.path.join(getFlutterRoot(), 'bin', 'flutter');
@@ -202,6 +206,15 @@ Future<ProcessResult> buildFlutterApkWithSpecifiedDependencyVersions({
       .replaceFirst(agpReplacementString, versions.agpVersion)
       .replaceFirst(kgpReplacementString, versions.kotlinVersion);
   await gradleSettings.writeAsString(settingsContent, flush: true);
+
+  if (!builtInKotlin) {
+    final gradleProperties = File(fileSystem.path.join(app.path, 'android', 'gradle.properties'));
+    await gradleProperties.writeAsString(
+      'android.builtInKotlin=false\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+  }
 
   // Ensure that gradle files exists from templates.
   result = await processManager.run(<String>[

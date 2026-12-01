@@ -62,6 +62,9 @@ void main() {
     final ProcessResult result = await buildFlutterApkWithSpecifiedDependencyVersions(
       versions: versionTuple,
       tempDir: tempDir,
+      // The Kotlin version check only runs when the project applies the Kotlin
+      // Gradle plugin instead of using built-in Kotlin.
+      builtInKotlin: false,
     );
 
     expect(result, const ProcessResultMatcher());
