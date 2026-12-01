@@ -7,8 +7,8 @@ import '../../base/project_migrator.dart';
 import '../../project.dart';
 import '../gradle_properties.dart';
 
-/// Marker comment written above `android.newDsl=false` by the app and module
-/// templates.
+/// Marker comment that the app and module templates of earlier Flutter
+/// versions wrote above `android.newDsl=false`.
 const String kNewDslTemplateMarker = '# This newDsl flag was added by the Flutter template';
 
 /// Marker comment written above `android.newDsl=false` by [DisableNewDslMigration].
@@ -78,14 +78,34 @@ class DisableNewDslMigration extends ProjectMigrator {
   @override
   Future<void> migrate() async {
     _addedOptOut = false;
-    if (!_gradlePropertiesFile.existsSync()) {
-      if (isReadyForNewDsl(_project, '')) {
+    final bool fileExists = _gradlePropertiesFile.existsSync();
+    // A missing gradle.properties file reads as empty.
+    var contents = '';
+    if (fileExists) {
+      try {
+        contents = await _gradlePropertiesFile.readAsString();
+      } on FileSystemException catch (e) {
+        logger.printError('Failed to read gradle.properties during migration: $e');
+        return;
+      }
+      // Skip migration if the newDsl flag already exists.
+      if (_hasNewDslEntry(contents)) {
         logger.printTrace(
-          'Built-in Kotlin is enabled and scanned Gradle build files do not '
-          'block the new DSL, skipping the new DSL opt-out.',
+          'The developer has already configured the new DSL flag, skipping migration.',
         );
         return;
       }
+    }
+
+    if (isReadyForNewDsl(_project, contents)) {
+      logger.printTrace(
+        'Built-in Kotlin is enabled and scanned Gradle build files do not '
+        'block the new DSL, skipping the new DSL opt-out.',
+      );
+      return;
+    }
+
+    if (!fileExists) {
       logger.printTrace(
         'The gradle.properties file was not found. Creating it with a disabled new DSL flag.',
       );
@@ -95,31 +115,6 @@ class DisableNewDslMigration extends ProjectMigrator {
       } on FileSystemException catch (e) {
         logger.printError('Failed to write to the gradle.properties during migration: $e');
       }
-      return;
-    }
-
-    String contents;
-
-    try {
-      contents = await _gradlePropertiesFile.readAsString();
-    } on FileSystemException catch (e) {
-      logger.printError('Failed to read gradle.properties during migration: $e');
-      return;
-    }
-
-    // Skip migration if the newDsl flag already exists.
-    if (_hasNewDslEntry(contents)) {
-      logger.printTrace(
-        'The developer has already configured the new DSL flag, skipping migration.',
-      );
-      return;
-    }
-
-    if (isReadyForNewDsl(_project, contents)) {
-      logger.printTrace(
-        'Built-in Kotlin is enabled and scanned Gradle build files do not '
-        'block the new DSL, skipping the new DSL opt-out.',
-      );
       return;
     }
 

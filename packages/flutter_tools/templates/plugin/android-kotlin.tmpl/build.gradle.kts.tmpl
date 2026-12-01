@@ -72,7 +72,8 @@ kotlin {
 }
 
 dependencies {
-    // Built-in Kotlin does not pick the kotlin-test variant for the test
-    // framework, so name the JUnit 5 variant.
+    // The Kotlin Gradle plugin picks the kotlin-test variant for the test
+    // framework, but built-in Kotlin does not, so name the JUnit 5 variant.
+    // See https://kotlinlang.org/docs/gradle-configure-project.html#jvm-variants-of-kotlin-test
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
 }
