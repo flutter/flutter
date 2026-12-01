@@ -21,7 +21,7 @@ class FlutterMarkedOptOut {
 
   bool _isFalseEntry(String line) {
     final GradlePropertyEntry? entry = parseGradlePropertyLine(line);
-    return entry != null && entry.key == property && entry.value.trimRight() == 'false';
+    return entry != null && entry.key == property && parseGradlePropertyBool(entry.value) == false;
   }
 
   /// Whether [fileContents] contains a marker line directly followed by the

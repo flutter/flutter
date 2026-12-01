@@ -34,7 +34,7 @@ const String _newDslFlagText = '$kNewDslMigratorMarker\nandroid.newDsl=false';
 /// `-P` is not seen.
 bool hasBuiltInKotlinEnabled(String gradleProperties) {
   final String? value = lastGradlePropertyValue(gradleProperties, 'android.builtInKotlin');
-  return value == null || value.toLowerCase() == 'true';
+  return value == null || parseGradlePropertyBool(value) == true;
 }
 
 bool _hasNewDslEntry(String gradleProperties) =>

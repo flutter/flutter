@@ -989,7 +989,7 @@ bool _isNewDslDisabledInGradleProperties(FlutterProject project) {
       propertiesFile.readAsStringSync(),
       'android.newDsl',
     );
-    return value?.trimRight().toLowerCase() == 'false';
+    return value != null && parseGradlePropertyBool(value) == false;
   } on FileSystemException {
     return false;
   } on FormatException {

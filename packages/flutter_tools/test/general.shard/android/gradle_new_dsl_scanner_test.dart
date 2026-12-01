@@ -397,6 +397,18 @@ if (project.hasProperty('verbose')) {
       );
     });
 
+    test('treats every branch of an AGP-version if chain as guarded', () {
+      const source = '''
+def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger()
+if (agpMajor < 9) {
+    println('legacy')
+} else if (project.hasProperty('verbose')) {
+    apply plugin: 'kotlin-android'
+}
+''';
+      expect(GradleNewDslScanner.blocksNewDsl(source, isKotlinDsl: false), isFalse);
+    });
+
     test('respects comments, string literals, Groovy slashy strings, and division', () {
       // Dollar-slashy string containing `/*` does not hide subsequent legacy API.
       expect(
