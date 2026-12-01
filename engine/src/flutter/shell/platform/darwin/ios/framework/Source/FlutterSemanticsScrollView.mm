@@ -17,6 +17,8 @@ FLUTTER_ASSERT_ARC
     _semanticsObject = semanticsObject;
     _isDoingSystemScrolling = NO;
     self.delegate = self;
+    // Leave status bar taps to the FlutterViewController's scroll view.
+    self.scrollsToTop = NO;
     // FlutterSemanticsScrollView is an invisible accessibility proxy UIScrollView that mirrors the
     // Dart scrollable's contentOffset for assistive technologies and draws nothing itself. On iOS
     // 26+, UIScrollView automatically applies a scroll edge effect (blur/tint) when its
