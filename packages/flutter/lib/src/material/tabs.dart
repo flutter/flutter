@@ -2223,6 +2223,7 @@ class TabBarView extends StatefulWidget {
     this.dragStartBehavior = DragStartBehavior.start,
     this.viewportFraction = 1.0,
     this.clipBehavior = Clip.hardEdge,
+    this.scrollDirection = Axis.horizontal,
   });
 
   /// This widget's selection and animation state.
@@ -2258,6 +2259,18 @@ class TabBarView extends StatefulWidget {
   ///
   /// Defaults to [Clip.hardEdge].
   final Clip clipBehavior;
+
+  /// The [Axis] along which the pages are laid out and can be swiped.
+  ///
+  /// For example, [Axis.vertical] lets the user move between tabs by dragging
+  /// up and down instead of left and right.
+  ///
+  /// Defaults to [Axis.horizontal].
+  ///
+  /// See also:
+  ///
+  ///  * [PageView.scrollDirection], which this value is passed to.
+  final Axis scrollDirection;
 
   @override
   State<TabBarView> createState() => _TabBarViewState();
@@ -2523,6 +2536,7 @@ class _TabBarViewState extends State<TabBarView> {
     return NotificationListener<ScrollNotification>(
       onNotification: _handleScrollNotification,
       child: PageView(
+        scrollDirection: widget.scrollDirection,
         dragStartBehavior: widget.dragStartBehavior,
         clipBehavior: widget.clipBehavior,
         controller: _pageController,

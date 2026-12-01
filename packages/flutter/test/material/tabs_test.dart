@@ -1965,6 +1965,104 @@ void main() {
     expect(pageView.clipBehavior, Clip.none);
   });
 
+  testWidgets('TabBarView has scrollDirection Axis.horizontal by default', (
+    WidgetTester tester,
+  ) async {
+    final tabs = <Widget>[const Text('First'), const Text('Second')];
+
+    await tester.pumpWidget(
+      boilerplate(
+        child: DefaultTabController(
+          length: tabs.length,
+          child: TabBarView(children: tabs),
+        ),
+      ),
+    );
+
+    final TabBarView tabBarView = tester.widget(find.byType(TabBarView));
+    expect(tabBarView.scrollDirection, Axis.horizontal);
+    final PageView pageView = tester.widget(find.byType(PageView));
+    expect(pageView.scrollDirection, Axis.horizontal);
+  });
+
+  testWidgets('TabBarView passes scrollDirection to its PageView', (WidgetTester tester) async {
+    final tabs = <Widget>[const Text('First'), const Text('Second')];
+
+    await tester.pumpWidget(
+      boilerplate(
+        child: DefaultTabController(
+          length: tabs.length,
+          child: TabBarView(scrollDirection: Axis.vertical, children: tabs),
+        ),
+      ),
+    );
+
+    final PageView pageView = tester.widget(find.byType(PageView));
+    expect(pageView.scrollDirection, Axis.vertical);
+  });
+
+  testWidgets('Vertical TabBarView changes tabs on vertical drags only', (
+    WidgetTester tester,
+  ) async {
+    final controller = TabController(length: 2, vsync: const TestVSync());
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      boilerplate(
+        child: TabBarView(
+          controller: controller,
+          scrollDirection: Axis.vertical,
+          children: const <Widget>[Text('First'), Text('Second')],
+        ),
+      ),
+    );
+
+    expect(controller.index, 0);
+
+    // A horizontal drag does not change the tab.
+    await tester.drag(find.byType(TabBarView), const Offset(-500.0, 0.0));
+    await tester.pumpAndSettle();
+    expect(controller.index, 0);
+    expect(find.text('First'), findsOneWidget);
+
+    // Dragging up moves to the next tab.
+    await tester.drag(find.byType(TabBarView), const Offset(0.0, -500.0));
+    await tester.pumpAndSettle();
+    expect(controller.index, 1);
+    expect(find.text('Second'), findsOneWidget);
+
+    // Dragging down moves back to the previous tab.
+    await tester.drag(find.byType(TabBarView), const Offset(0.0, 500.0));
+    await tester.pumpAndSettle();
+    expect(controller.index, 0);
+    expect(find.text('First'), findsOneWidget);
+  });
+
+  testWidgets('TabBarView scrollDirection can be updated', (WidgetTester tester) async {
+    final controller = TabController(length: 2, vsync: const TestVSync());
+    addTearDown(controller.dispose);
+
+    Widget buildFrame(Axis scrollDirection) {
+      return boilerplate(
+        child: TabBarView(
+          controller: controller,
+          scrollDirection: scrollDirection,
+          children: const <Widget>[Text('First'), Text('Second')],
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildFrame(Axis.horizontal));
+    expect(tester.widget<PageView>(find.byType(PageView)).scrollDirection, Axis.horizontal);
+
+    await tester.pumpWidget(buildFrame(Axis.vertical));
+    expect(tester.widget<PageView>(find.byType(PageView)).scrollDirection, Axis.vertical);
+
+    await tester.drag(find.byType(TabBarView), const Offset(0.0, -500.0));
+    await tester.pumpAndSettle();
+    expect(controller.index, 1);
+  });
+
   testWidgets('TabBar tap skips indicator animation when disabled in controller', (
     WidgetTester tester,
   ) async {
