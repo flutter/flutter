@@ -232,6 +232,7 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
       // is computed once per glyph instead of once per vertex.
       Point screen_glyph_position;
       Rect scaled_bounds;
+      Point glyph_origin;
       if (is_translation_scale) {
         Point unrounded_glyph_position =
             // This is for RTL text.
@@ -243,6 +244,7 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
                 .Floor();
       } else {
         scaled_bounds = frame_bounds.glyph_bounds.Scale(inverted_rounded_scale);
+        glyph_origin = glyph_position.position + scaled_bounds.GetLeftTop();
       }
 
       for (size_t corner = 0; corner < unit_points.size(); corner++) {
@@ -255,8 +257,7 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
                   .Round();
         } else {
           position = entity_offset_transform *
-                     (glyph_position.position + scaled_bounds.GetLeftTop() +
-                      point * scaled_bounds.GetSize());
+                     (glyph_origin + point * scaled_bounds.GetSize());
         }
         vtx.uv = uv_origin + (uv_size * point);
         vtx.position = position;
