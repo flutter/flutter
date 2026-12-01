@@ -212,12 +212,12 @@ android.useAndroidX=true''');
     final ProcessResult properties = processManager.runSync(<String>[
       exampleAndroidDir.childFile(platform.isWindows ? 'gradlew.bat' : 'gradlew').path,
       '-q',
-      ':app:properties',
+      'properties',
     ], workingDirectory: exampleAndroidDir.path);
     expect(
       properties.exitCode,
       0,
-      reason: 'gradlew :app:properties failed:\n${properties.stderr}\n${properties.stdout}',
+      reason: 'gradlew properties failed:\n${properties.stderr}\n${properties.stdout}',
     );
     final List<String> propertyLines = (properties.stdout as String)
         .split('\n')
