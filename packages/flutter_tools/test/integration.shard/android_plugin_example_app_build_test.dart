@@ -23,10 +23,10 @@ void main() {
     tryToDelete(tempDirPluginFfi);
   });
 
-  Future<void> testPlugin({required String template, required Directory tempDir}) async {
+  /// Creates a plugin from [template] in [tempDir] and returns its example app.
+  Directory createPluginExampleApp({required String template, required Directory tempDir}) {
     final testName = '${template}_test';
-
-    ProcessResult result = processManager.runSync(<String>[
+    final ProcessResult result = processManager.runSync(<String>[
       flutterBin,
       ...getLocalEngineArguments(),
       'create',
@@ -39,8 +39,11 @@ void main() {
         'flutter create failed: ${result.exitCode}\n${result.stderr}\n${result.stdout}',
       );
     }
+    return tempDir.childDirectory(testName).childDirectory('example');
+  }
 
-    final Directory exampleAppDir = tempDir.childDirectory(testName).childDirectory('example');
+  Future<void> testPlugin({required String template, required Directory tempDir}) async {
+    final Directory exampleAppDir = createPluginExampleApp(template: template, tempDir: tempDir);
 
     // Add build type settings that AGP rejects in a library, to check that they
     // are not copied onto library plugins.
@@ -74,7 +77,7 @@ android {
 }
 ''');
 
-    result = processManager.runSync(<String>[
+    ProcessResult result = processManager.runSync(<String>[
       flutterBin,
       ...getLocalEngineArguments(),
       'build',
@@ -165,11 +168,67 @@ android.useAndroidX=true''');
     expect(exampleApk, exists);
   }
 
+  /// Builds the example app of a [template] plugin as an APK and an app bundle
+  /// with `android.newDsl` and `android.builtInKotlin` enabled.
+  Future<void> testPluginWithNewDslAndBuiltInKotlin({
+    required String template,
+    required Directory tempDir,
+  }) async {
+    final Directory exampleAppDir = createPluginExampleApp(template: template, tempDir: tempDir);
+    final File gradleProperties = exampleAppDir
+        .childDirectory('android')
+        .childFile('gradle.properties');
+    expect(gradleProperties, exists);
+    // Replace the template's opt-outs and keep the other properties.
+    final Iterable<String> otherProperties = gradleProperties.readAsLinesSync().where(
+      (String line) => !line.contains('android.newDsl') && !line.contains('android.builtInKotlin'),
+    );
+    gradleProperties.writeAsStringSync(
+      '${otherProperties.join('\n')}\nandroid.newDsl=true\nandroid.builtInKotlin=true\n',
+    );
+
+    for (final buildCommand in <String>['apk', 'appbundle']) {
+      final ProcessResult result = processManager.runSync(<String>[
+        flutterBin,
+        ...getLocalEngineArguments(),
+        'build',
+        buildCommand,
+        '--target-platform=android-arm',
+      ], workingDirectory: exampleAppDir.path);
+      expect(
+        result.exitCode,
+        0,
+        reason: 'flutter build $buildCommand failed:\n${result.stderr}\n${result.stdout}',
+      );
+    }
+
+    // A migration that wrote an opt-out back would make the builds pass
+    // without the new DSL or built-in Kotlin.
+    final List<String> properties = gradleProperties.readAsLinesSync();
+    expect(properties, containsAll(<String>['android.newDsl=true', 'android.builtInKotlin=true']));
+    expect(
+      properties.where((String line) => line.endsWith('=false')).toList(),
+      isEmpty,
+      reason: properties.join('\n'),
+    );
+  }
+
   test('plugin example can be built using current Flutter Gradle plugin', () async {
     await testPlugin(template: 'plugin', tempDir: tempDirPluginMethodChannels);
   });
 
   test('FFI plugin example can be built using current Flutter Gradle plugin', () async {
     await testPlugin(template: 'plugin_ffi', tempDir: tempDirPluginFfi);
+  });
+
+  test('plugin example builds with android.newDsl and android.builtInKotlin enabled', () async {
+    await testPluginWithNewDslAndBuiltInKotlin(
+      template: 'plugin',
+      tempDir: tempDirPluginMethodChannels,
+    );
+  });
+
+  test('FFI plugin example builds with android.newDsl and android.builtInKotlin enabled', () async {
+    await testPluginWithNewDslAndBuiltInKotlin(template: 'plugin_ffi', tempDir: tempDirPluginFfi);
   });
 }
