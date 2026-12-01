@@ -892,13 +892,12 @@ const String kOptOutOfNewDslDocsUrl =
 const String kMigrateAppToBuiltInKotlinDocsUrl =
     'https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-app-developers';
 
-/// Captures the build file that the Kotlin Gradle Plugin names when it refuses
-/// to apply because `android.builtInKotlin` is enabled. The path is relative to
-/// the Android root project, for example `app/build.gradle.kts` or
-/// `../../my_plugin/android/build.gradle`.
+/// Matches the Kotlin Gradle Plugin's solution line when the plugin refuses to
+/// apply because `android.builtInKotlin` is enabled, and captures the build
+/// file that the line names. The path is relative to the Android root project,
+/// for example `app/build.gradle.kts` or `../../my_plugin/android/build.gradle`.
 final RegExp _kotlinAndroidPluginBuildFileRegex = RegExp(
   r"Remove the 'org\.jetbrains\.kotlin\.android' plugin from this project's build file: (.+?)\.?\s*$",
-  multiLine: true,
 );
 
 /// Handler for the `kotlin-android` plugin failing to apply because
@@ -920,12 +919,14 @@ final applyingKotlinAndroidPluginErrorHandler = GradleHandledError(
         Java? java,
       }) async {
         final Logger logger = toolContext.logger;
+        final RegExpMatch? match = _kotlinAndroidPluginBuildFileRegex.firstMatch(line);
         // Kotlin Gradle Plugin prints the path with the platform separator.
-        final String buildFile = _kotlinAndroidPluginBuildFileRegex
-            .firstMatch(line)!
-            .group(1)!
-            .replaceAll(r'\', '/');
-        if (buildFile == 'app/build.gradle' || buildFile == 'app/build.gradle.kts') {
+        final String? buildFile = match?.group(1)?.replaceAll(r'\', '/');
+        if (buildFile == null) {
+          logger.printBox('''
+${logger.terminal.warningMark} A build file applies the kotlin-android plugin, which does not work with `android.builtInKotlin=true`.
+For instructions, see: $kMigrateAppToBuiltInKotlinDocsUrl''', title: _boxTitle);
+        } else if (buildFile == 'app/build.gradle' || buildFile == 'app/build.gradle.kts') {
           logger.printBox('''
 ${logger.terminal.warningMark} android/$buildFile applies the kotlin-android plugin, which does not work with `android.builtInKotlin=true`.
 

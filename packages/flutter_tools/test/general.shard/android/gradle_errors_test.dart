@@ -1558,6 +1558,32 @@ An exception occurred applying plugin request [id: 'kotlin-android']
       expect(testLogger.statusText, isNot(contains('A plugin applies')));
     });
 
+    test('treats a Groovy app build file as the app', () async {
+      await applyingKotlinAndroidPluginErrorHandler.handler(
+        gradleUtils: FakeGradleUtils(),
+        line: matchedLine(appErrorExample.replaceAll('app/build.gradle.kts', 'app/build.gradle')),
+        project: FakeFlutterProject(),
+        toolContext: toolContext,
+        usesAndroidX: true,
+      );
+
+      expect(testLogger.statusText, contains('android/app/build.gradle applies the'));
+      expect(testLogger.statusText, isNot(contains('A plugin applies')));
+    });
+
+    test('prints the migration guide when the line names no build file', () async {
+      await applyingKotlinAndroidPluginErrorHandler.handler(
+        gradleUtils: FakeGradleUtils(),
+        line: "     The 'org.jetbrains.kotlin.android' plugin is no longer required for Kotlin support since AGP 9.0.",
+        project: FakeFlutterProject(),
+        toolContext: toolContext,
+        usesAndroidX: true,
+      );
+
+      expect(testLogger.statusText, contains('A build file applies the kotlin-android plugin'));
+      expect(testLogger.statusText, contains(kMigrateAppToBuiltInKotlinDocsUrl));
+    });
+
     test('tells the developer to upgrade or report the plugin', () async {
       await applyingKotlinAndroidPluginErrorHandler.handler(
         gradleUtils: FakeGradleUtils(),
