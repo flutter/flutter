@@ -532,19 +532,26 @@ public class TextInputPlugin implements ListenableEditingState.EditingStateWatch
 
     mLastKnownFrameworkTextEditingState = state;
     mEditable.setEditingState(state);
-
-    // Let the accessibility bridge drop pending IME text changes the framework just overwrote.
-    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
-      AccessibilityNodeProvider provider = view.getAccessibilityNodeProvider();
-      if (provider instanceof AccessibilityBridge) {
-        ((AccessibilityBridge) provider).onFrameworkTextEditingState(state.text);
-      }
-    }
+    notifyAccessibilityTextOverwritten(view, state.text);
 
     // Restart if needed. Restarting will also update the selection.
     if (mRestartInputPending) {
       mImm.restartInput(view);
       mRestartInputPending = false;
+    }
+  }
+
+  /**
+   * Lets the accessibility bridge drop pending IME text changes that were just overwritten by
+   * something other than the IME.
+   */
+  private static void notifyAccessibilityTextOverwritten(@NonNull View view, @NonNull String text) {
+    if (Build.VERSION.SDK_INT < API_LEVELS.API_37) {
+      return;
+    }
+    AccessibilityNodeProvider provider = view.getAccessibilityNodeProvider();
+    if (provider instanceof AccessibilityBridge) {
+      ((AccessibilityBridge) provider).onTextOverwritten(text);
     }
   }
 
@@ -888,6 +895,7 @@ public class TextInputPlugin implements ListenableEditingState.EditingStateWatch
         // from the virtual keyboard. Setting the editable to newState and an
         // update will be sent to the framework.
         mEditable.setEditingState(newState);
+        notifyAccessibilityTextOverwritten(mView, value);
       } else {
         editingValues.put(autofill.uniqueIdentifier, newState);
       }
