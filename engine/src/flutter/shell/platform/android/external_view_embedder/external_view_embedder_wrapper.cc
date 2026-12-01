@@ -97,26 +97,16 @@ void AndroidExternalViewEmbedderWrapper::SubmitFlutterView(
   }
 }
 
-PostPrerollResult AndroidExternalViewEmbedderWrapper::PostPrerollAction(
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
-  EnsureInitialized();
-  return hcpp_view_embedder_
-             ? hcpp_view_embedder_->PostPrerollAction(raster_thread_merger)
-             : non_hcpp_view_embedder_->PostPrerollAction(raster_thread_merger);
-}
-
 DlCanvas* AndroidExternalViewEmbedderWrapper::GetRootCanvas() {
   return nullptr;
 }
 
-void AndroidExternalViewEmbedderWrapper::BeginFrame(
-    GrDirectContext* context,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
+void AndroidExternalViewEmbedderWrapper::BeginFrame(GrDirectContext* context) {
   EnsureInitialized();
   if (hcpp_view_embedder_) {
-    hcpp_view_embedder_->BeginFrame(context, raster_thread_merger);
+    hcpp_view_embedder_->BeginFrame(context);
   } else {
-    non_hcpp_view_embedder_->BeginFrame(context, raster_thread_merger);
+    non_hcpp_view_embedder_->BeginFrame(context);
   }
 }
 
@@ -140,20 +130,13 @@ void AndroidExternalViewEmbedderWrapper::CancelFrame() {
   }
 }
 
-void AndroidExternalViewEmbedderWrapper::EndFrame(
-    bool should_resubmit_frame,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
+void AndroidExternalViewEmbedderWrapper::EndFrame() {
   EnsureInitialized();
   if (hcpp_view_embedder_) {
-    hcpp_view_embedder_->EndFrame(should_resubmit_frame, raster_thread_merger);
+    hcpp_view_embedder_->EndFrame();
   } else {
-    non_hcpp_view_embedder_->EndFrame(should_resubmit_frame,
-                                      raster_thread_merger);
+    non_hcpp_view_embedder_->EndFrame();
   }
-}
-
-bool AndroidExternalViewEmbedderWrapper::SupportsDynamicThreadMerging() {
-  return false;
 }
 
 bool AndroidExternalViewEmbedderWrapper::SupportsPartialRepaint() const {

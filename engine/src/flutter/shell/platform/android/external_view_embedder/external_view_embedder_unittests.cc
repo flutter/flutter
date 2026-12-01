@@ -243,12 +243,12 @@ TEST(AndroidExternalViewEmbedder, NonHcSteadyStateSubmitsRootDirectly) {
       });
 
   PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-    h.embedder->BeginFrame(nullptr, nullptr);
+    h.embedder->BeginFrame(nullptr);
     h.embedder->PrepareFlutterView(frame_size, kTestDpr);
     auto frame = h.deferred_root->AcquireFrame(frame_size);
     h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                   std::move(frame));
-    h.embedder->EndFrame(false, nullptr);
+    h.embedder->EndFrame();
   });
   h.DrainPlatform();
 
@@ -314,7 +314,7 @@ TEST(AndroidExternalViewEmbedder,
   EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kOverlayReaderId)).Times(1);
 
   PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-    h.embedder->BeginFrame(nullptr, nullptr);
+    h.embedder->BeginFrame(nullptr);
     h.embedder->PrepareFlutterView(frame_size, kTestDpr);
     h.embedder->PrerollCompositeEmbeddedView(
         kTestPlatformViewId,
@@ -328,7 +328,7 @@ TEST(AndroidExternalViewEmbedder,
     auto frame = h.deferred_root->AcquireFrame(frame_size);
     h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                   std::move(frame));
-    h.embedder->EndFrame(false, nullptr);
+    h.embedder->EndFrame();
   });
   h.DrainPlatform();
 
@@ -371,7 +371,7 @@ TEST(AndroidExternalViewEmbedder,
   }
 
   PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-    h.embedder->BeginFrame(nullptr, nullptr);
+    h.embedder->BeginFrame(nullptr);
     h.embedder->PrepareFlutterView(frame_size, kTestDpr);
     h.embedder->PrerollCompositeEmbeddedView(
         kTestPlatformViewId,
@@ -381,7 +381,7 @@ TEST(AndroidExternalViewEmbedder,
     auto frame = h.deferred_root->AcquireFrame(frame_size);
     h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                   std::move(frame));
-    h.embedder->EndFrame(false, nullptr);
+    h.embedder->EndFrame();
   });
   h.DrainPlatform();
 
@@ -418,7 +418,7 @@ TEST(AndroidExternalViewEmbedder,
   EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(false, false)).Times(1);
 
   PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-    h.embedder->BeginFrame(nullptr, nullptr);
+    h.embedder->BeginFrame(nullptr);
     h.embedder->PrepareFlutterView(frame_size, kTestDpr);
     h.embedder->PrerollCompositeEmbeddedView(
         kTestPlatformViewId,
@@ -428,7 +428,7 @@ TEST(AndroidExternalViewEmbedder,
     auto frame = h.deferred_root->AcquireFrame(frame_size);
     h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                   std::move(frame));
-    h.embedder->EndFrame(false, nullptr);
+    h.embedder->EndFrame();
   });
   h.DrainPlatform();
   ASSERT_TRUE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
@@ -456,12 +456,12 @@ TEST(AndroidExternalViewEmbedder,
   }
 
   PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-    h.embedder->BeginFrame(nullptr, nullptr);
+    h.embedder->BeginFrame(nullptr);
     h.embedder->PrepareFlutterView(frame_size, kTestDpr);
     auto frame = h.deferred_root->AcquireFrame(frame_size);
     h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                   std::move(frame));
-    h.embedder->EndFrame(false, nullptr);
+    h.embedder->EndFrame();
   });
   h.DrainPlatform();
 
@@ -508,7 +508,7 @@ TEST(AndroidExternalViewEmbedder,
   platform_blocked.Wait();
 
   PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-    h.embedder->BeginFrame(nullptr, nullptr);
+    h.embedder->BeginFrame(nullptr);
     h.embedder->PrepareFlutterView(frame_size, kTestDpr);
     h.embedder->PrerollCompositeEmbeddedView(
         kTestPlatformViewId,
@@ -518,7 +518,7 @@ TEST(AndroidExternalViewEmbedder,
     auto frame = h.deferred_root->AcquireFrame(frame_size);
     h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                   std::move(frame));
-    h.embedder->EndFrame(false, nullptr);
+    h.embedder->EndFrame();
   });
 
   h.hc_state->hc_epoch.fetch_add(1, std::memory_order_acq_rel);
@@ -543,7 +543,7 @@ TEST(AndroidExternalViewEmbedder,
       });
 
   PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-    h.embedder->BeginFrame(nullptr, nullptr);
+    h.embedder->BeginFrame(nullptr);
     h.embedder->PrepareFlutterView(frame_size, kTestDpr);
     // Root frame acquired while hc_views_alive == false (non-deferred frame).
     auto frame = h.deferred_root->AcquireFrame(frame_size);
@@ -559,7 +559,7 @@ TEST(AndroidExternalViewEmbedder,
                    DlPaint());
     h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                   std::move(frame));
-    h.embedder->EndFrame(false, nullptr);
+    h.embedder->EndFrame();
   });
   h.DrainPlatform();
 
@@ -597,7 +597,7 @@ TEST(AndroidExternalViewEmbedder, AbortFrameSchedulesRetryUpToLimit) {
   // should schedule a retry.
   for (int i = 0; i < kExpectedMaxRetries + 1; ++i) {
     PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-      h.embedder->BeginFrame(nullptr, nullptr);
+      h.embedder->BeginFrame(nullptr);
       h.embedder->PrepareFlutterView(frame_size, kTestDpr);
       h.embedder->PrerollCompositeEmbeddedView(
           kTestPlatformViewId,
@@ -607,7 +607,7 @@ TEST(AndroidExternalViewEmbedder, AbortFrameSchedulesRetryUpToLimit) {
       auto frame = h.deferred_root->AcquireFrame(frame_size);
       h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                     std::move(frame));
-      h.embedder->EndFrame(false, nullptr);
+      h.embedder->EndFrame();
     });
     EXPECT_FALSE(h.embedder->DidLastSubmitSucceed());
   }
@@ -661,7 +661,7 @@ TEST(AndroidExternalViewEmbedder, ResizeAndTeardownRetireLayersAndNotify) {
 
   auto submit_hc_frame = [&](const DlISize& size) {
     PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-      h.embedder->BeginFrame(nullptr, nullptr);
+      h.embedder->BeginFrame(nullptr);
       h.embedder->PrepareFlutterView(size, kTestDpr);
       h.embedder->PrerollCompositeEmbeddedView(
           kTestPlatformViewId,
@@ -671,7 +671,7 @@ TEST(AndroidExternalViewEmbedder, ResizeAndTeardownRetireLayersAndNotify) {
       auto frame = h.deferred_root->AcquireFrame(size);
       h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                     std::move(frame));
-      h.embedder->EndFrame(false, nullptr);
+      h.embedder->EndFrame();
     });
     h.DrainPlatform();
   };
@@ -724,7 +724,7 @@ TEST(AndroidExternalViewEmbedder, PartialAbortDrainsUnacquiredOverlayBuffer) {
   EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kOverlayReaderId)).Times(1);
 
   PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
-    h.embedder->BeginFrame(nullptr, nullptr);
+    h.embedder->BeginFrame(nullptr);
     h.embedder->PrepareFlutterView(frame_size, kTestDpr);
     h.embedder->PrerollCompositeEmbeddedView(
         kTestPlatformViewId,
@@ -738,7 +738,7 @@ TEST(AndroidExternalViewEmbedder, PartialAbortDrainsUnacquiredOverlayBuffer) {
     auto frame = h.deferred_root->AcquireFrame(frame_size);
     h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
                                   std::move(frame));
-    h.embedder->EndFrame(false, nullptr);
+    h.embedder->EndFrame();
   });
   h.DrainPlatform();
 

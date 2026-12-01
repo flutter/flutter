@@ -55,20 +55,12 @@ class AndroidExternalViewEmbedder final : public ExternalViewEmbedder {
       GrDirectContext* context,
       const std::shared_ptr<impeller::AiksContext>& aiks_context,
       std::unique_ptr<SurfaceFrame> frame) override;
-  PostPrerollResult PostPrerollAction(
-      const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger)
-      override;
   DlCanvas* GetRootCanvas() override;
-  void BeginFrame(GrDirectContext* context,
-                  const fml::RefPtr<fml::RasterThreadMerger>&
-                      raster_thread_merger) override;
+  void BeginFrame(GrDirectContext* context) override;
   void PrepareFlutterView(DlISize frame_size,
                           double device_pixel_ratio) override;
   void CancelFrame() override;
-  void EndFrame(bool should_resubmit_frame,
-                const fml::RefPtr<fml::RasterThreadMerger>&
-                    raster_thread_merger) override;
-  bool SupportsDynamicThreadMerging() override;
+  void EndFrame() override;
   bool SupportsPartialRepaint() const override;
   bool DidLastSubmitSucceed() const override;
   void Teardown() override;
