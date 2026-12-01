@@ -9,6 +9,7 @@
  * Android platform tools
    - Mac: `brew install --cask android-platform-tools`
    - Linux: `sudo apt-get install android-tools-adb`
+   - Linux (openSUSE): `sudo zypper install android-tools`
 
    Verify that `adb` is in your [PATH](https://en.wikipedia.org/wiki/PATH_(variable)) (that `which adb` prints sensible output).
 
