@@ -1083,7 +1083,8 @@ mixin _RenderTheaterMixin on RenderBox {
 
   Iterable<RenderBox> _childrenInPaintOrder();
   Iterable<RenderBox> _childrenInHitTestOrder();
-  Iterable<RenderBox> get _onstageOverlayEntryChildren => _childrenInPaintOrder();
+  void _visitOnstageOverlayEntryChildren(ValueChanged<RenderBox> visitor) =>
+      _childrenInPaintOrder().forEach(visitor);
 
   @override
   void setupParentData(RenderBox child) {
@@ -1096,13 +1097,13 @@ mixin _RenderTheaterMixin on RenderBox {
   double? computeDistanceToActualBaseline(TextBaseline baseline) {
     assert(!debugNeedsLayout);
     BaselineOffset baselineOffset = BaselineOffset.noBaseline;
-    for (final RenderBox child in _onstageOverlayEntryChildren) {
+    _visitOnstageOverlayEntryChildren((RenderBox child) {
       assert(!child.debugNeedsLayout);
       final childParentData = child.parentData! as StackParentData;
       baselineOffset = baselineOffset.minOf(
         BaselineOffset(child.getDistanceToActualBaseline(baseline)) + childParentData.offset.dy,
       );
-    }
+    });
     return baselineOffset.offset;
   }
 
@@ -1408,7 +1409,7 @@ class _RenderTheater extends RenderBox
     final Alignment alignment = theater._resolvedAlignment;
 
     BaselineOffset baselineOffset = BaselineOffset.noBaseline;
-    for (final RenderBox child in _onstageOverlayEntryChildren) {
+    _visitOnstageOverlayEntryChildren((RenderBox child) {
       baselineOffset = baselineOffset.minOf(
         BaselineOffset(
           _RenderTheaterMixin.baselineForChild(
@@ -1420,7 +1421,7 @@ class _RenderTheater extends RenderBox
           ),
         ),
       );
-    }
+    });
     return baselineOffset.offset;
   }
 
@@ -1435,14 +1436,12 @@ class _RenderTheater extends RenderBox
   // Like intrinsic dimensions, baselines only depend on ordinary entry children.
   // Portal children are laid out after the theater and its ancestors.
   @override
-  Iterable<RenderBox> get _onstageOverlayEntryChildren {
-    final children = <RenderBox>[];
+  void _visitOnstageOverlayEntryChildren(ValueChanged<RenderBox> visitor) {
     RenderBox? child = _firstOnstageChild;
     while (child != null) {
-      children.add(child);
+      visitor(child);
       child = (child.parentData! as _TheaterParentData).nextSibling;
     }
-    return children;
   }
 
   @override
