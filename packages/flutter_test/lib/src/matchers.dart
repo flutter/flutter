@@ -1294,6 +1294,7 @@ Matcher isAccessibilityAnnouncement(
 ///   * [iOSTapTargetGuideline], for iOS minimum tappable area guidelines.
 ///   * [textContrastGuideline], for WCAG minimum text contrast guidelines.
 ///   * [labeledTapTargetGuideline], for enforcing labels on tappable areas.
+///   * [textSpacingGuideline], for checking that text fits at a larger line height.
 AsyncMatcher meetsGuideline(AccessibilityGuideline guideline) {
   return _MatchesAccessibilityGuideline(guideline);
 }

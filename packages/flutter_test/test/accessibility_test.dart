@@ -946,6 +946,95 @@ void main() {
     });
   });
 
+  group('Text spacing guideline', () {
+    const style = TextStyle(fontSize: 14.0, height: 1.0);
+
+    testWidgets('Passes for text that has room to grow', (WidgetTester tester) async {
+      await tester.pumpWidget(_boilerplate(const Text('Hello', style: style)));
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+      await expectLater(tester, meetsGuideline(textSpacingGuideline));
+    });
+
+    testWidgets('Fails for text in a box with a fixed height', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(const SizedBox(height: 20.0, child: Text('Hello', style: style))),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, false);
+      expect(result.reason, contains('expected "Hello" to fit'));
+      await expectLater(tester, doesNotMeetGuideline(textSpacingGuideline));
+    });
+
+    testWidgets('Skips text that was already cut off', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          const SizedBox(
+            width: 50.0,
+            height: 20.0,
+            child: Text(
+              'Hello world, hello world',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
+        ),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+    });
+
+    testWidgets('Skips text that overflows visibly', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          const SizedBox(
+            height: 20.0,
+            child: Text('Hello', overflow: TextOverflow.visible, style: style),
+          ),
+        ),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+    });
+
+    testWidgets('Skips text with a widget span', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          const SizedBox(
+            height: 20.0,
+            child: Text.rich(
+              TextSpan(
+                text: 'Hello',
+                children: <InlineSpan>[WidgetSpan(child: SizedBox.square(dimension: 1.0))],
+              ),
+              style: style,
+            ),
+          ),
+        ),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+    });
+
+    testWidgets('Restores the line height when no override was set', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(const SizedBox(height: 20.0, child: Text('Hello', style: style))),
+      );
+      await textSpacingGuideline.evaluate(tester);
+      expect(tester.platformDispatcher.lineHeightScaleFactorOverride, isNull);
+      expect(tester.renderObject<RenderParagraph>(find.text('Hello')).textSize.height, 14.0);
+    });
+
+    testWidgets('Restores a line height override that was set', (WidgetTester tester) async {
+      tester.platformDispatcher.lineHeightScaleFactorOverrideTestValue = 1.2;
+      addTearDown(tester.platformDispatcher.clearLineHeightScaleFactorOverrideTestValue);
+      await tester.pumpWidget(_boilerplate(const Text('Hello', style: style)));
+      await textSpacingGuideline.evaluate(tester);
+      expect(tester.platformDispatcher.lineHeightScaleFactorOverride, 1.2);
+    });
+  });
+
   testWidgets('regression test for material widget', (WidgetTester tester) async {
     final SemanticsHandle handle = tester.ensureSemantics();
     await tester.pumpWidget(
