@@ -6,9 +6,17 @@ import '../../base/file_system.dart';
 import '../../base/project_migrator.dart';
 import '../../project.dart';
 
-const String _builtInKotlinFlagText = '''
-# This builtInKotlin flag was added automatically by Flutter migrator
-android.builtInKotlin=false''';
+/// Marker comment that the app and module templates of earlier Flutter
+/// versions wrote above `android.builtInKotlin=false`.
+const String kBuiltInKotlinTemplateMarker =
+    '# This builtInKotlin flag was added by the Flutter template';
+
+/// Marker comment written above `android.builtInKotlin=false` by
+/// [DisableBuiltInKotlinMigration].
+const String kBuiltInKotlinMigratorMarker =
+    '# This builtInKotlin flag was added automatically by Flutter migrator';
+
+const String _builtInKotlinFlagText = '$kBuiltInKotlinMigratorMarker\nandroid.builtInKotlin=false';
 
 // Gradle Properties are case sensitive so the AGP config must be this exact flag
 final RegExp _builtInKotlinRegex = RegExp(

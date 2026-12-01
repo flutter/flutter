@@ -6,31 +6,24 @@ import '../../base/file_system.dart';
 import '../../base/project_migrator.dart';
 import '../../project.dart';
 import '../gradle_errors.dart';
+import 'disable_built_in_kotlin_migration.dart';
+import 'flutter_marked_opt_out.dart';
 
-/// The comment the app and module templates wrote above
-/// `android.builtInKotlin=false`.
-const String _templateMarker = '# This builtInKotlin flag was added by the Flutter template';
-
-/// The comment `DisableBuiltInKotlinMigration` writes above
-/// `android.builtInKotlin=false`.
-const String _migratorMarker =
-    '# This builtInKotlin flag was added automatically by Flutter migrator';
-
-/// Matches an `android.builtInKotlin` entry whose value is `false`, with any of
-/// the `=`, `:` or whitespace separators that a properties file allows.
-final RegExp _builtInKotlinFalseRegex = RegExp(
-  r'^\s*android\.builtInKotlin(?:\s*[=:]\s*|\s+)false\s*$',
+final _builtInKotlinOptOut = FlutterMarkedOptOut(
+  property: 'android.builtInKotlin',
+  markers: <String>{kBuiltInKotlinTemplateMarker, kBuiltInKotlinMigratorMarker},
 );
 
 /// Removes the `android.builtInKotlin=false` opt-out that Flutter wrote to
 /// `gradle.properties`, when the app does not apply the `kotlin-android`
-/// plugin.
+/// plugin and [AndroidProject.newDslBlockingBuildFiles] is empty.
 ///
-/// Only a Flutter marker comment immediately followed by an
-/// `android.builtInKotlin=false` line is removed. An opt-out without a marker,
-/// or with another value, belongs to the developer and stays.
+/// Only a [kBuiltInKotlinTemplateMarker] or [kBuiltInKotlinMigratorMarker] line
+/// immediately followed by an `android.builtInKotlin=false` line is removed. An
+/// opt-out without a marker, or with another value, belongs to the developer
+/// and stays.
 ///
-/// Runs before `RemoveNewDslOptOutMigration`, which then removes the
+/// Runs before `RemoveNewDslOptOutMigration`, which can then remove the
 /// `android.newDsl=false` opt-out in the same build.
 class RemoveBuiltInKotlinOptOutMigration extends ProjectMigrator {
   RemoveBuiltInKotlinOptOutMigration(AndroidProject project, super.logger)
@@ -45,9 +38,30 @@ class RemoveBuiltInKotlinOptOutMigration extends ProjectMigrator {
     if (!_gradlePropertiesFile.existsSync()) {
       return;
     }
+    final String contents;
+    try {
+      contents = await _gradlePropertiesFile.readAsString();
+    } on FileSystemException catch (e) {
+      logger.printError('Failed to read gradle.properties during migration: $e');
+      return;
+    }
+    if (!_builtInKotlinOptOut.isIn(contents)) {
+      return;
+    }
     // Apps that apply kotlin-android fail to build with built-in Kotlin, so
     // their opt-out stays until the developer removes the plugin.
     if (_project.appliesKotlinAndroidPlugin) {
+      return;
+    }
+    // A plugin build file that applies kotlin-android also blocks the new DSL.
+    // Keep the opt-out while any build file blocks the new DSL, or while the
+    // plugins are unknown.
+    final List<String>? blocking = _project.newDslBlockingBuildFiles;
+    if (blocking == null || blocking.isNotEmpty) {
+      logger.printTrace(
+        'Keeping the android.builtInKotlin=false opt-out because '
+        '${blocking == null ? 'the plugin build files are unknown' : 'the following build files block the new DSL: ${blocking.join(', ')}'}.',
+      );
       return;
     }
     processFileLines(_gradlePropertiesFile);
@@ -55,30 +69,19 @@ class RemoveBuiltInKotlinOptOutMigration extends ProjectMigrator {
 
   @override
   String migrateFileContents(String fileContents) {
-    final List<String> lines = fileContents.split('\n');
-    final kept = <String>[];
-    for (var i = 0; i < lines.length; i++) {
-      final String marker = lines[i].trim();
-      if ((marker == _templateMarker || marker == _migratorMarker) &&
-          i + 1 < lines.length &&
-          _builtInKotlinFalseRegex.hasMatch(lines[i + 1])) {
-        i++;
-        continue;
-      }
-      kept.add(lines[i]);
-    }
-    if (kept.length == lines.length) {
+    final String migrated = _builtInKotlinOptOut.removeFrom(fileContents);
+    if (migrated == fileContents) {
       return fileContents;
     }
     logger.printWarning(
       'Removed the android.builtInKotlin=false opt-out that Flutter added to '
-      '${_gradlePropertiesFile.path}, because the app does not apply the '
-      'kotlin-android plugin. The Android Gradle Plugin builds this project with '
-      'built-in Kotlin. If a plugin still applies kotlin-android, the build fails '
-      'and names that plugin. To keep the opt-out, add android.builtInKotlin=false '
-      'and android.newDsl=false without the Flutter comment above them. '
+      '${_gradlePropertiesFile.path}, because neither the app nor its plugins '
+      'apply the kotlin-android plugin. The Android Gradle Plugin builds this '
+      'project with built-in Kotlin. To keep the opt-out, add '
+      'android.builtInKotlin=false without the Flutter comment above it, and '
+      'add android.newDsl=false the same way if Flutter also removed that opt-out. '
       'For details, see $kMigrateToBuiltInKotlinDocsUrl',
     );
-    return kept.join('\n');
+    return migrated;
   }
 }
