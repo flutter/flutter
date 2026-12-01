@@ -710,7 +710,10 @@ void main() {
 
         expect(imgtestAddCount, 2);
         expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
-        expect(fixture.outputSink.toString(), contains('(attempt 1 of 2)'));
+        expect(
+          fixture.outputSink.toString(),
+          contains('goldctl did not finish within 10ms (attempt 1 of 2)'),
+        );
       } finally {
         fixture.dispose();
       }
@@ -746,7 +749,11 @@ void main() {
           ),
           throwsA(
             isA<SkiaGoldProcessError>()
-                .having((e) => e.message, 'message', contains('in any of 2 attempts'))
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('goldctl did not finish within 10ms in any of 2 attempts'),
+                )
                 .having((e) => e.stdout, 'stdout', 'stalled-stdout')
                 .having(
                   (e) => e.command,

@@ -316,7 +316,7 @@ interface class SkiaGoldClient {
         stdout = stdoutBuffer.decode(allowMalformed: true);
         stderr = stderrBuffer.decode(allowMalformed: true);
         _stderr.writeln(
-          'goldctl did not finish within ${timeout.inSeconds}s '
+          'goldctl did not finish within ${_formatTimeout(timeout)} '
           '(attempt $attempt of $maxAttempts): ${command.join(' ')}',
         );
       } finally {
@@ -328,7 +328,7 @@ interface class SkiaGoldClient {
       stdout: stdout,
       stderr: stderr,
       message:
-          'goldctl did not finish within ${timeout.inSeconds}s in any of '
+          'goldctl did not finish within ${_formatTimeout(timeout)} in any of '
           '$maxAttempts attempts.',
     );
   }
@@ -839,4 +839,15 @@ final class _ProcessOutputBuffer {
       return utf8.decode(bytes, allowMalformed: true);
     }
   }
+}
+
+String _formatTimeout(Duration timeout) {
+  if (timeout >= const Duration(seconds: 1) &&
+      timeout.inMilliseconds % Duration.millisecondsPerSecond == 0) {
+    return '${timeout.inSeconds}s';
+  }
+  if (timeout >= const Duration(milliseconds: 1)) {
+    return '${timeout.inMilliseconds}ms';
+  }
+  return '${timeout.inMicroseconds}us';
 }
