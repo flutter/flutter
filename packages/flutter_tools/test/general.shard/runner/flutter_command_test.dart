@@ -1462,10 +1462,18 @@ void main() {
           ''');
 
         await dummyCommandRunner.run(<String>['dummy', '--dart-define-from-file=config.json']);
-        expect(
+        await expectLater(
           dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
-          throwsToolExit(
-            message: 'Dart define values cannot contain newline characters',
+          throwsA(
+            isA<ToolExit>().having(
+              (ToolExit error) => error.message,
+              'message',
+              allOf(
+                contains('Dart define "MY_ENV_VALUE" cannot contain newline characters.'),
+                isNot(contains('json')),
+                isNot(contains('foo')),
+              ),
+            ),
           ),
         );
       });
@@ -1480,10 +1488,18 @@ void main() {
           ''');
 
         await dummyCommandRunner.run(<String>['dummy', '--dart-define-from-file=config.json']);
-        expect(
+        await expectLater(
           dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
-          throwsToolExit(
-            message: 'Dart define values cannot contain newline characters',
+          throwsA(
+            isA<ToolExit>().having(
+              (ToolExit error) => error.message,
+              'message',
+              allOf(
+                contains('Dart define "MY_ENV_VALUE" cannot contain newline characters.'),
+                isNot(contains('json')),
+                isNot(contains('foo')),
+              ),
+            ),
           ),
         );
       });
@@ -1493,10 +1509,66 @@ void main() {
         fileSystem.file('pubspec.yaml').createSync();
 
         await dummyCommandRunner.run(<String>['dummy', '--dart-define', 'MY_ENV_VALUE=foo\nbar']);
-        expect(
+        await expectLater(
           dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
-          throwsToolExit(
-            message: 'Dart define values cannot contain newline characters',
+          throwsA(
+            isA<ToolExit>().having(
+              (ToolExit error) => error.message,
+              'message',
+              allOf(
+                contains('Dart define "MY_ENV_VALUE" cannot contain newline characters.'),
+                isNot(contains('foo')),
+                isNot(contains('bar')),
+              ),
+            ),
+          ),
+        );
+      });
+
+      test('throws a ToolExit without leaking key when key contains newline characters', () async {
+        fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+        fileSystem.file('pubspec.yaml').createSync();
+        await fileSystem.file('config.json').writeAsString(r'''
+            {
+              "SECRET\nKEY": "secret_value"
+            }
+          ''');
+
+        await dummyCommandRunner.run(<String>['dummy', '--dart-define-from-file=config.json']);
+        await expectLater(
+          dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
+          throwsA(
+            isA<ToolExit>().having(
+              (ToolExit error) => error.message,
+              'message',
+              allOf(
+                contains('Dart defines cannot contain newline characters.'),
+                isNot(contains('SECRET')),
+                isNot(contains('KEY')),
+                isNot(contains('secret_value')),
+              ),
+            ),
+          ),
+        );
+      });
+
+      test('throws a ToolExit without leaking define when --dart-define has no equals sign', () async {
+        fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+        fileSystem.file('pubspec.yaml').createSync();
+
+        await dummyCommandRunner.run(<String>['dummy', '--dart-define', 'SECRET\nDEFINE']);
+        await expectLater(
+          dummyCommand.getBuildInfo(forcedBuildMode: BuildMode.debug),
+          throwsA(
+            isA<ToolExit>().having(
+              (ToolExit error) => error.message,
+              'message',
+              allOf(
+                contains('Dart defines cannot contain newline characters.'),
+                isNot(contains('SECRET')),
+                isNot(contains('DEFINE')),
+              ),
+            ),
           ),
         );
       });
