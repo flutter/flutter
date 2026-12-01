@@ -16,6 +16,7 @@ void main() {
         '  android.newDsl  :  false',
         'android.newDsl false',
         'android.newDsl\tfalse\r',
+        'android.newDsl\ffalse',
       ]) {
         expect(parseGradlePropertyLine(line), (
           key: 'android.newDsl',
@@ -74,6 +75,21 @@ void main() {
         ),
         isNull,
       );
+    });
+  });
+
+  group('parseGradlePropertyBool', () {
+    test('reads true and false in any case', () {
+      expect(parseGradlePropertyBool('true'), isTrue);
+      expect(parseGradlePropertyBool('TRUE'), isTrue);
+      expect(parseGradlePropertyBool('false'), isFalse);
+      expect(parseGradlePropertyBool('False'), isFalse);
+    });
+
+    test('returns null for other values, including trailing whitespace', () {
+      for (final value in <String>['', 'yes', 'true ', 'false ', '0']) {
+        expect(parseGradlePropertyBool(value), isNull, reason: '"$value"');
+      }
     });
   });
 }
