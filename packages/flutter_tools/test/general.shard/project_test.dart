@@ -1356,6 +1356,35 @@ flutter:
         });
       });
 
+      for (final (String description, String gradleFileContent, bool kotlinDsl)
+          in <(String, String, bool)>[
+            (
+              "apply plugin: 'org.jetbrains.kotlin.android'",
+              "apply plugin: 'com.android.application'\napply plugin: 'org.jetbrains.kotlin.android'\n",
+              false,
+            ),
+            (
+              'apply(plugin = "kotlin-android")',
+              'apply(plugin = "com.android.application")\napply(plugin = "kotlin-android")\n',
+              true,
+            ),
+            (
+              'id("kotlin-android") with a trailing comment',
+              'plugins {\n    id("com.android.application")\n    id("kotlin-android") // keep\n}\n',
+              true,
+            ),
+          ]) {
+        test('appliesKotlinAndroidPlugin detects $description', () async {
+          final FlutterProject project = await someProject(toolContext: toolContext);
+          addAndroidGradleFile(
+            project.directory,
+            kotlinDsl: kotlinDsl,
+            gradleFileContent: () => gradleFileContent,
+          );
+          expect(project.android.appliesKotlinAndroidPlugin, isTrue);
+        });
+      }
+
       test('kotlin-android declared with apply false is not applied', () async {
         final FlutterProject project = await someProject(toolContext: toolContext);
 
