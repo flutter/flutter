@@ -120,198 +120,6 @@ public class PlayStoreDeferredComponentManagerTest {
     return spyContext;
   }
 
-  // Creates a PlayStoreDeferredComponentManager backed by the given SplitInstallManager so tests
-  // can
-  // exercise the real installDeferredComponent path through SplitInstallManager.startInstall.
-  private PlayStoreDeferredComponentManager createManagerWithSplitInstallManager(
-      Context context, FlutterJNI jni, SplitInstallManager splitInstallManager) {
-    try (MockedStatic<SplitInstallManagerFactory> factory =
-        mockStatic(SplitInstallManagerFactory.class)) {
-      factory
-          .when(() -> SplitInstallManagerFactory.create(any(Context.class)))
-          .thenReturn(splitInstallManager);
-      return new PlayStoreDeferredComponentManager(context, jni);
-    }
-  }
-
-  private SplitInstallStateUpdatedListener captureStateUpdatedListener(
-      SplitInstallManager splitInstallManager) {
-    ArgumentCaptor<SplitInstallStateUpdatedListener> listenerCaptor =
-        ArgumentCaptor.forClass(SplitInstallStateUpdatedListener.class);
-    verify(splitInstallManager).registerListener(listenerCaptor.capture());
-    return listenerCaptor.getValue();
-  }
-
-  private static SplitInstallSessionState createSessionState(
-      int sessionId, int status, int errorCode, String moduleName) {
-    return SplitInstallSessionState.create(
-        sessionId,
-        status,
-        errorCode,
-        0,
-        0,
-        Collections.singletonList(moduleName),
-        Collections.emptyList());
-  }
-
-  @Test
-  public void installDeferredComponentStartsSplitInstall() throws NameNotFoundException {
-    TestFlutterJNI jni = new TestFlutterJNI();
-    Context spyContext = createSpyContext(null);
-    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
-    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
-        .thenReturn(Tasks.forResult(42));
-    PlayStoreDeferredComponentManager playStoreManager =
-        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
-
-    playStoreManager.installDeferredComponent(123, "TestModuleName");
-    shadowOf(Looper.getMainLooper()).idle();
-
-    ArgumentCaptor<SplitInstallRequest> requestCaptor =
-        ArgumentCaptor.forClass(SplitInstallRequest.class);
-    verify(splitInstallManager).startInstall(requestCaptor.capture());
-    assertEquals(
-        Collections.singletonList("TestModuleName"), requestCaptor.getValue().getModuleNames());
-    assertEquals(
-        "Requested", playStoreManager.getDeferredComponentInstallState(123, "TestModuleName"));
-    assertEquals(0, jni.deferredComponentInstallFailureCalled);
-  }
-
-  @Test
-  public void installDeferredComponentResolvesComponentNameFromLoadingUnitMapping()
-      throws NameNotFoundException {
-    TestFlutterJNI jni = new TestFlutterJNI();
-    Bundle bundle = new Bundle();
-    bundle.putString(PlayStoreDeferredComponentManager.MAPPING_KEY, "123:TestModuleName");
-    Context spyContext = createSpyContext(bundle);
-    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
-    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
-        .thenReturn(Tasks.forResult(42));
-    PlayStoreDeferredComponentManager playStoreManager =
-        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
-
-    playStoreManager.installDeferredComponent(123, null);
-    shadowOf(Looper.getMainLooper()).idle();
-
-    ArgumentCaptor<SplitInstallRequest> requestCaptor =
-        ArgumentCaptor.forClass(SplitInstallRequest.class);
-    verify(splitInstallManager).startInstall(requestCaptor.capture());
-    assertEquals(
-        Collections.singletonList("TestModuleName"), requestCaptor.getValue().getModuleNames());
-    assertEquals("Requested", playStoreManager.getDeferredComponentInstallState(123, null));
-  }
-
-  @Test
-  public void installDeferredComponentReportsTransientFailureOnNetworkError()
-      throws NameNotFoundException {
-    TestFlutterJNI jni = new TestFlutterJNI();
-    Context spyContext = createSpyContext(null);
-    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
-    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
-        .thenReturn(
-            Tasks.forException(new SplitInstallException(SplitInstallErrorCode.NETWORK_ERROR)));
-    PlayStoreDeferredComponentManager playStoreManager =
-        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
-
-    playStoreManager.installDeferredComponent(123, "TestModuleName");
-    shadowOf(Looper.getMainLooper()).idle();
-
-    assertEquals(1, jni.deferredComponentInstallFailureCalled);
-    assertEquals(123, jni.failedLoadingUnitId);
-    assertTrue(jni.failureIsTransient);
-    assertEquals(
-        "unknown", playStoreManager.getDeferredComponentInstallState(123, "TestModuleName"));
-  }
-
-  @Test
-  public void installDeferredComponentReportsNonTransientFailureOnModuleUnavailable()
-      throws NameNotFoundException {
-    TestFlutterJNI jni = new TestFlutterJNI();
-    Context spyContext = createSpyContext(null);
-    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
-    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
-        .thenReturn(
-            Tasks.forException(
-                new SplitInstallException(SplitInstallErrorCode.MODULE_UNAVAILABLE)));
-    PlayStoreDeferredComponentManager playStoreManager =
-        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
-
-    playStoreManager.installDeferredComponent(123, "TestModuleName");
-    shadowOf(Looper.getMainLooper()).idle();
-
-    assertEquals(1, jni.deferredComponentInstallFailureCalled);
-    assertEquals(123, jni.failedLoadingUnitId);
-    assertFalse(jni.failureIsTransient);
-  }
-
-  @Test
-  public void installedSessionStateLoadsComponent() throws NameNotFoundException {
-    TestFlutterJNI jni = new TestFlutterJNI();
-    Context spyContext = createSpyContext(null);
-    doReturn(null).when(spyContext).getAssets();
-    String soTestFilename = "libapp.so-123.part.so";
-    String soTestPath = "test/path/" + soTestFilename;
-    doReturn(new File(soTestPath)).when(spyContext).getFilesDir();
-    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
-    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
-        .thenReturn(Tasks.forResult(42));
-    PlayStoreDeferredComponentManager playStoreManager =
-        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
-    SplitInstallStateUpdatedListener listener = captureStateUpdatedListener(splitInstallManager);
-    DeferredComponentChannel channel = mock(DeferredComponentChannel.class);
-    playStoreManager.setDeferredComponentChannel(channel);
-
-    playStoreManager.installDeferredComponent(123, "TestModuleName");
-    shadowOf(Looper.getMainLooper()).idle();
-    listener.onStateUpdate(
-        createSessionState(
-            42,
-            SplitInstallSessionStatus.INSTALLED,
-            SplitInstallErrorCode.NO_ERROR,
-            "TestModuleName"));
-
-    assertEquals(1, jni.updateAssetManagerCalled);
-    assertEquals(1, jni.loadDartDeferredLibraryCalled);
-    assertEquals(0, jni.deferredComponentInstallFailureCalled);
-    assertEquals(123, jni.loadingUnitId);
-    assertEquals(soTestFilename, jni.searchPaths[0]);
-    verify(channel).completeInstallSuccess("TestModuleName");
-    assertEquals(
-        "installed", playStoreManager.getDeferredComponentInstallState(123, "TestModuleName"));
-  }
-
-  @Test
-  public void failedSessionStateReportsFailure() throws NameNotFoundException {
-    TestFlutterJNI jni = new TestFlutterJNI();
-    Context spyContext = createSpyContext(null);
-    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
-    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
-        .thenReturn(Tasks.forResult(42));
-    PlayStoreDeferredComponentManager playStoreManager =
-        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
-    SplitInstallStateUpdatedListener listener = captureStateUpdatedListener(splitInstallManager);
-    DeferredComponentChannel channel = mock(DeferredComponentChannel.class);
-    playStoreManager.setDeferredComponentChannel(channel);
-
-    playStoreManager.installDeferredComponent(123, "TestModuleName");
-    shadowOf(Looper.getMainLooper()).idle();
-    listener.onStateUpdate(
-        createSessionState(
-            42,
-            SplitInstallSessionStatus.FAILED,
-            SplitInstallErrorCode.INSUFFICIENT_STORAGE,
-            "TestModuleName"));
-
-    assertEquals(1, jni.deferredComponentInstallFailureCalled);
-    assertEquals(123, jni.failedLoadingUnitId);
-    assertTrue(jni.failureIsTransient);
-    assertEquals(0, jni.loadDartDeferredLibraryCalled);
-    verify(channel)
-        .completeInstallError("TestModuleName", "Android Deferred Component failed to install.");
-    assertEquals(
-        "failed", playStoreManager.getDeferredComponentInstallState(123, "TestModuleName"));
-  }
-
   @Test
   public void downloadCallsJNIFunctions() throws NameNotFoundException {
     TestFlutterJNI jni = new TestFlutterJNI();
@@ -589,5 +397,196 @@ public class PlayStoreDeferredComponentManagerTest {
     Context spyContext = createSpyContext(bundle);
     TestPlayStoreDeferredComponentManager playStoreManager =
         new TestPlayStoreDeferredComponentManager(spyContext, jni);
+  }
+
+  // Creates a PlayStoreDeferredComponentManager backed by the given SplitInstallManager so tests
+  // can exercise the real installDeferredComponent path through SplitInstallManager.startInstall.
+  private PlayStoreDeferredComponentManager createManagerWithSplitInstallManager(
+      Context context, FlutterJNI jni, SplitInstallManager splitInstallManager) {
+    try (MockedStatic<SplitInstallManagerFactory> factory =
+        mockStatic(SplitInstallManagerFactory.class)) {
+      factory
+          .when(() -> SplitInstallManagerFactory.create(any(Context.class)))
+          .thenReturn(splitInstallManager);
+      return new PlayStoreDeferredComponentManager(context, jni);
+    }
+  }
+
+  private SplitInstallStateUpdatedListener captureStateUpdatedListener(
+      SplitInstallManager splitInstallManager) {
+    ArgumentCaptor<SplitInstallStateUpdatedListener> listenerCaptor =
+        ArgumentCaptor.forClass(SplitInstallStateUpdatedListener.class);
+    verify(splitInstallManager).registerListener(listenerCaptor.capture());
+    return listenerCaptor.getValue();
+  }
+
+  private static SplitInstallSessionState createSessionState(
+      int sessionId, int status, int errorCode, String moduleName) {
+    return SplitInstallSessionState.create(
+        sessionId,
+        status,
+        errorCode,
+        0,
+        0,
+        Collections.singletonList(moduleName),
+        Collections.emptyList());
+  }
+
+  @Test
+  public void installDeferredComponentStartsSplitInstall() throws NameNotFoundException {
+    TestFlutterJNI jni = new TestFlutterJNI();
+    Context spyContext = createSpyContext(null);
+    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
+    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
+        .thenReturn(Tasks.forResult(42));
+    PlayStoreDeferredComponentManager playStoreManager =
+        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
+
+    playStoreManager.installDeferredComponent(123, "TestModuleName");
+    shadowOf(Looper.getMainLooper()).idle();
+
+    ArgumentCaptor<SplitInstallRequest> requestCaptor =
+        ArgumentCaptor.forClass(SplitInstallRequest.class);
+    verify(splitInstallManager).startInstall(requestCaptor.capture());
+    assertEquals(
+        Collections.singletonList("TestModuleName"), requestCaptor.getValue().getModuleNames());
+    assertEquals(
+        "Requested", playStoreManager.getDeferredComponentInstallState(123, "TestModuleName"));
+    assertEquals(0, jni.deferredComponentInstallFailureCalled);
+  }
+
+  @Test
+  public void installDeferredComponentResolvesComponentNameFromLoadingUnitMapping()
+      throws NameNotFoundException {
+    TestFlutterJNI jni = new TestFlutterJNI();
+    Bundle bundle = new Bundle();
+    bundle.putString(PlayStoreDeferredComponentManager.MAPPING_KEY, "123:TestModuleName");
+    Context spyContext = createSpyContext(bundle);
+    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
+    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
+        .thenReturn(Tasks.forResult(42));
+    PlayStoreDeferredComponentManager playStoreManager =
+        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
+
+    playStoreManager.installDeferredComponent(123, null);
+    shadowOf(Looper.getMainLooper()).idle();
+
+    ArgumentCaptor<SplitInstallRequest> requestCaptor =
+        ArgumentCaptor.forClass(SplitInstallRequest.class);
+    verify(splitInstallManager).startInstall(requestCaptor.capture());
+    assertEquals(
+        Collections.singletonList("TestModuleName"), requestCaptor.getValue().getModuleNames());
+    assertEquals("Requested", playStoreManager.getDeferredComponentInstallState(123, null));
+  }
+
+  @Test
+  public void installDeferredComponentReportsTransientFailureOnNetworkError()
+      throws NameNotFoundException {
+    TestFlutterJNI jni = new TestFlutterJNI();
+    Context spyContext = createSpyContext(null);
+    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
+    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
+        .thenReturn(
+            Tasks.forException(new SplitInstallException(SplitInstallErrorCode.NETWORK_ERROR)));
+    PlayStoreDeferredComponentManager playStoreManager =
+        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
+
+    playStoreManager.installDeferredComponent(123, "TestModuleName");
+    shadowOf(Looper.getMainLooper()).idle();
+
+    assertEquals(1, jni.deferredComponentInstallFailureCalled);
+    assertEquals(123, jni.failedLoadingUnitId);
+    assertTrue(jni.failureIsTransient);
+    assertEquals(
+        "unknown", playStoreManager.getDeferredComponentInstallState(123, "TestModuleName"));
+  }
+
+  @Test
+  public void installDeferredComponentReportsNonTransientFailureOnModuleUnavailable()
+      throws NameNotFoundException {
+    TestFlutterJNI jni = new TestFlutterJNI();
+    Context spyContext = createSpyContext(null);
+    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
+    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
+        .thenReturn(
+            Tasks.forException(
+                new SplitInstallException(SplitInstallErrorCode.MODULE_UNAVAILABLE)));
+    PlayStoreDeferredComponentManager playStoreManager =
+        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
+
+    playStoreManager.installDeferredComponent(123, "TestModuleName");
+    shadowOf(Looper.getMainLooper()).idle();
+
+    assertEquals(1, jni.deferredComponentInstallFailureCalled);
+    assertEquals(123, jni.failedLoadingUnitId);
+    assertFalse(jni.failureIsTransient);
+  }
+
+  @Test
+  public void installedSessionStateLoadsComponent() throws NameNotFoundException {
+    TestFlutterJNI jni = new TestFlutterJNI();
+    Context spyContext = createSpyContext(null);
+    doReturn(null).when(spyContext).getAssets();
+    String soTestFilename = "libapp.so-123.part.so";
+    String soTestPath = "test/path/" + soTestFilename;
+    doReturn(new File(soTestPath)).when(spyContext).getFilesDir();
+    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
+    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
+        .thenReturn(Tasks.forResult(42));
+    PlayStoreDeferredComponentManager playStoreManager =
+        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
+    SplitInstallStateUpdatedListener listener = captureStateUpdatedListener(splitInstallManager);
+    DeferredComponentChannel channel = mock(DeferredComponentChannel.class);
+    playStoreManager.setDeferredComponentChannel(channel);
+
+    playStoreManager.installDeferredComponent(123, "TestModuleName");
+    shadowOf(Looper.getMainLooper()).idle();
+    listener.onStateUpdate(
+        createSessionState(
+            42,
+            SplitInstallSessionStatus.INSTALLED,
+            SplitInstallErrorCode.NO_ERROR,
+            "TestModuleName"));
+
+    assertEquals(1, jni.updateAssetManagerCalled);
+    assertEquals(1, jni.loadDartDeferredLibraryCalled);
+    assertEquals(0, jni.deferredComponentInstallFailureCalled);
+    assertEquals(123, jni.loadingUnitId);
+    assertEquals(soTestFilename, jni.searchPaths[0]);
+    verify(channel).completeInstallSuccess("TestModuleName");
+    assertEquals(
+        "installed", playStoreManager.getDeferredComponentInstallState(123, "TestModuleName"));
+  }
+
+  @Test
+  public void failedSessionStateReportsFailure() throws NameNotFoundException {
+    TestFlutterJNI jni = new TestFlutterJNI();
+    Context spyContext = createSpyContext(null);
+    SplitInstallManager splitInstallManager = mock(SplitInstallManager.class);
+    when(splitInstallManager.startInstall(any(SplitInstallRequest.class)))
+        .thenReturn(Tasks.forResult(42));
+    PlayStoreDeferredComponentManager playStoreManager =
+        createManagerWithSplitInstallManager(spyContext, jni, splitInstallManager);
+    SplitInstallStateUpdatedListener listener = captureStateUpdatedListener(splitInstallManager);
+    DeferredComponentChannel channel = mock(DeferredComponentChannel.class);
+    playStoreManager.setDeferredComponentChannel(channel);
+
+    playStoreManager.installDeferredComponent(123, "TestModuleName");
+    shadowOf(Looper.getMainLooper()).idle();
+    listener.onStateUpdate(
+        createSessionState(
+            42,
+            SplitInstallSessionStatus.FAILED,
+            SplitInstallErrorCode.INSUFFICIENT_STORAGE,
+            "TestModuleName"));
+
+    assertEquals(1, jni.deferredComponentInstallFailureCalled);
+    assertEquals(123, jni.failedLoadingUnitId);
+    assertTrue(jni.failureIsTransient);
+    assertEquals(0, jni.loadDartDeferredLibraryCalled);
+    verify(channel)
+        .completeInstallError("TestModuleName", "Android Deferred Component failed to install.");
+    assertEquals(
+        "failed", playStoreManager.getDeferredComponentInstallState(123, "TestModuleName"));
   }
 }
