@@ -38,6 +38,7 @@ import '../web/memory_fs.dart';
 import '../web/module_metadata.dart';
 import '../web/web_constants.dart';
 import 'test_compiler.dart';
+import 'test_config.dart';
 import 'test_golden_comparator.dart';
 import 'test_time_recorder.dart';
 
@@ -522,24 +523,48 @@ window.\$dartLoader.loader.nextAttempt();
     if (!_fileSystem.path.isWithin(realRoot, realTestPath)) {
       return null;
     }
+    final File realTestFile = _fileSystem.file(realTestPath);
     if (goldenKey.hasScheme) {
-      return goldenKey.scheme == 'file' ? null : _fileSystem.file(realTestPath).uri;
+      if (goldenKey.scheme == 'file' ||
+          goldenKey.scheme.length == 1 ||
+          goldenKey.pathSegments.any((String s) => s.contains('\u0000'))) {
+        return null;
+      }
+      final File? testConfigFile = findTestConfigFile(realTestFile, _logger);
+      if (testConfigFile == null) {
+        return null;
+      }
+      final String realConfigPath;
+      try {
+        realConfigPath = testConfigFile.resolveSymbolicLinksSync();
+      } on FileSystemException {
+        return null;
+      }
+      return _fileSystem.path.isWithin(realRoot, realConfigPath) ? realTestFile.uri : null;
     }
     if (goldenKey.hasAuthority ||
         goldenKey.path.isEmpty ||
         goldenKey.path.startsWith('/') ||
-        goldenKey.pathSegments.any((String s) => s.isEmpty || s.contains('\u0000'))) {
+        goldenKey.pathSegments.any(
+          (String s) => s.isEmpty || s.contains('\u0000') || s.contains('/') || s.contains(r'\'),
+        )) {
       return null;
     }
-    final String goldenPath = _fileSystem.path.normalize(
-      _fileSystem.path.joinAll(<String>[
-        _fileSystem.path.dirname(realTestPath),
-        ...goldenKey.pathSegments,
-      ]),
-    );
-    return _fileSystem.path.isWithin(realRoot, goldenPath)
-        ? _fileSystem.file(realTestPath).uri
-        : null;
+    String resolvedGoldenPath = _fileSystem.path.dirname(realTestPath);
+    for (final String segment in goldenKey.pathSegments) {
+      resolvedGoldenPath = _fileSystem.path.normalize(
+        _fileSystem.path.join(resolvedGoldenPath, segment),
+      );
+      if (_fileSystem.typeSync(resolvedGoldenPath, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        try {
+          resolvedGoldenPath = _fileSystem.file(resolvedGoldenPath).resolveSymbolicLinksSync();
+        } on FileSystemException {
+          return null;
+        }
+      }
+    }
+    return _fileSystem.path.isWithin(realRoot, resolvedGoldenPath) ? realTestFile.uri : null;
   }
 
   Future<shelf.Response> _goldenFileHandler(shelf.Request request) async {

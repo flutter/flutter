@@ -726,11 +726,25 @@ void main() {
     'FlutterWebPlatform validates hosts, package paths, golden targets, and wrapper selector',
     () async {
       final Directory projectDir = tempDir.childDirectory('project')..createSync();
+      // A flutter_test_config.dart above projectDir must not enable custom golden schemes.
+      tempDir.childFile('flutter_test_config.dart').createSync();
       final Link projectDirAlias = tempDir.childLink('project_alias')..createSync(projectDir.path);
       final Directory testDir = projectDir.childDirectory('test')..createSync();
       final File validTestFile = testDir.childFile('widget_test.dart')..createSync();
+      final Directory customGoldensDir = testDir.childDirectory('custom_goldens')..createSync();
+      customGoldensDir.childFile('flutter_test_config.dart').createSync();
+      final File customGoldensTestFile = customGoldensDir.childFile('custom_test.dart')
+        ..createSync();
+      final Directory outsideDir = tempDir.childDirectory('outside_dir')..createSync();
       final File outsideFile = tempDir.childFile('outside.txt')..writeAsStringSync('outside');
       testDir.childLink('link_test.dart').createSync(outsideFile.path);
+      testDir.childLink('outside_goldens').createSync(outsideDir.path);
+      testDir.childLink('outside_golden.png').createSync(outsideFile.path);
+      testDir
+          .childLink('dangling_golden.png')
+          .createSync(fileSystem.path.join(outsideDir.path, 'missing.png'));
+      final Directory sharedGoldensDir = projectDir.childDirectory('shared_goldens')..createSync();
+      testDir.childLink('internal_goldens').createSync(sharedGoldensDir.path);
 
       final Directory pkgRoot = projectDir.childDirectory('my_pkg')..createSync();
       final Directory pkgLib = pkgRoot.childDirectory('lib')..createSync();
@@ -877,8 +891,44 @@ void main() {
           <String, String>{'testUri': validTestFile.uri.toString(), 'key': '/abs.png'},
           <String, String>{'testUri': validTestFile.uri.toString(), 'key': '//host/outside.png'},
           <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'file:///outside.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'C:/outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'gold://screenshots/widget',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'gold:///outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'gold://host/../../../outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'file:///outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'C:/outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'gold://host/a%00.png',
+          },
           <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'goldens/a%00.png'},
           <String, String>{'testUri': validTestFile.uri.toString(), 'key': '../../outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens/widget.png',
+          },
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens/new_sub/widget.png',
+          },
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens%2fwidget.png',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'outside_golden.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'dangling_golden.png'},
         ]) {
           final shelf.Response resp = await handler(
             shelf.Request(
@@ -889,12 +939,13 @@ void main() {
           );
           expect(resp.statusCode, HttpStatus.forbidden, reason: body.toString());
         }
-        // Accepts relative keys and non-file custom comparator schemes, including via a symlinked root alias.
+        // Accepts relative keys (including inside symlinked roots/subdirs) and custom comparator
+        // schemes when a flutter_test_config.dart exists within the project root.
         final File aliasedTestFile = fileSystem.file(
           fileSystem.path.join(projectDirAlias.path, 'test', 'widget_test.dart'),
         );
         for (final testUri in <Uri>[validTestFile.uri, aliasedTestFile.uri]) {
-          for (final key in <String>['goldens/widget.png', 'gold://screenshots/widget']) {
+          for (final key in <String>['goldens/widget.png', 'internal_goldens/widget.png']) {
             final shelf.Response validGolden = await handler(
               shelf.Request(
                 'POST',
@@ -905,6 +956,23 @@ void main() {
             expect(validGolden.statusCode, HttpStatus.ok, reason: '$testUri $key');
             expect(await validGolden.readAsString(), 'Request must contain bytes in the body.');
           }
+        }
+        final File aliasedCustomTestFile = fileSystem.file(
+          fileSystem.path.join(projectDirAlias.path, 'test', 'custom_goldens', 'custom_test.dart'),
+        );
+        for (final testUri in <Uri>[customGoldensTestFile.uri, aliasedCustomTestFile.uri]) {
+          final shelf.Response validCustomGolden = await handler(
+            shelf.Request(
+              'POST',
+              Uri.parse('http://localhost/flutter_goldens'),
+              body: jsonEncode(<String, String>{
+                'testUri': testUri.toString(),
+                'key': 'gold://screenshots/widget',
+              }),
+            ),
+          );
+          expect(validCustomGolden.statusCode, HttpStatus.ok, reason: testUri.toString());
+          expect(await validCustomGolden.readAsString(), 'Request must contain bytes in the body.');
         }
       } finally {
         await webPlatform.close();
