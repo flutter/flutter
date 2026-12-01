@@ -5,6 +5,7 @@
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
+import 'package:flutter_tools/src/android/gradle.dart';
 import 'package:flutter_tools/src/android/gradle_errors.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/android/migrations/android_studio_java_gradle_conflict_migration.dart';
@@ -17,6 +18,7 @@ import 'package:flutter_tools/src/android/migrations/remove_new_dsl_opt_out_migr
 import 'package:flutter_tools/src/android/migrations/top_level_gradle_build_file_migration.dart';
 import 'package:flutter_tools/src/base/file_system.dart' show LocalFileSystem;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/project_migrator.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
@@ -433,12 +435,7 @@ android.builtInKotlin    false
           );
 
           final String fileContents = topLevelGradlePropertiesFile.readAsStringSync();
-          expect(
-            fileContents.contains(
-              '# This builtInKotlin flag was added automatically by Flutter migrator',
-            ),
-            isTrue,
-          );
+          expect(fileContents.contains(kBuiltInKotlinMigratorMarker), isTrue);
           expect(fileContents.contains('android.builtInKotlin=false'), isTrue);
         });
 
@@ -680,12 +677,10 @@ android.newDsl  :  false
       });
 
       group('built-in Kotlin opt-out removal', () {
-        const builtInKotlinTemplatePair = '''
-# This builtInKotlin flag was added by the Flutter template
-android.builtInKotlin=false''';
-        const builtInKotlinMigratorPair = '''
-# This builtInKotlin flag was added automatically by Flutter migrator
-android.builtInKotlin=false''';
+        const builtInKotlinTemplatePair =
+            '$kBuiltInKotlinTemplateMarker\nandroid.builtInKotlin=false';
+        const builtInKotlinMigratorPair =
+            '$kBuiltInKotlinMigratorMarker\nandroid.builtInKotlin=false';
         const newDslTemplatePair = '''
 # This newDsl flag was added by the Flutter template
 android.newDsl=false''';
@@ -693,17 +688,8 @@ android.newDsl=false''';
 # This newDsl flag was added automatically by Flutter migrator
 android.newDsl=false''';
 
-        // The order used by AndroidGradleBuilder.
         Future<void> runMigrators() async {
-          await DisableBuiltInKotlinMigration(project, bufferLogger).migrate();
-          await RemoveBuiltInKotlinOptOutMigration(project, bufferLogger).migrate();
-          final disableNewDslMigration = DisableNewDslMigration(project, bufferLogger);
-          await disableNewDslMigration.migrate();
-          await RemoveNewDslOptOutMigration(
-            project,
-            bufferLogger,
-            disableNewDslMigration: disableNewDslMigration,
-          ).migrate();
+          await ProjectMigration(builtInKotlinAndNewDslMigrators(project, bufferLogger)).run();
         }
 
         test('removes both template-written opt-outs in one run', () async {
@@ -748,6 +734,30 @@ $newDslMigratorPair
           expect(bufferLogger.warningText, isEmpty);
         });
 
+        test('keeps both opt-outs when a plugin build file blocks the new DSL', () async {
+          // For example, a plugin that applies kotlin-android.
+          project.newDslBlockingBuildFiles = <String>['/pub/plug/android/build.gradle'];
+          const contents = '$newDslTemplatePair\n$builtInKotlinTemplatePair\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
+
+          await runMigrators();
+
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(bufferLogger.warningText, isEmpty);
+          expect(bufferLogger.traceText, contains('/pub/plug/android/build.gradle'));
+        });
+
+        test('keeps both opt-outs when the plugin build files are unknown', () async {
+          project.newDslBlockingBuildFiles = null;
+          const contents = '$newDslTemplatePair\n$builtInKotlinTemplatePair\n';
+          topLevelGradlePropertiesFile.writeAsStringSync(contents);
+
+          await runMigrators();
+
+          expect(topLevelGradlePropertiesFile.readAsStringSync(), contents);
+          expect(bufferLogger.warningText, isEmpty);
+        });
+
         test('keeps an opt-out without a Flutter marker', () async {
           const contents = 'android.builtInKotlin=false\nandroid.newDsl=false\n';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
@@ -758,8 +768,9 @@ $newDslMigratorPair
         });
 
         test('keeps a marker followed by an edited value', () async {
-          const contents = '''
-# This builtInKotlin flag was added by the Flutter template
+          const contents =
+              '''
+$kBuiltInKotlinTemplateMarker
 android.builtInKotlin=true
 ''';
           topLevelGradlePropertiesFile.writeAsStringSync(contents);
@@ -771,7 +782,7 @@ android.builtInKotlin=true
 
         test('reads the value with any separator', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
-# This builtInKotlin flag was added by the Flutter template
+$kBuiltInKotlinTemplateMarker
 android.builtInKotlin : false
 ''');
 
@@ -783,12 +794,14 @@ android.builtInKotlin : false
         test('removes the opt-out from a CRLF file', () async {
           topLevelGradlePropertiesFile.writeAsStringSync(
             'android.useAndroidX=true\r\n'
-            '# This builtInKotlin flag was added by the Flutter template\r\n'
+            '$kBuiltInKotlinTemplateMarker\r\n'
             'android.builtInKotlin=false\r\n',
           );
 
           await RemoveBuiltInKotlinOptOutMigration(project, bufferLogger).migrate();
 
+          // ProjectMigrator.processFileLines reads lines with
+          // File.readAsLinesSync, preserving `\r` in MemoryFileSystem.
           expect(topLevelGradlePropertiesFile.readAsStringSync(), 'android.useAndroidX=true\r\n');
         });
 
@@ -818,8 +831,9 @@ android.builtInKotlin : false
       group('new DSL opt-out with built-in Kotlin', () {
         const templatePair = '$kNewDslTemplateMarker\nandroid.newDsl=false';
         const migratorPair = '$kNewDslMigratorMarker\nandroid.newDsl=false';
-        const builtInKotlinTemplatePair = '''
-# This builtInKotlin flag was added by the Flutter template
+        const builtInKotlinTemplatePair =
+            '''
+$kBuiltInKotlinTemplateMarker
 android.builtInKotlin=false''';
 
         Future<void> runMigrators() async {
@@ -831,6 +845,21 @@ android.builtInKotlin=false''';
             disableNewDslMigration: disableNewDslMigration,
           ).migrate();
         }
+
+        test('AndroidGradleBuilder runs the opt-out migrators in their load-bearing order', () {
+          expect(
+            builtInKotlinAndNewDslMigrators(
+              project,
+              bufferLogger,
+            ).map((ProjectMigrator migrator) => migrator.runtimeType),
+            <Type>[
+              DisableBuiltInKotlinMigration,
+              RemoveBuiltInKotlinOptOutMigration,
+              DisableNewDslMigration,
+              RemoveNewDslOptOutMigration,
+            ],
+          );
+        });
 
         test('DisableNewDslMigration standalone does not add the opt-out when built-in Kotlin is enabled', () async {
           const contents = 'android.useAndroidX=true\nandroid.builtInKotlin=true\n';
@@ -855,6 +884,21 @@ android.builtInKotlin=false''';
           expect(bufferLogger.warningText, isEmpty);
           expect(project.newDslBlockingBuildFilesCalls, 1);
         });
+
+        test(
+          'adds the opt-out when built-in Kotlin is enabled and the plugin list is unknown',
+          () async {
+            project.newDslBlockingBuildFiles = null;
+            topLevelGradlePropertiesFile.writeAsStringSync('android.builtInKotlin=true\n');
+
+            await runMigrators();
+
+            expect(
+              topLevelGradlePropertiesFile.readAsStringSync(),
+              'android.builtInKotlin=true\n$migratorPair\n',
+            );
+          },
+        );
 
         test('adds the opt-out when built-in Kotlin is disabled', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('$builtInKotlinTemplatePair\n');
@@ -987,14 +1031,14 @@ $migratorPair
         test('keeps the builtInKotlin marker next to the removed pair', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('''
 $templatePair
-# This builtInKotlin flag was added by the Flutter template
+$kBuiltInKotlinTemplateMarker
 android.builtInKotlin=true
 ''');
 
           await runMigrators();
 
           expect(topLevelGradlePropertiesFile.readAsStringSync(), '''
-# This builtInKotlin flag was added by the Flutter template
+$kBuiltInKotlinTemplateMarker
 android.builtInKotlin=true
 ''');
         });

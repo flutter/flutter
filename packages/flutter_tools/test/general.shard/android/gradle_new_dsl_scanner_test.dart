@@ -360,6 +360,43 @@ apply(plugin = pluginId)
       );
     });
 
+    test('ignores legacy API names and kotlin-android inside triple-quoted strings', () {
+      const groovyDoubleQuoted = 'def note = """\nandroid.applicationVariants.all {}\n"""\n';
+      const groovySingleQuoted = "def note = '''\napply plugin: 'kotlin-android'\n'''\n";
+      const kotlinRaw = 'val note = """\nandroid.applicationVariants.all {}\n"""\n';
+      expect(GradleNewDslScanner.blocksNewDsl(groovyDoubleQuoted, isKotlinDsl: false), isFalse);
+      expect(GradleNewDslScanner.blocksNewDsl(groovySingleQuoted, isKotlinDsl: false), isFalse);
+      expect(GradleNewDslScanner.blocksNewDsl(kotlinRaw, isKotlinDsl: true), isFalse);
+      // A legacy API after the closing quotes still blocks.
+      expect(
+        GradleNewDslScanner.blocksNewDsl(
+          '${groovyDoubleQuoted}android.libraryVariants.all {}\n',
+          isKotlinDsl: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('allows imperative kotlin-android in a guarded else-if branch', () {
+      const source = '''
+def builtInKotlin = project.findProperty('android.builtInKotlin') == 'true'
+if (project.hasProperty('verbose')) {
+    println('verbose')
+} else if (!builtInKotlin) {
+    apply plugin: 'kotlin-android'
+}
+''';
+      expect(GradleNewDslScanner.blocksNewDsl(source, isKotlinDsl: false), isFalse);
+      // The same apply in an unguarded else branch blocks.
+      expect(
+        GradleNewDslScanner.blocksNewDsl(
+          source.replaceFirst('else if (!builtInKotlin)', 'else'),
+          isKotlinDsl: false,
+        ),
+        isTrue,
+      );
+    });
+
     test('respects comments, string literals, Groovy slashy strings, and division', () {
       // Dollar-slashy string containing `/*` does not hide subsequent legacy API.
       expect(

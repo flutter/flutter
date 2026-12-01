@@ -175,19 +175,27 @@ abstract final class GradleNewDslScanner {
   /// lexical rules instead of Groovy string and slashy-literal rules.
   static bool blocksNewDsl(String contents, {required bool isKotlinDsl}) {
     final List<_GradleToken> tokens = _tokenize(contents, isKotlinDsl: isKotlinDsl);
+    return _hasBlockingLegacyApiReference(tokens) || _appliesKotlinAndroidPlugin(tokens);
+  }
+
+  /// Whether [contents] applies the `kotlin-android` plugin without
+  /// `apply false` and without an AGP-version, `android.builtInKotlin`, or
+  /// `android.newDsl` guard.
+  ///
+  /// The plugin fails to apply when `android.builtInKotlin` or
+  /// `android.newDsl` is enabled. Uses [isKotlinDsl] as [blocksNewDsl] does.
+  static bool appliesKotlinAndroidPlugin(String contents, {required bool isKotlinDsl}) {
+    return _appliesKotlinAndroidPlugin(_tokenize(contents, isKotlinDsl: isKotlinDsl));
+  }
+
+  static bool _appliesKotlinAndroidPlugin(List<_GradleToken> tokens) {
     if (tokens.isEmpty) {
       return false;
     }
-
     final List<int?> matchingClose = _computeMatchingDelimiters(tokens);
     final inPluginsBlock = List<bool>.filled(tokens.length, false);
-    if (_hasBlockingPluginsBlockDeclaration(tokens, matchingClose, inPluginsBlock)) {
-      return true;
-    }
-    if (_hasBlockingLegacyApiReference(tokens)) {
-      return true;
-    }
-    return _hasUnguardedImperativeKotlinAndroidApply(tokens, matchingClose, inPluginsBlock);
+    return _hasBlockingPluginsBlockDeclaration(tokens, matchingClose, inPluginsBlock) ||
+        _hasUnguardedImperativeKotlinAndroidApply(tokens, matchingClose, inPluginsBlock);
   }
 
   static List<_GradleToken> _tokenize(String source, {required bool isKotlinDsl}) {
@@ -971,6 +979,11 @@ abstract final class GradleNewDslScanner {
     return false;
   }
 
+  /// How many times guard propagation repeats. Each pass lets a guard reach
+  /// one more level of variables or functions defined from other guards, such
+  /// as `val b = a` after `val a = builtInKotlin`; real scripts need far fewer.
+  static const _maxGuardPropagationPasses = 8;
+
   static List<bool> _computeGuardedConditionalBodies(
     List<_GradleToken> tokens,
     List<int?> matchingClose,
@@ -979,7 +992,7 @@ abstract final class GradleNewDslScanner {
     final guardIdentifiers = <String>{};
     var inGuardedBody = List<bool>.filled(tokens.length, false);
 
-    for (var pass = 0; pass < 8; pass++) {
+    for (var pass = 0; pass < _maxGuardPropagationPasses; pass++) {
       var changed = false;
       for (final decl in declarations) {
         if (guardIdentifiers.contains(decl.name)) {
