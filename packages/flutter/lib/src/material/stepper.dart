@@ -416,6 +416,18 @@ class Stepper extends StatefulWidget {
 
   @override
   State<Stepper> createState() => _StepperState();
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(
+      DiagnosticsProperty<bool>(
+        'keepPreviousStepsExpanded',
+        keepPreviousStepsExpanded,
+        defaultValue: false,
+      ),
+    );
+  }
 }
 
 class _StepperState extends State<Stepper> with TickerProviderStateMixin {

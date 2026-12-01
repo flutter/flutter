@@ -143,6 +143,14 @@ void main() {
     expect(find.text('Continue step 1').hitTestable(), findsOneWidget);
   });
 
+  test('Stepper reports keepPreviousStepsExpanded in diagnostics', () {
+    final stepper = Stepper(
+      keepPreviousStepsExpanded: true,
+      steps: const <Step>[Step(title: Text('Step 1'), content: Text('First content'))],
+    );
+    expect(stepper.toString(), contains('keepPreviousStepsExpanded: true'));
+  });
+
   testWidgets('Stepper horizontal size test', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
