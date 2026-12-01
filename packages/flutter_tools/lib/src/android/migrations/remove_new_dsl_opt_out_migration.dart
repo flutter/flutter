@@ -7,12 +7,14 @@ import '../../base/project_migrator.dart';
 import '../../project.dart';
 import '../gradle_errors.dart';
 import 'disable_new_dsl_migration.dart';
+import 'flutter_marked_opt_out.dart';
 
 export 'disable_new_dsl_migration.dart' show kNewDslMigratorMarker, kNewDslTemplateMarker;
 
-/// Matches an `android.newDsl` entry whose value is `false` with any `=`, `:`,
-/// or whitespace separator allowed by `.properties` files.
-final RegExp _newDslFalseRegex = RegExp(r'^\s*android\.newDsl(?:\s*[=:]\s*|\s+)false\s*$');
+final _newDslOptOut = FlutterMarkedOptOut(
+  property: 'android.newDsl',
+  markers: <String>{kNewDslTemplateMarker, kNewDslMigratorMarker},
+);
 
 /// Removes the `android.newDsl=false` opt-out written by Flutter in
 /// `gradle.properties` once [hasBuiltInKotlinEnabled] is true and
@@ -46,7 +48,7 @@ class RemoveNewDslOptOutMigration extends ProjectMigrator {
       logger.printError('Failed to read gradle.properties during migration: $e');
       return;
     }
-    if (!_hasRemovableMarkerPair(contents) || !hasBuiltInKotlinEnabled(contents)) {
+    if (!_newDslOptOut.isIn(contents) || !hasBuiltInKotlinEnabled(contents)) {
       return;
     }
     final List<String>? blocking = _project.newDslBlockingBuildFiles;
@@ -63,33 +65,10 @@ class RemoveNewDslOptOutMigration extends ProjectMigrator {
     processFileLines(_gradlePropertiesFile);
   }
 
-  static bool _hasRemovableMarkerPair(String fileContents) {
-    final List<String> lines = fileContents.split('\n');
-    for (var i = 0; i + 1 < lines.length; i++) {
-      final String marker = lines[i].trim();
-      if ((marker == kNewDslTemplateMarker || marker == kNewDslMigratorMarker) &&
-          _newDslFalseRegex.hasMatch(lines[i + 1])) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   @override
   String migrateFileContents(String fileContents) {
-    final List<String> lines = fileContents.split('\n');
-    final kept = <String>[];
-    for (var i = 0; i < lines.length; i++) {
-      final String marker = lines[i].trim();
-      if ((marker == kNewDslTemplateMarker || marker == kNewDslMigratorMarker) &&
-          i + 1 < lines.length &&
-          _newDslFalseRegex.hasMatch(lines[i + 1])) {
-        i++;
-        continue;
-      }
-      kept.add(lines[i]);
-    }
-    if (kept.length == lines.length) {
+    final String migrated = _newDslOptOut.removeFrom(fileContents);
+    if (migrated == fileContents) {
       return fileContents;
     }
     logger.printWarning(
@@ -102,6 +81,6 @@ class RemoveNewDslOptOutMigration extends ProjectMigrator {
       'Flutter removes android.newDsl=false again when preceded by either comment. '
       'For details, see $kOptOutOfNewDslDocsUrl',
     );
-    return kept.join('\n');
+    return migrated;
   }
 }
