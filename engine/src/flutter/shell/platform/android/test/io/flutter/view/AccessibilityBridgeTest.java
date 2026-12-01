@@ -3715,35 +3715,7 @@ public class AccessibilityBridgeTest {
     assertFalse(sentTextChangedEvent(mockParent, mockRootView));
   }
 
-  @Test
-  public void itDropsStaleImeTextChangesOnAPI37() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
-
-    TestSemanticsNode node = new TestSemanticsNode();
-    node.id = 0;
-    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.value = "initial";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    // E.g. a text formatter rewrote this change, so no semantics update for it ever arrives.
-    accessibilityBridge.addImeTextChange("never", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-    ShadowSystemClock.advanceBy(Duration.ofSeconds(2));
-    reset(mockParent);
-
-    // A later, unrelated change that happens to produce the same text is not tagged.
-    node.value = "never";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
+  private static AccessibilityEvent lastTextChangedEvent(ViewParent mockParent, View mockRootView) {
     ArgumentCaptor<AccessibilityEvent> eventCaptor =
         ArgumentCaptor.forClass(AccessibilityEvent.class);
     verify(mockParent, atLeastOnce())
@@ -3752,11 +3724,83 @@ public class AccessibilityBridgeTest {
     for (AccessibilityEvent event : eventCaptor.getAllValues()) {
       if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
         textChangedEvent = event;
-        break;
       }
     }
-    assertNotNull(textChangedEvent);
-    assertEquals(0, textChangedEvent.getTextChangeTypes());
+    return textChangedEvent;
+  }
+
+  private class ImeTestSetup {
+    final View rootView = mock(View.class);
+    final ViewParent parent = mock(ViewParent.class);
+    final AccessibilityBridge bridge;
+    final TestSemanticsNode node = new TestSemanticsNode();
+
+    ImeTestSetup(String initialValue) {
+      Context context = mock(Context.class);
+      when(rootView.getContext()).thenReturn(context);
+      when(context.getPackageName()).thenReturn("test");
+      when(rootView.getParent()).thenReturn(parent);
+      AccessibilityManager manager = mock(AccessibilityManager.class);
+      when(manager.isEnabled()).thenReturn(true);
+      bridge = setUpBridge(rootView, manager, null);
+      node.id = 0;
+      node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
+      node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+      node.value = initialValue;
+      node.toUpdate().sendUpdateToBridge(bridge);
+    }
+
+    void sendValue(String value) {
+      node.value = value;
+      node.toUpdate().sendUpdateToBridge(bridge);
+    }
+  }
+
+  @Test
+  public void itDropsImeTextChangesOverwrittenByTheFrameworkOnAPI37() {
+    ImeTestSetup setup = new ImeTestSetup("initial");
+
+    // E.g. a maxLength formatter turns the IME's "abcd" into "abc" and sets it on the engine.
+    setup.bridge.addImeTextChange("abcd", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    setup.bridge.onFrameworkTextEditingState("abc");
+    setup.sendValue("abc");
+    reset(setup.parent);
+
+    // A later, unrelated change that happens to produce the IME's old text is not tagged.
+    setup.sendValue("abcd");
+
+    AccessibilityEvent event = lastTextChangedEvent(setup.parent, setup.rootView);
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void itKeepsImeTextChangesMatchingTheFrameworkTextOnAPI37() {
+    ImeTestSetup setup = new ImeTestSetup("");
+
+    setup.bridge.addImeTextChange("ab", TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    setup.bridge.onFrameworkTextEditingState("ab");
+    reset(setup.parent);
+    setup.sendValue("ab");
+
+    AccessibilityEvent event = lastTextChangedEvent(setup.parent, setup.rootView);
+    assertNotNull(event);
+    assertEquals(TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void itKeepsImeTextChangesWhenTheSemanticsUpdateIsSlowOnAPI37() {
+    ImeTestSetup setup = new ImeTestSetup("");
+
+    setup.bridge.addImeTextChange("か", TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    // E.g. a long frame on a slow device delays the semantics update.
+    ShadowSystemClock.advanceBy(Duration.ofSeconds(5));
+    reset(setup.parent);
+    setup.sendValue("か");
+
+    AccessibilityEvent event = lastTextChangedEvent(setup.parent, setup.rootView);
+    assertNotNull(event);
+    assertEquals(TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
   }
 
   @Test

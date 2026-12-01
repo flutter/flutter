@@ -18,6 +18,7 @@ import android.util.SparseArray;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewStructure;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.autofill.AutofillId;
 import android.view.autofill.AutofillManager;
 import android.view.autofill.AutofillValue;
@@ -37,6 +38,7 @@ import io.flutter.embedding.engine.systemchannels.TextInputChannel;
 import io.flutter.embedding.engine.systemchannels.TextInputChannel.TextEditState;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
+import io.flutter.view.AccessibilityBridge;
 import java.util.ArrayList;
 import java.util.HashMap;
 
@@ -555,6 +557,14 @@ public class TextInputPlugin implements ListenableEditingState.EditingStateWatch
 
     mLastKnownFrameworkTextEditingState = state;
     mEditable.setEditingState(state);
+
+    // Let the accessibility bridge drop pending IME text changes the framework just overwrote.
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
+      AccessibilityNodeProvider provider = view.getAccessibilityNodeProvider();
+      if (provider instanceof AccessibilityBridge) {
+        ((AccessibilityBridge) provider).onFrameworkTextEditingState(state.text);
+      }
+    }
 
     // Restart if needed. Restarting will also update the selection.
     if (mRestartInputPending) {
