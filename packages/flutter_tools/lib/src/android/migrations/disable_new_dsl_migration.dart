@@ -5,6 +5,7 @@
 import '../../base/file_system.dart';
 import '../../base/project_migrator.dart';
 import '../../project.dart';
+import '../gradle_properties.dart';
 
 /// Marker comment written above `android.newDsl=false` by the app and module
 /// templates.
@@ -16,21 +17,6 @@ const String kNewDslMigratorMarker =
 
 const String _newDslFlagText = '$kNewDslMigratorMarker\nandroid.newDsl=false';
 
-// Gradle Properties are case sensitive, matching exact `android.newDsl` entries
-// including bare keys without an `=`, `:`, or whitespace separator.
-final RegExp _newDslRegex = RegExp(r'^[ \t]*android\.newDsl(?=[ \t=:]|\r?$)', multiLine: true);
-
-/// Captures the value of each `android.builtInKotlin` entry, including bare
-/// keys with an empty value.
-///
-/// A `.properties` file separates a key from a value with `=`, `:`, or
-/// whitespace; bare keys without a separator resolve to `""` in
-/// `java.util.Properties`, while trailing whitespace remains part of the value.
-final RegExp _builtInKotlinEntryRegex = RegExp(
-  r'^[ \t]*android\.builtInKotlin(?:(?:[ \t]*[=:][ \t]*|[ \t]+)([^\r\n]*)|[ \t]*)\r?$',
-  multiLine: true,
-);
-
 /// Whether [gradleProperties] sets `android.builtInKotlin` to `true`.
 ///
 /// Evaluates the last `android.builtInKotlin` entry in [gradleProperties]
@@ -39,9 +25,12 @@ final RegExp _builtInKotlinEntryRegex = RegExp(
 /// `String.toBoolean()`. Trailing whitespace (such as `'true '`) or a bare
 /// `android.builtInKotlin` line without a value evaluates to `false`.
 bool hasBuiltInKotlinEnabled(String gradleProperties) {
-  final RegExpMatch? lastEntry = _builtInKotlinEntryRegex.allMatches(gradleProperties).lastOrNull;
-  return (lastEntry?.group(1) ?? '').toLowerCase() == 'true';
+  return (lastGradlePropertyValue(gradleProperties, 'android.builtInKotlin') ?? '').toLowerCase() ==
+      'true';
 }
+
+bool _hasNewDslEntry(String gradleProperties) =>
+    lastGradlePropertyValue(gradleProperties, 'android.newDsl') != null;
 
 /// Whether [project] can build with `android.newDsl` enabled.
 ///
@@ -104,7 +93,7 @@ class DisableNewDslMigration extends ProjectMigrator {
     }
 
     // Skip migration if the newDsl flag already exists.
-    if (contents.contains(_newDslRegex)) {
+    if (_hasNewDslEntry(contents)) {
       logger.printTrace(
         'The developer has already configured the new DSL flag, skipping migration.',
       );
@@ -126,7 +115,7 @@ class DisableNewDslMigration extends ProjectMigrator {
   String migrateFileContents(String fileContents) {
     logger.printTrace('Migrating to disable new DSL by default.');
 
-    final bool hasNewDsl = fileContents.contains(_newDslRegex);
+    final bool hasNewDsl = _hasNewDslEntry(fileContents);
 
     if (hasNewDsl) {
       return fileContents;
