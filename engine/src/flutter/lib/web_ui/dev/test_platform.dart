@@ -140,31 +140,171 @@ shelf.Handler createSourceHandler(Directory root) {
   };
 }
 
+shelf.Response _serveFileFromDirectory(
+  Directory directory,
+  Iterable<String> segments, {
+  required String requestPath,
+  required bool crossOriginIsolated,
+}) {
+  final File? file = resolveFileInDirectory(directory, segments);
+
+  if (file == null) {
+    return shelf.Response.notFound('File not found: $requestPath');
+  }
+
+  final String extension = p.extension(segments.last);
+  final String? contentType = BrowserPlatform.contentTypes[extension];
+
+  if (contentType == null) {
+    final error = 'Failed to determine Content-Type for "$requestPath".';
+    stderr.writeln(error);
+    return shelf.Response.internalServerError(body: error);
+  }
+
+  final bool isScript = extension == '.js' || extension == '.mjs' || extension == '.html';
+  return shelf.Response.ok(
+    file.readAsBytesSync(),
+    headers: <String, Object>{
+      HttpHeaders.contentTypeHeader: contentType,
+      if (isScript && crossOriginIsolated) ...coopCoepHeaders,
+    },
+  );
+}
+
 /// Serves files strictly under [directory] using static content-type mappings.
 @visibleForTesting
 shelf.Handler createDirectoryHandler(Directory directory, {required bool crossOriginIsolated}) {
+  return (shelf.Request request) => _serveFileFromDirectory(
+    directory,
+    request.url.pathSegments,
+    requestPath: request.url.path,
+    crossOriginIsolated: crossOriginIsolated,
+  );
+}
+
+/// Serves `/canvaskit/<path>` requests from a custom local CanvasKit build directory.
+@visibleForTesting
+shelf.Handler createCanvasKitOverrideHandler(String? overridePathToCanvasKit) {
   return (shelf.Request request) {
-    final File? fileInDirectory = resolveFileInDirectory(directory, request.url.pathSegments);
+    final List<String> segments = request.url.pathSegments;
 
-    if (fileInDirectory == null) {
-      return shelf.Response.notFound('File not found: ${request.url.path}');
+    if (overridePathToCanvasKit == null || segments.length < 2 || segments.first != 'canvaskit') {
+      return shelf.Response.notFound('Not a request for CanvasKit.');
     }
 
-    final String extension = p.extension(request.url.pathSegments.last);
-    final String? contentType = BrowserPlatform.contentTypes[extension];
+    return _serveFileFromDirectory(
+      Directory(overridePathToCanvasKit),
+      segments.skip(1),
+      requestPath: request.url.path,
+      crossOriginIsolated: false,
+    );
+  };
+}
 
-    if (contentType == null) {
-      final error = 'Failed to determine Content-Type for "${request.url.path}".';
-      stderr.writeln(error);
-      return shelf.Response.internalServerError(body: error);
+String _canvasKitVariant(CanvasKitVariant? variant) {
+  return switch (variant) {
+    CanvasKitVariant.full => 'full',
+    CanvasKitVariant.chromium => 'chromium',
+    null => 'auto',
+  };
+}
+
+String _makeBuildConfigString(String scriptBase, CompileConfiguration config) {
+  return config.compiler == Compiler.dart2wasm
+      ? '''
+      {
+        compileTarget: "${config.compiler.name}",
+        renderer: "${config.renderer.name}",
+        mainWasmPath: ${_jsString('$scriptBase.browser_test.dart.wasm')},
+        jsSupportRuntimePath: ${_jsString('$scriptBase.browser_test.dart.mjs')},
+      }
+'''
+      : '''
+      {
+        compileTarget: "${config.compiler.name}",
+        renderer: "${config.renderer.name}",
+        mainJsPath: ${_jsString('$scriptBase.browser_test.dart.js')},
+      }
+''';
+}
+
+/// Serves the HTML file that bootstraps a test for [suite].
+@visibleForTesting
+shelf.Handler createTestBootstrapHandler(TestSuite suite) {
+  return (shelf.Request request) {
+    final List<String> segments = request.url.pathSegments;
+    if (request.url.path.startsWith('/') ||
+        segments.isEmpty ||
+        segments.contains('') ||
+        !segments.last.endsWith('.html')) {
+      return shelf.Response.notFound('Not found.');
     }
+    final scriptBase = '${p.withoutExtension(segments.last)}.dart';
 
-    final bool isScript = extension == '.js' || extension == '.mjs' || extension == '.html';
+    final String buildConfigsString = suite.testBundle.compileConfigs
+        .map((CompileConfiguration config) => _makeBuildConfigString(scriptBase, config))
+        .join(',\n');
+    final bootstrapScript =
+        '''
+<script>
+  // Define this before loading flutter.js to test PR flutter/engine#51294
+  if (!window._flutter) {
+    window._flutter = {};
+  }
+</script>
+<script>
+  _flutter.buildConfig = {
+    useLocalCanvaskit: true,
+    builds: [
+      $buildConfigsString
+    ]
+  };
+</script>
+<script src="/flutter_js/flutter.js"></script>
+<script>
+  const _loaderWarnings = [];
+  const _origWarn = console.warn;
+  console.warn = function(...args) {
+    _loaderWarnings.push(args.map(String).join(' '));
+    return _origWarn.apply(console, args);
+  };
+  _flutter.loader.load({
+    config: {
+      canvasKitVariant: "${_canvasKitVariant(suite.runConfig.variant)}",
+      canvasKitBaseUrl: "/canvaskit",
+      forceSingleThreadedSkwasm: ${suite.runConfig.forceSingleThreadedSkwasm},
+      wasmAllowList: ${jsonEncode(suite.runConfig.wasmAllowList)},
+      preferWebParagraph: ${suite.runConfig.enableWebParagraph},
+      enableWimp: ${suite.runConfig.enableWimp},
+      verboseBuildSelection: true,
+    },
+  }).catch((error) => {
+    console.error(error);
+    const errorMessage = (error && error.stack) ? error.stack.toString() : String(error);
+    const details = _loaderWarnings.length > 0
+      ? errorMessage + '\\nLoader warnings:\\n  ' + _loaderWarnings.join('\\n  ')
+      : errorMessage;
+    window.parent.postMessage({
+      exception: true,
+      data: [0, { type: 'loadException', message: details }],
+    }, window.location.origin);
+  });
+</script>
+''';
+
     return shelf.Response.ok(
-      fileInDirectory.readAsBytesSync(),
-      headers: <String, Object>{
-        HttpHeaders.contentTypeHeader: contentType,
-        if (isScript && crossOriginIsolated) ...coopCoepHeaders,
+      '''
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta name="assetBase" content="/">
+          $bootstrapScript
+        </head>
+        </html>
+      ''',
+      headers: <String, String>{
+        'Content-Type': 'text/html',
+        if (suite.runConfig.crossOriginIsolated) ...coopCoepHeaders,
       },
     );
   };
@@ -393,34 +533,12 @@ class BrowserPlatform extends PlatformPlugin {
 
   /// If a path to a custom local build of CanvasKit was specified, serve from
   /// there instead of serving the default CanvasKit in the build/ directory.
-  Future<shelf.Response> _canvasKitOverrideHandler(shelf.Request request) async {
-    final String? pathOverride = overridePathToCanvasKit;
-    final List<String> segments = request.url.pathSegments;
+  late final shelf.Handler _canvasKitOverrideHandler = createCanvasKitOverrideHandler(
+    overridePathToCanvasKit,
+  );
 
-    if (pathOverride == null || segments.length < 2 || segments.first != 'canvaskit') {
-      return shelf.Response.notFound('Not a request for CanvasKit.');
-    }
-
-    final File? file = resolveFileInDirectory(Directory(pathOverride), segments.skip(1));
-
-    if (file == null) {
-      return shelf.Response.notFound('File not found: ${request.url.path}');
-    }
-
-    final String extension = p.extension(segments.last);
-    final String? contentType = contentTypes[extension];
-
-    if (contentType == null) {
-      final error = 'Failed to determine Content-Type for "${request.url.path}".';
-      stderr.writeln(error);
-      return shelf.Response.internalServerError(body: error);
-    }
-
-    return shelf.Response.ok(
-      file.readAsBytesSync(),
-      headers: <String, Object>{HttpHeaders.contentTypeHeader: contentType},
-    );
-  }
+  /// Serves the HTML file that bootstraps the test.
+  late final shelf.Handler _testBootstrapHandler = createTestBootstrapHandler(suite);
 
   /// Lists available test images under `out/web_tests/test_images`.
   Future<shelf.Response> _testImageListingHandler(shelf.Request request) async {
@@ -603,109 +721,6 @@ class BrowserPlatform extends PlatformPlugin {
     return createDirectoryHandler(
       directory,
       crossOriginIsolated: suite.runConfig.crossOriginIsolated,
-    );
-  }
-
-  String getCanvasKitVariant() {
-    return switch (suite.runConfig.variant) {
-      CanvasKitVariant.full => 'full',
-      CanvasKitVariant.chromium => 'chromium',
-      null => 'auto',
-    };
-  }
-
-  String _makeBuildConfigString(String scriptBase, CompileConfiguration config) {
-    return config.compiler == Compiler.dart2wasm
-        ? '''
-      {
-        compileTarget: "${config.compiler.name}",
-        renderer: "${config.renderer.name}",
-        mainWasmPath: ${_jsString('$scriptBase.browser_test.dart.wasm')},
-        jsSupportRuntimePath: ${_jsString('$scriptBase.browser_test.dart.mjs')},
-      }
-'''
-        : '''
-      {
-        compileTarget: "${config.compiler.name}",
-        renderer: "${config.renderer.name}",
-        mainJsPath: ${_jsString('$scriptBase.browser_test.dart.js')},
-      }
-''';
-  }
-
-  /// Serves the HTML file that bootstraps the test.
-  shelf.Response _testBootstrapHandler(shelf.Request request) {
-    final List<String> segments = request.url.pathSegments;
-    if (segments.isEmpty || segments.contains('') || !segments.last.endsWith('.html')) {
-      return shelf.Response.notFound('Not found.');
-    }
-    final scriptBase = '${p.withoutExtension(segments.last)}.dart';
-
-    final String buildConfigsString = suite.testBundle.compileConfigs
-        .map((CompileConfiguration config) => _makeBuildConfigString(scriptBase, config))
-        .join(',\n');
-    final bootstrapScript =
-        '''
-<script>
-  // Define this before loading flutter.js to test PR flutter/engine#51294
-  if (!window._flutter) {
-    window._flutter = {};
-  }
-</script>
-<script>
-  _flutter.buildConfig = {
-    useLocalCanvaskit: true,
-    builds: [
-      $buildConfigsString
-    ]
-  };
-</script>
-<script src="/flutter_js/flutter.js"></script>
-<script>
-  const _loaderWarnings = [];
-  const _origWarn = console.warn;
-  console.warn = function(...args) {
-    _loaderWarnings.push(args.map(String).join(' '));
-    return _origWarn.apply(console, args);
-  };
-  _flutter.loader.load({
-    config: {
-      canvasKitVariant: "${getCanvasKitVariant()}",
-      canvasKitBaseUrl: "/canvaskit",
-      forceSingleThreadedSkwasm: ${suite.runConfig.forceSingleThreadedSkwasm},
-      wasmAllowList: ${jsonEncode(suite.runConfig.wasmAllowList)},
-      preferWebParagraph: ${suite.runConfig.enableWebParagraph},
-      enableWimp: ${suite.runConfig.enableWimp},
-      verboseBuildSelection: true,
-    },
-  }).catch((error) => {
-    console.error(error);
-    const errorMessage = (error && error.stack) ? error.stack.toString() : String(error);
-    const details = _loaderWarnings.length > 0
-      ? errorMessage + '\\nLoader warnings:\\n  ' + _loaderWarnings.join('\\n  ')
-      : errorMessage;
-    window.parent.postMessage({
-      exception: true,
-      data: [0, { type: 'loadException', message: details }],
-    }, window.location.origin);
-  });
-</script>
-''';
-
-    return shelf.Response.ok(
-      '''
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta name="assetBase" content="/">
-          $bootstrapScript
-        </head>
-        </html>
-      ''',
-      headers: <String, String>{
-        'Content-Type': 'text/html',
-        if (suite.runConfig.crossOriginIsolated) ...coopCoepHeaders,
-      },
     );
   }
 

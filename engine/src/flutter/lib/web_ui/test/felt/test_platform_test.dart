@@ -15,6 +15,7 @@ import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:test/test.dart';
 
+import '../../dev/felt_config.dart';
 import '../../dev/test_platform.dart';
 
 void main() {
@@ -323,6 +324,115 @@ void main() {
     ]) {
       final shelf.Response response = await handler(shelf.Request('GET', Uri.parse(url)));
       expect(response.statusCode, HttpStatus.notFound, reason: url);
+    }
+  });
+
+  test('createCanvasKitOverrideHandler serves files strictly under override directory', () async {
+    final overrideDir = Directory(p.join(tempDir.path, 'canvaskit_override'))..createSync();
+    File(p.join(overrideDir.path, 'canvaskit.js')).writeAsStringSync('// ck');
+    File(p.join(overrideDir.path, 'canvaskit.wasm')).writeAsBytesSync(<int>[0, 97, 115, 109]);
+    File(p.join(overrideDir.path, 'notes.unknown')).writeAsStringSync('plain');
+    final outsideFile = File(p.join(tempDir.path, 'outside.js'))..writeAsStringSync('// outside');
+    Link(p.join(overrideDir.path, 'link_out.js')).createSync(outsideFile.path);
+
+    final shelf.Handler disabledHandler = createCanvasKitOverrideHandler(null);
+    expect(
+      (await disabledHandler(
+        shelf.Request('GET', Uri.parse('http://localhost/canvaskit/canvaskit.js')),
+      )).statusCode,
+      HttpStatus.notFound,
+    );
+
+    final shelf.Handler handler = createCanvasKitOverrideHandler(overrideDir.path);
+
+    final shelf.Response jsResp = await handler(
+      shelf.Request('GET', Uri.parse('http://localhost/canvaskit/canvaskit.js')),
+    );
+    expect(jsResp.statusCode, HttpStatus.ok);
+    expect(jsResp.headers[HttpHeaders.contentTypeHeader], 'text/javascript');
+    expect(jsResp.headers['Cross-Origin-Opener-Policy'], isNull);
+    expect(await jsResp.readAsString(), '// ck');
+
+    final shelf.Response wasmResp = await handler(
+      shelf.Request('GET', Uri.parse('http://localhost/canvaskit/canvaskit.wasm')),
+    );
+    expect(wasmResp.statusCode, HttpStatus.ok);
+    expect(wasmResp.headers[HttpHeaders.contentTypeHeader], 'application/wasm');
+    expect(await wasmResp.read().expand((List<int> b) => b).toList(), <int>[0, 97, 115, 109]);
+
+    final shelf.Response unknownResp = await handler(
+      shelf.Request('GET', Uri.parse('http://localhost/canvaskit/notes.unknown')),
+    );
+    expect(unknownResp.statusCode, HttpStatus.internalServerError);
+
+    for (final url in <String>[
+      'http://localhost/other/canvaskit.js',
+      'http://localhost/canvaskit',
+      'http://localhost/canvaskit/',
+      'http://localhost/canvaskit//canvaskit.js',
+      'http://localhost/canvaskit/..%2foutside.js',
+      'http://localhost/canvaskit/link_out.js',
+      'http://localhost/canvaskit/${Uri.encodeComponent(outsideFile.path)}',
+    ]) {
+      final shelf.Response resp = await handler(shelf.Request('GET', Uri.parse(url)));
+      expect(resp.statusCode, HttpStatus.notFound, reason: url);
+    }
+  });
+
+  test('createTestBootstrapHandler validates paths and escapes script literals', () async {
+    final suite = TestSuite(
+      'test-suite',
+      TestBundle('test-bundle', TestSet('engine', 'test/engine'), <CompileConfiguration>[
+        CompileConfiguration('dart2js-canvaskit', Compiler.dart2js, Renderer.canvaskit),
+        CompileConfiguration('dart2wasm-skwasm', Compiler.dart2wasm, Renderer.skwasm),
+      ]),
+      RunConfiguration(
+        'chrome-run',
+        BrowserName.chrome,
+        const <String>[],
+        CanvasKitVariant.chromium,
+        true,
+        false,
+        false,
+        false,
+        const <String, bool>{'chrome': true},
+      ),
+      ArtifactDependencies.none(),
+      true,
+    );
+    final shelf.Handler handler = createTestBootstrapHandler(suite);
+
+    final shelf.Response response = await handler(
+      shelf.Request('GET', Uri.parse('http://localhost/sub/a%22%3C!--%3Cscript%3E_test.html')),
+    );
+    expect(response.statusCode, HttpStatus.ok);
+    expect(response.headers['Content-Type'], 'text/html');
+    expect(response.headers['Cross-Origin-Opener-Policy'], 'same-origin');
+    expect(response.headers['Cross-Origin-Embedder-Policy'], 'require-corp');
+    final String body = await response.readAsString();
+    expect(
+      body,
+      contains(r'mainJsPath: "a\"\u003c!--\u003cscript>_test.dart.browser_test.dart.js",'),
+    );
+    expect(
+      body,
+      contains(r'mainWasmPath: "a\"\u003c!--\u003cscript>_test.dart.browser_test.dart.wasm",'),
+    );
+    expect(
+      body,
+      contains(
+        r'jsSupportRuntimePath: "a\"\u003c!--\u003cscript>_test.dart.browser_test.dart.mjs",',
+      ),
+    );
+
+    for (final url in <String>[
+      'http://localhost/',
+      'http://localhost/test.dart',
+      'http://localhost//foo_test.html',
+      'http://localhost/sub//foo_test.html',
+    ]) {
+      final shelf.Response resp = await handler(shelf.Request('GET', Uri.parse(url)));
+      expect(resp.statusCode, HttpStatus.notFound, reason: url);
     }
   });
 }
