@@ -82,10 +82,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// The shell using these threads must be destroyed before calling this method.
 - (void)destroyThreadHost;
 
-/// Destroys the shell, then the profiler and thread host.
+/// Releases the task runner wrappers, destroys the shell, then the profiler and thread host.
 ///
-/// No-op if there is no shell. The shell must be destroyed before the threads it posts to during
-/// teardown, so callers should use this rather than `destroyThreadHost` once a shell exists.
+/// Safe to call without a shell: any existing thread host (e.g. left by a failed shell creation) is
+/// still torn down. The shell must be destroyed before the threads it posts to during teardown, so
+/// callers should use this rather than `destroyThreadHost` once a shell exists.
 ///
 /// @see `createShellWithSettings:platformData:entrypoint:libraryURI:` and `adoptShell:` in
 /// FlutterShell_Internal.h.

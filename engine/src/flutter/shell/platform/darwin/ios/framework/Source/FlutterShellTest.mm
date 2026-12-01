@@ -249,6 +249,42 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   XCTAssertEqual(shell.platformView, nullptr);
   XCTAssertEqual(shell.threadHost, nullptr);
   XCTAssertNil(shell.threadLabel);
+  XCTAssertNil(shell.platformTaskRunner);
+  XCTAssertNil(shell.uiTaskRunner);
+  XCTAssertNil(shell.rasterTaskRunner);
+}
+
+- (void)testCreateShellSetsEntrypoint {
+  FakeBackendDelegate* delegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  shell.delegate = delegate;
+
+  // No entrypoint: defaults to main in main.dart.
+  [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                      platformData:flutter::PlatformData()
+                                        entrypoint:nil
+                                        libraryURI:nil]];
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_entrypoint, "main");
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_uri, "main.dart");
+  [shell destroyShell];
+
+  // Entrypoint only: defaults the library to main.dart.
+  [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                      platformData:flutter::PlatformData()
+                                        entrypoint:@"foo"
+                                        libraryURI:nil]];
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_entrypoint, "foo");
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_uri, "main.dart");
+  [shell destroyShell];
+
+  // Entrypoint and library.
+  [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                      platformData:flutter::PlatformData()
+                                        entrypoint:@"foo"
+                                        libraryURI:@"bar.dart"]];
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_entrypoint, "foo");
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_uri, "bar.dart");
+  [shell destroyShell];
 }
 
 - (void)testCreateShellReadsGpuStateFromDelegate {
@@ -273,7 +309,7 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   [shell destroyShell];
 }
 
-- (void)testDestroyShellWithoutShellIsNoOp {
+- (void)testDestroyShellWithoutShell {
   FlutterShell* shell = [[FlutterShell alloc] init];
   [shell destroyShell];
   XCTAssertFalse(shell.isShellRunning);

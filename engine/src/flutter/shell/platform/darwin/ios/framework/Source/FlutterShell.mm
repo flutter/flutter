@@ -206,8 +206,8 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
 
   [self createThreadHostWithLabelPrefix:delegate.labelPrefix];
 
-  // The shell stores this callback, so capture weakly to avoid a retain cycle. The call is
-  // synchronous today, but a strong capture would change object lifetimes.
+  // Shell::Create invokes this callback synchronously and does not retain it, so a strong capture
+  // would be safe today. Capture weakly anyway so the backend's lifetime never depends on it.
   __weak FlutterShell* weakSelf = self;
   flutter::Shell::CreateCallback<flutter::PlatformView> on_create_platform_view =
       [weakSelf](flutter::Shell& shell) {
@@ -254,6 +254,9 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
 }
 
 - (void)destroyShell {
+  // Reverse of adoptShell: and createShellWithSettings:. The shell must be destroyed before the
+  // threads it posts to during teardown.
+  [self resetTaskRunners];
   _shell.reset();
   [self destroyThreadHost];
 }

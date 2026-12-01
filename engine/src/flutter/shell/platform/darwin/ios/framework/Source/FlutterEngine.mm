@@ -572,7 +572,6 @@ NSString* const kFlutterApplicationRegistrarKey = @"io.flutter.flutter.applicati
   self.isolateId = nil;
   [self.backend destroyShell];
   _platformViewsController = nil;
-  [self.backend resetTaskRunners];
 }
 
 - (NSURL*)vmServiceUrl {
