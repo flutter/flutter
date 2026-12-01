@@ -17,7 +17,6 @@ import android.opengl.Matrix;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.MotionEvent;
@@ -84,12 +83,10 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
   private static class ImeTextChange {
     final String text;
     final int type;
-    final long uptimeMillis;
 
-    ImeTextChange(String text, int type, long uptimeMillis) {
+    ImeTextChange(String text, int type) {
       this.text = text;
       this.type = type;
-      this.uptimeMillis = uptimeMillis;
     }
   }
 
@@ -104,15 +101,10 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
    */
   private final Queue<ImeTextChange> imeTextChanges = new ArrayDeque<>();
 
-  // Caps imeTextChanges to avoid unbounded growth when entries never match a semantics update,
-  // e.g. when Dart text formatters rewrite the text. Large enough to hold several keystrokes that
-  // are batched into a single frame.
+  // Caps imeTextChanges as a safeguard against unbounded growth if entries never match a semantics
+  // update. Changes the framework rewrites are removed by onFrameworkTextEditingState. Large enough
+  // to hold several keystrokes that are batched into a single frame.
   private static final int MAX_IME_TEXT_CHANGES = 20;
-
-  // How long an entry in imeTextChanges may wait for its semantics update. The update normally
-  // arrives within a frame or two, so older entries are changes the framework rewrote (e.g. with a
-  // text formatter) and that will never match.
-  private static final long IME_TEXT_CHANGE_TIMEOUT_MS = 1000;
 
   /**
    * Records the type of a text change the IME just made to the input-focused text field.
@@ -127,7 +119,6 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     if (Build.VERSION.SDK_INT < API_LEVELS.API_37) {
       return;
     }
-    removeStaleImeTextChanges();
     final SemanticsNode node = inputFocusedSemanticsNode;
     // RenderEditable.describeSemanticsConfiguration reports an obscured field's value as its
     // obscuring character repeated, so the IME's text would never match it.
@@ -168,15 +159,24 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     if (imeTextChanges.size() >= MAX_IME_TEXT_CHANGES) {
       imeTextChanges.poll();
     }
-    imeTextChanges.add(new ImeTextChange(text, types, SystemClock.uptimeMillis()));
+    imeTextChanges.add(new ImeTextChange(text, types));
   }
 
-  /** Drops entries of {@link #imeTextChanges} older than {@link #IME_TEXT_CHANGE_TIMEOUT_MS}. */
-  private void removeStaleImeTextChanges() {
-    final long now = SystemClock.uptimeMillis();
-    while (!imeTextChanges.isEmpty()
-        && now - imeTextChanges.peek().uptimeMillis > IME_TEXT_CHANGE_TIMEOUT_MS) {
-      imeTextChanges.poll();
+  /**
+   * Called when the framework sets the input-focused text field's editing state itself, e.g.
+   * because a text formatter or {@code maxLength} rewrote the IME's text, or the app changed it.
+   *
+   * <p>The framework's next semantics update will report {@code text}, so queued IME changes with
+   * different text can never match. Removing them keeps them from being attached to an unrelated
+   * change later, and from keeping {@link #addImeTextChange} from sending events right away.
+   *
+   * @param text the full text the framework set.
+   */
+  public void onFrameworkTextEditingState(@NonNull String text) {
+    for (Iterator<ImeTextChange> it = imeTextChanges.iterator(); it.hasNext(); ) {
+      if (!it.next().text.equals(text)) {
+        it.remove();
+      }
     }
   }
 
@@ -1874,7 +1874,6 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     // every queued change up to and including the last one that matches the new value.
     int changeTypes = 0;
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
-      removeStaleImeTextChanges();
       int elementsToPoll = 0;
       int index = 0;
       for (ImeTextChange change : imeTextChanges) {

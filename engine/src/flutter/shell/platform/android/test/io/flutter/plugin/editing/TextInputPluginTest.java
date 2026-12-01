@@ -66,6 +66,7 @@ import io.flutter.plugin.common.JSONMethodCodec;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
+import io.flutter.view.AccessibilityBridge;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -224,6 +225,26 @@ public class TextInputPluginTest {
     textInputPlugin.setTextInputEditingState(
         testView, new TextInputChannel.TextEditState("initial input from framework", 0, 0, -1, -1));
     assertEquals("initial input from framework", textInputPlugin.getEditable().toString());
+  }
+
+  @Test
+  public void setTextInputEditingState_notifiesAccessibilityBridgeOnAPI37() {
+    View testView = new View(ctx);
+    TextInputPlugin textInputPlugin =
+        new TextInputPlugin(
+            testView,
+            new TextInputChannel(mock(DartExecutor.class)),
+            new ScribeChannel(mock(DartExecutor.class)),
+            mock(PlatformViewsController.class),
+            mock(PlatformViewsController2.class));
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mock(AccessibilityBridge.class);
+    when(mockView.getAccessibilityNodeProvider()).thenReturn(mockBridge);
+
+    textInputPlugin.setTextInputEditingState(
+        mockView, new TextInputChannel.TextEditState("formatted", 9, 9, -1, -1));
+
+    verify(mockBridge).onFrameworkTextEditingState("formatted");
   }
 
   @Test
