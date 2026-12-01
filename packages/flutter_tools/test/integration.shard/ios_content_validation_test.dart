@@ -95,6 +95,16 @@ void main() {
           late ProcessResult buildResult;
 
           setUpAll(() {
+            if (buildMode == .release) {
+              // The generated plist must remain editable even when the source is read-only.
+              final ProcessResult chmodResult = processManager.runSync(<String>[
+                'chmod',
+                'a-w',
+                fileSystem.path.join(projectRoot, 'ios', 'Flutter', 'AppFrameworkInfo.plist'),
+              ]);
+              expect(chmodResult, const ProcessResultMatcher());
+            }
+
             buildResult = processManager.runSync(<String>[
               flutterBin,
               ...getLocalEngineArguments(),
@@ -204,6 +214,9 @@ void main() {
               fileSystem.path.join(projectRoot, 'ios', 'Flutter', 'AppFrameworkInfo.plist'),
             );
             expect(templateInfoPlist, exists);
+            if (buildMode == .release) {
+              expect(templateInfoPlist.statSync().modeString(), isNot(contains('w')));
+            }
             final String templateContents = templateInfoPlist.readAsStringSync();
             expect(templateContents, isNot(contains('MinimumOSVersion')));
 
