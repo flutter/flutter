@@ -3306,6 +3306,105 @@ Gradle Crashed
         ),
         throwsToolExit(message: 'Gradle task assembleDevRelease failed with exit code 1'),
       );
+      expect(logger.warningText, isEmpty);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('build apk reports Java/Gradle incompatibility for an incompatible Gradle version '
+        'served from a URL with hyphens (#197706)', () async {
+      fileSystem.directory(sdkPath()).createSync(recursive: true);
+      fileSystem.directory(sdkLicensesPath()).createSync(recursive: true);
+      fileSystem.file(sdkManagerPath()).createSync(recursive: true);
+      fileSystem
+          .directory(ndkPath('29.0.13846066'))
+          .childFile('source.properties')
+          .createSync(recursive: true);
+      fileSystem.directory(ndkPath('29.0.13846066-bad')).createSync(recursive: true);
+      final sdk = AndroidSdk(
+        fileSystem.directory(sdkPath()),
+        java: FakeJava(version: const Version.withText(21, 0, 0, '21.0.0')),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      );
+      final AndroidGradleBuilder builder = createBuilder(
+        java: FakeJava(version: const Version.withText(21, 0, 0, '21.0.0')),
+        logger: logger,
+        processManager: processManager,
+        artifacts: Artifacts.test(),
+        analytics: fakeAnalytics,
+        gradleUtils: FakeGradleUtils(),
+        platform: FakePlatform(),
+        androidStudio: FakeAndroidStudio(),
+        androidSdk: sdk,
+      );
+
+      // Gradle 8.0 is incompatible with Java 21, behind a URL with hyphens before the file name.
+      fileSystem.file('android/gradle/wrapper/gradle-wrapper.properties')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          r'distributionUrl=https\://github.com/gradle/gradle-distributions/releases/download/v8.0/gradle-8.0-all.zip',
+        );
+
+      fileSystem.file('android/gradlew').createSync(recursive: true);
+      fileSystem.directory('android').childFile('gradle.properties').createSync(recursive: true);
+      fileSystem.file('android/build.gradle').createSync(recursive: true);
+      fileSystem.directory('android').childDirectory('app').childFile('build.gradle')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('apply from: irrelevant/flutter.gradle');
+
+      final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
+      project.android.appManifestFile
+        ..createSync(recursive: true)
+        ..writeAsStringSync(minimalV2EmbeddingManifest);
+
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            'gradlew',
+            '-q',
+            '-Ptarget-platform=android-arm,android-arm64,android-x64',
+            '-Ptarget=lib/main.dart',
+            '-Pbase-application-name=android.app.Application',
+            '-Pdart-obfuscation=false',
+            '-Ptrack-widget-creation=false',
+            '-Ptree-shake-icons=false',
+            '-Pflutter.androidSdkRoot=${sdkPath()}',
+            '-Pflutter.installedNdkVersions=29.0.13846066',
+            '-Pflutter.sdkManagerPath=${sdkManagerPath()}',
+            'assembleDevRelease',
+          ],
+          exitCode: 1,
+        ),
+      );
+
+      await expectLater(
+        () => builder.buildGradleApp(
+          project: project,
+          androidBuildInfo: const AndroidBuildInfo(
+            BuildInfo(
+              BuildMode.release,
+              'dev',
+              treeShakeIcons: false,
+              packageConfigPath: '.dart_tool/package_config.json',
+            ),
+          ),
+          target: 'lib/main.dart',
+          isBuildingBundle: false,
+          configOnly: false,
+          localGradleErrors: const <GradleHandledError>[],
+        ),
+        throwsToolExit(
+          message:
+              'Gradle build failed due to Java/Gradle incompatibility.\n'
+              'The Java version used for the build is 21.0.0, which is incompatible with Gradle 8.0.\n'
+              'To fix this, you can either:\n'
+              "  1. Upgrade your project's Gradle version (typically in gradle-wrapper.properties to a version matching the range: compatible Gradle versions for Java 21.0.0 are 8.4 or newer).\n"
+              '  2. Use a different Java version for Flutter by running `flutter config --jdk-dir=<path>`.',
+        ),
+      );
       expect(processManager, hasNoRemainingExpectations);
     });
 

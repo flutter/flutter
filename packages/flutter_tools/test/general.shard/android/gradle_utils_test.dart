@@ -1143,6 +1143,11 @@ pluginManagement {
             '9.5.0',
         r'distributionUrl=file\:///opt/gradle-dists/gradle-9.5.0-bin.zip': '9.5.0',
         r'distributionUrl=gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl = gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl=..\gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl=https\://proxy.example/gradle-9.5.0-bin.zip?token=abc': '9.5.0',
+        r'distributionUrl=https\://proxy.example/gradle-9.5.0-bin.zip#fragment': '9.5.0',
+        r'distributionUrl=https\://my-mirror.example/gradle-8.0-bin/gradle-9.5.0-bin.zip': '9.5.0',
         r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.6-rc-1-bin.zip':
             '9.6',
         r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.0-milestone-3-bin.zip':
@@ -1160,6 +1165,7 @@ pluginManagement {
         // Not a Gradle distribution file name: unknown, never a guess.
         r'distributionUrl=https\://my-mirror.example/dists/custom-build.zip': null,
         r'distributionUrl=https\://my-mirror.example/gradle-dists/latest.zip': null,
+        r'distributionUrl=https\://my-mirror.example/gradle-8.0-bin/custom.zip': null,
         r'distributionUrl=https\://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip':
             null,
         r'distributionUrl=https\://repo.example/nebula-gradle/6.1.7/nebula-gradle-6.1.7-all.zip':

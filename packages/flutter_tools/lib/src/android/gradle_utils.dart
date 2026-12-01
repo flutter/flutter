@@ -314,7 +314,7 @@ File getGradleWrapperFile(Directory directory) {
 // hosts and directories (mirrors, GitHub releases) can contain hyphens and
 // version-like text.
 final _gradleDistributionFileNameRegex = RegExp(
-  r'(?:^|[/=])gradle-(?:bin-|all-)?(\d+(?:\.\d+){1,2})(?:-[^/]*)?\.zip$',
+  r'(?:^|[/\\]|=\s*)gradle-(?:bin-|all-)?(\d+(?:\.\d+){1,2})(?:-[^/\\?#]*)?\.zip(?:[?#].*)?$',
 );
 
 /// Parses the gradle wrapper distribution url to return a string containing
@@ -324,8 +324,8 @@ final _gradleDistributionFileNameRegex = RegExp(
 /// would be of the form '7.4.2'. Pre-release qualifiers are dropped, so
 /// '...gradle-8.1-rc-3-all.zip' returns '8.1'.
 ///
-/// Returns null if the file name in [distributionUrl] is not a Gradle
-/// distribution file name.
+/// Returns `null` if [distributionUrl] is `null` or its file name is not a
+/// recognized Gradle distribution file name.
 String? parseGradleVersionFromDistributionUrl(String? distributionUrl) {
   if (distributionUrl == null) {
     return null;
