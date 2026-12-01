@@ -90,6 +90,59 @@ void main() {
     expect(box.size.height, 432.0);
   });
 
+  testWidgets('Vertical Stepper can keep earlier content visible without its controls', (
+    WidgetTester tester,
+  ) async {
+    Future<void> pumpStepper({
+      required int currentStep,
+      StepperType type = StepperType.vertical,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Stepper(
+              currentStep: currentStep,
+              type: type,
+              keepPreviousStepsExpanded: true,
+              onStepContinue: () {},
+              controlsBuilder: (BuildContext context, ControlsDetails details) {
+                return TextButton(
+                  onPressed: details.onStepContinue,
+                  child: Text('Continue step ${details.stepIndex}'),
+                );
+              },
+              steps: const <Step>[
+                Step(title: Text('Step 1'), content: Text('First content')),
+                Step(title: Text('Step 2'), content: Text('Second content')),
+                Step(title: Text('Step 3'), content: Text('Third content')),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pumpStepper(currentStep: 0);
+    expect(find.text('First content').hitTestable(), findsOneWidget);
+    expect(find.text('Second content').hitTestable(), findsNothing);
+
+    await pumpStepper(currentStep: 1);
+    expect(find.text('First content').hitTestable(), findsOneWidget);
+    expect(find.text('Second content').hitTestable(), findsOneWidget);
+    expect(find.text('Third content').hitTestable(), findsNothing);
+    expect(find.text('Continue step 0').hitTestable(), findsNothing);
+    expect(find.text('Continue step 1').hitTestable(), findsOneWidget);
+
+    await pumpStepper(currentStep: 0);
+    expect(find.text('Second content').hitTestable(), findsNothing);
+
+    await pumpStepper(currentStep: 1, type: StepperType.horizontal);
+    expect(find.text('First content').hitTestable(), findsNothing);
+    expect(find.text('Second content').hitTestable(), findsOneWidget);
+    expect(find.text('Continue step 1').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('Stepper horizontal size test', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
