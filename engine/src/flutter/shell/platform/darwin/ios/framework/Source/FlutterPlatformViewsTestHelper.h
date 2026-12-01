@@ -11,6 +11,7 @@
 
 #include "flutter/flow/embedded_views.h"
 #include "flutter/flow/surface_frame.h"
+#include "flutter/fml/task_runner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunners.h"
 #import "flutter/shell/platform/darwin/ios/ios_context.h"
 
@@ -33,6 +34,11 @@ class FakeIOSContext : public IOSContext {
 };
 
 /**
+ * Returns the fml task runner for the current message loop on this thread.
+ */
+fml::RefPtr<fml::TaskRunner> GetCurrentThreadTaskRunner();
+
+/**
  * Returns a task runner mapped to the current message loop on this thread.
  */
 FlutterFMLTaskRunner* GetDefaultTaskRunner();
@@ -50,8 +56,9 @@ FlutterPlatformViewsController* CreateTestPlatformViewsController(NSString* labe
 /**
  * Returns an IOSExternalViewEmbedder for `controller` using a FakeIOSContext.
  *
- * The embedder holds a weak reference to `controller`, and will abort if called after `controller`
- * is deallocated.
+ * The IOSExternalViewEmbedder holds a weak reference to `controller`, and will abort if called
+ * after `controller` is deallocated. It must be called on the current thread, which it treats as
+ * the raster thread.
  */
 std::unique_ptr<ExternalViewEmbedder> CreateTestExternalViewEmbedder(
     FlutterPlatformViewsController* controller);
