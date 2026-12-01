@@ -139,6 +139,7 @@ class DeferredComponentModule {
             versionCode = flutterVersionCode.toInteger()
             versionName = flutterVersionName
         }
+        // Java 17, as in the deferred_component module template.
         compileOptions {
             sourceCompatibility = JavaVersion.VERSION_17
             targetCompatibility = JavaVersion.VERSION_17
@@ -148,6 +149,8 @@ class DeferredComponentModule {
           r'''
     }
 
+    // TODO(reidbaker-agent): Move this task into the Flutter Gradle plugin,
+    // https://github.com/flutter/flutter/issues/197701.
     // Copies staged deferred component outputs written by the app's
     // compileFlutterBuild<Variant> task into per-variant output directories so
     // dynamic-feature merge tasks run after the app's Flutter build and multiple

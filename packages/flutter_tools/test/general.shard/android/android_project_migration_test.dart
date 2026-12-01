@@ -885,6 +885,21 @@ android.builtInKotlin=false''';
           expect(project.newDslBlockingBuildFilesCalls, 1);
         });
 
+        test(
+          'adds the opt-out when built-in Kotlin is enabled and the plugin list is unknown',
+          () async {
+            project.newDslBlockingBuildFiles = null;
+            topLevelGradlePropertiesFile.writeAsStringSync('android.builtInKotlin=true\n');
+
+            await runMigrators();
+
+            expect(
+              topLevelGradlePropertiesFile.readAsStringSync(),
+              'android.builtInKotlin=true\n$migratorPair\n',
+            );
+          },
+        );
+
         test('adds the opt-out when built-in Kotlin is disabled', () async {
           topLevelGradlePropertiesFile.writeAsStringSync('$builtInKotlinTemplatePair\n');
 

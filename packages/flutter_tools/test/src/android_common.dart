@@ -161,7 +161,9 @@ class VersionTuple {
 /// ProcessResult.
 ///
 /// When [builtInKotlin] is false, the project sets `android.builtInKotlin=false`,
-/// so the Flutter Gradle plugin applies the Kotlin Gradle plugin.
+/// so the Flutter Gradle plugin applies the Kotlin Gradle plugin. The
+/// `android.newDsl=false` opt-out, which the Kotlin Gradle plugin also needs,
+/// is left to `DisableNewDslMigration`, which adds it during the build.
 Future<ProcessResult> buildFlutterApkWithSpecifiedDependencyVersions({
   required VersionTuple versions,
   required Directory tempDir,

@@ -5,6 +5,7 @@
 import '../../base/file_system.dart';
 import '../../base/project_migrator.dart';
 import '../../project.dart';
+import '../gradle_properties.dart';
 
 /// Marker comment that the app and module templates of earlier Flutter
 /// versions wrote above `android.builtInKotlin=false`.
@@ -18,11 +19,8 @@ const String kBuiltInKotlinMigratorMarker =
 
 const String _builtInKotlinFlagText = '$kBuiltInKotlinMigratorMarker\nandroid.builtInKotlin=false';
 
-// Gradle Properties are case sensitive so the AGP config must be this exact flag
-final RegExp _builtInKotlinRegex = RegExp(
-  r'^\s*android\.builtInKotlin(?=[ \t=:])',
-  multiLine: true,
-);
+bool _hasBuiltInKotlinEntry(String gradleProperties) =>
+    lastGradlePropertyValue(gradleProperties, 'android.builtInKotlin') != null;
 
 /// Adds `android.builtInKotlin=false` to projects whose app applies the
 /// `kotlin-android` plugin and that do not configure `android.builtInKotlin`.
@@ -70,7 +68,7 @@ class DisableBuiltInKotlinMigration extends ProjectMigrator {
     }
 
     // Skip migration if the Built-in Kotlin flag already exists
-    if (contents.contains(_builtInKotlinRegex)) {
+    if (_hasBuiltInKotlinEntry(contents)) {
       logger.printTrace(
         'The developer has already configured the Built-In Kotlin flag, skipping migration.',
       );
@@ -84,7 +82,7 @@ class DisableBuiltInKotlinMigration extends ProjectMigrator {
   String migrateFileContents(String fileContents) {
     logger.printTrace('Migrating to disable Built-in Kotlin by default.');
 
-    final bool hasBuiltInKotlin = fileContents.contains(_builtInKotlinRegex);
+    final bool hasBuiltInKotlin = _hasBuiltInKotlinEntry(fileContents);
 
     if (hasBuiltInKotlin) {
       return fileContents;

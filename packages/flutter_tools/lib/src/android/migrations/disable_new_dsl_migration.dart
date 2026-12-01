@@ -5,9 +5,10 @@
 import '../../base/file_system.dart';
 import '../../base/project_migrator.dart';
 import '../../project.dart';
+import '../gradle_properties.dart';
 
-/// Marker comment written above `android.newDsl=false` by the app and module
-/// templates.
+/// Marker comment that the app and module templates of earlier Flutter
+/// versions wrote above `android.newDsl=false`.
 const String kNewDslTemplateMarker = '# This newDsl flag was added by the Flutter template';
 
 /// Marker comment written above `android.newDsl=false` by [DisableNewDslMigration].
@@ -15,21 +16,6 @@ const String kNewDslMigratorMarker =
     '# This newDsl flag was added automatically by Flutter migrator';
 
 const String _newDslFlagText = '$kNewDslMigratorMarker\nandroid.newDsl=false';
-
-// Gradle Properties are case sensitive, matching exact `android.newDsl` entries
-// including bare keys without an `=`, `:`, or whitespace separator.
-final RegExp _newDslRegex = RegExp(r'^[ \t]*android\.newDsl(?=[ \t=:]|\r?$)', multiLine: true);
-
-/// Captures the value of each `android.builtInKotlin` entry, including bare
-/// keys with an empty value.
-///
-/// A `.properties` file separates a key from a value with `=`, `:`, or
-/// whitespace; bare keys without a separator resolve to `""` in
-/// `java.util.Properties`, while trailing whitespace remains part of the value.
-final RegExp _builtInKotlinEntryRegex = RegExp(
-  r'^[ \t]*android\.builtInKotlin(?:(?:[ \t]*[=:][ \t]*|[ \t]+)([^\r\n]*)|[ \t]*)\r?$',
-  multiLine: true,
-);
 
 /// Whether [gradleProperties] enables built-in Kotlin.
 ///
@@ -47,12 +33,12 @@ final RegExp _builtInKotlinEntryRegex = RegExp(
 /// `android.builtInKotlin` value set in `~/.gradle/gradle.properties` or with
 /// `-P` is not seen.
 bool hasBuiltInKotlinEnabled(String gradleProperties) {
-  final RegExpMatch? lastEntry = _builtInKotlinEntryRegex.allMatches(gradleProperties).lastOrNull;
-  if (lastEntry == null) {
-    return true;
-  }
-  return (lastEntry.group(1) ?? '').toLowerCase() == 'true';
+  final String? value = lastGradlePropertyValue(gradleProperties, 'android.builtInKotlin');
+  return value == null || value.toLowerCase() == 'true';
 }
+
+bool _hasNewDslEntry(String gradleProperties) =>
+    lastGradlePropertyValue(gradleProperties, 'android.newDsl') != null;
 
 /// Whether [project] can build with `android.newDsl` enabled.
 ///
@@ -92,14 +78,34 @@ class DisableNewDslMigration extends ProjectMigrator {
   @override
   Future<void> migrate() async {
     _addedOptOut = false;
-    if (!_gradlePropertiesFile.existsSync()) {
-      if (isReadyForNewDsl(_project, '')) {
+    final bool fileExists = _gradlePropertiesFile.existsSync();
+    // A missing gradle.properties file reads as empty.
+    var contents = '';
+    if (fileExists) {
+      try {
+        contents = await _gradlePropertiesFile.readAsString();
+      } on FileSystemException catch (e) {
+        logger.printError('Failed to read gradle.properties during migration: $e');
+        return;
+      }
+      // Skip migration if the newDsl flag already exists.
+      if (_hasNewDslEntry(contents)) {
         logger.printTrace(
-          'Built-in Kotlin is enabled and scanned Gradle build files do not '
-          'block the new DSL, skipping the new DSL opt-out.',
+          'The developer has already configured the new DSL flag, skipping migration.',
         );
         return;
       }
+    }
+
+    if (isReadyForNewDsl(_project, contents)) {
+      logger.printTrace(
+        'Built-in Kotlin is enabled and scanned Gradle build files do not '
+        'block the new DSL, skipping the new DSL opt-out.',
+      );
+      return;
+    }
+
+    if (!fileExists) {
       logger.printTrace(
         'The gradle.properties file was not found. Creating it with a disabled new DSL flag.',
       );
@@ -112,31 +118,6 @@ class DisableNewDslMigration extends ProjectMigrator {
       return;
     }
 
-    String contents;
-
-    try {
-      contents = await _gradlePropertiesFile.readAsString();
-    } on FileSystemException catch (e) {
-      logger.printError('Failed to read gradle.properties during migration: $e');
-      return;
-    }
-
-    // Skip migration if the newDsl flag already exists.
-    if (contents.contains(_newDslRegex)) {
-      logger.printTrace(
-        'The developer has already configured the new DSL flag, skipping migration.',
-      );
-      return;
-    }
-
-    if (isReadyForNewDsl(_project, contents)) {
-      logger.printTrace(
-        'Built-in Kotlin is enabled and scanned Gradle build files do not '
-        'block the new DSL, skipping the new DSL opt-out.',
-      );
-      return;
-    }
-
     processFileLines(_gradlePropertiesFile);
   }
 
@@ -144,7 +125,7 @@ class DisableNewDslMigration extends ProjectMigrator {
   String migrateFileContents(String fileContents) {
     logger.printTrace('Migrating to disable new DSL by default.');
 
-    final bool hasNewDsl = fileContents.contains(_newDslRegex);
+    final bool hasNewDsl = _hasNewDslEntry(fileContents);
 
     if (hasNewDsl) {
       return fileContents;
