@@ -9,7 +9,6 @@
 #include <vector>
 
 #include "flutter/flow/embedded_views.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
 #import "flutter/shell/platform/darwin/ios/ios_context.h"
@@ -29,16 +28,11 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
   __weak FlutterPlatformViewsController* platform_views_controller_;
   std::shared_ptr<IOSContext> ios_context_;
 
-  // The platform task runner (where the overlay layers were created), or nil if
-  // none have been created. Required so the destructor can clean up the UIViews
-  // associated with the overlay layers on the platform thread.
-  FlutterFMLTaskRunner* platform_task_runner_;
-
-  // A pool of reusable view layers that are reused across frames.
+  // A pool of overlay layers that are reused across frames.
   //
-  // The layers must be created and destroyed on the platform thread.
-  // All other access is on the raster thread.
-  std::shared_ptr<OverlayLayerPool> layer_pool_;
+  // The layers are created on the platform thread. All other access is on the
+  // raster thread.
+  OverlayLayerPool layer_pool_;
 
   // Whether the previous frame had any platform views in active composition
   // order.
@@ -94,8 +88,8 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
   // Populate any missing overlay layers in `layer_pool_`.
   //
   // The layers are created on the platform thread, and this blocks until they
-  // have been created. Also sets `platform_task_runner_` to the task runner the
-  // layers are created on.
+  // have been created. `FlutterPlatformViewsController` creates the views that
+  // display them on the platform thread, in `presentFrame:`.
   void CreateMissingOverlays(size_t required_overlay_layers);
 
 #pragma mark - ExternalViewEmbedder
