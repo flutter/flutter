@@ -777,11 +777,13 @@ void main() {
       try {
         final shelf.Handler handler = server.mountedHandler!;
 
-        // Non-loopback Host or Origin is rejected; loopback hosts succeed.
+        // Non-loopback or malformed Host or Origin is rejected; loopback hosts succeed.
         for (final host in <String>[
           'example.com:8080',
           'other.example@localhost',
           'localhost/foo',
+          'localhost:8080?x',
+          'localhost:8080#x',
         ]) {
           expect(
             (await handler(
@@ -795,16 +797,25 @@ void main() {
             reason: host,
           );
         }
-        expect(
-          (await handler(
-            shelf.Request(
-              'GET',
-              Uri.parse('http://localhost/packages/my_pkg/a.js'),
-              headers: <String, String>{'origin': 'https://example.com'},
-            ),
-          )).statusCode,
-          HttpStatus.forbidden,
-        );
+        for (final origin in <String>[
+          'https://example.com',
+          'http://evil.com@localhost',
+          'http://localhost/foo',
+          'http://localhost?x',
+          'http://localhost#x',
+        ]) {
+          expect(
+            (await handler(
+              shelf.Request(
+                'GET',
+                Uri.parse('http://localhost/packages/my_pkg/a.js'),
+                headers: <String, String>{'origin': origin},
+              ),
+            )).statusCode,
+            HttpStatus.forbidden,
+            reason: origin,
+          );
+        }
         for (final host in <String>[
           'localhost:8080',
           '127.0.0.1:8080',

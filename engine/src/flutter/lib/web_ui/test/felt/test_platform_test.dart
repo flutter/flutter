@@ -71,7 +71,13 @@ void main() {
         expect(response.statusCode, HttpStatus.ok, reason: host);
       }
 
-      for (final host in <String>['example.com:8080', 'other.example@localhost', 'localhost/foo']) {
+      for (final host in <String>[
+        'example.com:8080',
+        'other.example@localhost',
+        'localhost/foo',
+        'localhost:8080?x',
+        'localhost:8080#x',
+      ]) {
         final shelf.Response response = await handler(
           shelf.Request(
             'GET',
@@ -82,17 +88,26 @@ void main() {
         expect(response.statusCode, HttpStatus.forbidden, reason: host);
       }
 
-      // Rejects non-loopback Origin and accepts loopback Origin.
-      expect(
-        (await handler(
-          shelf.Request(
-            'GET',
-            Uri.parse('http://localhost/test'),
-            headers: <String, String>{'origin': 'https://example.com'},
-          ),
-        )).statusCode,
-        HttpStatus.forbidden,
-      );
+      // Rejects non-loopback or malformed Origin and accepts loopback Origin.
+      for (final origin in <String>[
+        'https://example.com',
+        'http://evil.com@localhost',
+        'http://localhost/foo',
+        'http://localhost?x',
+        'http://localhost#x',
+      ]) {
+        expect(
+          (await handler(
+            shelf.Request(
+              'GET',
+              Uri.parse('http://localhost/test'),
+              headers: <String, String>{'origin': origin},
+            ),
+          )).statusCode,
+          HttpStatus.forbidden,
+          reason: origin,
+        );
+      }
       expect(
         (await handler(
           shelf.Request(

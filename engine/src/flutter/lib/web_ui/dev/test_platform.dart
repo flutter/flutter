@@ -52,6 +52,8 @@ bool _isLoopbackHostHeader(String hostHeader) {
   return uri != null &&
       uri.userInfo.isEmpty &&
       uri.path.isEmpty &&
+      !uri.hasQuery &&
+      !uri.hasFragment &&
       _loopbackHosts.contains(uri.host);
 }
 
@@ -72,6 +74,10 @@ shelf.Middleware loopbackHostMiddleware() {
         final Uri? origin = Uri.tryParse(originHeader);
         if (origin == null ||
             (origin.scheme != 'http' && origin.scheme != 'https') ||
+            origin.userInfo.isNotEmpty ||
+            origin.path.isNotEmpty ||
+            origin.hasQuery ||
+            origin.hasFragment ||
             !_loopbackHosts.contains(origin.host)) {
           return shelf.Response.forbidden('Invalid Origin header.');
         }
