@@ -669,7 +669,7 @@ void main() {
 
   group('with goldctlTimeoutPolicy', () {
     const GoldctlTimeoutPolicy timeoutPolicy = (
-      timeout: Duration(milliseconds: 10),
+      timeout: Duration(milliseconds: 50),
       maxAttempts: 2,
     );
 
@@ -712,7 +712,7 @@ void main() {
         expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
         expect(
           fixture.outputSink.toString(),
-          contains('goldctl did not finish within 10ms (attempt 1 of 2)'),
+          contains('goldctl did not finish within 50ms (attempt 1 of 2)'),
         );
       } finally {
         fixture.dispose();
@@ -733,7 +733,7 @@ void main() {
               return FakeProcess();
             }
             if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
-              final process = _HangingProcess(stdout: 'stalled-stdout');
+              final process = _HangingProcess(stdout: 'stalled-stdout', stderr: 'stalled-stderr');
               hangingProcesses.add(process);
               return process;
             }
@@ -752,9 +752,10 @@ void main() {
                 .having(
                   (e) => e.message,
                   'message',
-                  contains('goldctl did not finish within 10ms in any of 2 attempts'),
+                  contains('goldctl did not finish within 50ms in any of 2 attempts'),
                 )
                 .having((e) => e.stdout, 'stdout', 'stalled-stdout')
+                .having((e) => e.stderr, 'stderr', 'stalled-stderr')
                 .having(
                   (e) => e.command,
                   'command',
@@ -898,6 +899,140 @@ void main() {
         }
       },
     );
+
+    test('auth kills and retries goldctl when it times out', () async {
+      final fixture = _TestFixture();
+      try {
+        final hangingProcess = _HangingProcess();
+        var authCount = 0;
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: presubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'auth', ...]) {
+              authCount++;
+              if (authCount == 1) {
+                return hangingProcess;
+              }
+              createAuthOptDotJson(fixture.workDirectory.path);
+              return FakeProcess();
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await client.auth();
+
+        expect(authCount, 2);
+        expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+        expect(
+          fixture.outputSink.toString(),
+          contains('goldctl did not finish within 50ms (attempt 1 of 2)'),
+        );
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test('addImg [post-submit] kills and retries imgtest init when it times out', () async {
+      final fixture = _TestFixture();
+      try {
+        final hangingProcess = _HangingProcess();
+        var imgtestInitCount = 0;
+        var imgtestAddCount = 0;
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: postsubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onRun: runGit,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+              imgtestInitCount++;
+              return imgtestInitCount == 1 ? hangingProcess : FakeProcess();
+            }
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+              imgtestAddCount++;
+              return FakeProcess();
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await client.addImg(
+          'test-name.foo',
+          io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+          screenshotSize: 1000,
+        );
+
+        expect(imgtestInitCount, 2);
+        expect(imgtestAddCount, 1);
+        expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test('addImg [pre-submit] kills and retries goldctl when it times out', () async {
+      final fixture = _TestFixture();
+      try {
+        final hangingProcess = _HangingProcess();
+        var tryjobInitCount = 0;
+        var tryjobAddCount = 0;
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: presubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onRun: runGit,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+              tryjobInitCount++;
+              return FakeProcess();
+            }
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+              tryjobAddCount++;
+              return tryjobAddCount == 1 ? hangingProcess : FakeProcess();
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await client.addImg(
+          'test-name.foo',
+          io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+          screenshotSize: 1000,
+        );
+
+        expect(tryjobInitCount, 1);
+        expect(tryjobAddCount, 2);
+        expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test('throws AssertionError for invalid goldctlTimeoutPolicy', () {
+      final fixture = _TestFixture();
+      try {
+        for (final GoldctlTimeoutPolicy invalidPolicy in <GoldctlTimeoutPolicy>[
+          (timeout: Duration.zero, maxAttempts: 1),
+          (timeout: const Duration(milliseconds: -1), maxAttempts: 1),
+          (timeout: const Duration(milliseconds: 50), maxAttempts: 0),
+          (timeout: const Duration(milliseconds: 50), maxAttempts: -1),
+        ]) {
+          expect(
+            () => createClient(
+              fixture,
+              environment: postsubmitEnv,
+              goldctlTimeoutPolicy: invalidPolicy,
+            ),
+            throwsA(isA<AssertionError>()),
+          );
+        }
+      } finally {
+        fixture.dispose();
+      }
+    });
   });
 
   test('getExpectationsForTest returns the latest positive digest', () async {
