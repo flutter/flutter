@@ -239,10 +239,9 @@ void testMain() {
             });
             expectTimings(1);
             expect(rasterizer.viewEmbedder.debugActiveComposition.entities, isEmpty);
-            if (isCanvasKit && forceMultiSurface) {
-              for (final CkOnscreenSurface canvas
-                  in rasterizer.lastCanvases.cast<CkOnscreenSurface>()) {
-                expect(canvas.skSurface, isNull);
+            if (forceMultiSurface) {
+              for (final Surface surface in rasterizer.lastCanvases.cast<Surface>()) {
+                expect(surface.isDisposed, isTrue);
               }
             }
           },
@@ -305,10 +304,8 @@ void testMain() {
         expect(rasterizer.allocatedCanvases, hasLength(2));
         expect(rasterizer.displayFactory.debugSurfaceCount, 0);
         expect(rasterizer.displayFactory.debugCacheSize, 0);
-        for (final DisplayCanvas canvas in rasterizer.allocatedCanvases) {
-          if (canvas is CkOnscreenSurface) {
-            expect(canvas.skSurface, isNull);
-          }
+        for (final Surface surface in rasterizer.allocatedCanvases.whereType<Surface>()) {
+          expect(surface.isDisposed, isTrue);
         }
         expect(rasterizer.sceneElement.children, isEmpty);
       });
@@ -360,6 +357,42 @@ void testMain() {
         await draw();
         expect(embedder.debugActiveCompositionOrder, orderedEquals(<int>[1]));
         expect(rasterizer.sceneElement.querySelector('flt-platform-view-slot'), isNotNull);
+      });
+
+      test('a view disposed between identical frames is reattached in place', () async {
+        await draw();
+        final DomElement scene = rasterizer.sceneElement;
+        final List<DomElement> children = scene.children.toList();
+        final PlatformViewEmbedder embedder = rasterizer.viewEmbedder;
+        embedder.disposeView(1);
+        expect(PlatformViewManager.instance.knowsViewId(1), isTrue);
+        expect(scene.children, orderedEquals(<DomElement>[children.first, children.last]));
+
+        await draw();
+        final DomElement slot = scene.querySelector('flt-platform-view-slot')!;
+        expect(scene.children, orderedEquals(<DomElement>[children.first, slot, children.last]));
+        expect(embedder.debugActiveCompositionOrder, orderedEquals(<int>[1]));
+      });
+
+      test('a view disposed while redrawing the same scene returns on the next frame', () async {
+        await draw();
+        final DomElement scene = rasterizer.sceneElement;
+        final List<DomElement> children = scene.children.toList();
+        final PlatformViewEmbedder embedder = rasterizer.viewEmbedder;
+        rasterizer.hold();
+        await whilePaused(draw(), () => embedder.disposeView(1));
+        expect(PlatformViewManager.instance.knowsViewId(1), isTrue);
+        expect(scene.children, orderedEquals(<DomElement>[children.first, children.last]));
+        expect(
+          embedder.debugActiveComposition.entities.whereType<CompositionPlatformView>(),
+          isEmpty,
+        );
+        expect(embedder.debugActiveCompositionOrder, isEmpty);
+
+        await draw();
+        final DomElement slot = scene.querySelector('flt-platform-view-slot')!;
+        expect(scene.children, orderedEquals(<DomElement>[children.first, slot, children.last]));
+        expect(embedder.debugActiveCompositionOrder, orderedEquals(<int>[1]));
       });
     });
   }

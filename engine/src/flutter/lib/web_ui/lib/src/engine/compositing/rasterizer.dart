@@ -23,6 +23,8 @@ abstract class Rasterizer {
   void dispose();
 
   /// Provides the surfaces used by this rasterizer.
+  @protected
+  @visibleForTesting
   SurfaceProvider get surfaceProvider;
 }
 

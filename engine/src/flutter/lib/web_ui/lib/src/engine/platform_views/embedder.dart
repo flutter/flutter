@@ -304,6 +304,11 @@ class PlatformViewEmbedder {
     return _context.pictureToOptimizedCanvasMap![picture]!;
   }
 
+  /// Rasterizes the frame before publishing its platform views and canvas order.
+  ///
+  /// The previous composition stays in place while rasterization is pending.
+  /// If rasterization fails, newly leased canvases are released. When provided,
+  /// [recorder] records the frame's raster timing.
   Future<void> submitFrame(FrameTimingRecorder? recorder) async {
     final EmbedderFrameContext frameContext = _context;
     final Composition composition = frameContext.optimizedComposition!;
@@ -332,8 +337,8 @@ class PlatformViewEmbedder {
         }
         displayCanvases.add(entity.displayCanvas!);
       }
-      for (final ui.PictureRecorder recorder in frameContext.optimizedCanvasRecorders!) {
-        picturesToRasterize.add(recorder.endRecording());
+      for (final ui.PictureRecorder pictureRecorder in frameContext.optimizedCanvasRecorders!) {
+        picturesToRasterize.add(pictureRecorder.endRecording());
       }
       await rasterizer.rasterize(displayCanvases, picturesToRasterize, recorder);
     } catch (_) {
@@ -365,6 +370,11 @@ class PlatformViewEmbedder {
       rasterizer.view.dom.injectPlatformView(viewId);
       if (_viewsToRecomposite.remove(viewId)) {
         _compositeWithParams(viewId, _currentCompositionParams[viewId]!);
+      }
+      // Disposing a view can detach its root even when the composition order
+      // stays the same. Keep the canvas indices and reconcile the DOM.
+      if (indexMap == null && _viewClipChains[viewId]?.root.parentNode != sceneHost) {
+        indexMap = List<int>.generate(composition.entities.length, (int index) => index);
       }
     }
     if (invalidViewIds != null) {
@@ -408,7 +418,7 @@ class PlatformViewEmbedder {
     // Draw the computed bounds for pictures and platform views if overlay
     // optimization debugging is enabled.
     if (debugOverlayOptimizationBounds) {
-      debugBoundsCanvas ??= rasterizer.displayFactory.getCanvas();
+      debugBoundsCanvas ??= rasterizer.getOverlay();
       final boundsRecorder = ui.PictureRecorder();
       final boundsCanvas = ui.Canvas(boundsRecorder, ui.Offset.zero & _frameSize.toSize());
       final platformViewBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 255, 0);
@@ -563,8 +573,8 @@ class PlatformViewEmbedder {
       final DomElement? staticDomElement = _getElement(
         _activeComposition.entities[staticElementIndexInActiveComposition],
       );
-      if (staticDomElement == null) {
-        // This view is not in the DOM, so it can't position other elements.
+      if (staticDomElement == null || staticDomElement.parentNode != sceneHost) {
+        // Only a child of the scene host can position other elements.
         // Use the next static element instead.
         staticElementIndex++;
         continue;
