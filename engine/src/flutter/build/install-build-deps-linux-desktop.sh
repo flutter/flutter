@@ -8,10 +8,16 @@
 
 set -e
 
-sudo apt -y install libfreetype6-dev \
-                    libgl-dev        \
-                    libx11-dev       \
-                    libxcursor-dev   \
-                    libxinerama-dev  \
-                    libxrandr-dev    \
-                    libxxf86vm-dev
+if command -v zypper > /dev/null 2>&1; then
+  sudo zypper install -y freetype2-devel Mesa-libGL-devel libX11-devel \
+                         libXcursor-devel libXinerama-devel libXrandr-devel \
+                         libXxf86vm-devel
+else
+  sudo apt -y install libfreetype6-dev \
+                      libgl-dev        \
+                      libx11-dev       \
+                      libxcursor-dev   \
+                      libxinerama-dev  \
+                      libxrandr-dev    \
+                      libxxf86vm-dev
+fi
