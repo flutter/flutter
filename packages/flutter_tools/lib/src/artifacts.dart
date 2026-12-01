@@ -447,7 +447,7 @@ class CachedArtifacts implements Artifacts {
         final String artifactFileName = artifact.getFileName(_platform);
         return _cache.getArtifactDirectory('libimobiledevice').childFile(artifactFileName);
       case HostArtifact.skyEnginePath:
-        final Directory dartPackageDirectory = _cache.getCacheDir('pkg');
+        final Directory dartPackageDirectory = _cache.getCacheDir('pkg', shouldCreate: false);
         final String path = _fileSystem.path.join(
           dartPackageDirectory.path,
           artifact.getFileName(_platform),
@@ -554,9 +554,8 @@ class CachedArtifacts implements Artifacts {
       case Artifact.genSnapshotX64:
         assert(mode != BuildMode.debug, 'Artifact $artifact only available in non-debug mode.');
 
-        // TODO(cbracken): Build Android gen_snapshot as Arm64 binary to run
-        // natively on Apple Silicon. See:
-        // https://github.com/flutter/flutter/issues/152281
+        // The macOS host gen_snapshot for Android is a universal binary, but
+        // it's only published under darwin-x64.
         HostPlatform hostPlatform = getCurrentHostPlatform(
           operatingSystemUtils: _operatingSystemUtils,
           platform: _platform,
@@ -805,7 +804,7 @@ class CachedArtifacts implements Artifacts {
           artifact.getFileName(_platform, mode),
         );
       case Artifact.skyEnginePath:
-        final Directory dartPackageDirectory = _cache.getCacheDir('pkg');
+        final Directory dartPackageDirectory = _cache.getCacheDir('pkg', shouldCreate: false);
         return _fileSystem.path.join(dartPackageDirectory.path, artifact.getFileName(_platform));
       case Artifact.fontSubset:
         return _cache
