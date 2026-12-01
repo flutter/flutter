@@ -1831,6 +1831,39 @@ void main() {
 
     expect(identical(initialPhysics, currentPhysics), isTrue);
   });
+
+  testWidgets('ScrollableState.shouldIgnorePointer reports the pointer-ignoring state', (
+    WidgetTester tester,
+  ) async {
+    final ScrollController controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListView(
+          controller: controller,
+          children: <Widget>[
+            for (int i = 0; i < 100; i++) SizedBox(height: 50.0, child: Text('$i')),
+          ],
+        ),
+      ),
+    );
+
+    final ScrollableState state = tester.state<ScrollableState>(find.byType(Scrollable));
+    expect(state.shouldIgnorePointer, isFalse);
+
+    // Touch/mouse drags ignore pointer events while they are in progress;
+    // trackpad scrolls keep accepting them (DragScrollActivity.shouldIgnorePointer).
+    final TestGesture gesture = await tester.startGesture(tester.getCenter(find.byType(ListView)));
+    await gesture.moveBy(const Offset(0.0, -100.0));
+    await tester.pump();
+    expect(state.shouldIgnorePointer, isTrue);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(state.shouldIgnorePointer, isFalse);
+    expect(controller.offset, greaterThan(0.0));
+  });
 }
 
 // ignore: must_be_immutable
