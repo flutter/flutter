@@ -272,6 +272,40 @@ bool TextContents::Render(const ContentContext& renderer,
     return false;
   }
 
+  HostBuffer& data_host_buffer = renderer.GetTransientsDataBuffer();
+  HostBuffer& indexes_host_buffer = renderer.GetTransientsIndexesBuffer();
+  size_t glyph_count = 0;
+  for (const auto& run : frame_->GetRuns()) {
+    glyph_count += run.GetGlyphPositions().size();
+  }
+  size_t vertex_count = glyph_count * 4;
+
+  // Glyphs that aren't in the atlas are skipped, so fewer glyphs than
+  // `glyph_count` may be written. Only the written glyphs may be drawn, the
+  // rest of the vertex buffer is uninitialized.
+  //
+  // The vertex data is computed before anything is bound to `pass` so that
+  // if no glyphs are written we can return without leaving stale bindings on
+  // the pass for the next draw.
+  size_t written_glyph_count = 0;
+  BufferView buffer_view =
+      data_host_buffer.Emplace(vertex_count * sizeof(VS::PerVertexData),
+                               alignof(VS::PerVertexData), [&](uint8_t* data) {
+                                 VS::PerVertexData* vtx_contents =
+                                     reinterpret_cast<VS::PerVertexData*>(data);
+                                 written_glyph_count = ComputeVertexData(
+                                     /*vtx_contents=*/vtx_contents,
+                                     /*entity_transform=*/entity.GetTransform(),
+                                     /*frame=*/frame_,
+                                     /*position=*/position_,
+                                     /*screen_transform=*/screen_transform_,
+                                     /*glyph_properties=*/properties_,
+                                     /*atlas=*/atlas);
+                               });
+  if (written_glyph_count == 0) {
+    return true;
+  }
+
   // Information shared by all glyph draw calls.
   pass.SetCommandLabel("TextFrame");
   auto opts = OptionsFromPassAndEntity(pass, entity);
@@ -351,35 +385,6 @@ bool TextContents::Render(const ContentContext& renderer,
           sampler_desc)  // sampler
   );
 
-  HostBuffer& data_host_buffer = renderer.GetTransientsDataBuffer();
-  HostBuffer& indexes_host_buffer = renderer.GetTransientsIndexesBuffer();
-  size_t glyph_count = 0;
-  for (const auto& run : frame_->GetRuns()) {
-    glyph_count += run.GetGlyphPositions().size();
-  }
-  size_t vertex_count = glyph_count * 4;
-
-  // Glyphs that aren't in the atlas are skipped, so fewer glyphs than
-  // `glyph_count` may be written. Only the written glyphs may be drawn, the
-  // rest of the vertex buffer is uninitialized.
-  size_t written_glyph_count = 0;
-  BufferView buffer_view =
-      data_host_buffer.Emplace(vertex_count * sizeof(VS::PerVertexData),
-                               alignof(VS::PerVertexData), [&](uint8_t* data) {
-                                 VS::PerVertexData* vtx_contents =
-                                     reinterpret_cast<VS::PerVertexData*>(data);
-                                 written_glyph_count = ComputeVertexData(
-                                     /*vtx_contents=*/vtx_contents,
-                                     /*entity_transform=*/entity.GetTransform(),
-                                     /*frame=*/frame_,
-                                     /*position=*/position_,
-                                     /*screen_transform=*/screen_transform_,
-                                     /*glyph_properties=*/properties_,
-                                     /*atlas=*/atlas);
-                               });
-  if (written_glyph_count == 0) {
-    return true;
-  }
   size_t index_count = written_glyph_count * 6;
   BufferView index_buffer_view = indexes_host_buffer.Emplace(
       index_count * sizeof(uint16_t), alignof(uint16_t), [&](uint8_t* data) {

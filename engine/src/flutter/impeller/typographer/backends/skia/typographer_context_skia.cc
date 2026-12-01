@@ -97,7 +97,7 @@ absl::StatusOr<SkBitmap> ToA8Bitmap(const SkBitmap& src) {
   SkBitmap a8_bitmap;
   a8_bitmap.setInfo(SkImageInfo::MakeA8(src.width(), src.height()));
   if (!a8_bitmap.tryAllocPixels()) {
-    return absl::Status(absl::StatusCode::kInternal,
+    return absl::Status(absl::StatusCode::kResourceExhausted,
                         "Failed to allocate pixels for A8 bitmap");
   }
   if (!src.readPixels(a8_bitmap.pixmap())) {
@@ -462,7 +462,8 @@ static absl::Status UpdateAtlasBitmap(
     bitmap.setInfo(
         TypographerContextSkia::GetImageInfo(atlas, size, is_light_glyph));
     if (!bitmap.tryAllocPixels()) {
-      return absl::InternalError("Failed to allocate pixels for glyph bitmap");
+      return absl::ResourceExhaustedError(
+          "Failed to allocate pixels for glyph bitmap");
     }
 
     auto surface = SkSurfaces::WrapPixels(bitmap.pixmap());
@@ -770,6 +771,7 @@ std::shared_ptr<GlyphAtlas> TypographerContextSkia::CreateGlyphAtlas(
   if (!new_texture) {
     // Keep rendering from the last atlas. Glyphs that couldn't be added are
     // skipped.
+    FML_DLOG(ERROR) << "Failed to allocate new glyph atlas.";
     restore_atlas_context();
     return last_atlas;
   }
