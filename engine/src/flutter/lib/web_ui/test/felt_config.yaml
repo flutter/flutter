@@ -124,51 +124,31 @@ run-configs:
     browser: firefox
     canvaskit-variant: full
 
-  - name: firefox-wasm
-    browser: firefox
-    canvaskit-variant: full
-    wasm-allow-list:
-      gecko: true
-
-  - name: firefox-coi-wasm
+  - name: firefox-coi
     browser: firefox
     canvaskit-variant: full
     cross-origin-isolated: true
-    wasm-allow-list:
-      gecko: true
 
   - name: firefox-wimp
     browser: firefox
     canvaskit-variant: full
     cross-origin-isolated: true
     enable-wimp: true
-    wasm-allow-list:
-      gecko: true
 
   - name: safari
     browser: safari
     canvaskit-variant: full
 
-  - name: safari-wasm
-    browser: safari
-    canvaskit-variant: full
-    wasm-allow-list:
-      webkit: true
-
-  - name: safari-coi-wasm
+  - name: safari-coi
     browser: safari
     canvaskit-variant: full
     cross-origin-isolated: true
-    wasm-allow-list:
-      webkit: true
 
   - name: safari-wimp
     browser: safari
     canvaskit-variant: full
     cross-origin-isolated: true
     enable-wimp: true
-    wasm-allow-list:
-      webkit: true
 
 
 test-suites:
@@ -254,17 +234,17 @@ test-suites:
 
   - name: firefox-dart2wasm-skwasm-ui
     test-bundle: dart2wasm-skwasm-ui
-    run-config: firefox-wasm
+    run-config: firefox
     artifact-deps: [ skwasm ]
 
   - name: firefox-coi-dart2wasm-skwasm-ui
     test-bundle: dart2wasm-skwasm-ui
-    run-config: firefox-coi-wasm
+    run-config: firefox-coi
     artifact-deps: [ skwasm ]
 
   - name: firefox-coi-dart2wasm-skwasm-skwasm
     test-bundle: dart2wasm-skwasm-skwasm
-    run-config: firefox-coi-wasm
+    run-config: firefox-coi
     artifact-deps: [ skwasm ]
 
   - name: firefox-dart2wasm-wimp-ui
@@ -290,22 +270,22 @@ test-suites:
 
   - name: safari-dart2wasm-canvaskit-engine
     test-bundle: dart2wasm-canvaskit-engine
-    run-config: safari-wasm
+    run-config: safari
     artifact-deps: [ canvaskit ]
 
   - name: safari-dart2wasm-skwasm-ui
     test-bundle: dart2wasm-skwasm-ui
-    run-config: safari-wasm
+    run-config: safari
     artifact-deps: [ skwasm ]
 
   - name: safari-coi-dart2wasm-skwasm-ui
     test-bundle: dart2wasm-skwasm-ui
-    run-config: safari-coi-wasm
+    run-config: safari-coi
     artifact-deps: [ skwasm ]
 
   - name: safari-coi-dart2wasm-skwasm-skwasm
     test-bundle: dart2wasm-skwasm-skwasm
-    run-config: safari-coi-wasm
+    run-config: safari-coi
     artifact-deps: [ skwasm ]
 
   - name: safari-dart2wasm-wimp-ui
@@ -321,7 +301,7 @@ test-suites:
 
   - name: firefox-dart2wasm-canvaskit-engine
     test-bundle: dart2wasm-canvaskit-engine
-    run-config: firefox-wasm
+    run-config: firefox
     artifact-deps: [ canvaskit ]
 
   - name: chrome-coi-dart2wasm-skwasm-ui
