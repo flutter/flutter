@@ -74,8 +74,10 @@ class EmulatorsCommand extends FlutterCommand {
       throwToolExit('The "--$_platformOption" option can only be used with "--create".');
     }
 
-    if (_doctor.workflows.every((Workflow w) => !w.canListEmulators) &&
-        !await _emulatorManager.hasExtensionEmulatorSources()) {
+    final bool hasBuiltInEmulatorSources = _doctor.workflows.any(
+      (Workflow w) => w.canListEmulators,
+    );
+    if (!hasBuiltInEmulatorSources && !await _emulatorManager.hasExtensionEmulatorSources()) {
       throwToolExit(
         'Unable to find any emulator sources. Please ensure you have some\n'
         'Android AVD images ${platform.isMacOS ? 'or an iOS Simulator ' : ''}available.',
@@ -86,7 +88,11 @@ class EmulatorsCommand extends FlutterCommand {
       final bool coldBoot = argumentResults.wasParsed('cold');
       await _launchEmulator(stringArg('launch')!, coldBoot: coldBoot);
     } else if (argumentResults.wasParsed('create')) {
-      await _createEmulator(name: stringArg('name'), platform: stringArg(_platformOption));
+      await _createEmulator(
+        name: stringArg('name'),
+        platform: stringArg(_platformOption),
+        hasBuiltInEmulatorSources: hasBuiltInEmulatorSources,
+      );
     } else {
       final String? searchText = argumentResults.rest.firstOrNull;
       await _listEmulators(searchText);
@@ -108,7 +114,11 @@ class EmulatorsCommand extends FlutterCommand {
     }
   }
 
-  Future<void> _createEmulator({String? name, String? platform}) async {
+  Future<void> _createEmulator({
+    required bool hasBuiltInEmulatorSources,
+    String? name,
+    String? platform,
+  }) async {
     final ToolContext(:Logger logger, :AnsiTerminal terminal) = toolContext;
     final String resolvedPlatform;
     if (platform != null) {
@@ -127,8 +137,14 @@ class EmulatorsCommand extends FlutterCommand {
       final List<String> availablePlatforms = await _emulatorManager.getAvailableCreatePlatforms();
       switch (availablePlatforms) {
         case []:
-          // Fall back to Android so missing avdmanager reports the existing
-          // Android SDK error and AVD setup links.
+          if (!hasBuiltInEmulatorSources) {
+            throwToolExit('No emulator creation platforms are available.');
+          }
+          // Built-in Android omits itself from availablePlatforms when
+          // avdmanager is missing (e.g. Android SDK without cmdline-tools).
+          // Keep routing to Android when built-in workflows exist so users
+          // without extensions still get the existing avdmanager error and
+          // AVD setup links.
           resolvedPlatform = EmulatorManager.androidPlatform;
         case [final String singlePlatform]:
           resolvedPlatform = singlePlatform;

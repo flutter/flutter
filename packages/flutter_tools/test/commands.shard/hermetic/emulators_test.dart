@@ -322,6 +322,7 @@ void main() {
 
         await createTestCommandRunner(command).run(<String>['emulators', '--create']);
 
+        expect(emulatorManager.lastCreatedPlatform, EmulatorManager.androidPlatform);
         expect(logger.statusText, contains("Failed to create emulator 'existing_emulator'."));
         expect(logger.statusText, contains('AVD already exists'));
         expect(
@@ -371,7 +372,15 @@ void main() {
         );
         expect(withPlatforms.lastCreatedPlatform, isNull);
 
-        final withoutPlatforms = FakeEmulatorManager();
+        final withoutPlatforms = FakeEmulatorManager(extensionEmulatorSources: true);
+        await expectLater(
+          () => runEmulators(
+            <String>['--create'],
+            doctorOverride: _FakeDoctor(canListEmulators: false),
+            emulatorManager: withoutPlatforms,
+          ),
+          throwsToolExit(message: 'No emulator creation platforms are available.'),
+        );
         await expectLater(
           () => runEmulators(<String>[
             '--create',
