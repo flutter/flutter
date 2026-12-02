@@ -1864,6 +1864,45 @@ void main() {
     expect(state.shouldIgnorePointer, isFalse);
     expect(controller.offset, greaterThan(0.0));
   });
+
+  testWidgets('ScrollableState.shouldIgnorePointer is false during a trackpad pan', (
+    WidgetTester tester,
+  ) async {
+    final ScrollController controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListView(
+          controller: controller,
+          children: <Widget>[
+            for (int i = 0; i < 100; i++) SizedBox(height: 50.0, child: Text('$i')),
+          ],
+        ),
+      ),
+    );
+
+    final ScrollableState state = tester.state<ScrollableState>(find.byType(Scrollable));
+    expect(state.shouldIgnorePointer, isFalse);
+
+    // A trackpad pan is the case where the public signals diverge: scrolling is
+    // in progress (`isScrollingNotifier` is true) but pointer events are still
+    // delivered to the content (DragScrollActivity.shouldIgnorePointer is false
+    // for trackpads).
+    final Offset center = tester.getCenter(find.byType(ListView));
+    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await gesture.panZoomStart(center);
+    await gesture.panZoomUpdate(center, pan: const Offset(0.0, -100.0));
+    await tester.pump();
+
+    expect(state.position.isScrollingNotifier.value, isTrue);
+    expect(state.shouldIgnorePointer, isFalse);
+
+    await gesture.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(state.shouldIgnorePointer, isFalse);
+    expect(controller.offset, greaterThan(0.0));
+  });
 }
 
 // ignore: must_be_immutable
