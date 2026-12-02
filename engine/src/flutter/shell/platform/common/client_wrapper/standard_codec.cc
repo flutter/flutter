@@ -453,17 +453,18 @@ bool StandardMethodCodec::DecodeAndProcessResponseEnvelopeInternal(
       EncodableValue details = serializer_->ReadValue(&stream);
       const auto* code_string = std::get_if<std::string>(&code);
       if (!code_string) {
-        std::cerr << "Invalid error envelope; code is not a string."
-                  << std::endl;
+        std::cerr << "Invalid error envelope; code is not a string.\n";
         return false;
       }
       const auto* message_string = std::get_if<std::string>(&message);
       if (!message_string && !message.IsNull()) {
-        std::cerr << "Invalid error envelope; message is not a string or null."
-                  << std::endl;
+        std::cerr
+            << "Invalid error envelope; message is not a string or null.\n";
         return false;
       }
-      const std::string& message_value = message_string ? *message_string : "";
+      const std::string empty_message;
+      const std::string& message_value =
+          message_string ? *message_string : empty_message;
       if (details.IsNull()) {
         result->Error(*code_string, message_value);
       } else {
