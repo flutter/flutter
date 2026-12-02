@@ -435,14 +435,25 @@ class RenderParagraph extends RenderBox
         markNeedsPaint();
         markNeedsSemanticsUpdate();
       case RenderComparison.layout:
+        // The selectable fragments are made from the plain text only. If the
+        // plain text is the same, for example because only a font size
+        // changed or a span was split in two, the fragments are kept, and the
+        // selection of the user with them. They are told about the new layout
+        // in performLayout.
+        final bool keepSelectableFragments =
+            _lastSelectableFragments != null &&
+            _textPainter.text!.toPlainText(includeSemanticsLabels: false) ==
+                value.toPlainText(includeSemanticsLabels: false);
         _textPainter.text = value;
         _overflowShader = null;
         _cachedAttributedLabels = null;
         _cachedCombinedSemanticsInfos = null;
         markNeedsLayout();
-        _removeSelectionRegistrarSubscription();
-        _disposeSelectableFragments();
-        _updateSelectionRegistrarSubscription();
+        if (!keepSelectableFragments) {
+          _removeSelectionRegistrarSubscription();
+          _disposeSelectableFragments();
+          _updateSelectionRegistrarSubscription();
+        }
     }
   }
 

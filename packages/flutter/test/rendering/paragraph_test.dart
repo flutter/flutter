@@ -1227,6 +1227,53 @@ void main() {
       expect(geometry2.status, SelectionStatus.uncollapsed);
     });
 
+    test('keeps the selection when the text changes but the plain text does not', () async {
+      final registrar = TestSelectionRegistrar();
+      final paragraph = RenderParagraph(
+        const TextSpan(text: 'how are you'),
+        textDirection: TextDirection.ltr,
+        registrar: registrar,
+      );
+      layout(paragraph);
+
+      expect(registrar.selectables, hasLength(1));
+      final Selectable selectable = registrar.selectables.single;
+      selectionParagraph(paragraph, const TextPosition(offset: 4), const TextPosition(offset: 7));
+      expect(paragraph.selections, const <TextSelection>[
+        TextSelection(baseOffset: 4, extentOffset: 7),
+      ]);
+      final Rect boxBefore = selectable.boundingBoxes.single;
+
+      // The same characters in three spans, one with a larger font: a layout
+      // change.
+      paragraph.text = const TextSpan(
+        children: <InlineSpan>[
+          TextSpan(text: 'how '),
+          TextSpan(text: 'are', style: TextStyle(fontSize: 20)),
+          TextSpan(text: ' you'),
+        ],
+      );
+      pumpFrame();
+
+      expect(registrar.selectables.single, same(selectable));
+      expect(paragraph.selections, const <TextSelection>[
+        TextSelection(baseOffset: 4, extentOffset: 7),
+      ]);
+      // The selectable has the geometry of the new layout: one box for each
+      // of the three spans, and the second one is taller.
+      final List<Rect> boxesAfter = selectable.boundingBoxes;
+      expect(boxesAfter, hasLength(3));
+      expect(boxesAfter[1].height, greaterThan(boxBefore.height));
+
+      // Different characters: the selectable is replaced and the selection is
+      // gone, as before.
+      paragraph.text = const TextSpan(text: 'how is you');
+      pumpFrame();
+
+      expect(registrar.selectables.single, isNot(same(selectable)));
+      expect(paragraph.selections, isEmpty);
+    });
+
     test('can granularly extend selection - character', () async {
       final registrar = TestSelectionRegistrar();
       final renderBoxes = <RenderBox>[];
