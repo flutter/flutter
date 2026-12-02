@@ -61,7 +61,8 @@ class SurfaceTextureExternalTextureVKImpeller final
   /// @param[in]  bounds  The bounds of the texture in local coordinates.
   /// @param[in]  matrix  The current canvas transform.
   ///
-  /// @return     The transformed bounds' size, rounded to whole pixels.
+  /// @return     The transformed bounds' size, rounded to whole pixels, or an
+  ///             empty size if the transformed bounds are not finite.
   ///
   static impeller::ISize ComputeTextureSize(const DlRect& bounds,
                                             const DlMatrix& matrix);

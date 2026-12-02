@@ -186,8 +186,12 @@ impeller::ISize SurfaceTextureExternalTextureVKImpeller::ComputeTextureSize(
   // 891.99994 for a 892 pixel tall texture. Truncating that would make the
   // size alternate between frames and reallocate the intermediate texture
   // each time. See https://github.com/flutter/flutter/issues/197775.
-  return impeller::ISize(
-      bounds.TransformAndClipBounds(matrix).GetSize().Round());
+  const DlRect transformed = bounds.TransformAndClipBounds(matrix);
+  // Converting a non-finite size to integers is undefined behavior.
+  if (!transformed.IsFinite()) {
+    return {};
+  }
+  return impeller::ISize(transformed.GetSize().Round());
 }
 
 std::shared_ptr<impeller::AHBTextureSourceVK>

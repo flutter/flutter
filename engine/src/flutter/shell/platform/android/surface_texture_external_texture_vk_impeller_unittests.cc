@@ -3,6 +3,9 @@
 // found in the LICENSE file.
 
 #include "flutter/shell/platform/android/surface_texture_external_texture_vk_impeller.h"
+
+#include <limits>
+
 #include "gtest/gtest.h"
 
 namespace flutter {
@@ -39,6 +42,20 @@ TEST(SurfaceTextureExternalTextureVKImpeller,
               impeller::ISize(505, 892))
         << "at scroll offset " << scroll_offset;
   }
+}
+
+TEST(SurfaceTextureExternalTextureVKImpeller,
+     ComputeTextureSizeIsEmptyForNonFiniteBounds) {
+  const DlRect bounds = DlRect::MakeWH(100, 50);
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+
+  EXPECT_EQ(SurfaceTextureExternalTextureVKImpeller::ComputeTextureSize(
+                bounds, DlMatrix::MakeScale({nan, 1.0f, 1.0f})),
+            impeller::ISize());
+  EXPECT_EQ(SurfaceTextureExternalTextureVKImpeller::ComputeTextureSize(
+                bounds, DlMatrix::MakeTranslation({inf, 0.0f, 0.0f})),
+            impeller::ISize());
 }
 
 }  // namespace testing
