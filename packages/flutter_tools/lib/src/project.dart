@@ -1150,7 +1150,7 @@ class AndroidProject extends FlutterProjectPlatform {
     required Java? java,
     required Logger logger,
     required ProcessManager processManager,
-    Platform platform = const LocalPlatform(),
+    required Platform platform,
   }) async {
     // Constructing ProjectValidatorResult happens here and not in
     // flutter_tools/lib/src/project_validator.dart because of the additional

@@ -131,7 +131,7 @@ class GeneralInfoProjectValidator extends ProjectValidator {
     required this.androidContext,
     required this.logger,
     required this.processManager,
-    this.platform = const LocalPlatform(),
+    required this.platform,
   });
 
   final AndroidContext androidContext;
