@@ -59,18 +59,19 @@ class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts
   @override
   Future<void> validateCommand() async {
     await super.validateCommand();
-    device = await findTargetDevice();
-    if (device == null) {
+    final Device? targetDevice = await findTargetDevice();
+    device = targetDevice;
+    if (targetDevice == null) {
       throwToolExit('No target device found');
     }
-    if (device case ExtensionBackedDevice(supportsInstall: false)) {
-      throwToolExit('flutter install is not supported on ${device!.displayName}');
+    if (targetDevice is ExtensionBackedDevice && !targetDevice.supportsInstall) {
+      throwToolExit('flutter install is not supported on ${targetDevice.displayName}');
     }
-    if (userIdentifier != null && device is! AndroidDevice) {
+    if (userIdentifier != null && targetDevice is! AndroidDevice) {
       throwToolExit('--${FlutterOptions.kDeviceUser} is only supported for Android');
     }
     if (_applicationBinaryPath case final String binaryPath) {
-      final bool exists = device is ExtensionBackedDevice
+      final bool exists = targetDevice is ExtensionBackedDevice
           ? toolContext.fs.typeSync(binaryPath) != FileSystemEntityType.notFound
           : _applicationBinary!.existsSync();
       if (!exists) {
