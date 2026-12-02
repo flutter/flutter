@@ -869,8 +869,9 @@ class ScrollableState extends State<Scrollable>
   ///
   /// Callers that need to know whether a pointer landing on the viewport would
   /// be delivered to the content (for example to decide whether to show a
-  /// hover-only affordance, or whether to forward a gesture to an ancestor
-  /// scrollable) currently have no way to find this out.
+  /// hover-only affordance, or whether to treat a pointer down as the start of
+  /// a drag) previously had to walk the render tree down to the
+  /// [RenderIgnorePointer] and read [RenderIgnorePointer.ignoring].
   bool get shouldIgnorePointer => _shouldIgnorePointer;
 
   // TOUCH HANDLERS
