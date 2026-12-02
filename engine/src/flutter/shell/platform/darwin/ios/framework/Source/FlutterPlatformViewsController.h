@@ -5,23 +5,14 @@
 #ifndef FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWSCONTROLLER_H_
 #define FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWSCONTROLLER_H_
 
-#include <Metal/Metal.h>
-#include <memory>
-#include <unordered_map>
-#include <unordered_set>
-
-#include "flutter/flow/surface.h"
-#include "flutter/fml/task_runner.h"
-#include "flutter/fml/trace_event.h"
-#include "impeller/base/thread_safety.h"
+#import <Metal/Metal.h>
+#import <UIKit/UIKit.h>
 
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlatformViews.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewResponder.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
-#import "flutter/shell/platform/darwin/ios/ios_context.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -42,6 +33,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// `FlutterViewController` sets this when its surface appears, and sets it to nil when the surface
 /// is destroyed.
 @property(nonatomic, weak) UIView* _Nullable flutterView;
+
+/// The pixel format of `flutterView`'s Metal layer.
+///
+/// Returns `MTLPixelFormatBGRA8Unorm` if there is no Flutter view, or its layer isn't a Metal
+/// layer.
+///
+/// `IOSExternalViewEmbedder` creates overlay layers with this pixel format, so that they match the
+/// Flutter view. Unlike `flutterView`, this may be called on any thread.
+- (MTLPixelFormat)flutterViewPixelFormat;
 
 /// @brief The flutter view controller.
 @property(nonatomic, weak) UIViewController<FlutterViewResponder>* _Nullable flutterViewController;
