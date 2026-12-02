@@ -4,7 +4,8 @@
 
 #include "impeller/entity/contents/text_contents.h"
 
-#include <cstring>
+#include <array>
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -116,6 +117,9 @@ Scalar AttractToOne(Scalar x) {
   return x;
 }
 
+constexpr std::array<Point, 4> kUnitPoints = {Point{0, 0}, Point{1, 0},
+                                              Point{0, 1}, Point{1, 1}};
+
 }  // namespace
 
 void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
@@ -131,9 +135,6 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
   // and the vertex shader uses this to size the glyph correctly. The
   // interpolated vertex information is also used in the fragment shader to
   // sample from the glyph atlas.
-
-  constexpr std::array<Point, 4> unit_points = {Point{0, 0}, Point{1, 0},
-                                                Point{0, 1}, Point{1, 1}};
 
   ISize atlas_size = atlas->GetTexture()->GetSize();
   bool is_translation_scale = entity_offset_transform.IsTranslationScaleOnly();
@@ -222,31 +223,36 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
       Point uv_size =
           SizeToPoint(frame_bounds.atlas_bounds.GetSize()) / atlas_size;
 
-      for (const Point& point : unit_points) {
-        Point position;
-        if (is_translation_scale) {
-          Point unrounded_glyph_position =
-              // This is for RTL text.
-              unscaled_basis * frame_bounds.glyph_bounds.GetLeftTop() +
-              (basis_transform * glyph_position.position);
-
-          Point screen_glyph_position =
-              (screen_offset + unrounded_glyph_position + subpixel_adjustment)
-                  .Floor();
-          position =
-              (screen_glyph_position +
-               (unscaled_basis * point * frame_bounds.glyph_bounds.GetSize()))
-                  .Round();
-        } else {
-          Rect scaled_bounds =
-              frame_bounds.glyph_bounds.Scale(inverted_rounded_scale);
-          position = entity_offset_transform *
-                     (glyph_position.position + scaled_bounds.GetLeftTop() +
-                      point * scaled_bounds.GetSize());
+      if (is_translation_scale) {
+        const Point unrounded_glyph_position =
+            // This is for RTL text.
+            unscaled_basis * frame_bounds.glyph_bounds.GetLeftTop() +
+            (basis_transform * glyph_position.position);
+        const Point origin =
+            (screen_offset + unrounded_glyph_position + subpixel_adjustment)
+                .Floor();
+        const Size glyph_size = frame_bounds.glyph_bounds.GetSize();
+        const Point size = {unscaled_basis.m[0] * glyph_size.width,
+                            unscaled_basis.m[5] * glyph_size.height};
+        const Scalar x1 = std::round(origin.x + size.x);
+        const Scalar y1 = std::round(origin.y + size.y);
+        const Point uv_max = uv_origin + uv_size;
+        vtx_contents[i++] = {.uv = uv_origin, .position = origin};
+        vtx_contents[i++] = {.uv = {uv_max.x, uv_origin.y},
+                             .position = {x1, origin.y}};
+        vtx_contents[i++] = {.uv = {uv_origin.x, uv_max.y},
+                             .position = {origin.x, y1}};
+        vtx_contents[i++] = {.uv = uv_max, .position = {x1, y1}};
+      } else {
+        const Rect scaled_bounds =
+            frame_bounds.glyph_bounds.Scale(inverted_rounded_scale);
+        for (const Point& point : kUnitPoints) {
+          vtx.position = entity_offset_transform *
+                         (glyph_position.position + scaled_bounds.GetLeftTop() +
+                          point * scaled_bounds.GetSize());
+          vtx.uv = uv_origin + (uv_size * point);
+          vtx_contents[i++] = vtx;
         }
-        vtx.uv = uv_origin + (uv_size * point);
-        vtx.position = position;
-        vtx_contents[i++] = vtx;
       }
     }
   }

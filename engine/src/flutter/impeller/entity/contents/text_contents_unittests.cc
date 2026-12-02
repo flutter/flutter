@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <bit>
+#include <cstdint>
+
 #include "flutter/impeller/geometry/geometry_asserts.h"
 #include "flutter/impeller/renderer/testing/mocks.h"
 #include "flutter/testing/testing.h"
@@ -103,7 +106,75 @@ Rect PerVertexDataUVToRect(
 double GetAspectRatio(Rect rect) {
   return static_cast<double>(rect.GetWidth()) / rect.GetHeight();
 }
+
+using Vertex = GlyphAtlasPipeline::VertexShader::PerVertexData;
+
+std::shared_ptr<GlyphAtlas> MakeVertexTestAtlas() {
+  auto texture =
+      std::make_shared<::testing::NiceMock<MockTexture>>(TextureDescriptor{});
+  ON_CALL(*texture, GetSize()).WillByDefault(Return(ISize(128, 128)));
+  auto atlas = std::make_shared<GlyphAtlas>(GlyphAtlas::Type::kAlphaBitmap, 0);
+  atlas->SetTexture(std::move(texture));
+  return atlas;
+}
+
+void ExpectQuad(const Vertex* quad,
+                Point near_pos,
+                Point far_pos,
+                Point uv_min,
+                Point uv_max) {
+  EXPECT_EQ(quad[0].position, near_pos);
+  EXPECT_EQ(quad[0].uv, uv_min);
+  EXPECT_EQ(quad[1].position, Point(far_pos.x, near_pos.y));
+  EXPECT_EQ(quad[1].uv, Point(uv_max.x, uv_min.y));
+  EXPECT_EQ(quad[2].position, Point(near_pos.x, far_pos.y));
+  EXPECT_EQ(quad[2].uv, Point(uv_min.x, uv_max.y));
+  EXPECT_EQ(quad[3].position, far_pos);
+  EXPECT_EQ(quad[3].uv, uv_max);
+}
 }  // namespace
+
+TEST(TextContentsVertexDataTest, TranslationScaleSnapsAndRoundsEdges) {
+  const Font font(nullptr, {}, AxisAlignment::kX);
+  std::vector<TextRun> runs = {TextRun(font), TextRun(font)};
+  runs[0].AddGlyph(Glyph(1, Glyph::Type::kPath), {1.5f, 2.0f});
+  auto frame = std::make_shared<TextFrame>(runs, Rect(), false);
+  auto atlas = MakeVertexTestAtlas();
+
+  // Separate screen and entity transforms (e.g. SaveLayer offset) with
+  // fractional translation and X subpixel alignment.
+  const Matrix screen = Matrix::MakeTranslation({0.25f, 0.0f, 0.0f});
+  const Matrix entity = Matrix::MakeTranslation({10.5f, -5.25f, 0.0f});
+  const auto subpixel = TextFrame::ComputeSubpixelPosition(
+      frame->GetRuns()[0].GetGlyphPositions()[0], AxisAlignment::kX, screen);
+  atlas->GetOrCreateFontGlyphAtlas({font, TextFrame::RoundScaledFontSize(1.0f)})
+      ->AppendGlyph(SubpixelGlyph(Glyph(1, Glyph::Type::kPath), subpixel, {}),
+                    {Rect::MakeXYWH(16, 32, 8, 16),
+                     Rect::MakeLTRB(0.0f, -4.0f, 3.5f, 0.0f), false});
+
+  std::vector<Vertex> vertices(4);
+  TextContents::ComputeVertexData(vertices.data(), entity, frame, {}, screen,
+                                  {}, atlas);
+  ExpectQuad(vertices.data(), {12, -7}, {16, -3}, {0.125f, 0.25f},
+             {0.1875f, 0.375f});
+
+  // Flipped X scale preserves signed extent on the far edge (rounds to -0).
+  const Matrix scaled = Matrix::MakeScale({2.0f, 2.0f, 1.0f});
+  const Matrix flipped = Matrix::MakeScale({-0.25f, 2.0f, 1.0f});
+  atlas->GetOrCreateFontGlyphAtlas({font, TextFrame::RoundScaledFontSize(2.0f)})
+      ->AppendGlyph(SubpixelGlyph(Glyph(1, Glyph::Type::kPath), kSubpixel00, {}),
+                    {Rect::MakeXYWH(16, 32, 8, 16),
+                     Rect::MakeLTRB(0.0f, 0.0f, 3.5f, 4.0f), false});
+  std::vector<TextRun> flipped_runs = {TextRun(font)};
+  flipped_runs[0].AddGlyph(Glyph(1, Glyph::Type::kPath), {0.0f, 0.0f});
+  auto flipped_frame =
+      std::make_shared<TextFrame>(flipped_runs, Rect(), false);
+  TextContents::ComputeVertexData(vertices.data(), flipped, flipped_frame, {},
+                                  scaled, {}, atlas);
+  ExpectQuad(vertices.data(), {0, 0}, {-0.0f, 4}, {0.125f, 0.25f},
+             {0.1875f, 0.375f});
+  EXPECT_EQ(std::bit_cast<uint32_t>(vertices[1].position.x), 0x80000000u);
+}
 
 TEST_P(TextContentsTest, SimpleComputeVertexData) {
 #ifndef FML_OS_MACOSX
