@@ -3,14 +3,14 @@
 // found in the LICENSE file.
 
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io' show PathExistsException;
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/common.dart';
-import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -1593,6 +1593,97 @@ dev_dependencies:
     expect(manifestBytes, isNot(<int>[0, 1, 2, 3]));
   });
 
+  test(
+    'copies NativeAssetsManifest.json when File.copy throws PathExistsException on Windows',
+    () async {
+      final exceptionHandler = FileExceptionHandler();
+      final windowsMemoryFs = MemoryFileSystem.test(
+        style: FileSystemStyle.windows,
+        opHandle: exceptionHandler.opHandle,
+      );
+      final Platform windowsPlatform = FakePlatform(operatingSystem: 'windows');
+      final errorHandlingFs = ErrorHandlingFileSystem(
+        delegate: windowsMemoryFs,
+        platform: windowsPlatform,
+      );
+
+      final Directory package = windowsMemoryFs.directory('package');
+      package.childFile('pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(_pubspecContents);
+      writePackageConfigFiles(
+        directory: package,
+        packages: <String, String>{
+          'test_api':
+              'file:///C:/path/to/pubcache/.pub-cache/hosted/pub.dartlang.org/test_api-0.2.19',
+          'integration_test': 'file:///C:/path/to/flutter/packages/integration_test',
+        },
+        mainLibName: 'my_app',
+        devDependencies: <String>['test_api', 'integration_test'],
+      );
+      package.childDirectory('test').childFile('some_test.dart').createSync(recursive: true);
+      windowsMemoryFs.currentDirectory = package.path;
+
+      const manifestContents = '{"format-version":[1,0,0],"native-assets":{}}';
+      final File nativeAssetsManifestFile =
+          windowsMemoryFs.file(
+              windowsMemoryFs.path.join('build', 'native_assets', 'windows', 'native_assets.json'),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync(manifestContents);
+      final File copiedNativeAssetsManifest =
+          windowsMemoryFs.file(
+              windowsMemoryFs.path.join('build', 'unit_test_assets', 'NativeAssetsManifest.json'),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync('{"stale":true}');
+
+      const errorAlreadyExists = 183;
+      exceptionHandler.addError(
+        nativeAssetsManifestFile,
+        FileSystemOp.copy,
+        PathExistsException(
+          nativeAssetsManifestFile.path,
+          const OSError('Cannot create a file when that file already exists.', errorAlreadyExists),
+          "Cannot copy file to '${copiedNativeAssetsManifest.path}'",
+        ),
+      );
+
+      final nativeAssetsBuilder = _FakeNativeAssetsBuilderWithDataAssets(
+        FlutterHookResult(
+          buildStart: DateTime.now(),
+          buildEnd: DateTime.now(),
+          dataAssets: const <HookAsset>[],
+          dependencies: const <Uri>[],
+        ),
+        nativeAssetsManifest: nativeAssetsManifestFile.uri,
+      );
+      final testCommand = TestCommand(
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: errorHandlingFs,
+          flutterRoot: '',
+          logger: logger,
+          platform: windowsPlatform,
+        ),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          fs: errorHandlingFs,
+          logger: logger,
+          platform: windowsPlatform,
+          processManager: FakeProcessManager.empty(),
+        ),
+        testRunner: FakeFlutterTestRunner(0),
+        nativeAssetsBuilder: nativeAssetsBuilder,
+      );
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']);
+
+      expect(copiedNativeAssetsManifest, exists);
+      expect(copiedNativeAssetsManifest.readAsStringSync(), manifestContents);
+    },
+  );
+
   group('Fatal Logs', () {
     test("doesn't fail when --fatal-warnings is set and no warning output", () async {
       final testRunner = FakeFlutterTestRunner(0);
@@ -1763,6 +1854,46 @@ dev_dependencies:
         '--enable-flutter-gpu',
       ]);
       expect(testRunner.lastDebuggingOptionsValue.enableFlutterGpu, true);
+    });
+
+    test('Enables the iOS embedder API', () async {
+      final testRunner = FakeFlutterTestRunner(0);
+
+      final testCommand = TestCommand(
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: '',
+          logger: logger,
+          platform: toolContext.platform,
+        ),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+        testRunner: testRunner,
+      );
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>['test', '--no-pub', '--enable-embedder-api']);
+      expect(testRunner.lastDebuggingOptionsValue.enableEmbedderApi, isTrue);
+    });
+
+    test('Leaves the iOS embedder API disabled by default', () async {
+      final testRunner = FakeFlutterTestRunner(0);
+
+      final testCommand = TestCommand(
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: '',
+          logger: logger,
+          platform: toolContext.platform,
+        ),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+        testRunner: testRunner,
+      );
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>['test', '--no-pub']);
+      expect(testRunner.lastDebuggingOptionsValue.enableEmbedderApi, isFalse);
     });
 
     test('forwards an explicit --[no-]enable-hcpp as a launch override', () async {
@@ -1948,271 +2079,6 @@ resolution: workspace
       testRunner.lastDebuggingOptionsValue.buildInfo.packageConfigPath,
       package.childDirectory('.dart_tool').childFile('package_config.json').path,
     );
-  });
-
-  group('pub workspace test asset bundling', () {
-    Directory createWorkspace({Map<String, String> extraPackages = const <String, String>{}}) {
-      final String root = fs.path.rootPrefix(fs.currentDirectory.absolute.path);
-      final Directory workspaceRoot = fs.directory('${root}workspace_root').absolute
-        ..createSync(recursive: true);
-
-      void writeMember(
-        String relativePath, {
-        required String name,
-        String? assetFile,
-        List<String> dependencies = const <String>[],
-        String? testFile,
-      }) {
-        final Directory dir = fs.directory(
-          fs.path.joinAll(<String>[workspaceRoot.path, ...relativePath.split('/')]),
-        )..createSync(recursive: true);
-        if (assetFile != null) {
-          dir.childFile(assetFile).writeAsStringSync('$name content');
-        }
-        if (testFile != null) {
-          dir.childDirectory('test').childFile(testFile)
-            ..createSync(recursive: true)
-            ..writeAsStringSync('void main() {}');
-        }
-        final lines = <String>[
-          'name: $name',
-          'environment:',
-          '  sdk: ^3.7.0',
-          'resolution: workspace',
-          if (dependencies.isNotEmpty) ...<String>[
-            'dependencies:',
-            for (final dep in dependencies) '  $dep:',
-          ],
-          if (testFile != null) ...<String>[
-            'dev_dependencies:',
-            '  flutter_test:',
-            '    sdk: flutter',
-          ],
-          if (assetFile != null) ...<String>['flutter:', '  assets:', '    - $assetFile'],
-        ];
-        dir.childFile('pubspec.yaml').writeAsStringSync('${lines.join('\n')}\n');
-      }
-
-      workspaceRoot.childFile('pubspec.yaml').writeAsStringSync('''
-name: workspace_root
-environment:
-  sdk: ^3.7.0
-workspace:
-  - member
-  - other_member
-  - asset_pkg
-  - packages/my_plugin
-  - packages/my_plugin/example
-''');
-
-      writeMember('asset_pkg', name: 'asset_pkg', assetFile: 'asset.txt');
-      workspaceRoot.childDirectory('asset_pkg').childDirectory('lib').createSync(recursive: true);
-      writeMember(
-        'member',
-        name: 'member',
-        assetFile: 'local.txt',
-        testFile: 'member_test.dart',
-        dependencies: const <String>['asset_pkg'],
-      );
-      writeMember('other_member', name: 'other_member', testFile: 'other_test.dart');
-      writeMember('packages/my_plugin', name: 'my_plugin');
-      writeMember(
-        'packages/my_plugin/example',
-        name: 'my_plugin_example',
-        assetFile: 'example_asset.txt',
-        testFile: 'example_test.dart',
-        dependencies: const <String>['my_plugin'],
-      );
-
-      writePackageConfigFiles(
-        directory: workspaceRoot,
-        mainLibName: 'workspace_root',
-        packages: <String, String>{
-          'member': 'member',
-          'other_member': 'other_member',
-          'asset_pkg': 'asset_pkg',
-          'my_plugin': 'packages/my_plugin',
-          'my_plugin_example': 'packages/my_plugin/example',
-          ...extraPackages,
-          'test_api': 'file:///path/to/pubcache/.pub-cache/hosted/pub.dartlang.org/test_api-0.2.19',
-          'flutter_test': 'file:///path/to/flutter/packages/flutter_test',
-        },
-        dependencies: <String>[],
-      );
-      final packageDeps = <String, (List<String>, List<String>)>{
-        'workspace_root': (const <String>[], const <String>[]),
-        'member': (const <String>['asset_pkg'], const <String>['flutter_test']),
-        'other_member': (const <String>[], const <String>['flutter_test']),
-        'asset_pkg': (const <String>[], const <String>[]),
-        'my_plugin': (const <String>[], const <String>[]),
-        'my_plugin_example': (const <String>['my_plugin'], const <String>['flutter_test']),
-        'test_api': (const <String>[], const <String>[]),
-        'flutter_test': (const <String>['test_api'], const <String>[]),
-      };
-      workspaceRoot
-          .childDirectory('.dart_tool')
-          .childFile('package_graph.json')
-          .writeAsStringSync(
-            json.encode(<String, Object?>{
-              'roots': <String>[
-                'workspace_root',
-                'member',
-                'other_member',
-                'asset_pkg',
-                'my_plugin',
-                'my_plugin_example',
-              ],
-              'packages': <Map<String, Object?>>[
-                for (final MapEntry(
-                      key: String name,
-                      value: (List<String> deps, List<String> devDeps),
-                    )
-                    in packageDeps.entries)
-                  <String, Object?>{'name': name, 'dependencies': deps, 'devDependencies': devDeps},
-              ],
-              'configVersion': 1,
-            }),
-          );
-
-      fs.currentDirectory = workspaceRoot;
-      return workspaceRoot;
-    }
-
-    Future<FakeFlutterTestRunner> runWorkspaceTest(
-      List<String> testTargets, {
-      ToolContext? customToolContext,
-    }) async {
-      final ToolContext activeToolContext = customToolContext ?? toolContext;
-      final testRunner = FakeFlutterTestRunner(0);
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: activeToolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: activeToolContext,
-        testRunner: testRunner,
-      );
-      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
-      await commandRunner.run(<String>['test', '--no-pub', ...testTargets]);
-      return testRunner;
-    }
-
-    for (final testPath in <String>[
-      'member/test/member_test.dart',
-      'member/test/member_test.dart?name=foo',
-    ]) {
-      test(
-        'builds asset bundle for member package when invoked from workspace root with $testPath',
-        () async {
-          final Directory workspaceRoot = createWorkspace();
-          final Directory memberDir = workspaceRoot.childDirectory('member');
-
-          final FakeFlutterTestRunner testRunner = await runWorkspaceTest(<String>[testPath]);
-
-          expect(
-            memberDir.childFile(fs.path.join('build', 'unit_test_assets', 'local.txt')),
-            exists,
-          );
-          expect(
-            memberDir.childFile(
-              fs.path.join('build', 'unit_test_assets', 'packages/asset_pkg/asset.txt'),
-            ),
-            exists,
-          );
-          expect(
-            testRunner.lastExecutionSpec?.testAssetDirectory,
-            fs.path.join(memberDir.path, 'build', 'unit_test_assets'),
-          );
-          expect(testRunner.lastExecutionSpec?.flutterProject?.directory.path, workspaceRoot.path);
-        },
-      );
-    }
-
-    test(
-      'resolves deepest nested workspace member (e.g. plugin example) over parent package',
-      () async {
-        final Directory workspaceRoot = createWorkspace();
-        final Directory exampleDir = workspaceRoot
-            .childDirectory('packages')
-            .childDirectory('my_plugin')
-            .childDirectory('example');
-
-        final FakeFlutterTestRunner testRunner = await runWorkspaceTest(const <String>[
-          'packages/my_plugin/example/test/example_test.dart',
-        ]);
-
-        expect(
-          exampleDir.childFile(fs.path.join('build', 'unit_test_assets', 'example_asset.txt')),
-          exists,
-        );
-        expect(
-          testRunner.lastExecutionSpec?.testAssetDirectory,
-          fs.path.join(exampleDir.path, 'build', 'unit_test_assets'),
-        );
-      },
-    );
-
-    test(
-      'falls back to workspace root when test targets span multiple workspace members',
-      () async {
-        final Directory workspaceRoot = createWorkspace();
-
-        final FakeFlutterTestRunner testRunner = await runWorkspaceTest(const <String>[
-          'member/test/member_test.dart',
-          'other_member/test/other_test.dart',
-        ]);
-
-        expect(
-          testRunner.lastExecutionSpec?.testAssetDirectory,
-          fs.path.join(workspaceRoot.path, 'build', 'unit_test_assets'),
-        );
-      },
-    );
-
-    test('ignores non-file package root URIs when resolving workspace member', () async {
-      final Directory workspaceRoot = createWorkspace(
-        extraPackages: const <String, String>{'non_file_pkg': 'http://example.com/non_file_pkg'},
-      );
-      final Directory memberDir = workspaceRoot.childDirectory('member');
-
-      final FakeFlutterTestRunner testRunner = await runWorkspaceTest(const <String>[
-        'member/test/member_test.dart',
-      ]);
-
-      expect(
-        testRunner.lastExecutionSpec?.testAssetDirectory,
-        fs.path.join(memberDir.path, 'build', 'unit_test_assets'),
-      );
-    });
-
-    test('honors custom build-dir config for workspace member test assets', () async {
-      final Directory workspaceRoot = createWorkspace();
-      final Directory memberDir = workspaceRoot.childDirectory('member');
-      final config = Config.test()..setValue('build-dir', 'custom_build');
-      final customToolContext = FakeToolContext(
-        config: config,
-        fs: fs,
-        logger: logger,
-        platform: toolContext.platform,
-        processManager: FakeProcessManager.any(),
-      );
-
-      final FakeFlutterTestRunner testRunner = await runWorkspaceTest(const <String>[
-        'member/test/member_test.dart',
-      ], customToolContext: customToolContext);
-
-      expect(
-        memberDir.childFile(fs.path.join('custom_build', 'unit_test_assets', 'local.txt')),
-        exists,
-      );
-      expect(
-        testRunner.lastExecutionSpec?.testAssetDirectory,
-        fs.path.join(memberDir.path, 'custom_build', 'unit_test_assets'),
-      );
-    });
   });
 
   test('The dart test exit code should be forwarded', () async {
@@ -2434,6 +2300,7 @@ workspace:
           'machine',
           'enable-flutter-gpu',
           'enable-hcpp',
+          'enable-embedder-api',
           'deprecated-js-interop',
           'fatal-warnings',
           'experimental-faster-testing',
@@ -2559,21 +2426,22 @@ class _FakeDeviceManager extends DeviceManager {
 
 class _FakeNativeAssetsBuilderWithDataAssets extends Fake
     implements TestCompilerNativeAssetsBuilder {
-  _FakeNativeAssetsBuilderWithDataAssets(this.hookResult);
+  _FakeNativeAssetsBuilderWithDataAssets(this.hookResult, {this.nativeAssetsManifest});
 
   FlutterHookResult hookResult;
+  final Uri? nativeAssetsManifest;
 
   @override
   Future<Uri?> build(
     BuildInfo buildInfo, {
     required FeatureFlags featureFlags,
     required ToolContext toolContext,
-  }) async => null;
+  }) async => nativeAssetsManifest;
 
   @override
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
     required FeatureFlags featureFlags,
     required ToolContext toolContext,
-  }) async => (nativeAssetsManifest: null, flutterHookResult: hookResult);
+  }) async => (nativeAssetsManifest: nativeAssetsManifest, flutterHookResult: hookResult);
 }
