@@ -1814,17 +1814,13 @@ std::optional<Rect> Canvas::GetLocalCoverageLimit() const {
 
   // The maximum coverage of the subpass. Subpasses textures should never
   // extend outside the parent pass texture or the current clip coverage.
-  std::optional<Rect> maybe_coverage_limit =
-      Rect::MakeOriginSize(GetGlobalPassPosition(),
-                           Size(back_texture->GetSize()))
-          .Intersection(current_clip_coverage);
-
-  if (!maybe_coverage_limit.has_value() || maybe_coverage_limit->IsEmpty()) {
-    return std::nullopt;
-  }
-
-  return maybe_coverage_limit->Intersection(
-      Rect::MakeSize(render_target_.GetRenderTargetSize()));
+  //
+  // Do not intersect with the root render target. Inside a subpass, content
+  // outside the root RT can still end up on-screen (e.g. an ancestor image
+  // filter translates it).
+  return Rect::MakeOriginSize(GetGlobalPassPosition(),
+                              Size(back_texture->GetSize()))
+      .Intersection(current_clip_coverage);
 }
 
 void Canvas::SaveLayer(const Paint& paint,
@@ -1971,6 +1967,7 @@ void Canvas::SaveLayer(const Paint& paint,
     backdrop_filter_contents->SetEffectTransform(
         transform_stack_.back().transform.Basis());
     backdrop_filter_contents->SetLocalToPassTransform(
+        Matrix::MakeTranslation(Vector3(-GetGlobalPassPosition())) *
         transform_stack_.back().transform);
     backdrop_filter_contents->SetRenderingMode(
         transform_stack_.back().transform.HasTranslation()
@@ -2101,6 +2098,8 @@ bool Canvas::Restore() {
 
     SaveLayerState save_layer_state = save_layer_state_.back();
     save_layer_state_.pop_back();
+    // Must be popped before FlipBackdrop, which replays the parent clips.
+    clip_coverage_stack_.PopSubpass();
     auto global_pass_position = GetGlobalPassPosition();
 
     std::shared_ptr<Contents> contents = CreateContentsForSubpassTarget(
@@ -2151,7 +2150,10 @@ bool Canvas::Restore() {
         // to the render target texture so far need to execute before it's bound
         // for blending (otherwise the blend pass will end up executing before
         // all the previous commands in the active pass).
-        auto input_texture = FlipBackdrop(GetGlobalPassPosition());
+        auto input_texture = FlipBackdrop(GetGlobalPassPosition(),  //
+                                          /*should_remove_texture=*/false,
+                                          /*should_use_onscreen=*/false,
+                                          /*post_depth_increment=*/true);
         if (!input_texture) {
           return false;
         }
@@ -2172,7 +2174,6 @@ bool Canvas::Restore() {
         renderer_,                                                      //
         *render_passes_.back().GetInlinePassContext()->GetRenderPass()  //
     );
-    clip_coverage_stack_.PopSubpass();
     transform_stack_.pop_back();
 
     // We don't need to restore clips if a saveLayer was performed, as the clip
