@@ -79,12 +79,13 @@ void main() {
         final Rect trailing = tester.getRect(find.byKey(trailingKey));
 
         expect(middle.width, middleWidth);
-        if (textDirection == TextDirection.ltr) {
-          expect(middle.left - leading.right, greaterThanOrEqualTo(middleSpacing));
-          expect(trailing.left - middle.right, middleSpacing);
-        } else {
-          expect(leading.left - middle.right, greaterThanOrEqualTo(middleSpacing));
-          expect(middle.left - trailing.right, middleSpacing);
+        switch (textDirection) {
+          case .ltr:
+            expect(middle.left - leading.right, greaterThanOrEqualTo(middleSpacing));
+            expect(trailing.left - middle.right, middleSpacing);
+          case .rtl:
+            expect(leading.left - middle.right, greaterThanOrEqualTo(middleSpacing));
+            expect(middle.left - trailing.right, middleSpacing);
         }
       });
     }
