@@ -2221,20 +2221,17 @@ flutter:
             .childDirectory('unit_test_assets');
         expect(testRunner.lastExecutionSpec!.testAssetDirectory, expectedAssetsDir.path);
         expect(
-          expectedAssetsDir.childDirectory('assets').childFile('app_asset.txt').readAsStringSync(),
+          fs.file(fs.path.join(expectedAssetsDir.path, 'assets/app_asset.txt')).readAsStringSync(),
           'app asset',
         );
         expect(
-          expectedAssetsDir
-              .childDirectory('packages')
-              .childDirectory('my_assets')
-              .childDirectory('assets')
-              .childFile('dep_asset.txt')
+          fs
+              .file(fs.path.join(expectedAssetsDir.path, 'packages/my_assets/assets/dep_asset.txt'))
               .readAsStringSync(),
           'dep asset',
         );
         expect(
-          expectedAssetsDir.childDirectory('assets').childFile('root_only.txt'),
+          fs.file(fs.path.join(expectedAssetsDir.path, 'assets/root_only.txt')),
           isNot(exists),
         );
 
@@ -2253,9 +2250,8 @@ flutter:
 
         await commandRunner.run(const <String>['test', '--no-pub', 'apps/app']);
         expect(
-          expectedAssetsDir
-              .childDirectory('assets')
-              .childFile('added_asset.txt')
+          fs
+              .file(fs.path.join(expectedAssetsDir.path, 'assets/added_asset.txt'))
               .readAsStringSync(),
           'added',
         );
@@ -2281,7 +2277,7 @@ flutter:
           .childDirectory('unit_test_assets');
       expect(testRunner.lastExecutionSpec!.testAssetDirectory, expectedAssetsDir.path);
       expect(
-        expectedAssetsDir.childDirectory('assets').childFile('app_asset.txt').readAsStringSync(),
+        fs.file(fs.path.join(expectedAssetsDir.path, 'assets/app_asset.txt')).readAsStringSync(),
         'app asset',
       );
     });
@@ -2309,7 +2305,7 @@ flutter:
           .childDirectory('unit_test_assets');
       expect(testRunner.lastExecutionSpec!.testAssetDirectory, expectedAssetsDir.path);
       expect(
-        expectedAssetsDir.childDirectory('assets').childFile('app_asset.txt').readAsStringSync(),
+        fs.file(fs.path.join(expectedAssetsDir.path, 'assets/app_asset.txt')).readAsStringSync(),
         'app asset',
       );
     });
@@ -2383,11 +2379,11 @@ flutter:
             .childDirectory('build')
             .childDirectory('unit_test_assets');
         expect(
-          assetsDirA.childDirectory('assets').childFile('shared_name.txt').readAsStringSync(),
+          fs.file(fs.path.join(assetsDirA.path, 'assets/shared_name.txt')).readAsStringSync(),
           'from A',
         );
         expect(
-          assetsDirB.childDirectory('assets').childFile('shared_name.txt').readAsStringSync(),
+          fs.file(fs.path.join(assetsDirB.path, 'assets/shared_name.txt')).readAsStringSync(),
           'from B',
         );
         expect(testRunner.lastExecutionSpec!.testAssetDirectory, isNull);
@@ -2463,14 +2459,13 @@ flutter:
           .childDirectory('unit_test_assets');
       expect(testRunner.lastExecutionSpec!.testAssetDirectory, expectedAssetsDir.path);
       expect(
-        expectedAssetsDir
-            .childDirectory('assets')
-            .childFile('example_asset.txt')
+        fs
+            .file(fs.path.join(expectedAssetsDir.path, 'assets/example_asset.txt'))
             .readAsStringSync(),
         'example asset',
       );
       expect(
-        expectedAssetsDir.childDirectory('assets').childFile('child_asset.txt'),
+        fs.file(fs.path.join(expectedAssetsDir.path, 'assets/child_asset.txt')),
         isNot(exists),
       );
     });
