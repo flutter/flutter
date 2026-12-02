@@ -38,6 +38,7 @@ class WebParagraphStyle implements ui.ParagraphStyle {
     this.textHeightBehavior,
     this.hyphens,
     this.hyphenCharacter,
+    this.fakeMissingFontStyles,
   }) : _strutStyle = strutStyle as WebStrutStyle?,
        _textStyle = WebTextStyle(
          fontFamily: fontFamily,
@@ -76,6 +77,8 @@ class WebParagraphStyle implements ui.ParagraphStyle {
   WebStrutStyle? get strutStyle => _strutStyle;
   final WebStrutStyle? _strutStyle;
 
+  final bool? fakeMissingFontStyles;
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) {
@@ -93,7 +96,8 @@ class WebParagraphStyle implements ui.ParagraphStyle {
         _strutStyle == other._strutStyle &&
         _textStyle == other._textStyle &&
         hyphens == other.hyphens &&
-        hyphenCharacter == other.hyphenCharacter;
+        hyphenCharacter == other.hyphenCharacter &&
+        fakeMissingFontStyles == other.fakeMissingFontStyles;
   }
 
   @override
@@ -108,6 +112,7 @@ class WebParagraphStyle implements ui.ParagraphStyle {
       _textStyle,
       hyphens,
       hyphenCharacter,
+      fakeMissingFontStyles,
     );
   }
 
@@ -125,8 +130,9 @@ class WebParagraphStyle implements ui.ParagraphStyle {
           'hyphens: $hyphens, '
           'hyphenCharacter: $hyphenCharacter, '
           'strutStyle: $_strutStyle, '
-          'textAlign: $textAlign'
-          'textStyle: $_textStyle'
+          'textAlign: $textAlign, '
+          'textStyle: $_textStyle, '
+          'fakeMissingFontStyles: $fakeMissingFontStyles'
           ')';
       return true;
     }());

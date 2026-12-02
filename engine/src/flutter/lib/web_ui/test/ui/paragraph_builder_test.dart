@@ -241,4 +241,16 @@ Future<void> testMain() async {
       expect(longestLine(''), 40);
     });
   });
+
+  group('fakeMissingFontStyles', () {
+    test('is false by default', () {
+      final builder = ParagraphBuilder(ParagraphStyle());
+      expect(builder.fakeMissingFontStyles, isFalse);
+    });
+
+    test('can be set to true', () {
+      final builder = ParagraphBuilder(ParagraphStyle(fakeMissingFontStyles: true));
+      expect(builder.fakeMissingFontStyles, isTrue);
+    });
+  });
 }

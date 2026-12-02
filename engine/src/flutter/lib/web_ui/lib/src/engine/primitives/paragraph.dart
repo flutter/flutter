@@ -240,6 +240,7 @@ class EngineParagraphStyle implements ui.ParagraphStyle {
     this.locale,
     this.hyphens,
     this.hyphenCharacter,
+    this.fakeMissingFontStyles,
   }) : height = height == ui.kTextHeightNone ? null : height,
        strutStyle = strutStyle as EngineStrutStyle?;
 
@@ -257,6 +258,7 @@ class EngineParagraphStyle implements ui.ParagraphStyle {
   final ui.Locale? locale;
   final ui.Hyphens? hyphens;
   final String? hyphenCharacter;
+  final bool? fakeMissingFontStyles;
 
   EngineStrutStyle? get effectiveStrutStyle {
     final EngineStrutStyle? strutStyle = this.strutStyle;
@@ -315,7 +317,8 @@ class EngineParagraphStyle implements ui.ParagraphStyle {
         other.ellipsis == ellipsis &&
         other.locale == locale &&
         other.hyphens == hyphens &&
-        other.hyphenCharacter == hyphenCharacter;
+        other.hyphenCharacter == hyphenCharacter &&
+        other.fakeMissingFontStyles == fakeMissingFontStyles;
   }
 
   @override
@@ -335,6 +338,7 @@ class EngineParagraphStyle implements ui.ParagraphStyle {
       locale,
       hyphens,
       hyphenCharacter,
+      fakeMissingFontStyles,
     );
   }
 
@@ -360,6 +364,7 @@ class EngineParagraphStyle implements ui.ParagraphStyle {
           'locale: ${locale ?? "unspecified"}, '
           'hyphens: ${hyphens ?? "unspecified"}, '
           'hyphenCharacter: ${hyphenCharacter != null ? '"$hyphenCharacter"' : "unspecified"}'
+          'fakeMissingFontStyles: ${fakeMissingFontStyles ?? "unspecified"}'
           ')';
       return true;
     }());
