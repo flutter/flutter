@@ -1184,7 +1184,17 @@ abstract class WebCluster {
 }
 
 class TextCluster extends WebCluster {
-  TextCluster(this.span, this._cluster) : startInSpan = _cluster.start, endInSpan = _cluster.end;
+  TextCluster(this.span, DomTextCluster cluster)
+    : _textCluster = cluster,
+      _glyphRun = null,
+      startInSpan = cluster.start,
+      endInSpan = cluster.end;
+
+  TextCluster.fromGlyphRun(this.span, DomGlyphRun glyphRun)
+    : _textCluster = null,
+      _glyphRun = glyphRun,
+      startInSpan = glyphRun.start,
+      endInSpan = glyphRun.end;
 
   @override
   final TextSpan span;
@@ -1200,11 +1210,18 @@ class TextCluster extends WebCluster {
   @override
   late final ui.Rect advance = span.getClusterSelection(this);
 
-  final DomTextCluster _cluster;
+  final DomTextCluster? _textCluster;
+  final DomGlyphRun? _glyphRun;
+
+  DomGlyphRun? get glyphRun => _glyphRun;
 
   @override
   void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    context.fillTextCluster(_cluster, /*left:*/ x, /*top:*/ y);
+    if (_glyphRun != null) {
+      context.fillGlyphRun(_glyphRun, /*left:*/ x, /*top:*/ y);
+    } else {
+      context.fillTextCluster(_textCluster!, /*left:*/ x, /*top:*/ y);
+    }
   }
 
   @override
@@ -1672,28 +1689,42 @@ class TextLine {
   }
 }
 
+ui.Rect _unionDomRects(List<DomRectReadOnly> rects) {
+  double minLeft = rects.first.left;
+  double minTop = rects.first.top;
+  double maxRight = rects.first.right;
+  double maxBottom = rects.first.bottom;
+
+  for (var i = 1; i < rects.length; i++) {
+    final DomRectReadOnly rect = rects[i];
+
+    minLeft = math.min(minLeft, rect.left);
+    minTop = math.min(minTop, rect.top);
+    maxRight = math.max(maxRight, rect.right);
+    maxBottom = math.max(maxBottom, rect.bottom);
+  }
+
+  return ui.Rect.fromLTRB(minLeft, minTop, maxRight, maxBottom);
+}
+
 extension DomTextMetricsExtension on DomTextMetrics {
   ui.Rect getSelection(int start, int end) {
-    final List<DomRectReadOnly> rects = getSelectionRects(start, end);
-    double minLeft = rects.first.left;
-    double minTop = rects.first.top;
-    double maxRight = rects.first.right;
-    double maxBottom = rects.first.bottom;
-
-    for (var i = 1; i < rects.length; i++) {
-      final DomRectReadOnly rect = rects[i];
-
-      minLeft = math.min(minLeft, rect.left);
-      minTop = math.min(minTop, rect.top);
-      maxRight = math.max(maxRight, rect.right);
-      maxBottom = math.max(maxBottom, rect.bottom);
-    }
-
-    return ui.Rect.fromLTRB(minLeft, minTop, maxRight, maxBottom);
+    return _unionDomRects(getSelectionRects(start, end));
   }
 
   ui.Rect getBounds(int start, int end) {
     final DomRectReadOnly box = getActualBoundingBox(start, end);
+    return ui.Rect.fromLTWH(box.left, box.top, box.width, box.height);
+  }
+}
+
+extension DomShapedTextExtension on DomShapedText {
+  ui.Rect getSelection(int start, int end) {
+    return _unionDomRects(selectionRects(start, end));
+  }
+
+  ui.Rect getBounds(int start, int end) {
+    final DomRectReadOnly box = actualBoundingBox(start, end);
     return ui.Rect.fromLTWH(box.left, box.top, box.width, box.height);
   }
 }

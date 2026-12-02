@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -381,14 +382,45 @@ class DomCanvasParagraphPainter {
     }
   }
 
+  // Draws the whole block with one fillGlyphRuns call when ShapedText is available,
+  // avoiding a per-cluster JS -> Blink call; falls back to legacy fillTextCluster otherwise.
   static void _fillBlockText(TextLayout layout, TextBlock block) {
+    if (block.span.usesShapedText) {
+      final List<DomGlyphRun> runs = _blockGlyphRuns(layout, block);
+      if (runs.isEmpty) {
+        return;
+      }
+      _paintContext.fillStyle = block.style.getForegroundColor().toCssString();
+      _paintContext.fillGlyphRuns(runs.toJS, 0, 0);
+      return;
+    }
+
     for (final (WebCluster clusterText, bool isLtr) in block.getTextClustersInVisualOrder(layout)) {
       _fillTextCluster(clusterText, isLtr);
     }
   }
 
+  // Draws each shadow under the whole block before the next shadow when ShapedText is
+  // available, matching SkParagraph TextLine::paintShadow order; falls back to per-cluster
+  // fillTextCluster otherwise.
   static void _fillBlockShadows(TextLayout layout, TextBlock block) {
     if (!block.style.hasElement(StyleElements.shadows) || block.style.shadows == null) {
+      return;
+    }
+
+    if (block.span.usesShapedText) {
+      final List<DomGlyphRun> runs = _blockGlyphRuns(layout, block);
+      if (runs.isEmpty) {
+        return;
+      }
+      final JSArray<DomGlyphRun> jsRuns = runs.toJS;
+      for (final ui.Shadow shadow in block.style.shadows!) {
+        _paintContext.shadowColor = shadow.color.toCssString();
+        _paintContext.shadowBlur = shadow.blurRadius;
+        _paintContext.shadowOffsetX = shadow.offset.dx;
+        _paintContext.shadowOffsetY = shadow.offset.dy;
+        _paintContext.fillGlyphRuns(jsRuns, 0, 0);
+      }
       return;
     }
 
@@ -397,6 +429,17 @@ class DomCanvasParagraphPainter {
         _fillShadowCluster(clusterText, shadow, isLtr);
       }
     }
+  }
+
+  // All clusters of a block come from the block span, so they share the block style and one
+  // paint state applies to all of them.
+  static List<DomGlyphRun> _blockGlyphRuns(TextLayout layout, TextBlock block) {
+    final runs = <DomGlyphRun>[];
+    for (final (WebCluster cluster, bool _) in block.getTextClustersInVisualOrder(layout)) {
+      assert(identical(cluster.style, block.style));
+      runs.add((cluster as TextCluster).glyphRun!);
+    }
+    return runs;
   }
 
   static void _fillTextCluster(WebCluster webTextCluster, bool isDefaultLtr) {

@@ -763,13 +763,41 @@ class TextSpan extends ParagraphSpan {
   // ellipsis span (which inherits textDirection from the span it attaches to).
   final ui.TextDirection? textDirection;
 
+  final bool usesShapedText = browserSupportsShapedText;
+
+  late final DomShapedText _shapedText = _getShapedText();
+
+  // TODO(jlavrova): Read font bounding box from ShapedText once Chromium CL 8845845 lands.
+  // Blink computes fontBoundingBoxAscent/Descent from the primary font and baseline only, so
+  // measuring an empty string avoids shaping the span text a second time.
+  late final DomTextMetrics _fontMetrics = _getFontMetrics();
+
   late final DomTextMetrics _metrics = _getMetrics();
 
   @override
-  late final double fontBoundingBoxAscent = _metrics.fontBoundingBoxAscent;
+  late final double fontBoundingBoxAscent = usesShapedText
+      ? _fontMetrics.fontBoundingBoxAscent
+      : _metrics.fontBoundingBoxAscent;
 
   @override
-  late final double fontBoundingBoxDescent = _metrics.fontBoundingBoxDescent;
+  late final double fontBoundingBoxDescent = usesShapedText
+      ? _fontMetrics.fontBoundingBoxDescent
+      : _metrics.fontBoundingBoxDescent;
+
+  DomShapedText _getShapedText() {
+    style.applyToContext(layoutContext);
+
+    // We need to set it up because otherwise in RTL text without textDirection
+    // Canvas2D will return all clusters placed right to left starting from 0.
+    // Also, we have a separate (possibly, different) textDirection for the ellipsis.
+    layoutContext.direction = textDirection == ui.TextDirection.ltr ? 'ltr' : 'rtl';
+    return layoutContext.shapeText(text);
+  }
+
+  DomTextMetrics _getFontMetrics() {
+    style.applyToContext(layoutContext);
+    return layoutContext.measureText('');
+  }
 
   DomTextMetrics _getMetrics() {
     style.applyToContext(layoutContext);
@@ -782,24 +810,40 @@ class TextSpan extends ParagraphSpan {
   }
 
   double? advanceWidth() {
-    return _metrics.width;
+    return usesShapedText ? _shapedText.width : _metrics.width;
   }
 
   @override
   List<TextCluster> extractClusters() {
     final clusters = <TextCluster>[];
-    for (final DomTextCluster cluster in _metrics.getTextClusters()) {
-      clusters.add(TextCluster(this, cluster));
+    if (usesShapedText) {
+      for (final DomGlyphRun run in _shapedText.glyphClusters()) {
+        clusters.add(TextCluster.fromGlyphRun(this, run));
+      }
+    } else {
+      for (final DomTextCluster cluster in _metrics.getTextClusters()) {
+        clusters.add(TextCluster(this, cluster));
+      }
     }
     return clusters;
   }
 
+  ui.Rect _getBounds(int start, int end) {
+    return usesShapedText ? _shapedText.getBounds(start, end) : _metrics.getBounds(start, end);
+  }
+
+  ui.Rect _getSelection(int start, int end) {
+    return usesShapedText
+        ? _shapedText.getSelection(start, end)
+        : _metrics.getSelection(start, end);
+  }
+
   ui.Rect getClusterBounds(TextCluster cluster) {
-    return _metrics.getBounds(cluster.startInSpan, cluster.endInSpan);
+    return _getBounds(cluster.startInSpan, cluster.endInSpan);
   }
 
   ui.Rect getClusterSelection(TextCluster cluster) {
-    return _metrics.getSelection(cluster.startInSpan, cluster.endInSpan);
+    return _getSelection(cluster.startInSpan, cluster.endInSpan);
   }
 
   ui.Rect getTextRangeSelectionInBlock(LineBlock block, ui.TextRange textRange) {
@@ -811,7 +855,7 @@ class TextSpan extends ParagraphSpan {
     if (intersect.isEmpty) {
       return ui.Rect.zero;
     }
-    final ui.Rect intersectSelection = _metrics.getSelection(
+    final ui.Rect intersectSelection = _getSelection(
       intersect.start - start,
       intersect.end - start,
     );
@@ -822,7 +866,7 @@ class TextSpan extends ParagraphSpan {
     if (block.physicalTextRange.isEmpty) {
       return ui.Rect.fromLTWH(block.shiftFromLineStart, 0.0, 0.0, 0.0);
     }
-    final ui.Rect bounds = _metrics.getBounds(
+    final ui.Rect bounds = _getBounds(
       block.physicalTextRange.start - start,
       block.physicalTextRange.end - start,
     );
@@ -842,10 +886,7 @@ class TextSpan extends ParagraphSpan {
       return ui.Rect.fromLTWH(block.shiftFromLineStart, 0.0, 0.0, 0.0);
     }
     // This `selection` is relative to the span, but blocks should be positioned relative to the line.
-    final ui.Rect selection = _metrics.getSelection(
-      physicalRange.start - start,
-      physicalRange.end - start,
-    );
+    final ui.Rect selection = _getSelection(physicalRange.start - start, physicalRange.end - start);
 
     // TODO(mdebbar): Consider moving this block-aware code to `TextBlock`.
 
