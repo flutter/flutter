@@ -142,6 +142,49 @@ origin\thttps://github.com/flutter/flutter.git (push)
         forkOwner: '',
       ));
     });
+
+    test('supports single remote fetching upstream and pushing to user fork', () {
+      const remoteOutput = '''
+origin\thttps://github.com/flutter/flutter.git (fetch)
+origin\tgit@github.com:bkonyi/flutter.git (push)
+''';
+
+      expect(parseRemotes(remoteOutput, login: 'bkonyi'), (
+        upstream: 'origin',
+        fork: 'origin',
+        forkOwner: 'bkonyi',
+      ));
+    });
+
+    test('ignores no_push push URLs on upstream and fork remotes', () {
+      const withFallbackFork = '''
+fork\tgit@github.com:bkonyi/flutter.git (fetch)
+fork\tno_push (push)
+myfork\tgit@github.com:bkonyi/flutter.git (fetch)
+myfork\tgit@github.com:bkonyi/flutter.git (push)
+origin\thttps://github.com/flutter/flutter.git (fetch)
+origin\tno_push (push)
+''';
+
+      expect(parseRemotes(withFallbackFork, login: 'bkonyi'), (
+        upstream: 'origin',
+        fork: 'myfork',
+        forkOwner: 'bkonyi',
+      ));
+
+      const onlyNoPushFork = '''
+fork\tgit@github.com:bkonyi/flutter.git (fetch)
+fork\tno_push (push)
+origin\thttps://github.com/flutter/flutter.git (fetch)
+origin\tno_push (push)
+''';
+
+      expect(parseRemotes(onlyNoPushFork, login: 'bkonyi'), (
+        upstream: 'origin',
+        fork: 'origin',
+        forkOwner: '',
+      ));
+    });
   });
 
   group('CherryPickHelper.detectRemotes', () {
@@ -166,7 +209,50 @@ origin\thttps://github.com/flutter/flutter.git (push)
         fork: 'myremote',
         forkOwner: 'bkonyi',
       ));
-      expect(helper.commandCount, 2);
+      expect(helper.recordedCommands, hasLength(2));
+    });
+  });
+
+  group('CherryPickHelper.pushAndCreatePr', () {
+    test('passes --head when single remote fetches upstream and pushes to user fork', () async {
+      const remoteOutput = '''
+origin\thttps://github.com/flutter/flutter.git (fetch)
+origin\tgit@github.com:bkonyi/flutter.git (push)
+''';
+
+      final helper = _FakeCherryPickHelper(remoteOutput: remoteOutput, ghUserLogin: 'bkonyi\n')
+        ..originalPrData = <String, Object?>{'title': 'Fix widget crash'};
+
+      expect(await helper.pushAndCreatePr('flutter-3.41-candidate.0'), 99999);
+      expect(
+        helper.recordedCommands,
+        containsAllInOrder(<Object>[
+          <String>['git', 'push', '-u', 'origin', 'HEAD', '--force'],
+          containsAllInOrder(<String>[
+            'gh',
+            'pr',
+            'create',
+            '--head',
+            'bkonyi:cherry-pick-12345-to-stable',
+          ]),
+        ]),
+      );
+    });
+
+    test('omits --head when no user fork remote exists', () async {
+      const remoteOutput = '''
+origin\thttps://github.com/flutter/flutter.git (fetch)
+origin\thttps://github.com/flutter/flutter.git (push)
+''';
+
+      final helper = _FakeCherryPickHelper(remoteOutput: remoteOutput, ghUserLogin: 'bkonyi\n')
+        ..originalPrData = <String, Object?>{'title': 'Fix widget crash'};
+
+      expect(await helper.pushAndCreatePr('flutter-3.41-candidate.0'), 99999);
+      final List<String> prCreateCmd = helper.recordedCommands.firstWhere(
+        (List<String> cmd) => cmd.length >= 3 && cmd[0] == 'gh' && cmd[1] == 'pr',
+      );
+      expect(prCreateCmd, isNot(contains('--head')));
     });
   });
 }
@@ -177,16 +263,25 @@ class _FakeCherryPickHelper extends CherryPickHelper {
 
   final String ghUserLogin;
   final String remoteOutput;
-  int commandCount = 0;
+  final recordedCommands = <List<String>>[];
 
   @override
   Future<ProcessResult> runCmd(List<String> cmd, {bool allowFailure = false}) async {
-    commandCount++;
+    recordedCommands.add(cmd);
     if (cmd case ['git', 'remote', '-v']) {
       return ProcessResult(0, 0, remoteOutput, '');
     }
     if (cmd case ['gh', 'api', 'user', '--jq', '.login']) {
       return ProcessResult(0, 0, ghUserLogin, '');
+    }
+    if (cmd case ['git', 'push', ...]) {
+      return ProcessResult(0, 0, '', '');
+    }
+    if (cmd case ['gh', 'pr', 'create', ...]) {
+      return ProcessResult(0, 0, 'https://github.com/flutter/flutter/pull/99999\n', '');
+    }
+    if (cmd case ['gh', 'api', '-X', 'POST', ...]) {
+      return ProcessResult(0, 0, '', '');
     }
     throw UnsupportedError('Unexpected command: $cmd');
   }

@@ -10,6 +10,8 @@ const _flutterRepo = 'flutter';
 const _originRemote = 'origin';
 const _upstreamRemote = 'upstream';
 const _forkRemote = 'fork';
+const _fetchSuffix = '(fetch)';
+const _pushSuffix = '(push)';
 const _gitHubHosts = <String>{'github.com', 'ssh.github.com'};
 const _gitSuffix = '.git';
 
@@ -57,17 +59,16 @@ typedef GitRemotes = ({String upstream, String fork, String forkOwner});
 
 /// Resolves [GitRemotes] from `git remote -v` output for the GitHub user [login].
 ///
-/// For `upstream`, prefers a `flutter/flutter` remote named `upstream`, then
-/// `origin`, then the first matching `flutter/flutter` remote (or `origin` if
-/// none match).
+/// For `upstream`, inspects non-`(push)` `flutter/flutter` remotes and prefers
+/// `upstream`, then `origin`, then the first match (or `origin` if none match).
 ///
-/// For `fork`, only considers `<login>/flutter` remotes (preferring `fork`,
-/// then `origin`, then the first matching remote). If no `<login>/flutter`
+/// For `fork`, inspects non-`(fetch)` `<login>/flutter` remotes and prefers
+/// `fork`, then `origin`, then the first match. If no `<login>/flutter` push
 /// remote exists, falls back to `upstream` with an empty `forkOwner` so
-/// collaborator remotes are never selected.
+/// collaborator remotes and `no_push` remotes are never selected.
 GitRemotes parseRemotes(String remoteOutput, {required String login}) {
-  // Remote name -> owner, for GitHub `*/flutter` remotes only.
-  final owners = <String, String>{};
+  final upstreams = <String>{};
+  final forkOwners = <String, String>{};
   for (final String line in LineSplitter.split(remoteOutput)) {
     final List<String> parts = line.trim().split(_whitespacePattern);
     if (parts.length < 2) {
@@ -75,14 +76,17 @@ GitRemotes parseRemotes(String remoteOutput, {required String login}) {
     }
     if (_parseGitHubRepo(parts[1]) case (:final String owner, :final String repo)
         when repo.toLowerCase() == _flutterRepo) {
-      owners.putIfAbsent(parts[0], () => owner);
+      final String? direction = parts.length >= 3 ? parts.last : null;
+      if (owner.toLowerCase() == _flutterOwner) {
+        if (direction != _pushSuffix) {
+          upstreams.add(parts[0]);
+        }
+      } else if (direction != _fetchSuffix) {
+        forkOwners.putIfAbsent(parts[0], () => owner);
+      }
     }
   }
 
-  final upstreams = <String>[
-    for (final MapEntry(key: String name, value: String owner) in owners.entries)
-      if (owner.toLowerCase() == _flutterOwner) name,
-  ];
   final String upstream =
       const <String>[_upstreamRemote, _originRemote].where(upstreams.contains).firstOrNull ??
       upstreams.firstOrNull ??
@@ -90,7 +94,7 @@ GitRemotes parseRemotes(String remoteOutput, {required String login}) {
 
   final String normalizedLogin = login.trim().toLowerCase();
   final forks = <String>[
-    for (final MapEntry(key: String name, value: String owner) in owners.entries)
+    for (final MapEntry(key: String name, value: String owner) in forkOwners.entries)
       if (normalizedLogin.isNotEmpty && owner.toLowerCase() == normalizedLogin) name,
   ];
   final String? fork =
@@ -99,7 +103,7 @@ GitRemotes parseRemotes(String remoteOutput, {required String login}) {
   if (fork == null) {
     return (upstream: upstream, fork: upstream, forkOwner: '');
   }
-  return (upstream: upstream, fork: fork, forkOwner: owners[fork]!);
+  return (upstream: upstream, fork: fork, forkOwner: forkOwners[fork]!);
 }
 
 /// A helper class to orchestrate the Flutter cherry-pick (CP) process.
@@ -403,7 +407,7 @@ class CherryPickHelper {
 
   /// Pushes the local cherry-pick branch and creates a pull request targeting [candidateBranch].
   Future<int> pushAndCreatePr(String candidateBranch) async {
-    final (:String fork, :String forkOwner, :String upstream) = await detectRemotes();
+    final (:String fork, :String forkOwner, upstream: _) = await detectRemotes();
 
     final branchName = 'cherry-pick-$pr-to-$channel';
     _info('Pushing branch $branchName to $fork...');
@@ -426,7 +430,7 @@ class CherryPickHelper {
       body,
     ];
 
-    if (forkOwner.isNotEmpty && fork != upstream) {
+    if (forkOwner.isNotEmpty) {
       createCmd.addAll(['--head', '$forkOwner:$branchName']);
     }
 
