@@ -2471,3 +2471,77 @@ TEST_F(FlKeyEmbedderResponderTest, HandlesShiftAltLeftIsMetaLeft) {
   EXPECT_EQ(record->event->logical, kLogicalMetaLeft);
   EXPECT_EQ(record->event->synthesized, false);
 }
+
+// Test that keys held when the view loses focus are released, so pressing them
+// again is a down event rather than a repeat.
+// https://github.com/flutter/flutter/issues/196710
+TEST_F(FlKeyEmbedderResponderTest, ReleasePressedKeys) {
+  StartEngine();
+
+  g_autoptr(FlKeyEmbedderResponder) responder =
+      fl_key_embedder_responder_new(engine);
+
+  g_autoptr(GPtrArray) call_records =
+      g_ptr_array_new_with_free_func(g_object_unref);
+  fl_engine_get_embedder_api(engine)->SendKeyEvent = MOCK_ENGINE_PROC(
+      SendKeyEvent,
+      ([&call_records](auto engine, const FlutterKeyEvent* event,
+                       FlutterKeyEventCallback callback, void* user_data) {
+        g_ptr_array_add(call_records, fl_key_embedder_call_record_new(
+                                          event, callback, user_data));
+        if (callback != nullptr) {
+          callback(true, user_data);
+        }
+        return kSuccess;
+      }));
+
+  auto handle_event = [&](FlKeyEvent* event) {
+    g_autoptr(GMainLoop) loop = g_main_loop_new(nullptr, 0);
+    fl_key_embedder_responder_handle_event(
+        responder, event, 0, nullptr,
+        [](GObject* object, GAsyncResult* result, gpointer user_data) {
+          gboolean handled;
+          EXPECT_TRUE(fl_key_embedder_responder_handle_event_finish(
+              FL_KEY_EMBEDDER_RESPONDER(object), result, &handled, nullptr));
+          g_main_loop_quit(static_cast<GMainLoop*>(user_data));
+        },
+        loop);
+    g_main_loop_run(loop);
+  };
+
+  // Press KeyA.
+  g_autoptr(FlKeyEvent) event1 = fl_key_event_new(
+      101, kPress, kKeyCodeKeyA, GDK_KEY_a, static_cast<GdkModifierType>(0), 0);
+  handle_event(event1);
+  EXPECT_EQ(call_records->len, 1u);
+  clear_records(call_records);
+
+  // Lose focus; KeyA is released.
+  fl_key_embedder_responder_release_pressed_keys(responder, 102);
+  EXPECT_EQ(call_records->len, 1u);
+  FlKeyEmbedderCallRecord* record =
+      FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, 0));
+  EXPECT_EQ(record->event->type, kFlutterKeyEventTypeUp);
+  EXPECT_EQ(record->event->physical, kPhysicalKeyA);
+  EXPECT_EQ(record->event->logical, kLogicalKeyA);
+  EXPECT_EQ(record->event->timestamp, 102000);
+  EXPECT_EQ(record->event->synthesized, true);
+  EXPECT_EQ(
+      g_hash_table_size(fl_key_embedder_responder_get_pressed_state(responder)),
+      0u);
+  clear_records(call_records);
+
+  // Releasing again does nothing.
+  fl_key_embedder_responder_release_pressed_keys(responder, 103);
+  EXPECT_EQ(call_records->len, 0u);
+
+  // Pressing KeyA again is a down event, not a repeat.
+  g_autoptr(FlKeyEvent) event2 = fl_key_event_new(
+      104, kPress, kKeyCodeKeyA, GDK_KEY_a, static_cast<GdkModifierType>(0), 0);
+  handle_event(event2);
+  EXPECT_EQ(call_records->len, 1u);
+  record = FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, 0));
+  EXPECT_EQ(record->event->type, kFlutterKeyEventTypeDown);
+  EXPECT_EQ(record->event->physical, kPhysicalKeyA);
+  EXPECT_EQ(record->event->synthesized, false);
+}
