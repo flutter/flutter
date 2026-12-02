@@ -292,23 +292,7 @@ void main() {
     expect(taps, 1);
     expect(tester.takeException(), isNull);
   });
-}
 
-class _OwnerReadCounter extends SingleChildRenderObjectWidget {
-  const _OwnerReadCounter({super.child});
-
-  @override
-  _RenderOwnerReadCounter createRenderObject(BuildContext context) => _RenderOwnerReadCounter();
-}
-
-class _RenderOwnerReadCounter extends RenderProxyBox {
-  int ownerReads = 0;
-
-  @override
-  PipelineOwner? get owner {
-    ownerReads += 1;
-    return super.owner;
-  }
   testWidgets('a node that becomes invisible while its branch is blocked does not '
       'crash when an ancestor geometry cache is stale', (WidgetTester tester) async {
     final blocked = ValueNotifier<bool>(false);
@@ -416,4 +400,21 @@ class _RenderOwnerReadCounter extends RenderProxyBox {
     expect(find.bySemanticsLabel('outer 2'), findsOneWidget);
     expect(find.bySemanticsLabel('middle 2'), findsOneWidget);
   });
+}
+
+class _OwnerReadCounter extends SingleChildRenderObjectWidget {
+  const _OwnerReadCounter({super.child});
+
+  @override
+  _RenderOwnerReadCounter createRenderObject(BuildContext context) => _RenderOwnerReadCounter();
+}
+
+class _RenderOwnerReadCounter extends RenderProxyBox {
+  int ownerReads = 0;
+
+  @override
+  PipelineOwner? get owner {
+    ownerReads += 1;
+    return super.owner;
+  }
 }
