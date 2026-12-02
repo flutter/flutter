@@ -92,6 +92,19 @@ void fl_key_embedder_responder_sync_modifiers_if_needed(
     double event_time);
 
 /**
+ * fl_key_embedder_responder_release_pressed_keys:
+ * @responder: the #FlKeyEmbedderResponder self.
+ * @event_time: the time to use for the synthesized events.
+ *
+ * Synthesizes key up events for all keys that are recorded as pressed. Used
+ * when the view loses focus, since the matching key up events will be sent to
+ * the newly focused window instead.
+ */
+void fl_key_embedder_responder_release_pressed_keys(
+    FlKeyEmbedderResponder* responder,
+    double event_time);
+
+/**
  * fl_key_embedder_responder_get_pressed_state:
  * @responder: the #FlKeyEmbedderResponder self.
  *
