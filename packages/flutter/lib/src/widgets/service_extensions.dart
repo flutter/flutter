@@ -11,6 +11,7 @@
 /// @docImport 'binding.dart';
 /// @docImport 'debug.dart';
 /// @docImport 'framework.dart';
+/// @docImport 'semantics_debugger.dart';
 /// @docImport 'widget_inspector.dart';
 library;
 
@@ -123,6 +124,17 @@ enum WidgetsServiceExtensions {
   /// * [WidgetsBinding.initServiceExtensions], where the service extension is
   ///   registered.
   accessibilityEvaluations,
+
+  /// Name of service extension that, when called, will overlay a
+  /// [SemanticsDebugger] on top of this app.
+  ///
+  /// See also:
+  ///
+  /// * [WidgetsApp.showSemanticsDebuggerOverride], which is the flag
+  ///   that this service extension exposes.
+  /// * [WidgetsBinding.initServiceExtensions], where the service extension is
+  ///   registered.
+  showSemanticsDebugger,
 }
 
 /// Service extension constants for the Widget Inspector.

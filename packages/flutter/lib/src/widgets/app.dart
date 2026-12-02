@@ -1231,6 +1231,16 @@ class WidgetsApp extends StatefulWidget {
   /// Used by the `showPerformanceOverlay` VM service extension.
   static bool showPerformanceOverlayOverride = false;
 
+  /// If true, forces the semantics debugger to be visible in all instances.
+  ///
+  /// Used by the `showSemanticsDebugger` VM service extension.
+  ///
+  /// See also:
+  ///
+  ///  * [showSemanticsDebugger], which turns on the semantics debugger for one
+  ///    [WidgetsApp].
+  static bool showSemanticsDebuggerOverride = false;
+
   /// If true, forces the widget inspector to be visible.
   ///
   /// Deprecated.
@@ -1766,7 +1776,7 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       );
     }
 
-    if (widget.showSemanticsDebugger) {
+    if (widget.showSemanticsDebugger || WidgetsApp.showSemanticsDebuggerOverride) {
       result = SemanticsDebugger(child: result);
     }
 

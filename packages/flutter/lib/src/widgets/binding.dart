@@ -827,6 +827,17 @@ mixin WidgetsBinding
           return _forceRebuild();
         },
       );
+      registerBoolServiceExtension(
+        name: WidgetsServiceExtensions.showSemanticsDebugger.name,
+        getter: () => Future<bool>.value(WidgetsApp.showSemanticsDebuggerOverride),
+        setter: (bool value) {
+          if (WidgetsApp.showSemanticsDebuggerOverride == value) {
+            return Future<void>.value();
+          }
+          WidgetsApp.showSemanticsDebuggerOverride = value;
+          return _forceRebuild();
+        },
+      );
       AccessibilityInspector.instance.initServiceExtensions(registerServiceExtension);
       WidgetInspectorService.instance.initServiceExtensions(registerServiceExtension);
 
