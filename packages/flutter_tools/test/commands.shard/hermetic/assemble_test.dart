@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -58,7 +59,7 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -80,7 +81,7 @@ void main() {
             builtTarget = target;
           }),
           featureFlags: TestFeatureFlags(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           xcode: null,
         ),
       );
@@ -102,7 +103,7 @@ void main() {
         ) {
           expect(environment.defines, containsPair('FooBar', 'fizz=2'));
         }),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -127,7 +128,7 @@ void main() {
         ) {
           expect(environment.defines, const {'DeferredComponents': 'false'});
         }),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -151,7 +152,7 @@ void main() {
       ) {
         expect(environment.inputs, containsPair('Foo', 'Bar.txt'));
       }),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       xcode: null,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(command);
@@ -170,7 +171,7 @@ void main() {
     final command = AssembleCommand(
       androidContext: FakeAndroidContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       featureFlags: TestFeatureFlags(isMacOSEnabled: true),
       xcode: null,
     );
@@ -191,7 +192,7 @@ void main() {
       androidContext: FakeAndroidContext(),
       featureFlags: TestFeatureFlags(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       xcode: null,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(command, fakeAnalytics);
@@ -218,7 +219,7 @@ void main() {
     final command = AssembleCommand(
       androidContext: FakeAndroidContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       featureFlags: TestFeatureFlags(isMacOSEnabled: true),
       xcode: null,
     );
@@ -250,7 +251,7 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -267,7 +268,7 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -289,7 +290,7 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -348,7 +349,7 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -369,7 +370,7 @@ void main() {
             },
           ),
         ),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -401,7 +402,7 @@ void main() {
             },
           ),
         ),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -442,7 +443,7 @@ void main() {
         ) {
           expect(environment.engineVersion, isNull);
         }),
-        toolContext: localToolContext,
+        context: TestFlutterCommandContext(toolContext: localToolContext),
         xcode: null,
       ),
     );
@@ -481,7 +482,7 @@ void main() {
           );
           expect(environment.engineVersion, isNull);
         }),
-        toolContext: localToolContext,
+        context: TestFlutterCommandContext(toolContext: localToolContext),
         xcode: null,
       ),
     );
@@ -522,7 +523,7 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: buildSystem,
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
@@ -602,13 +603,15 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: TestBuildSystem.error(null),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       ),
     );
 
     // If all commands are hidden, hidden is ignored. Add a non-hidden stub command.
-    commandRunner.addCommand(_StubCommand(toolContext: toolContext));
+    commandRunner.addCommand(
+      _StubCommand(context: TestFlutterCommandContext(toolContext: toolContext)),
+    );
 
     await commandRunner.run(['--help']);
     expect(logger.statusText, isNot(contains('assemble')));
@@ -620,14 +623,16 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: TestBuildSystem.error(null),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         verboseHelp: true,
         xcode: null,
       ),
     );
 
     // If all commands are hidden, hidden is ignored. Add a non-hidden stub command.
-    commandRunner.addCommand(_StubCommand(toolContext: toolContext));
+    commandRunner.addCommand(
+      _StubCommand(context: TestFlutterCommandContext(toolContext: toolContext)),
+    );
 
     await commandRunner.run(['--help' /* -- verbose omitted (verboseHelp: true) is set above */]);
     expect(logger.statusText, contains('assemble'));
@@ -647,7 +652,7 @@ void main() {
         androidContext: FakeAndroidContext(),
         featureFlags: TestFeatureFlags(),
         buildSystem: TestBuildSystem.error(null),
-        toolContext: emptyToolContext,
+        context: TestFlutterCommandContext(toolContext: emptyToolContext),
         xcode: null,
       ),
     );
@@ -659,8 +664,8 @@ void main() {
   });
 }
 
-final class _StubCommand extends FlutterCommand {
-  _StubCommand({required super.toolContext});
+final class _StubCommand extends FlutterCommand<FlutterCommandContext> {
+  _StubCommand({required super.context});
 
   @override
   String get description => 'This is a stub';

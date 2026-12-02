@@ -71,6 +71,7 @@ import 'package:flutter_tools/src/runner/local_engine.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -1431,6 +1432,126 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   @override
   late final WindowsWorkflow windowsWorkflow =
       _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: _platform);
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  AndroidStudio? get androidStudio => androidContext.androidStudio;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  CocoaPods get cocoaPods => appleContext.cocoaPods;
+
+  @override
+  CocoaPodsValidator get cocoapodsValidator => appleContext.cocoapodsValidator;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
+
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Git get git => toolContext.git;
+
+  @override
+  GradleUtils get gradleUtils => androidContext.gradleUtils;
+
+  @override
+  IOSSimulatorUtils get iosSimulatorUtils => appleContext.iosSimulatorUtils;
+
+  @override
+  IOSWorkflow get iosWorkflow => appleContext.iosWorkflow;
+
+  @override
+  Java? get java => androidContext.java;
+
+  @override
+  LocalEngineLocator get localEngineLocator => toolContext.localEngineLocator;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+
+  @override
+  PersistentToolState get persistentToolState => toolContext.persistentToolState;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  PlistParser get plistParser => appleContext.plistParser;
+
+  @override
+  PreRunValidator get preRunValidator => toolContext.preRunValidator;
+
+  @override
+  ProcessInfo get processInfo => toolContext.processInfo;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  Signals get signals => toolContext.signals;
+
+  @override
+  Stdio get stdio => toolContext.stdio;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
+
+  @override
+  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
+
+  @override
+  XCDevice get xcdevice => appleContext.xcdevice;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
 
   Cache get _cache => toolContext.cache;
   Logger get _logger => toolContext.logger;

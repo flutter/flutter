@@ -5,16 +5,20 @@
 import 'package:args/command_runner.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
 import 'package:flutter_tools/src/commands/analyze_base.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/test_flutter_command_runner.dart';
@@ -41,7 +45,7 @@ void main() {
     late Platform platform;
     late BufferLogger logger;
     late FakeProcessManager processManager;
-    late FakeToolContext toolContext;
+    late _TestAnalyzeCommandContext commandContext;
     late AnalyzeCommand command;
     late CommandRunner<void> runner;
 
@@ -56,7 +60,7 @@ void main() {
       processManager = FakeProcessManager.empty();
       // Setup repo roots
       const homePath = '/home/user/flutter';
-      toolContext = FakeToolContext(
+      commandContext = _TestAnalyzeCommandContext(
         artifacts: Artifacts.test(),
         cache: FakeCache(fileSystem: fileSystem, flutterRoot: homePath),
         fs: fileSystem,
@@ -67,7 +71,7 @@ void main() {
       command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: toolContext,
+        context: commandContext,
       );
       runner = createTestCommandRunner(command);
 
@@ -304,7 +308,7 @@ void main() {
       final localCommand = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           botDetector: FakeBotDetector(isRunningOnBot),
           cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/home/user/flutter'),
@@ -453,4 +457,36 @@ bool inRepo(List<String>? fileList, FileSystem fileSystem, String flutterRoot) {
     }
   }
   return false;
+}
+
+class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
+    implements AnalyzeCommandContext {
+  _TestAnalyzeCommandContext({
+    this._artifacts,
+    this._botDetector,
+    this._processManager,
+    super.cache,
+    super.fs,
+    super.logger,
+    super.platform,
+  });
+
+  final Artifacts? _artifacts;
+  final BotDetector? _botDetector;
+  final ProcessManager? _processManager;
+
+  @override
+  AndroidBuilder get androidBuilder => throw UnimplementedError('androidBuilder');
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
+
+  @override
+  late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
+
+  @override
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
 }

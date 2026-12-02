@@ -11,13 +11,15 @@ import '../base/logger.dart';
 import '../device.dart';
 import '../runner/flutter_command.dart';
 
-class InstallCommand extends FlutterCommand
-    with TargetDevicesCommandMixin, DeviceBasedDevelopmentArtifacts {
-  InstallCommand({
-    required super.toolContext,
-    required super.verboseHelp,
-    super.applicationPackages,
-  }) {
+/// Dependencies required by [InstallCommand].
+abstract interface class InstallCommandContext
+    implements ApplicationPackageFactoryProvider, TargetDevicesCommandContext {}
+
+class InstallCommand extends FlutterCommand<InstallCommandContext>
+    with
+        TargetDevicesCommandMixin<InstallCommandContext>,
+        DeviceBasedDevelopmentArtifacts<InstallCommandContext> {
+  InstallCommand({required super.context, required super.verboseHelp}) {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(),
@@ -33,7 +35,7 @@ class InstallCommand extends FlutterCommand
     );
   }
 
-  Logger get _logger => toolContext.logger;
+  Logger get _logger => context.logger;
 
   @override
   final name = 'install';
@@ -54,7 +56,7 @@ class InstallCommand extends FlutterCommand
 
   String? get _applicationBinaryPath => stringArg(FlutterOptions.kUseApplicationBinary);
   File? get _applicationBinary =>
-      _applicationBinaryPath == null ? null : toolContext.fs.file(_applicationBinaryPath);
+      _applicationBinaryPath == null ? null : context.fs.file(_applicationBinaryPath);
 
   @override
   Future<void> validateCommand() async {
@@ -74,11 +76,12 @@ class InstallCommand extends FlutterCommand
   @override
   Future<FlutterCommandResult> runCommand() async {
     final Device targetDevice = device!;
-    final ApplicationPackage? package = await applicationPackages.getPackageForPlatform(
-      await targetDevice.targetPlatform,
-      applicationBinary: _applicationBinary,
-      buildInfo: await getBuildInfo(),
-    );
+    final ApplicationPackage? package = await context.applicationPackageFactory
+        .getPackageForPlatform(
+          await targetDevice.targetPlatform,
+          applicationBinary: _applicationBinary,
+          buildInfo: await getBuildInfo(),
+        );
     if (package == null) {
       throwToolExit('Could not find or build package');
     }

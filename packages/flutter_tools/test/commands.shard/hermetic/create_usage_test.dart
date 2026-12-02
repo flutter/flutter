@@ -4,10 +4,12 @@
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/create.dart';
 import 'package:flutter_tools/src/convert.dart';
@@ -19,11 +21,39 @@ import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_flutter_command_runner.dart';
 import '../../src/throwing_pub.dart';
+
+class _TestCreateCommandContext extends TestPubAndToolingCommandContext
+    implements CreateCommandContext {
+  _TestCreateCommandContext({
+    required this.processManager,
+    super.cache,
+    super.config,
+    super.featureFlags,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.projectFactory,
+    super.pub,
+    super.templatePathProvider,
+    super.templateRenderer,
+  });
+
+  @override
+  Java? get java => null;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
+}
 
 class FakePub extends Fake implements Pub {
   int calledGetOffline = 0;
@@ -165,13 +195,11 @@ void main() {
 
     CreateCommand createCreateCommand({FeatureFlags? featureFlags, Pub? pub}) {
       return CreateCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        featureFlags: featureFlags ?? TestFeatureFlags(isNativeAssetsEnabled: true),
-        pub: pub ?? const ThrowingPub(),
-        templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: _TestCreateCommandContext(
+          featureFlags: featureFlags ?? TestFeatureFlags(isNativeAssetsEnabled: true),
+          pub: pub ?? const ThrowingPub(),
+          templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
+          templateRenderer: const MustacheTemplateRenderer(),
           fs: fs,
           logger: logger,
           platform: platform,

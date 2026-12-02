@@ -24,6 +24,7 @@ import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../cache.dart';
+import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/analysis.dart';
 import '../dart/pub.dart';
@@ -58,7 +59,7 @@ typedef ResidentRunnerFactory = ResidentRunner Function(
   required String target,
 });
 
-class WidgetPreviewCommand extends FlutterCommand {
+class WidgetPreviewCommand extends FlutterCommand<FlutterCommandContext> {
   WidgetPreviewCommand({
     required AssetBundleFactory assetBundleFactory,
     required BuildSystem buildSystem,
@@ -66,7 +67,7 @@ class WidgetPreviewCommand extends FlutterCommand {
     required DeviceManager deviceManager,
     required Pub pub,
     required TemplatePathProvider templatePathProvider,
-    required super.toolContext,
+    required super.context,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ApplicationPackageFactory? applicationPackages,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
@@ -82,7 +83,7 @@ class WidgetPreviewCommand extends FlutterCommand {
         deviceManager: deviceManager,
         pub: pub,
         templatePathProvider: templatePathProvider,
-        toolContext: toolContext,
+        context: context,
         analysisServerFactoryOverride: analysisServerFactoryOverride,
         applicationPackages: applicationPackages,
         dtdServicesOverride: dtdServicesOverride,
@@ -91,7 +92,7 @@ class WidgetPreviewCommand extends FlutterCommand {
         verbose: verboseHelp,
       ),
     );
-    addSubcommand(WidgetPreviewCleanCommand(toolContext: toolContext));
+    addSubcommand(WidgetPreviewCleanCommand(context: context));
   }
 
   @override
@@ -108,12 +109,13 @@ class WidgetPreviewCommand extends FlutterCommand {
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
 }
 
-abstract base class WidgetPreviewSubCommandBase extends FlutterCommand {
-  WidgetPreviewSubCommandBase({required super.toolContext, super.applicationPackages});
+abstract base class WidgetPreviewSubCommandBase extends FlutterCommand<FlutterCommandContext> {
+  WidgetPreviewSubCommandBase({required super.context, super.applicationPackages});
 
-  FileSystem get fs => toolContext.fs;
-  Logger get logger => toolContext.logger;
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  ToolContext get toolContext => context.toolContext;
+  FileSystem get fs => context.fs;
+  Logger get logger => context.logger;
+  FlutterProjectFactory get projectFactory => context.projectFactory;
 
   FlutterProject getRootProject() {
     final ArgResults results = argResults!;
@@ -157,7 +159,8 @@ enum _PendingReload {
   hotRestart,
 }
 
-final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with CreateBase {
+final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase
+    with CreateBase<FlutterCommandContext> {
   WidgetPreviewStartCommand({
     required this._assetBundleFactory,
     required this._buildSystem,
@@ -165,7 +168,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     required this._deviceManager,
     required this._pub,
     required this.templatePathProvider,
-    required super.toolContext,
+    required super.context,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     super.applicationPackages,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
@@ -773,7 +776,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
 }
 
 final class WidgetPreviewCleanCommand extends WidgetPreviewSubCommandBase {
-  WidgetPreviewCleanCommand({required super.toolContext});
+  WidgetPreviewCleanCommand({required super.context});
 
   @override
   String get description => 'Cleans up widget preview state.';

@@ -7,17 +7,25 @@ import 'dart:async';
 import 'package:args/command_runner.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/upgrade.dart';
+import 'package:flutter_tools/src/dart/pub.dart';
+import 'package:flutter_tools/src/git.dart';
+import 'package:flutter_tools/src/persistent_tool_state.dart';
 import 'package:flutter_tools/src/version.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
+import '../../src/throwing_pub.dart';
 
 void main() {
   late FileSystem fileSystem;
@@ -45,8 +53,10 @@ void main() {
       systemClock: SystemClock.fixed(DateTime.utc(2026)),
     );
     final command = UpgradeCommand(
-      featureFlags: TestFeatureFlags(),
-      toolContext: toolContext,
+      context: _TestUpgradeCommandContext(
+        featureFlags: TestFeatureFlags(),
+        toolContext: toolContext,
+      ),
       verboseHelp: false,
     );
     return createTestCommandRunner(command, null, toolContext);
@@ -389,4 +399,30 @@ void main() {
       ),
     );
   });
+}
+
+class _TestUpgradeCommandContext extends TestFlutterCommandContext
+    implements UpgradeCommandContext {
+  _TestUpgradeCommandContext({super.featureFlags, required super.toolContext});
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  Git get git => toolContext.git;
+
+  @override
+  PersistentToolState get persistentToolState => toolContext.persistentToolState;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  Pub get pub => const ThrowingPub();
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
 }

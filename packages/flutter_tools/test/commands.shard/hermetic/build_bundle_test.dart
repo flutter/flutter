@@ -21,6 +21,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -96,7 +97,7 @@ flutter:
       androidContext: androidContext ?? FakeAndroidContext(),
       buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
       featureFlags: featureFlags ?? TestFeatureFlags(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       verboseHelp: verboseHelp,
       bundleBuilder: bundleBuilder ?? fakeBundleBuilder,
     );
@@ -111,7 +112,7 @@ flutter:
     final CommandRunner<void> runner = createTestCommandRunner(
       effectiveCommand,
       fakeAnalytics,
-      effectiveCommand.toolContext,
+      effectiveCommand.context.toolContext,
       effectiveCommand.featureFlags,
     );
     await runner.run(<String>[
@@ -547,20 +548,22 @@ flutter:
       androidContext: androidContext,
       buildSystem: buildSystem,
       featureFlags: TestFeatureFlags(),
-      toolContext: FakeToolContext(
-        cache: Cache.test(
-          rootOverride: fileSystem.directory('/flutter'),
+      context: TestFlutterCommandContext(
+        toolContext: FakeToolContext(
+          cache: Cache.test(
+            rootOverride: fileSystem.directory('/flutter'),
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
+          fs: fileSystem,
           logger: logger,
+          platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/flutter'}),
           processManager: FakeProcessManager.any(),
-        ),
-        fs: fileSystem,
-        logger: logger,
-        platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/flutter'}),
-        processManager: FakeProcessManager.any(),
-        projectFactory: FlutterProjectFactory(
-          fileSystem: fileSystem,
-          logger: logger,
-          config: FakeConfig(),
+          projectFactory: FlutterProjectFactory(
+            fileSystem: fileSystem,
+            logger: logger,
+            config: FakeConfig(),
+          ),
         ),
       ),
       verboseHelp: false,

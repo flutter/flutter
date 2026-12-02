@@ -4,10 +4,13 @@
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -15,6 +18,7 @@ import 'package:flutter_tools/src/project_validator.dart';
 import 'package:flutter_tools/src/project_validator_result.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -137,7 +141,7 @@ environment:
           ProjectValidatorSecondDummy(),
         ],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: loggerTest,
@@ -169,7 +173,7 @@ environment:
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[ProjectValidatorCrash()],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: loggerTest,
@@ -191,7 +195,7 @@ environment:
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: loggerTest,
@@ -206,4 +210,33 @@ environment:
       expect(result, throwsToolExit(message: 'flag --watch is not compatible with --suggestions'));
     });
   });
+}
+
+class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
+    implements AnalyzeCommandContext {
+  _TestAnalyzeCommandContext({
+    this._artifacts,
+    this._processManager,
+    super.fs,
+    super.logger,
+    super.platform,
+  });
+
+  final Artifacts? _artifacts;
+  final ProcessManager? _processManager;
+
+  @override
+  AndroidBuilder get androidBuilder => throw UnimplementedError('androidBuilder');
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
+
+  @override
+  final BotDetector botDetector = const FakeBotDetector(false);
+
+  @override
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
 }

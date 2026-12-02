@@ -19,14 +19,14 @@ import '../project.dart';
 import '../runner/flutter_command.dart';
 import 'build.dart';
 
-class BuildApkCommand extends BuildSubCommand {
+class BuildApkCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildApkCommand({
     required this._androidBuilder,
     required this._androidContext,
     required this._buildSystem,
-    required super.toolContext,
+    required super.context,
     super.verboseHelp = false,
-  }) : super(logger: toolContext.logger) {
+  }) : super(logger: context.logger) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
@@ -28,6 +29,7 @@ import 'package:yaml/yaml.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -141,12 +143,18 @@ void main() {
     }) async {
       final ToolContext toolContext = createLocalToolContext();
       final command = PackagesCommand(
-        buildSystem: FlutterBuildSystem(
-          fileSystem: localFs,
-          logger: logger,
-          platform: localPlatform,
+        context: _TestPackagesCommandContext(
+          artifacts: localArtifacts,
+          botDetector: fakeBotDetector,
+          buildSystem: FlutterBuildSystem(
+            fileSystem: localFs,
+            logger: logger,
+            platform: localPlatform,
+          ),
+          processManager: localProcessManager,
+          terminal: toolContext.terminal,
+          toolContext: toolContext,
         ),
-        toolContext: toolContext,
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,
@@ -690,9 +698,9 @@ flutter:
         processManager: processManager,
       );
       return PackagesCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: FakeToolContext(
+        context: _TestPackagesCommandContext(
           botDetector: FakeBotDetector(isBot),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cache: cache,
           fs: fs,
           logger: logger,
@@ -819,4 +827,40 @@ flutter:
       expect(processManager, hasNoRemainingExpectations);
     });
   });
+}
+
+class _TestPackagesCommandContext extends TestPubAndToolingCommandContext
+    implements PackagesCommandContext {
+  _TestPackagesCommandContext({
+    required this.buildSystem,
+    required this.processManager,
+    this._artifacts,
+    this._botDetector,
+    this._terminal,
+    super.cache,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.stdio,
+    super.toolContext,
+  });
+
+  final Artifacts? _artifacts;
+  final BotDetector? _botDetector;
+  final AnsiTerminal? _terminal;
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
+
+  @override
+  late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  late final AnsiTerminal terminal = _terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
 }

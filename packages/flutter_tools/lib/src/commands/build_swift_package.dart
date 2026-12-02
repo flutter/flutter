@@ -60,7 +60,7 @@ const List<String> _kSupportedPlatforms = ['ios', 'macos'];
 const String _kCodesignIdentityFile = '.codesign_identity';
 
 /// Create a swift package that can be used to embed a Flutter app inside a native iOS or macOS app.
-class BuildSwiftPackage extends BuildSubCommand {
+class BuildSwiftPackage extends BuildSubCommand<FlutterCommandContext> {
   BuildSwiftPackage({
     required this._analytics,
     required this._buildSystem,
@@ -69,10 +69,10 @@ class BuildSwiftPackage extends BuildSubCommand {
     required this._featureFlags,
     required this._templatePathProvider,
     required this._templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
     required this._xcode,
-  }) : super(logger: toolContext.logger) {
+  }) : super(logger: context.logger) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       BuildInfoOptions.flavor,

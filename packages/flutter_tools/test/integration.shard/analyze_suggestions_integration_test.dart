@@ -5,9 +5,11 @@
 import 'dart:convert';
 
 import 'package:args/command_runner.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
 import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
@@ -18,8 +20,10 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/project_validator.dart';
+import 'package:process/process.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart';
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
 import 'test_utils.dart';
@@ -74,7 +78,12 @@ void main() {
           ),
         ],
         suppressAnalytics: true,
-        toolContext: toolContext,
+        context: _TestAnalyzeCommandContext(
+          artifacts: artifacts,
+          processManager: processManager,
+          terminal: toolContext.terminal,
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -181,4 +190,29 @@ void main() {
       expect(decoded['Platform.pathSeparator'], platform.pathSeparator);
     });
   });
+}
+
+class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
+    implements AnalyzeCommandContext {
+  _TestAnalyzeCommandContext({
+    required this.artifacts,
+    required this.processManager,
+    required this.terminal,
+    super.toolContext,
+  });
+
+  @override
+  AndroidBuilder get androidBuilder => throw UnimplementedError('androidBuilder');
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final BotDetector botDetector = const FakeBotDetector(false);
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final AnsiTerminal terminal;
 }

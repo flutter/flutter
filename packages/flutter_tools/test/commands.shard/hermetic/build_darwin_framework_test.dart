@@ -23,6 +23,7 @@ import 'package:flutter_tools/src/xcode_project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -1823,14 +1824,16 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
     buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
     templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: artifacts,
-      flutterVersion: flutterVersion,
-      cache: effectiveCache,
-      fs: effectiveFileSystem,
-      logger: effectiveLogger,
-      platform: effectivePlatform,
-      processManager: effectiveProcessManager,
+    context: TestFlutterCommandContext(
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        flutterVersion: flutterVersion,
+        cache: effectiveCache,
+        fs: effectiveFileSystem,
+        logger: effectiveLogger,
+        platform: effectivePlatform,
+        processManager: effectiveProcessManager,
+      ),
     ),
     verboseHelp: verboseHelp,
   );
@@ -1872,14 +1875,16 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
     buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
     templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: artifacts,
-      flutterVersion: flutterVersion,
-      cache: effectiveCache,
-      fs: effectiveFileSystem,
-      logger: effectiveLogger,
-      platform: effectivePlatform,
-      processManager: effectiveProcessManager,
+    context: TestFlutterCommandContext(
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        flutterVersion: flutterVersion,
+        cache: effectiveCache,
+        fs: effectiveFileSystem,
+        logger: effectiveLogger,
+        platform: effectivePlatform,
+        processManager: effectiveProcessManager,
+      ),
     ),
     verboseHelp: verboseHelp,
   );

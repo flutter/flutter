@@ -13,8 +13,8 @@ import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../convert.dart';
 import '../experimental/config.dart';
 import '../experimental/extension_arg_parser.dart';
@@ -27,23 +27,25 @@ import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
 import '../version.dart';
 
-class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
-  ConfigCommand({
-    required this._androidContext,
-    required super.toolContext,
-    required this.featureFlags,
-    this._verboseHelp = false,
-    this._extensionManager,
-  }) : _toolContext = toolContext;
+/// Dependencies required by [ConfigCommand].
+abstract interface class ConfigCommandContext
+    implements
+        AndroidSdkProvider,
+        AndroidStudioProvider,
+        ExtensionManagerProvider,
+        FlutterCommandContext,
+        JavaProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        TerminalProvider {}
 
-  final AndroidContext _androidContext;
-  final ToolContext _toolContext;
-  final FeatureFlags featureFlags;
-  final ExtensionManager? _extensionManager;
+class ConfigCommand extends FlutterCommand<ConfigCommandContext>
+    with ExtensionArgParserMixin<ConfigCommandContext> {
+  ConfigCommand({required super.context, this._verboseHelp = false});
+
   final bool _verboseHelp;
 
-  @override
-  ToolContext get toolContext => _toolContext;
+  FeatureFlags get featureFlags => context.featureFlags;
 
   var _extensionSettingsGroups = const <ExtensionSettingsGroup>[];
 
@@ -100,7 +102,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
       if (configSetting == null) {
         continue;
       }
-      final String channel = _toolContext.flutterVersion.channel;
+      final String channel = context.flutterVersion.channel;
       parser.addFlag(
         configSetting,
         help: feature.generateHelpMessage(),
@@ -119,12 +121,11 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
     if (!featureFlags.isToolExtensionsEnabled) {
       return null;
     }
-    if (_extensionManager case final extensionManager?) {
-      await extensionManager.ensureInitialized();
-      final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
-      if (extensions.isNotEmpty) {
-        return ExtensionConfiguration(extensions: extensions, logger: _toolContext.logger);
-      }
+    final ExtensionManager extensionManager = context.extensionManager;
+    await extensionManager.ensureInitialized();
+    final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
+    if (extensions.isNotEmpty) {
+      return ExtensionConfiguration(extensions: extensions, logger: context.logger);
     }
     return null;
   }
@@ -146,7 +147,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
         if (!dynamicParser.options.containsKey(name)) {
           dynamicParser.addFlag(name, help: help, defaultsTo: enabledByDefault);
         } else {
-          _toolContext.logger.printTrace(
+          context.logger.printTrace(
             'Extension feature flag "$name" conflicts with an existing option and was skipped.',
           );
         }
@@ -155,7 +156,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
         if (!dynamicParser.options.containsKey(name)) {
           dynamicParser.addOption(name, help: help, defaultsTo: value);
         } else {
-          _toolContext.logger.printTrace(
+          context.logger.printTrace(
             'Extension config option "$name" conflicts with an existing option and was skipped.',
           );
         }
@@ -192,9 +193,9 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Logger logger = _toolContext.logger;
-    final Config config = _toolContext.config;
-    final FileSystem fs = _toolContext.fs;
+    final Logger logger = context.logger;
+    final Config config = context.config;
+    final FileSystem fs = context.fs;
 
     final List<String> rest = argResults!.rest;
     if (rest.isNotEmpty) {
@@ -240,7 +241,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
     if (argResults!.wasParsed('analytics')) {
       final bool value = boolArg('analytics');
-      if (isDashAnalyticsSuppressionRequested(_toolContext.platform.environment)) {
+      if (isDashAnalyticsSuppressionRequested(context.platform.environment)) {
         // `analytics` is a no-op, so `setTelemetry` would silently do nothing.
         logger.printWarning(dashSuppressedTelemetryChangeMessage(enable: value));
       } else {
@@ -271,9 +272,9 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
         plistParser: PlistParser(
           fileSystem: fs,
           logger: logger,
-          processManager: _toolContext.processManager,
+          processManager: context.processManager,
         ),
-        toolContext: _toolContext,
+        toolContext: context.toolContext,
       );
 
       await settings.selectSettings();
@@ -327,23 +328,23 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
   }
 
   Future<void> handleMachine() async {
-    final Config config = _toolContext.config;
-    final Logger logger = _toolContext.logger;
+    final Config config = context.config;
+    final Logger logger = context.logger;
     // Get all the current values.
     final results = <String, Object?>{
       for (final String key in config.keys) key: config.getValue(key),
     };
 
     // Ensure we send any calculated ones, if overrides don't exist.
-    final AndroidStudio? androidStudio = _androidContext.androidStudio;
+    final AndroidStudio? androidStudio = context.androidStudio;
     if (results['android-studio-dir'] == null && androidStudio != null) {
       results['android-studio-dir'] = androidStudio.directory;
     }
-    final AndroidSdk? androidSdk = _androidContext.androidSdk;
+    final AndroidSdk? androidSdk = context.androidSdk;
     if (results['android-sdk'] == null && androidSdk != null) {
       results['android-sdk'] = androidSdk.directory.path;
     }
-    final Java? java = _androidContext.java;
+    final Java? java = context.java;
     if (results['jdk-dir'] == null && java != null) {
       results['jdk-dir'] = java.javaHome;
     }
@@ -352,8 +353,8 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
   }
 
   void _updateConfig(String keyName, String? keyValue) {
-    final Config config = _toolContext.config;
-    final Logger logger = _toolContext.logger;
+    final Config config = context.config;
+    final Logger logger = context.logger;
     if (keyValue == null || keyValue.isEmpty) {
       config.removeValue(keyName);
       logger.printStatus('Removing "$keyName" value.');
@@ -365,11 +366,11 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
   /// List all config settings. for feature flags, include whether they are available.
   Future<String> get settingsText async {
-    final Config config = _toolContext.config;
+    final Config config = context.config;
     final featuresByName = <String, Feature>{
       for (final feature in featureFlags.allFeatures) ?feature.configSetting: feature,
     };
-    final String channel = _toolContext.flutterVersion.channel;
+    final String channel = context.flutterVersion.channel;
     final keys = <String>{
       ...featureFlags.allFeatures.map((Feature e) => e.configSetting).whereType<String>(),
       ...config.keys,
@@ -422,7 +423,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
   /// List the status of the analytics reporting.
   String get analyticsUsage {
-    if (_toolContext.flutterVersion.channel == kUserBranch) {
+    if (context.flutterVersion.channel == kUserBranch) {
       return 'Analytics reporting is currently disabled when running from a feature branch.';
     }
     return 'Analytics reporting is currently ${analytics.telemetryEnabled ? 'enabled' : 'disabled'}.';

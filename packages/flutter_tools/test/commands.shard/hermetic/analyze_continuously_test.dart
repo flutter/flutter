@@ -7,7 +7,9 @@
 import 'dart:async';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -19,6 +21,7 @@ import 'package:flutter_tools/src/dart/analysis.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -409,7 +412,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: false,
-      toolContext: FakeToolContext(
+      context: _TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: MemoryFileSystem.test(),
         logger: BufferLogger.test(),
@@ -418,7 +421,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -448,7 +453,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: MemoryFileSystem.test(),
         logger: BufferLogger.test(),
@@ -457,7 +462,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -487,7 +494,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: logger,
@@ -496,7 +503,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -539,7 +548,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: MemoryFileSystem.test(),
         logger: logger,
@@ -548,7 +557,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -593,7 +604,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: MemoryFileSystem.test(),
         logger: logger,
@@ -602,7 +613,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -641,7 +654,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: logger,
@@ -650,7 +663,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -710,7 +725,7 @@ void main() {
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           botDetector: FakeBotDetector(isRunningOnBot),
           fs: MemoryFileSystem.test(),
@@ -759,4 +774,35 @@ void main() {
       isRunningOnBot: true,
     );
   });
+}
+
+class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
+    implements AnalyzeCommandContext {
+  _TestAnalyzeCommandContext({
+    this._artifacts,
+    this._botDetector,
+    this._processManager,
+    super.fs,
+    super.logger,
+    super.platform,
+  });
+
+  final Artifacts? _artifacts;
+  final BotDetector? _botDetector;
+  final ProcessManager? _processManager;
+
+  @override
+  AndroidBuilder get androidBuilder => throw UnimplementedError('androidBuilder');
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
+
+  @override
+  late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
+
+  @override
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
 }

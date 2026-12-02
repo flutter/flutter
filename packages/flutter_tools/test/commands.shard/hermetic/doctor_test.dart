@@ -7,7 +7,9 @@ import 'dart:async';
 import 'package:args/command_runner.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
+import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -29,6 +31,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -841,12 +844,13 @@ void main() {
     test('executes diagnose via injected Doctor', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
       final fakeToolContext = FakeToolContext();
-      final command = DoctorCommand(
+      final commandContext = _TestDoctorCommandContext(
         androidContext: FakeAndroidContext(),
         doctor: fakeDoctor,
         toolContext: fakeToolContext,
       );
-      expect(command.toolContext, same(fakeToolContext));
+      final command = DoctorCommand(context: commandContext);
+      expect(command.context, same(commandContext));
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await runner.run(<String>['doctor']);
@@ -859,9 +863,11 @@ void main() {
       final fakeDoctor = FakeDiagnoseDoctor();
       final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: fakeToolContext,
-        doctor: fakeDoctor,
+        context: _TestDoctorCommandContext(
+          androidContext: FakeAndroidContext(),
+          toolContext: fakeToolContext,
+          doctor: fakeDoctor,
+        ),
         verbose: true,
       );
 
@@ -876,9 +882,11 @@ void main() {
       final fakeDoctor = FakeDiagnoseDoctor();
       final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: _TestDoctorCommandContext(
+          androidContext: FakeAndroidContext(),
+          doctor: fakeDoctor,
+          toolContext: fakeToolContext,
+        ),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -909,9 +917,11 @@ void main() {
         final fakeDoctor = FakeDiagnoseDoctor();
         final fakeToolContext = FakeToolContext();
         final command = DoctorCommand(
-          androidContext: androidContext,
-          doctor: fakeDoctor,
-          toolContext: fakeToolContext,
+          context: _TestDoctorCommandContext(
+            androidContext: androidContext,
+            doctor: fakeDoctor,
+            toolContext: fakeToolContext,
+          ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -931,9 +941,11 @@ void main() {
       final fakeDoctor = FakeDiagnoseDoctor();
       final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: _TestDoctorCommandContext(
+          androidContext: FakeAndroidContext(),
+          doctor: fakeDoctor,
+          toolContext: fakeToolContext,
+        ),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -946,9 +958,11 @@ void main() {
       final fakeDoctor = FakeDiagnoseDoctor(checkRemoteArtifactsResult: true);
       final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
+        context: _TestDoctorCommandContext(
+          androidContext: FakeAndroidContext(),
+          doctor: fakeDoctor,
+          toolContext: fakeToolContext,
+        ),
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1612,3 +1626,22 @@ class FakeDiagnoseDoctor extends Fake implements Doctor {
 
 DoctorValidatorsProvider _fakeValidatorsProviderBuilder({ExtensionManager? extensionManager}) =>
     FakeDoctorValidatorsProvider();
+
+class _TestDoctorCommandContext extends TestFlutterCommandContext implements DoctorCommandContext {
+  _TestDoctorCommandContext({required this.doctor, super.androidContext, super.toolContext});
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  final Doctor doctor;
+
+  @override
+  late final ExtensionManager extensionManager = FakeExtensionManager();
+
+  @override
+  Java? get java => androidContext.java;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+}

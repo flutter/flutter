@@ -21,6 +21,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -109,7 +110,7 @@ void main() {
     return BuildWindowsCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       verboseHelp: verboseHelp,
       visualStudio: visualStudio ?? FakeVisualStudio(),
     );

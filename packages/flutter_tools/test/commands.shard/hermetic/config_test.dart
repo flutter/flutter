@@ -27,6 +27,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/fakes.dart' as fakes;
@@ -80,30 +81,31 @@ void main() {
     final Logger resolvedLogger = logger ?? testLogger;
     final Platform resolvedPlatform = platform ?? FakePlatform();
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
+    final ProcessUtils resolvedProcessUtils =
+        processUtils ??
+        ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager);
+    final AnsiTerminal resolvedTerminal =
+        terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform);
     return ConfigCommand(
       verboseHelp: verboseHelp,
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      extensionManager: extensionManager,
-      androidContext: FakeAndroidContext(
+      context: _TestConfigCommandContext(
         androidSdk: androidSdk,
         androidStudio: androidStudio,
-        java: java,
-      ),
-      toolContext: FakeToolContext(
         config:
             config ??
             (fileSystem != null
                 ? Config.test(directory: resolvedFs.directory('/'))
                 : defaultConfig),
-        logger: resolvedLogger,
+        extensionManager: extensionManager ?? FakeExtensionManager(),
+        featureFlags: featureFlags ?? TestFeatureFlags(),
         flutterVersion: flutterVersion ?? fakeFlutterVersion,
-        platform: resolvedPlatform,
         fs: resolvedFs,
+        java: java,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
         processManager: resolvedProcessManager,
-        processUtils:
-            processUtils ??
-            ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager),
-        terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+        processUtils: resolvedProcessUtils,
+        terminal: resolvedTerminal,
       ),
     );
   }
@@ -565,4 +567,43 @@ final class FakeConfigurationExtension extends ConfigurationExtension {
 
   @override
   Future<List<ConfigOption>> getConfigurations() async => configOptions;
+}
+
+class _TestConfigCommandContext extends TestFlutterCommandContext implements ConfigCommandContext {
+  _TestConfigCommandContext({
+    required this.androidSdk,
+    required this.androidStudio,
+    required this.extensionManager,
+    required this.java,
+    required this.processManager,
+    required this.processUtils,
+    required this.terminal,
+    super.config,
+    super.featureFlags,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.platform,
+  });
+
+  @override
+  final AndroidSdk? androidSdk;
+
+  @override
+  final AndroidStudio? androidStudio;
+
+  @override
+  final ExtensionManager extensionManager;
+
+  @override
+  final Java? java;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final ProcessUtils processUtils;
+
+  @override
+  final AnsiTerminal terminal;
 }

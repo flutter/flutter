@@ -6,9 +6,12 @@ import 'dart:convert';
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
@@ -18,6 +21,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/package_config.dart';
@@ -54,28 +58,24 @@ void main() {
   PackagesGetCommand createPackagesGetCommand(
     String commandName,
     String description,
-    PubContext context,
+    PubContext pubContext,
   ) {
-    final toolContext = FakeToolContext(
+    final commandContext = _TestPackagesCommandContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       fs: fileSystem,
       logger: logger,
       processManager: processManager,
     );
-    return PackagesGetCommand(
-      commandName,
-      description,
-      context,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
-    );
+    return PackagesGetCommand(commandName, description, pubContext, context: commandContext);
   }
 
   test('pub shows help', () async {
-    final toolContext = FakeToolContext(fs: fileSystem, logger: logger);
-    final command = PackagesCommand(
+    final commandContext = _TestPackagesCommandContext(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      fs: fileSystem,
+      logger: logger,
     );
+    final command = PackagesCommand(context: commandContext);
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['pub']);
 
@@ -261,16 +261,14 @@ void main() {
   });
 
   test('packages forward command forwards command name and arguments to pub', () async {
-    final toolContext = FakeToolContext(
+    final commandContext = _TestPackagesCommandContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       fs: fileSystem,
       logger: logger,
       processManager: processManager,
     );
     fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
-    final command = PackagesCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
-    );
+    final command = PackagesCommand(context: commandContext);
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['pub', 'outdated', '--json']);
     expect(
@@ -334,4 +332,31 @@ class _PubTestProcessManager extends Fake implements ProcessManager {
     }
     return io.ProcessResult(1, 0, '1234567890abcdef', '');
   }
+}
+
+class _TestPackagesCommandContext extends TestPubAndToolingCommandContext
+    implements PackagesCommandContext {
+  _TestPackagesCommandContext({
+    required this.buildSystem,
+    this._processManager,
+    super.fs,
+    super.logger,
+  });
+
+  final ProcessManager? _processManager;
+
+  @override
+  late final Artifacts artifacts = Artifacts.test();
+
+  @override
+  final BotDetector botDetector = const FakeBotDetector(false);
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
 }

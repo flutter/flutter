@@ -4,7 +4,12 @@
 
 import 'dart:isolate';
 
+import 'package:flutter_tools/src/android/android_sdk.dart';
+import 'package:flutter_tools/src/android/android_studio.dart';
+import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/commands/config.dart';
 import 'package:flutter_tools/src/experimental/config.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
@@ -15,7 +20,37 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+
+class _TestConfigCommandContext extends TestFlutterCommandContext implements ConfigCommandContext {
+  _TestConfigCommandContext({required this.extensionManager, super.featureFlags, super.logger});
+
+  @override
+  AndroidSdk? get androidSdk => null;
+
+  @override
+  AndroidStudio? get androidStudio => null;
+
+  @override
+  final ExtensionManager extensionManager;
+
+  @override
+  Java? get java => null;
+
+  @override
+  late final ProcessManager processManager = FakeProcessManager.empty();
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
+
+  @override
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
+}
 
 final class _SecondaryConfigurationExtension extends ConfigurationExtension {
   @override
@@ -180,10 +215,11 @@ void main() {
       );
 
       final command = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: FakeToolContext(logger: logger),
-        featureFlags: featureFlags,
-        extensionManager: manager,
+        context: _TestConfigCommandContext(
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          logger: logger,
+        ),
       );
 
       final String settingsOutput = await command.settingsText;

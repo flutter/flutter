@@ -25,16 +25,16 @@ import '../runner/flutter_command.dart';
 import '../template.dart';
 import 'build.dart';
 
-class BuildAppBundleCommand extends BuildSubCommand {
+class BuildAppBundleCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildAppBundleCommand({
     required this._androidBuilder,
     required this._androidContext,
     required this._buildSystem,
     required this._templatePathProvider,
     required this._templateRenderer,
-    required super.toolContext,
+    required super.context,
     super.verboseHelp = false,
-  }) : super(logger: toolContext.logger) {
+  }) : super(logger: context.logger) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

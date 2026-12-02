@@ -36,6 +36,7 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -287,9 +288,12 @@ void main() {
         );
         final toolContext = FakeToolContext(logger: logger);
         final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          toolContext: toolContext,
+          context: _TestDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            doctor: FakeDoctor(),
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -427,9 +431,12 @@ flutter:
         );
         final toolContext = FakeToolContext(logger: logger);
         final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          toolContext: toolContext,
+          context: _TestDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            doctor: FakeDoctor(),
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -475,10 +482,14 @@ flutter:
         final termSignal = _FakeProcessSignal();
         final toolContext = FakeToolContext(logger: logger);
         final logsCommand = LogsCommand(
-          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          context: _TestLogsCommandContext(
+            applicationPackageFactory: _FakeApplicationPackageFactory(),
+            deviceManager: deviceManager,
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
           sigint: intSignal,
           sigterm: termSignal,
-          toolContext: toolContext,
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
@@ -688,6 +699,32 @@ class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageF
     }
     return null;
   }
+}
+
+class _TestDevicesCommandContext extends TestTargetDevicesCommandContext
+    implements DevicesCommandContext {
+  _TestDevicesCommandContext({
+    required super.deviceManager,
+    required super.doctor,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+}
+
+class _TestLogsCommandContext extends TestTargetDevicesCommandContext
+    implements LogsCommandContext {
+  _TestLogsCommandContext({
+    required this.applicationPackageFactory,
+    required super.deviceManager,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
 }
 
 class _FakeProcessSignal extends Fake implements ProcessSignal {

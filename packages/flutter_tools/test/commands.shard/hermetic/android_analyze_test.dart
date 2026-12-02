@@ -9,8 +9,10 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -18,6 +20,7 @@ import 'package:flutter_tools/src/project_validator.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -31,7 +34,7 @@ void main() {
     final AnalyzeCommand command = FakeAndroidAnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalyzeCommandContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: logger,
@@ -65,9 +68,9 @@ void main() {
       builder = FakeAndroidBuilder();
       command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
-        androidBuilder: builder,
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalyzeCommandContext(
+          androidBuilder: builder,
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: logger,
@@ -158,7 +161,7 @@ class FakeAndroidAnalyzeCommand extends AnalyzeCommand {
   FakeAndroidAnalyzeCommand({
     required super.allProjectValidators,
     required super.suppressAnalytics,
-    required super.toolContext,
+    required super.context,
   });
 
   @override
@@ -174,4 +177,36 @@ class FakeAndroidAnalyzeCommand extends AnalyzeCommand {
         return false;
     }
   }
+}
+
+class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
+    implements AnalyzeCommandContext {
+  _TestAnalyzeCommandContext({
+    this._androidBuilder,
+    this._artifacts,
+    this._processManager,
+    super.fs,
+    super.logger,
+    super.platform,
+  });
+
+  final AndroidBuilder? _androidBuilder;
+  final Artifacts? _artifacts;
+  final ProcessManager? _processManager;
+
+  @override
+  AndroidBuilder get androidBuilder =>
+      _androidBuilder ?? (throw UnimplementedError('androidBuilder'));
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
+
+  @override
+  final BotDetector botDetector = const FakeBotDetector(false);
+
+  @override
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
 }

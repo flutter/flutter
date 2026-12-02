@@ -13,14 +13,13 @@ import '../doctor_validator.dart';
 import '../emulator.dart';
 import '../runner/flutter_command.dart';
 
+/// Dependencies required by [EmulatorsCommand].
+abstract interface class EmulatorsCommandContext
+    implements DoctorProvider, EmulatorManagerProvider, FlutterCommandContext {}
+
 /// The `flutter emulators` command, which lists, launches, and creates emulators.
-class EmulatorsCommand extends FlutterCommand {
-  EmulatorsCommand({
-    required this._doctor,
-    required this._emulatorManager,
-    required super.toolContext,
-    super.verboseHelp,
-  }) {
+class EmulatorsCommand extends FlutterCommand<EmulatorsCommandContext> {
+  EmulatorsCommand({required super.context, super.verboseHelp}) {
     argParser.addOption('launch', help: 'The full or partial ID of the emulator to launch.');
     argParser.addFlag(
       'cold',
@@ -38,9 +37,6 @@ class EmulatorsCommand extends FlutterCommand {
     );
   }
 
-  final Doctor _doctor;
-  final EmulatorManager _emulatorManager;
-
   @override
   final name = 'emulators';
 
@@ -55,9 +51,9 @@ class EmulatorsCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Platform platform = toolContext.platform;
+    final Platform platform = context.platform;
 
-    if (_doctor.workflows.every((Workflow w) => !w.canListEmulators)) {
+    if (context.doctor.workflows.every((Workflow w) => !w.canListEmulators)) {
       throwToolExit(
         'Unable to find any emulator sources. Please ensure you have some\n'
         'Android AVD images ${platform.isMacOS ? 'or an iOS Simulator ' : ''}available.',
@@ -79,8 +75,8 @@ class EmulatorsCommand extends FlutterCommand {
   }
 
   Future<void> _launchEmulator(String id, {required bool coldBoot}) async {
-    final Logger logger = toolContext.logger;
-    final List<Emulator> emulators = await _emulatorManager.getEmulatorsMatching(id);
+    final Logger logger = context.logger;
+    final List<Emulator> emulators = await context.emulatorManager.getEmulatorsMatching(id);
 
     if (emulators.isEmpty) {
       logger.printStatus("No emulator found that matches '$id'.");
@@ -92,8 +88,10 @@ class EmulatorsCommand extends FlutterCommand {
   }
 
   Future<void> _createEmulator({String? name}) async {
-    final Logger logger = toolContext.logger;
-    final CreateEmulatorResult createResult = await _emulatorManager.createEmulator(name: name);
+    final Logger logger = context.logger;
+    final CreateEmulatorResult createResult = await context.emulatorManager.createEmulator(
+      name: name,
+    );
 
     if (createResult.success) {
       logger.printStatus("Emulator '${createResult.emulatorName}' created successfully.");
@@ -108,10 +106,10 @@ class EmulatorsCommand extends FlutterCommand {
   }
 
   Future<void> _listEmulators(String? searchText) async {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     final List<Emulator> emulators = searchText == null
-        ? await _emulatorManager.getAllAvailableEmulators()
-        : await _emulatorManager.getEmulatorsMatching(searchText);
+        ? await context.emulatorManager.getAllAvailableEmulators()
+        : await context.emulatorManager.getEmulatorsMatching(searchText);
 
     if (emulators.isEmpty) {
       logger.printStatus('No emulators available.');
@@ -125,14 +123,14 @@ class EmulatorsCommand extends FlutterCommand {
   }
 
   void _printEmulatorList(List<Emulator> emulators, String message) {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     logger.printStatus('$message\n');
     Emulator.printEmulators(emulators, logger);
     _printAdditionalInfo(showCreateInstruction: true, showRunInstruction: true);
   }
 
   void _printAdditionalInfo({bool showRunInstruction = false, bool showCreateInstruction = false}) {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     logger.printStatus('');
     if (showRunInstruction) {
       logger.printStatus("To run an emulator, run 'flutter emulators --launch <emulator id>'.");

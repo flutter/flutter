@@ -17,14 +17,13 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/net.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../base/version_range.dart';
 import '../cache.dart';
-import '../context/android_context.dart';
-import '../context/apple_context.dart';
 import '../convert.dart';
 import '../dart/pub.dart';
 import '../darwin/darwin.dart';
@@ -34,6 +33,8 @@ import '../features.dart';
 import '../flutter_manifest.dart';
 import '../flutter_project_metadata.dart';
 import '../ios/code_signing.dart';
+import '../ios/plist_parser.dart';
+import '../macos/cocoapods.dart';
 import '../macos/swift_packages.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
@@ -47,38 +48,46 @@ const kPlatformHelp =
     'When adding platforms to a plugin project, the pubspec.yaml will be updated with the requested platform. '
     'Adding desktop platforms requires the corresponding desktop config setting to be enabled.';
 
-class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMixin {
+/// Dependencies required by [CreateCommand].
+abstract interface class CreateCommandContext
+    implements
+        CocoaPodsProvider,
+        FlutterCommandContext,
+        JavaProvider,
+        PlistParserProvider,
+        ProcessManagerProvider,
+        PubProvider,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider,
+        TerminalProvider,
+        gradle.GradleUtilsProvider {}
+
+class CreateCommand extends FlutterCommand<CreateCommandContext>
+    with CreateBase<CreateCommandContext>, ExtensionArgParserMixin<CreateCommandContext> {
   CreateCommand({
-    required this.androidContext,
-    required this.appleContext,
-    required this.featureFlags,
-    required this.pub,
-    required this.templatePathProvider,
-    required this.templateRenderer,
-    required super.toolContext,
+    required super.context,
     this.extensionTemplateManager,
     this.net,
     super.verboseHelp = false,
   });
 
-  final AndroidContext androidContext;
-  final AppleContext appleContext;
   final ExtensionTemplateManager? extensionTemplateManager;
-  final FeatureFlags featureFlags;
   final Net? net;
-  final Pub pub;
+
+  FeatureFlags get featureFlags => context.featureFlags;
+  Pub get pub => context.pub;
 
   @override
-  final TemplatePathProvider templatePathProvider;
+  TemplatePathProvider get templatePathProvider => context.templatePathProvider;
 
   @override
-  final TemplateRenderer templateRenderer;
+  TemplateRenderer get templateRenderer => context.templateRenderer;
 
   @override
   ArgParser createBaseArgParser() {
     final parser = ArgParser(
-      usageLineLength: toolContext.outputPreferences.wrapText
-          ? toolContext.outputPreferences.wrapColumn
+      usageLineLength: context.outputPreferences.wrapText
+          ? context.outputPreferences.wrapColumn
           : null,
     );
     addPubOptions(parser: parser);
@@ -213,7 +222,7 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
           rebuildDynamicArgParser();
         }
       } on Object catch (e) {
-        toolContext.logger.printTrace('Failed to initialize dynamic templates: $e');
+        context.logger.printTrace('Failed to initialize dynamic templates: $e');
       }
     }
   }
@@ -292,8 +301,8 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
 
   /// The hostname for the Flutter docs for the current channel.
   String get _snippetsHost =>
-      toolContext.flutterVersion.channel == 'stable' ? 'api.flutter.dev' : 'main-api.flutter.dev';
-  Net get _netInstance => net ?? Net(logger: toolContext.logger, platform: toolContext.platform);
+      context.flutterVersion.channel == 'stable' ? 'api.flutter.dev' : 'main-api.flutter.dev';
+  Net get _netInstance => net ?? Net(logger: context.logger, platform: context.platform);
 
   /// Fetches the code for a sample from the Flutter docs website.
   Future<String?> _fetchSampleFromServer(String sampleId) async {
@@ -325,8 +334,8 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
   /// Fetches the samples index file from the server and writes it to
   /// [outputFilePath].
   Future<void> _writeSamplesJson(String outputFilePath) async {
-    final FileSystem fs = toolContext.fs;
-    final Logger logger = toolContext.logger;
+    final FileSystem fs = context.fs;
+    final Logger logger = context.logger;
     try {
       final File outputFile = fs.file(outputFilePath);
       if (outputFile.existsSync()) {
@@ -408,15 +417,15 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final FileSystem fs = toolContext.fs;
-    final Logger logger = toolContext.logger;
-    final Platform platform = toolContext.platform;
-    final ProcessManager processManager = toolContext.processManager;
-    final FileSystemUtils fsUtils = toolContext.fileSystemUtils;
-    final Config config = toolContext.config;
-    final AnsiTerminal terminal = toolContext.terminal;
-    final Cache cache = toolContext.cache;
-    final FlutterProjectFactory projectFactory = toolContext.projectFactory;
+    final FileSystem fs = context.fs;
+    final Logger logger = context.logger;
+    final Platform platform = context.platform;
+    final ProcessManager processManager = context.processManager;
+    final FileSystemUtils fsUtils = context.fileSystemUtils;
+    final Config config = context.config;
+    final AnsiTerminal terminal = context.terminal;
+    final Cache cache = context.cache;
+    final FlutterProjectFactory projectFactory = context.projectFactory;
 
     final String? listSamples = stringArg('list-samples');
     if (listSamples != null) {
@@ -439,7 +448,7 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
       try {
         await manager.getProjectTemplates();
       } on Object catch (e) {
-        toolContext.logger.printTrace('Failed to retrieve project templates: $e');
+        context.logger.printTrace('Failed to retrieve project templates: $e');
       }
     }
     final ParsedFlutterTemplateType template = _getProjectType(projectDir);
@@ -581,7 +590,7 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
         terminal: terminal,
         fileSystem: fs,
         fileSystemUtils: fsUtils,
-        plistParser: appleContext.plistParser,
+        plistParser: context.plistParser,
       );
     }
 
@@ -802,17 +811,17 @@ class CreateCommand extends FlutterCommand with CreateBase, ExtensionArgParserMi
       // It won't be if they do `flutter build --no-pub`, though.
       const ignoreReleaseModeSinceItsNotABuildAndHopeItWorks = false;
       await project.ensureReadyForPlatformSpecificTooling(
-        toolContext: toolContext,
+        toolContext: context.toolContext,
         releaseMode: ignoreReleaseModeSinceItsNotABuildAndHopeItWorks,
         analytics: analytics,
         androidPlatform: includeAndroid,
-        cocoaPods: appleContext.cocoaPods,
+        cocoaPods: context.cocoaPods,
         featureFlags: featureFlags,
-        gradleUtils: androidContext.gradleUtils,
+        gradleUtils: context.gradleUtils,
         iosPlatform: includeIos || includeDarwin,
         linuxPlatform: includeLinux,
         macOSPlatform: includeMacos || includeDarwin,
-        plistParser: appleContext.plistParser,
+        plistParser: context.plistParser,
         templatePathProvider: templatePathProvider,
         templateRenderer: templateRenderer,
         windowsPlatform: includeWindows,
@@ -904,7 +913,7 @@ Your $application code is in $relativeAppMain.
 
     // Show warning for Java/AGP or Java/Gradle incompatibility if building for
     // Android and Java version has been detected.
-    final Java? java = androidContext.java;
+    final Java? java = context.java;
     if (includeAndroid && java != null && java.version != null && template is FlutterTemplateType) {
       _printIncompatibleJavaAgpGradleVersionsWarning(
         fs: fs,
@@ -933,7 +942,7 @@ Your $application code is in $relativeAppMain.
         : 'A new Flutter module project.';
     templateContext['description'] = description;
     generatedCount += await renderTemplate(
-      toolContext.fs.path.join('module', 'common'),
+      context.fs.path.join('module', 'common'),
       directory,
       templateContext,
       overwrite: overwrite,
@@ -962,7 +971,7 @@ Your $application code is in $relativeAppMain.
       printStatusWhenWriting: printStatusWhenWriting,
     );
 
-    final FlutterProject project = toolContext.projectFactory.fromDirectory(directory);
+    final FlutterProject project = context.projectFactory.fromDirectory(directory);
 
     final Map<String, Object?> exampleTemplateContext = _createExampleTemplateContext(
       platforms: platforms,
@@ -1001,8 +1010,8 @@ Your $application code is in $relativeAppMain.
 
     final List<String> existingPlatforms = _getSupportedPlatformsInPlugin(
       directory,
-      fs: toolContext.fs,
-      logger: toolContext.logger,
+      fs: context.fs,
+      logger: context.logger,
     );
     for (final existingPlatform in existingPlatforms) {
       // re-generate files for existing platforms
@@ -1046,13 +1055,13 @@ Your $application code is in $relativeAppMain.
       templateContext.remove('withSwiftPackageManager');
     }
 
-    final FlutterProject project = toolContext.projectFactory.fromDirectory(directory);
+    final FlutterProject project = context.projectFactory.fromDirectory(directory);
     final generateAndroid = templateContext['android'] == true;
     if (generateAndroid) {
       gradle.updateLocalProperties(
         project: project,
         requireAndroidSdk: false,
-        cache: toolContext.cache,
+        cache: context.cache,
       );
     }
 
@@ -1110,8 +1119,8 @@ Your $application code is in $relativeAppMain.
 
     final List<String> existingPlatforms = _getSupportedPlatformsInPlugin(
       directory,
-      fs: toolContext.fs,
-      logger: toolContext.logger,
+      fs: context.fs,
+      logger: context.logger,
     );
     for (final existingPlatform in existingPlatforms) {
       // re-generate files for existing platforms
@@ -1133,13 +1142,13 @@ Your $application code is in $relativeAppMain.
       printStatusWhenWriting: printStatusWhenWriting,
     );
 
-    final FlutterProject project = toolContext.projectFactory.fromDirectory(directory);
+    final FlutterProject project = context.projectFactory.fromDirectory(directory);
     final generateAndroid = templateContext['android'] == true;
     if (generateAndroid) {
       gradle.updateLocalProperties(
         project: project,
         requireAndroidSdk: false,
-        cache: toolContext.cache,
+        cache: context.cache,
       );
     }
 
@@ -1202,7 +1211,7 @@ Your $application code is in $relativeAppMain.
       printStatusWhenWriting: printStatusWhenWriting,
     );
 
-    final FlutterProject project = toolContext.projectFactory.fromDirectory(directory);
+    final FlutterProject project = context.projectFactory.fromDirectory(directory);
 
     final Map<String, Object?> exampleTemplateContext = _createExampleTemplateContext(
       platforms: platforms,
