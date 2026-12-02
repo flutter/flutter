@@ -263,9 +263,6 @@ class NestedScrollView extends StatefulWidget {
   /// [ScrollPhysics.applyBoundaryConditions] before clamping the accepted
   /// movement to its scroll extents. The provided physics also governs the
   /// outer ballistic simulation and scrolling permissions.
-  /// If custom physics rejects header movement and supplies a ballistic
-  /// simulation for that movement, the header can remain stationary during
-  /// the fling's header phase.
   ///
   /// This property only applies to the outer scroll view, composed of the
   /// slivers returned from [headerSliverBuilder]. The inner scroll view is
