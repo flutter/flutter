@@ -994,13 +994,12 @@ void main() {
     });
 
     group('protocol hardening and bidirectional RPC', () {
+      late BufferLogger logger;
       late ExtensionConnection connection;
 
       setUp(() async {
-        connection = await ExtensionConnection.spawn(
-          _protocolHardeningEntryPoint,
-          logger: BufferLogger.test(),
-        );
+        logger = BufferLogger.test();
+        connection = await ExtensionConnection.spawn(_protocolHardeningEntryPoint, logger: logger);
       });
 
       tearDown(() => connection.dispose());
@@ -1104,6 +1103,9 @@ void main() {
                 code: ToolExtensionException.unsupportedCapabilityErrorCode,
                 data: <String, Object?>{'mode': 'machine'},
               );
+            })
+            ..registerRequestHandler('host.crash', (Map<String, Object?> _) {
+              throw StateError('Simulated host handler failure');
             });
 
           final Object? response = await connection.sendRequest(
@@ -1148,6 +1150,28 @@ void main() {
                   }),
             ),
           );
+
+          await expectLater(
+            connection.sendRequest(
+              'hardening.invokeHostRpc',
+              params: const <String, Object?>{'method': 'host.crash'},
+            ),
+            throwsA(
+              isA<json_rpc.RpcException>().having(
+                (json_rpc.RpcException e) => e.code,
+                'code',
+                error_code.SERVER_ERROR,
+              ),
+            ),
+          );
+          expect(
+            logger.traceText,
+            contains(
+              'ExtensionConnection host RPC handler "host.crash" failed: '
+              'Bad state: Simulated host handler failure',
+            ),
+          );
+          expect(logger.errorText, isEmpty);
         },
       );
     });

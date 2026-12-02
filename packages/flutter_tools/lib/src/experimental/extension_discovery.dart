@@ -161,6 +161,11 @@ class ExtensionConnection {
         return await handler(paramMap);
       } on ToolExtensionException catch (error) {
         throw json_rpc.RpcException(error.code, error.message, data: error.data);
+      } on Object catch (error, stackTrace) {
+        _logger.printTrace(
+          'ExtensionConnection host RPC handler "$method" failed: $error\n$stackTrace',
+        );
+        rethrow;
       }
     });
   }
