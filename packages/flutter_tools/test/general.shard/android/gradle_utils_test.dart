@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:archive/archive.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/base/common.dart' show ToolExit;
@@ -11,6 +12,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/base/version_range.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/project.dart';
 
 import '../../src/common.dart';
@@ -1945,6 +1947,399 @@ allprojects {
         ).versionMin,
         '17',
       );
+    });
+  });
+
+  group('Gradle version from the unpacked wrapper distribution', () {
+    late FileSystem fileSystem;
+    late Directory androidDirectory;
+    late BufferLogger logger;
+
+    setUp(() {
+      fileSystem = MemoryFileSystem.test();
+      androidDirectory = fileSystem.directory('/project/android')..createSync(recursive: true);
+      logger = BufferLogger.test();
+    });
+
+    List<int> jarWithReceipt(String versionNumber) {
+      final List<int> receipt = utf8.encode('isSnapshot=false\nversionNumber=$versionNumber\n');
+      final archive = Archive()
+        ..addFile(ArchiveFile('org/gradle/build-receipt.properties', receipt.length, receipt));
+      return ZipEncoder().encode(archive)!;
+    }
+
+    void writeWrapperProperties(
+      Directory androidDir,
+      String distributionUrl, {
+      String distributionBase = 'GRADLE_USER_HOME',
+      String distributionPath = 'wrapper/dists',
+      String zipStoreBase = 'GRADLE_USER_HOME',
+      String zipStorePath = 'wrapper/dists',
+    }) {
+      androidDir.childDirectory('gradle').childDirectory('wrapper')
+        ..createSync(recursive: true)
+        ..childFile('gradle-wrapper.properties').writeAsStringSync('''
+distributionBase=$distributionBase
+distributionPath=$distributionPath
+zipStoreBase=$zipStoreBase
+zipStorePath=$zipStorePath
+distributionUrl=$distributionUrl
+''');
+    }
+
+    /// Lays out an unpacked Gradle distribution the way the Gradle wrapper does.
+    Directory install({
+      required FileSystem fs,
+      required String root,
+      required String zipName,
+      required String version,
+      String distributionPath = 'wrapper/dists',
+      String? zipStoreRoot,
+      String zipStorePath = 'wrapper/dists',
+      String hash = 'abc123',
+      bool completed = true,
+    }) {
+      final String distName = zipName.substring(0, zipName.lastIndexOf('.'));
+      final Directory hashDirectory = fs.directory(
+        fs.path.join(root, distributionPath, distName, hash),
+      )..createSync(recursive: true);
+      final Directory lib = hashDirectory.childDirectory('gradle-$version').childDirectory('lib')
+        ..createSync(recursive: true);
+      lib.childFile('gradle-base-services-$version.jar').writeAsBytesSync(jarWithReceipt(version));
+      // A decoy jar that also starts with gradle-base-services-.
+      lib.childFile('gradle-base-services-groovy-$version.jar').writeAsStringSync('not a zip');
+      if (completed) {
+        final Directory zipHashDirectory = fs.directory(
+          fs.path.join(zipStoreRoot ?? root, zipStorePath, distName, hash),
+        )..createSync(recursive: true);
+        zipHashDirectory.childFile('$zipName.ok').createSync();
+      }
+      return hashDirectory;
+    }
+
+    Platform posixPlatform([Map<String, String> environment = const <String, String>{}]) =>
+        FakePlatform(environment: <String, String>{'HOME': '/home/user', ...environment});
+
+    Future<String?> version({Map<String, String> environment = const <String, String>{}}) =>
+        getGradleVersionFromFile(androidDirectory, logger, platform: posixPlatform(environment));
+
+    test('reads the version when the file name has none', () async {
+      writeWrapperProperties(
+        androidDirectory,
+        r'https\://my-mirror.example/dists/custom-build.zip',
+      );
+      install(
+        fs: fileSystem,
+        root: '/home/user/.gradle',
+        zipName: 'custom-build.zip',
+        version: '8.14.3',
+      );
+
+      expect(await version(), '8.14.3');
+    });
+
+    test('reads the version for a GitHub release URL', () async {
+      writeWrapperProperties(
+        androidDirectory,
+        r'https\://github.com/gradle/gradle-distributions/releases/download/v9.5.0/gradle-9.5.0-all.zip',
+      );
+      install(
+        fs: fileSystem,
+        root: '/home/user/.gradle',
+        zipName: 'gradle-9.5.0-all.zip',
+        version: '9.5.0',
+      );
+
+      expect(await version(), '9.5.0');
+    });
+
+    test('prefers the unpacked version over the file name', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/gradle-9.5.0-all.zip');
+      install(
+        fs: fileSystem,
+        root: '/home/user/.gradle',
+        zipName: 'gradle-9.5.0-all.zip',
+        version: '8.0',
+      );
+
+      expect(await version(), '8.0');
+    });
+
+    test('falls back to the file name when nothing is unpacked', () async {
+      writeWrapperProperties(
+        androidDirectory,
+        r'https\://services.gradle.org/distributions/gradle-9.5.0-bin.zip',
+      );
+
+      expect(await version(), '9.5.0');
+    });
+
+    test('falls back to the file name when the unpack did not complete', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/gradle-9.5.0-bin.zip');
+      install(
+        fs: fileSystem,
+        root: '/home/user/.gradle',
+        zipName: 'gradle-9.5.0-bin.zip',
+        version: '1.0',
+        completed: false,
+      );
+
+      expect(await version(), '9.5.0');
+    });
+
+    test('ignores incomplete installs next to one completed install', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/latest.zip');
+      install(fs: fileSystem, root: '/home/user/.gradle', zipName: 'latest.zip', version: '9.5.0');
+      install(
+        fs: fileSystem,
+        root: '/home/user/.gradle',
+        zipName: 'latest.zip',
+        version: '1.0',
+        hash: 'partial',
+        completed: false,
+      );
+
+      expect(await version(), '9.5.0');
+    });
+
+    test('falls back to the file name when several installs completed', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/gradle-9.5.0-bin.zip');
+      install(
+        fs: fileSystem,
+        root: '/home/user/.gradle',
+        zipName: 'gradle-9.5.0-bin.zip',
+        version: '1.0',
+      );
+      install(
+        fs: fileSystem,
+        root: '/home/user/.gradle',
+        zipName: 'gradle-9.5.0-bin.zip',
+        version: '2.0',
+        hash: 'other',
+      );
+
+      expect(await version(), '9.5.0');
+      expect(logger.traceText, contains('Found 2 completed installs'));
+    });
+
+    test('returns null, not a guess, when nothing identifies the version', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/latest.zip');
+
+      expect(await version(), isNull);
+    });
+
+    test('falls back to the file name when the jar is corrupt', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/gradle-9.5.0-bin.zip');
+      install(
+            fs: fileSystem,
+            root: '/home/user/.gradle',
+            zipName: 'gradle-9.5.0-bin.zip',
+            version: '1.0',
+          )
+          .childDirectory('gradle-1.0')
+          .childDirectory('lib')
+          .childFile('gradle-base-services-1.0.jar')
+          .writeAsStringSync('corrupt');
+
+      expect(await version(), '9.5.0');
+    });
+
+    test('uses GRADLE_USER_HOME', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/latest.zip');
+      install(fs: fileSystem, root: '/cache/gradle', zipName: 'latest.zip', version: '9.4.1');
+
+      expect(
+        await version(environment: <String, String>{'GRADLE_USER_HOME': '/cache/gradle'}),
+        '9.4.1',
+      );
+    });
+
+    test('-Dgradle.user.home in GRADLE_OPTS beats JAVA_OPTS and GRADLE_USER_HOME', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/latest.zip');
+      install(fs: fileSystem, root: '/opts/gradle', zipName: 'latest.zip', version: '9.4.1');
+      install(fs: fileSystem, root: '/cache/gradle', zipName: 'latest.zip', version: '1.0');
+
+      expect(
+        await version(
+          environment: <String, String>{
+            'GRADLE_USER_HOME': '/cache/gradle',
+            'JAVA_TOOL_OPTIONS': '-Dgradle.user.home=/tool/opts',
+            'JDK_JAVA_OPTIONS': '-Dgradle.user.home=/jdk/opts',
+            'JAVA_OPTS': '-Dgradle.user.home=/java/opts',
+            'GRADLE_OPTS': '-Xmx1g "-Dgradle.user.home=/opts/gradle"',
+          },
+        ),
+        '9.4.1',
+      );
+    });
+
+    test('systemProp.gradle.user.home in project gradle.properties wins', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/latest.zip');
+      androidDirectory
+          .childFile('gradle.properties')
+          .writeAsStringSync('systemProp.gradle.user.home=../.gradle-home\n');
+      install(
+        fs: fileSystem,
+        root: '/project/.gradle-home',
+        zipName: 'latest.zip',
+        version: '9.4.1',
+      );
+      install(fs: fileSystem, root: '/opts/gradle', zipName: 'latest.zip', version: '1.0');
+
+      expect(
+        await version(
+          environment: <String, String>{'GRADLE_OPTS': '-Dgradle.user.home=/opts/gradle'},
+        ),
+        '9.4.1',
+      );
+    });
+
+    test('uses -Duser.home when no Gradle user home is set', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/latest.zip');
+      install(fs: fileSystem, root: '/other/home/.gradle', zipName: 'latest.zip', version: '9.4.1');
+
+      expect(
+        await version(environment: <String, String>{'GRADLE_OPTS': '-Duser.home=/other/home'}),
+        '9.4.1',
+      );
+    });
+
+    test('honors distributionBase=PROJECT and custom distribution/zipStore paths', () async {
+      writeWrapperProperties(
+        androidDirectory,
+        r'https\://mirror.example/latest.zip',
+        distributionBase: 'PROJECT',
+        distributionPath: 'custom/dists',
+        zipStorePath: 'custom/zips',
+      );
+      install(
+        fs: fileSystem,
+        root: '/project/android',
+        distributionPath: 'custom/dists',
+        zipStoreRoot: '/home/user/.gradle',
+        zipStorePath: 'custom/zips',
+        zipName: 'latest.zip',
+        version: '9.4.1',
+      );
+
+      expect(await version(), '9.4.1');
+    });
+
+    test('splits POSIX GRADLE_OPTS with quoted spaces and escapes', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/latest.zip');
+      install(fs: fileSystem, root: '/opt/my gradle/home', zipName: 'latest.zip', version: '9.4.1');
+
+      expect(
+        await version(
+          environment: <String, String>{
+            'GRADLE_OPTS': '-Xmx1g "-Dgradle.user.home=/opt/my gradle/home"',
+          },
+        ),
+        '9.4.1',
+      );
+      expect(
+        await version(
+          environment: <String, String>{'GRADLE_OPTS': r"-Dgradle.user.home='/opt/my gradle/home'"},
+        ),
+        '9.4.1',
+      );
+      expect(
+        await version(
+          environment: <String, String>{'GRADLE_OPTS': r'-Dgradle.user.home=/opt/my\ gradle/home'},
+        ),
+        '9.4.1',
+      );
+    });
+
+    test('falls back to URL parser when POSIX GRADLE_OPTS has malformed quotes', () async {
+      writeWrapperProperties(androidDirectory, r'https\://mirror.example/gradle-9.5.0-bin.zip');
+      // Even if ~/.gradle has an install, malformed GRADLE_OPTS must not read it.
+      install(
+        fs: fileSystem,
+        root: '/home/user/.gradle',
+        zipName: 'gradle-9.5.0-bin.zip',
+        version: '1.0',
+      );
+
+      expect(
+        await version(
+          environment: <String, String>{'GRADLE_OPTS': '-Dgradle.user.home="/unclosed'},
+        ),
+        '9.5.0',
+      );
+    });
+
+    test('preserves backslashes and quoted spaces in Windows GRADLE_OPTS', () async {
+      final windowsFs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final Directory winAndroid = windowsFs.directory(r'C:\project\android')
+        ..createSync(recursive: true);
+      writeWrapperProperties(winAndroid, r'https\://mirror.example/latest.zip');
+      install(fs: windowsFs, root: r'C:\gradle', zipName: 'latest.zip', version: '9.4.1');
+      install(
+        fs: windowsFs,
+        root: r'C:\Program Files\gradle',
+        zipName: 'latest.zip',
+        version: '9.5.0',
+      );
+
+      Platform winPlatform(Map<String, String> env) => FakePlatform(
+        operatingSystem: 'windows',
+        environment: <String, String>{'USERPROFILE': r'C:\Users\dev', ...env},
+      );
+
+      expect(
+        await getGradleVersionFromFile(
+          winAndroid,
+          logger,
+          platform: winPlatform(<String, String>{
+            'GRADLE_OPTS': r'-Xmx1g -Dgradle.user.home=C:\gradle',
+          }),
+        ),
+        '9.4.1',
+      );
+      expect(
+        await getGradleVersionFromFile(
+          winAndroid,
+          logger,
+          platform: winPlatform(<String, String>{
+            'GRADLE_OPTS': r'-Xmx1g "-Dgradle.user.home=C:\Program Files\gradle"',
+          }),
+        ),
+        '9.5.0',
+      );
+      expect(
+        await getGradleVersionFromFile(
+          winAndroid,
+          logger,
+          platform: winPlatform(<String, String>{
+            'GRADLE_OPTS': r'-Dgradle.user.home="C:\Program Files\gradle"',
+          }),
+        ),
+        '9.5.0',
+      );
+    });
+
+    test('falls back to URL parser when Windows GRADLE_OPTS has malformed quotes', () async {
+      final windowsFs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final Directory winAndroid = windowsFs.directory(r'C:\project\android')
+        ..createSync(recursive: true);
+      writeWrapperProperties(winAndroid, r'https\://mirror.example/gradle-9.5.0-bin.zip');
+      install(
+        fs: windowsFs,
+        root: r'C:\Users\dev\.gradle',
+        zipName: 'gradle-9.5.0-bin.zip',
+        version: '1.0',
+      );
+
+      final winPlatform = FakePlatform(
+        operatingSystem: 'windows',
+        environment: <String, String>{
+          'USERPROFILE': r'C:\Users\dev',
+          'GRADLE_OPTS': r'-Dgradle.user.home="C:\unclosed',
+        },
+      );
+
+      expect(await getGradleVersionFromFile(winAndroid, logger, platform: winPlatform), '9.5.0');
     });
   });
 }

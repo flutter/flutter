@@ -131,11 +131,13 @@ class GeneralInfoProjectValidator extends ProjectValidator {
     required this.androidContext,
     required this.logger,
     required this.processManager,
+    this.platform = const LocalPlatform(),
   });
 
   final AndroidContext androidContext;
   final Logger logger;
   final ProcessManager processManager;
+  final Platform platform;
 
   @override
   Future<List<ProjectValidatorResult>> start(FlutterProject project) async {
@@ -165,6 +167,7 @@ class GeneralInfoProjectValidator extends ProjectValidator {
         java: androidContext.java,
         logger: logger,
         processManager: processManager,
+        platform: platform,
       ),
     );
     return result;

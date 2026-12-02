@@ -190,6 +190,7 @@ List<FlutterCommand> generateCommands({
           androidContext: toolDependencies.androidContext,
           logger: logger,
           processManager: processManager,
+          platform: platform,
         ),
         VariableDumpMachineProjectValidator(featureFlags: featureFlags, toolContext: toolContext),
       ],

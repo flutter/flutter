@@ -37,6 +37,7 @@ dependencies:
   html: 0.15.7
   http: 1.6.0
   intl: 0.20.3
+  io: 1.1.0
   meta: 1.19.0
   multicast_dns: 0.3.3+1
   mustache_template: 2.0.6
@@ -104,7 +105,6 @@ dependencies:
   frontend_server_client: 4.2.0
   glob: 2.2.0
   http_parser: 4.1.2
-  io: 1.1.0
   json_rpc_2: 4.1.0
   matcher: 0.12.20
   petitparser: 7.1.0
