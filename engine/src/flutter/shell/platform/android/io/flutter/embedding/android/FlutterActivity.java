@@ -897,6 +897,7 @@ public class FlutterActivity extends Activity
             + " connection to the engine "
             + getFlutterEngine()
             + " evicted by another attaching activity");
+    setFrameworkHandlesBack(false);
     if (delegate != null) {
       delegate.onDestroyView();
       delegate.onDetach();

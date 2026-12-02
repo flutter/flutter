@@ -1212,6 +1212,7 @@ public class FlutterFragment extends Fragment
             + " connection to the engine "
             + getFlutterEngine()
             + " evicted by another attaching activity");
+    setFrameworkHandlesBack(false);
     if (delegate != null) {
       // Redundant calls are ok.
       delegate.onDestroyView();
