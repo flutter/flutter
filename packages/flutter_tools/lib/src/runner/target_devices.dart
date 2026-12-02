@@ -350,15 +350,16 @@ $platformMessage
   }
 
   Future<Device> _chooseOneOfAvailableDevices(List<Device> devices) async {
-    _displayDeviceOptions(devices);
-    final String userInput = await _terminal.promptForNumberedChoice(
+    final int? choice = await _terminal.promptForNumberedChoice(
       logger: _logger,
-      optionCount: devices.length,
+      options: <String>[
+        for (final Device device in devices) '${device.displayName} (${device.id})',
+      ],
     );
-    if (userInput.toLowerCase() == 'q') {
+    if (choice == null) {
       throwToolExit('');
     }
-    final Device chosenDevice = devices[int.parse(userInput) - 1];
+    final Device chosenDevice = devices[choice];
     _logger.printStatus(_skipPromptWithDeviceIdMessage(chosenDevice.id));
     return chosenDevice;
   }

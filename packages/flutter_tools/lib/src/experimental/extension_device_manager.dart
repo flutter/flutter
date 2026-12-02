@@ -99,16 +99,14 @@ final class ExtensionDeviceClient extends DeviceService {
       '("${DeviceService.getEmulatorPlatformMethod}")...',
     );
     final Object? rawResult = await connection.sendRequest(DeviceService.getEmulatorPlatformMethod);
-    if (rawResult == null) {
-      return null;
-    }
-    if (rawResult case final String platform) {
-      return platform;
-    }
-    throw FormatException(
-      'Expected String or null from ${DeviceService.getEmulatorPlatformMethod}, '
-      'got ${rawResult.runtimeType}.',
-    );
+    return switch (rawResult) {
+      null => null,
+      final String platform => platform,
+      _ => throw FormatException(
+        'Expected String or null from ${DeviceService.getEmulatorPlatformMethod}, '
+        'got ${rawResult.runtimeType}.',
+      ),
+    };
   }
 
   @override

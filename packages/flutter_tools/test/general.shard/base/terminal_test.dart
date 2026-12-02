@@ -258,18 +258,27 @@ void main() {
         Future<String>.value('2'),
       ]).asBroadcastStream();
 
-      final String choice = await terminalUnderTest.promptForNumberedChoice(
+      final int? choice = await terminalUnderTest.promptForNumberedChoice(
         logger: bufferLogger,
-        optionCount: 2,
+        options: const <String>['alpha', 'beta'],
       );
 
       expect(terminalUnderTest.usesTerminalUi, isTrue);
-      expect(choice, '2');
+      expect(choice, 1);
       expect(
         bufferLogger.statusText,
+        '[1]: alpha\n'
+        '[2]: beta\n'
         'Please choose one (or "q" to quit): 9\n'
         'Please choose one (or "q" to quit): 2\n',
       );
+
+      mockStdInStream = Stream<String>.value('q').asBroadcastStream();
+      final int? quitChoice = await terminalUnderTest.promptForNumberedChoice(
+        logger: bufferLogger,
+        options: const <String>['alpha', 'beta'],
+      );
+      expect(quitChoice, isNull);
     });
 
     test(
@@ -288,13 +297,13 @@ void main() {
         );
         var invalidCount = 0;
 
-        final String choice = await terminalUnderTest.promptForNumberedChoice(
+        final int? choice = await terminalUnderTest.promptForNumberedChoice(
           logger: bufferLogger,
           onInvalidInput: () => invalidCount++,
-          optionCount: 10,
+          options: List<String>.generate(10, (int i) => 'option_$i'),
         );
 
-        expect(choice, '10');
+        expect(choice, 9);
         expect(invalidCount, 2);
       },
     );

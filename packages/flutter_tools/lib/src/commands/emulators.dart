@@ -127,6 +127,8 @@ class EmulatorsCommand extends FlutterCommand {
       final List<String> availablePlatforms = await _emulatorManager.getAvailableCreatePlatforms();
       switch (availablePlatforms) {
         case []:
+          // Fall back to Android so missing avdmanager reports the existing
+          // Android SDK error and AVD setup links.
           resolvedPlatform = EmulatorManager.androidPlatform;
         case [final String singlePlatform]:
           resolvedPlatform = singlePlatform;
@@ -175,17 +177,11 @@ class EmulatorsCommand extends FlutterCommand {
     required AnsiTerminal terminal,
   }) async {
     logger.printStatus('Multiple emulator creation platforms are available:');
-    for (final (int index, String platform) in platforms.indexed) {
-      logger.printStatus('[${index + 1}]: $platform');
-    }
-    final String choice = await terminal.promptForNumberedChoice(
-      logger: logger,
-      optionCount: platforms.length,
-    );
-    if (choice.toLowerCase() == 'q') {
+    final int? choice = await terminal.promptForNumberedChoice(logger: logger, options: platforms);
+    if (choice == null) {
       throwToolExit('');
     }
-    final String selected = platforms[int.parse(choice) - 1];
+    final String selected = platforms[choice];
     logger.printStatus('To skip this prompt in the future, pass "--$_platformOption $selected".');
     return selected;
   }
