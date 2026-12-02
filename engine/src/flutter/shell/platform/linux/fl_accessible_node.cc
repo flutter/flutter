@@ -114,14 +114,20 @@ static gboolean is_selected(FlutterSemanticsFlags flags) {
   return flags.is_selected == kFlutterTristateTrue;
 }
 
-// Returns TRUE if [flags] indicate this element is sensitive.
-static gboolean is_sensitive(FlutterSemanticsFlags flags) {
-  return flags.is_enabled != kFlutterTristateNone;
+// Returns TRUE if [flags] indicate this element is expandable.
+static gboolean is_expandable(FlutterSemanticsFlags flags) {
+  return flags.is_expanded != kFlutterTristateNone;
+}
+
+// Returns TRUE if [flags] indicate this element is expanded.
+static gboolean is_expanded(FlutterSemanticsFlags flags) {
+  return flags.is_expanded == kFlutterTristateTrue;
 }
 
 // Returns TRUE if [flags] indicate this element is enabled.
+// Elements that don't declare an enabled state are treated as enabled.
 static gboolean is_enabled(FlutterSemanticsFlags flags) {
-  return flags.is_enabled == kFlutterTristateTrue;
+  return flags.is_enabled != kFlutterTristateFalse;
 }
 
 // Returns TRUE if [action] is set in [actions].
@@ -302,10 +308,17 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   if (is_selected(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_SELECTED);
   }
+  if (is_expandable(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_EXPANDABLE);
+  }
+  if (is_expanded(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_EXPANDED);
+  }
+  // Flutter only has one concept of enabled, so set both ATK states from it.
+  // ATK_STATE_ENABLED: the element is not disabled ("grayed out").
+  // ATK_STATE_SENSITIVE: the user can interact with the element.
   if (is_enabled(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_ENABLED);
-  }
-  if (is_sensitive(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_SENSITIVE);
   }
   if (priv->flags.is_read_only) {
@@ -446,11 +459,17 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SELECTED,
                                    is_selected(priv->flags));
   }
-  if (flag_changed(is_sensitive(old_flags), is_sensitive(priv->flags))) {
-    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SENSITIVE,
-                                   is_sensitive(priv->flags));
+  if (flag_changed(is_expandable(old_flags), is_expandable(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_EXPANDABLE,
+                                   is_expandable(priv->flags));
+  }
+  if (flag_changed(is_expanded(old_flags), is_expanded(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_EXPANDED,
+                                   is_expanded(priv->flags));
   }
   if (flag_changed(is_enabled(old_flags), is_enabled(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SENSITIVE,
+                                   is_enabled(priv->flags));
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_ENABLED,
                                    is_enabled(priv->flags));
   }
