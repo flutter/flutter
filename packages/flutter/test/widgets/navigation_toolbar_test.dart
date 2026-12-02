@@ -26,7 +26,6 @@ void main() {
             child: SizedBox(
               width: toolbarWidth,
               child: NavigationToolbar(
-                centerMiddle: true,
                 middleSpacing: middleSpacing,
                 leading: SizedBox(key: leadingKey, width: leadingWidth),
                 middle: SizedBox(key: middleKey, width: middleWidth),
@@ -65,7 +64,6 @@ void main() {
               child: SizedBox(
                 width: toolbarWidth,
                 child: NavigationToolbar(
-                  centerMiddle: true,
                   middleSpacing: middleSpacing,
                   leading: const SizedBox(key: leadingKey, width: leadingWidth),
                   middle: SizedBox(key: middleKey, width: middleWidth),
