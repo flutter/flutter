@@ -159,7 +159,7 @@ Future<void> initializeEngineServices({
     Profiler.ensureInitialized();
   }
 
-  assetManager ??= ui_web.AssetManager(assetBase: configuration.assetBase);
+  assetManager ??= _assetManager ?? ui_web.AssetManager(assetBase: configuration.assetBase);
   _setAssetManager(assetManager);
 
   Future<void> initializeRendererCallback() async => renderer.initialize();
@@ -375,7 +375,7 @@ Future<void> _downloadAssetFonts() async {
     );
   }
 
-  if (_debugAssetManager != null || _assetManager != null) {
+  if (_assetManager != null) {
     await renderer.fontCollection.loadAssetFonts(await fetchFontManifest(ui_web.assetManager));
   }
 }
