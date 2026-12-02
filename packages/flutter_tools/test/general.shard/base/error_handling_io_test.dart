@@ -1797,19 +1797,17 @@ Please ensure that the SDK and/or project is installed in a location that has re
       const expectedMessage =
           'Flutter failed to run "foo --bar".\n'
           'The binary was built with the incorrect architecture to run on this machine.';
+      final Matcher throwsBadArchToolExit = throwsA(
+        isA<ToolExit>().having(
+          (ToolExit e) => e.message,
+          'message',
+          allOf(contains(expectedMessage), isNot(contains('Rosetta'))),
+        ),
+      );
 
-      expect(
-        () async => processManager.start(<String>['foo', '--bar']),
-        throwsToolExit(message: expectedMessage),
-      );
-      expect(
-        () async => processManager.run(<String>['foo', '--bar']),
-        throwsToolExit(message: expectedMessage),
-      );
-      expect(
-        () => processManager.runSync(<String>['foo', '--bar']),
-        throwsToolExit(message: expectedMessage),
-      );
+      expect(() async => processManager.start(<String>['foo', '--bar']), throwsBadArchToolExit);
+      expect(() async => processManager.run(<String>['foo', '--bar']), throwsBadArchToolExit);
+      expect(() => processManager.runSync(<String>['foo', '--bar']), throwsBadArchToolExit);
     });
 
     test('when up against resource limits (EAGAIN)', () async {
