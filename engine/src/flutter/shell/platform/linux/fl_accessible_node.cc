@@ -61,6 +61,7 @@ struct FlAccessibleNodePrivate {
   gsize actions_length;
   GPtrArray* children;
   FlutterSemanticsFlags flags;
+  int32_t heading_level;
 };
 
 enum { PROP_0, PROP_ENGINE, PROP_VIEW_ID, PROP_ID, PROP_LAST };
@@ -113,14 +114,10 @@ static gboolean is_selected(FlutterSemanticsFlags flags) {
   return flags.is_selected == kFlutterTristateTrue;
 }
 
-// Returns TRUE if [flags] indicate this element is sensitive.
-static gboolean is_sensitive(FlutterSemanticsFlags flags) {
-  return flags.is_enabled != kFlutterTristateNone;
-}
-
 // Returns TRUE if [flags] indicate this element is enabled.
+// Elements that don't declare an enabled state are treated as enabled.
 static gboolean is_enabled(FlutterSemanticsFlags flags) {
-  return flags.is_enabled == kFlutterTristateTrue;
+  return flags.is_enabled != kFlutterTristateFalse;
 }
 
 // Returns TRUE if [action] is set in [actions].
@@ -242,8 +239,11 @@ static AtkRole fl_accessible_node_get_role(AtkObject* accessible) {
   if (priv->flags.is_text_field) {
     return ATK_ROLE_TEXT;
   }
-  if (priv->flags.is_header) {
+  if (priv->heading_level > 0) {
     return ATK_ROLE_HEADING;
+  }
+  if (priv->flags.is_header) {
+    return ATK_ROLE_HEADER;
   }
   if (priv->flags.is_link) {
     return ATK_ROLE_LINK;
@@ -253,6 +253,22 @@ static AtkRole fl_accessible_node_get_role(AtkObject* accessible) {
   }
 
   return ATK_ROLE_PANEL;
+}
+
+// Implements AtkObject::get_attributes.
+static AtkAttributeSet* fl_accessible_node_get_attributes(
+    AtkObject* accessible) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(accessible);
+  AtkAttributeSet* attributes = nullptr;
+
+  if (priv->heading_level > 0) {
+    AtkAttribute* level = g_new(AtkAttribute, 1);
+    level->name = g_strdup("level");
+    level->value = g_strdup_printf("%d", priv->heading_level);
+    attributes = g_slist_prepend(attributes, level);
+  }
+
+  return attributes;
 }
 
 // Implements AtkObject::ref_state_set.
@@ -282,10 +298,11 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   if (is_selected(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_SELECTED);
   }
+  // Flutter only has one concept of enabled, so set both ATK states from it.
+  // ATK_STATE_ENABLED: the element is not disabled ("grayed out").
+  // ATK_STATE_SENSITIVE: the user can interact with the element.
   if (is_enabled(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_ENABLED);
-  }
-  if (is_sensitive(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_SENSITIVE);
   }
   if (priv->flags.is_read_only) {
@@ -426,11 +443,9 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SELECTED,
                                    is_selected(priv->flags));
   }
-  if (flag_changed(is_sensitive(old_flags), is_sensitive(priv->flags))) {
-    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SENSITIVE,
-                                   is_sensitive(priv->flags));
-  }
   if (flag_changed(is_enabled(old_flags), is_enabled(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SENSITIVE,
+                                   is_enabled(priv->flags));
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_ENABLED,
                                    is_enabled(priv->flags));
   }
@@ -502,6 +517,7 @@ static void fl_accessible_node_class_init(FlAccessibleNodeClass* klass) {
   ATK_OBJECT_CLASS(klass)->ref_child = fl_accessible_node_ref_child;
   ATK_OBJECT_CLASS(klass)->get_role = fl_accessible_node_get_role;
   ATK_OBJECT_CLASS(klass)->ref_state_set = fl_accessible_node_ref_state_set;
+  ATK_OBJECT_CLASS(klass)->get_attributes = fl_accessible_node_get_attributes;
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_name = fl_accessible_node_set_name_impl;
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_extents =
       fl_accessible_node_set_extents_impl;
@@ -816,6 +832,14 @@ void fl_accessible_node_set_text_direction(FlAccessibleNode* self,
 
   return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_text_direction(self,
                                                                 direction);
+}
+
+void fl_accessible_node_set_heading_level(FlAccessibleNode* self,
+                                          int32_t heading_level) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  priv->heading_level = heading_level;
 }
 
 void fl_accessible_node_perform_action(FlAccessibleNode* self,

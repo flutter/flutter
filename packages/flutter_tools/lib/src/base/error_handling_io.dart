@@ -25,7 +25,6 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import 'common.dart' show ToolExit, throwToolExit;
-import 'context.dart';
 import 'platform.dart';
 
 // The Flutter tool hits file system and process errors that only the end-user can address.
@@ -596,14 +595,60 @@ class ErrorHandlingFile extends ForwardingFileSystemEntity<File, io.File> with F
     );
   }
 
+  /// This copy method attempts to handle file system errors from both reading
+  /// and writing the copied file.
   @override
   Future<File> copy(String newPath) async {
-    return _run<File>(
-      () async => wrapFile(await delegate.copy(newPath)),
+    // Attempt the copy directly first to avoid extra file I/O on the common
+    // path.
+    try {
+      return wrapFile(await delegate.copy(newPath));
+    } on FileSystemException {
+      // Proceed below
+    }
+    final File resultFile = fileSystem.file(newPath);
+    // First check if the source file can be read. If not, bail through error
+    // handling.
+    await _run<void>(
+      () async => (await delegate.open()).close(),
       platform: _platform,
-      failureMessage: 'Flutter failed to copy file from "${delegate.path}" to "$newPath"',
-      posixPermissionSuggestion: _posixPermissionSuggestion(<String>[delegate.path]),
+      failureMessage: 'Flutter failed to copy $path to $newPath due to source location error',
+      posixPermissionSuggestion: _posixPermissionSuggestion(<String>[path]),
     );
+    // Next check if the destination file can be written. If not, bail through
+    // error handling.
+    await _run<void>(
+      () => resultFile.create(recursive: true),
+      platform: _platform,
+      failureMessage: 'Flutter failed to copy $path to $newPath due to destination location error',
+    );
+    // If both of the above checks passed, attempt to copy the file again (for
+    // example, if create(recursive: true) created missing parent directories).
+    try {
+      return wrapFile(await delegate.copy(newPath));
+    } on FileSystemException {
+      // Proceed below
+    }
+    // If the copy failed but both of the above checks passed, copy the bytes
+    // directly.
+    await _run<void>(
+      () async {
+        try {
+          // Stream.pipe only closes the sink after addStream succeeds. dart:io
+          // already closes the file when addStream fails, and closing the sink
+          // again would replace the original error with "File closed".
+          await delegate.openRead().pipe(resultFile.openWrite());
+        } on FileSystemException {
+          ErrorHandlingFileSystem.deleteIfExists(resultFile, recursive: true);
+          rethrow;
+        }
+      },
+      platform: _platform,
+      failureMessage: 'Flutter failed to copy $path to $newPath due to unknown error',
+      posixPermissionSuggestion: _posixPermissionSuggestion(<String>[path, resultFile.parent.path]),
+    );
+    // The original copy failed, but the manual copy worked.
+    return wrapFile(resultFile);
   }
 
   String _posixPermissionSuggestion(List<String> paths) =>
@@ -1212,18 +1257,7 @@ class ErrorHandlingProcessManager extends ProcessManager {
   Map<String, String>? _propagateAnalyticsEnvironment(Map<String, String>? environment) {
     // Create a mutable copy of the environment map upfront to avoid redundant allocations later.
     final environmentResult = <String, String>{...?environment};
-    Analytics? analytics;
-    try {
-      analytics = _analytics();
-    } on ContextDependencyCycleException {
-      // This exception is thrown during early startup bootstrapping of the Flutter CLI.
-      // Specifically, `FlutterVersion` runs a synchronous `git log` command during its own
-      // construction to resolve version metadata. Because process execution is intercepted
-      // by this manager, looking up `Analytics` (which in turn depends on `FlutterVersion`)
-      // triggers a circular dependency cycle (`FlutterVersion -> Process -> Analytics -> FlutterVersion`).
-      // Catching `ContextDependencyCycleException` breaks this cycle, allowing us to safely
-      // skip analytics environment propagation for these early initialization commands.
-    }
+    final Analytics analytics = _analytics();
 
     // Propagate the unified analytics suppression flag.
     //
@@ -1247,7 +1281,7 @@ class ErrorHandlingProcessManager extends ProcessManager {
         _platform.environment[suppressKey] == 'true' || environmentResult[suppressKey] == 'true';
     if (suppressionRequested) {
       environmentResult[suppressKey] = 'true';
-    } else if (analytics != null) {
+    } else {
       environmentResult[suppressKey] = (!analytics.okToSend).toString();
     }
 
@@ -1468,10 +1502,6 @@ void _handleMacOSException(
     errorBuffer.writeln(
       'The binary was built with the incorrect architecture to run on this machine.',
     );
-    errorBuffer.writeln(
-      'If you are on an ARM Apple Silicon Mac, Flutter requires the Rosetta translation environment. Try running:',
-    );
-    errorBuffer.writeln('  sudo softwareupdate --install-rosetta --agree-to-license');
     _throwFileSystemException(errorBuffer.toString());
   }
   if (errorCode == eagain) {
