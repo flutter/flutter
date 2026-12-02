@@ -159,3 +159,9 @@ class ToolContext {
   /// Common file system utilities.
   FileSystemUtils get fileSystemUtils => FileSystemUtils(fileSystem: fs, platform: platform);
 }
+
+/// Temporary provider for [ToolContext] during top-down composable context
+/// migration.
+abstract interface class ToolContextProvider {
+  ToolContext get toolContext;
+}

@@ -57,3 +57,9 @@ class AppleContext {
   final Xcode Function() _xcodeBuilder;
   final XcodeProjectInterpreter Function() _xcodeProjectInterpreterBuilder;
 }
+
+/// Temporary provider for [AppleContext] during top-down composable context
+/// migration.
+abstract interface class AppleContextProvider {
+  AppleContext get appleContext;
+}

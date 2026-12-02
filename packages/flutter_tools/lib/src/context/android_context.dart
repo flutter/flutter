@@ -10,14 +10,12 @@ import '../android/android_studio.dart';
 import '../android/gradle_utils.dart';
 import '../android/java.dart';
 
-/// Provides lazy access to the configured [AndroidSdk].
-///
-/// Both [AndroidContext] and the build system [Environment] implement this
-/// interface so callers such as native assets targets can defer Android SDK
-/// lookup until an Android toolchain is needed.
-abstract interface class AndroidSdkProvider {
-  /// The configured [AndroidSdk], or `null` if no Android SDK is available.
-  AndroidSdk? get androidSdk;
+export '../android/android_sdk.dart' show AndroidSdkProvider;
+
+/// Temporary provider for [AndroidContext] during top-down composable context
+/// migration.
+abstract interface class AndroidContextProvider {
+  AndroidContext get androidContext;
 }
 
 /// Holds Android-specific dependencies.

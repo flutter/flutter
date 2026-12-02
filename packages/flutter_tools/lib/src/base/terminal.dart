@@ -498,3 +498,13 @@ class _TestTerminal implements Terminal {
   @override
   String get warningMark => '[!]';
 }
+
+/// Provides access to [AnsiTerminal].
+abstract interface class TerminalProvider {
+  AnsiTerminal get terminal;
+}
+
+/// Provides access to [OutputPreferences].
+abstract interface class OutputPreferencesProvider {
+  OutputPreferences get outputPreferences;
+}

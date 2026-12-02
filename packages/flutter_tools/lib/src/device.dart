@@ -1448,3 +1448,8 @@ class NoOpDeviceLogReader implements DeviceLogReader {
   @override
   Future<void> provideVmService(FlutterVmService connectedVmService) async {}
 }
+
+/// Provides access to [DeviceManager].
+abstract interface class DeviceManagerProvider {
+  DeviceManager get deviceManager;
+}

@@ -39,3 +39,8 @@ abstract class PrebuiltApplicationPackage implements ApplicationPackage {
   /// the file to [FlutterApplicationPackageFactory.getPackageForPlatform].
   FileSystemEntity get applicationPackage;
 }
+
+/// Provides access to [ApplicationPackageFactory].
+abstract interface class ApplicationPackageFactoryProvider {
+  ApplicationPackageFactory get applicationPackageFactory;
+}

@@ -805,3 +805,8 @@ class _DefaultPub implements Pub {
     }
   }
 }
+
+/// Provides access to [Pub].
+abstract interface class PubProvider {
+  Pub get pub;
+}

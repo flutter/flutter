@@ -1434,3 +1434,8 @@ var _javaAgpCompatList = const <JavaAgpCompat>[
     agpMax: '4.2',
   ),
 ];
+
+/// Provides access to [GradleUtils].
+abstract interface class GradleUtilsProvider {
+  GradleUtils get gradleUtils;
+}

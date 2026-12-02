@@ -295,3 +295,14 @@ EnvironmentType environmentTypeFromSdkroot(String sdkroot, FileSystem fileSystem
     '(SDKROOT) and Supported Destinations in Xcode.',
   );
 }
+
+/// Provides optional access to [Xcode].
+abstract interface class OptionalXcodeProvider {
+  Xcode? get xcode;
+}
+
+/// Provides access to [Xcode].
+abstract interface class XcodeProvider implements OptionalXcodeProvider {
+  @override
+  Xcode get xcode;
+}

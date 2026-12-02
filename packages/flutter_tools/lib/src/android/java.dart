@@ -290,3 +290,8 @@ String _formatJavaVersionWarning(String javaVersionRaw) {
       'https://github.com/flutter/flutter/issues/ '
       'and if one does not exist file a new issue.';
 }
+
+/// Provides lazy access to [Java].
+abstract interface class JavaProvider {
+  Java? get java;
+}
