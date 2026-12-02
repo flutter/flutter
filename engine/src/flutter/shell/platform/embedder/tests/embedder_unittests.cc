@@ -4,6 +4,7 @@
 
 #define FML_USED_ON_EMBEDDER
 
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +32,9 @@
 #include "flutter/shell/platform/embedder/tests/embedder_unittests_util.h"
 #include "flutter/testing/assertions_skia.h"
 #include "flutter/testing/testing.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "third_party/skia/include/core/SkImage.h"
 #include "third_party/skia/include/core/SkSurface.h"
 #include "third_party/tonic/converter/dart_converter.h"
 
@@ -943,6 +947,163 @@ TEST_F(EmbedderTest, CanRenderImplicitViewUsingPresentLayersCallback) {
             kSuccess);
   ASSERT_TRUE(engine.is_valid());
   latch.Wait();
+}
+
+// Counts the opaque pixels in `rect` of `image` whose color is within
+// `tolerance` of `color` in each channel.
+static size_t CountPixelsNearColor(const sk_sp<SkImage>& image,
+                                   const SkIRect& rect,
+                                   SkColor color,
+                                   int tolerance) {
+  SkBitmap bitmap;
+  bitmap.allocPixels(SkImageInfo::MakeN32(image->width(), image->height(),
+                                          kUnpremul_SkAlphaType));
+  if (!image->readPixels(nullptr, bitmap.pixmap(), 0, 0)) {
+    return 0;
+  }
+  size_t count = 0;
+  for (int y = rect.top(); y < rect.bottom(); y++) {
+    for (int x = rect.left(); x < rect.right(); x++) {
+      // getColor converts from the bitmap's byte order to SkColor (ARGB).
+      const SkColor pixel = bitmap.getColor(x, y);
+      if (SkColorGetA(pixel) == 0xFF &&
+          std::abs(static_cast<int>(SkColorGetR(pixel)) -
+                   static_cast<int>(SkColorGetR(color))) <= tolerance &&
+          std::abs(static_cast<int>(SkColorGetG(pixel)) -
+                   static_cast<int>(SkColorGetG(color))) <= tolerance &&
+          std::abs(static_cast<int>(SkColorGetB(pixel)) -
+                   static_cast<int>(SkColorGetB(color))) <= tolerance) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+// Checks the scene drawn by the `render_impeller_text_test` entrypoint. It
+// draws "Flutter is the best!" twice: at (20, 20) with dark text on a light
+// span background, and at (20, 60) with light text on a dark span background.
+// For each paragraph, the span background must be painted and glyphs in the
+// text color must be drawn inside it.
+static void ExpectImpellerTextTestSceneIsRendered(const sk_sp<SkImage>& scene) {
+  ASSERT_TRUE(scene);
+  ASSERT_GE(scene->width(), 140);
+  ASSERT_GE(scene->height(), 80);
+
+  const SkColor dark_color = SkColorSetARGB(255, 25, 25, 25);
+  const SkColor light_color = SkColorSetARGB(255, 230, 230, 230);
+  const int tolerance = 8;
+
+  // The inner part of each span box, which holds the start of the text.
+  const SkIRect paragraph1_box = SkIRect::MakeXYWH(20, 20, 100, 14);
+  const SkIRect paragraph2_box = SkIRect::MakeXYWH(20, 60, 100, 14);
+
+  // Paragraph 1: light background, dark text.
+  EXPECT_GE(CountPixelsNearColor(scene, paragraph1_box, light_color, tolerance),
+            200u);
+  EXPECT_GE(CountPixelsNearColor(scene, paragraph1_box, dark_color, tolerance),
+            20u);
+
+  // Paragraph 2: dark background, light text.
+  EXPECT_GE(CountPixelsNearColor(scene, paragraph2_box, dark_color, tolerance),
+            200u);
+  EXPECT_GE(CountPixelsNearColor(scene, paragraph2_box, light_color, tolerance),
+            20u);
+}
+
+// The software renderer always rasterizes with Skia, so a request for
+// Impeller (as the Linux shell sends for FLUTTER_LINUX_RENDERER=software)
+// must not break text rendering.
+// https://github.com/flutter/flutter/issues/196905
+TEST_F(EmbedderTest, SoftwareRendererCanRenderTextWhenImpellerIsRequested) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+
+  EmbedderConfigBuilder builder(context);
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetDartEntrypoint("render_impeller_text_test");
+  builder.SetSurface(DlISize(800, 600));
+
+  auto rendered_scene = context.GetNextSceneImage();
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  // Send a window metrics events so frames may be scheduled.
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = 800;
+  event.height = 600;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+
+  ExpectImpellerTextTestSceneIsRendered(rendered_scene.get());
+}
+
+static void RenderTextWithSoftwareCompositorWhenImpellerIsRequested(
+    EmbedderTestContextSoftware& context,
+    EmbedderTestBackingStoreProducer::RenderTargetType render_target_type) {
+  EmbedderConfigBuilder builder(context);
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetDartEntrypoint("render_impeller_text_test");
+  builder.SetSurface(DlISize(800, 600));
+  // The default present_view_callback, as used by the Linux shell.
+  builder.SetCompositor();
+  builder.SetRenderTargetType(render_target_type);
+
+  auto rendered_scene = context.GetNextSceneImage();
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  // Send a window metrics events so frames may be scheduled.
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = 800;
+  event.height = 600;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+
+  ExpectImpellerTextTestSceneIsRendered(rendered_scene.get());
+}
+
+// https://github.com/flutter/flutter/issues/196905
+TEST_F(EmbedderTest, SoftwareCompositorCanRenderTextWhenImpellerIsRequested) {
+  RenderTextWithSoftwareCompositorWhenImpellerIsRequested(
+      GetEmbedderContext<EmbedderTestContextSoftware>(),
+      EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer);
+}
+
+// https://github.com/flutter/flutter/issues/196905
+TEST_F(EmbedderTest, SoftwareCompositor2CanRenderTextWhenImpellerIsRequested) {
+  RenderTextWithSoftwareCompositorWhenImpellerIsRequested(
+      GetEmbedderContext<EmbedderTestContextSoftware>(),
+      EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer2);
+}
+
+// https://github.com/flutter/flutter/issues/196905
+TEST_F(EmbedderTest, SoftwareRendererImageSnapshotWhenImpellerIsRequested) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+
+  bool result = false;
+  fml::AutoResetWaitableEvent latch;
+  context.AddFfiNativeCallback("NotifyBoolValue",
+                               CREATE_FFI_LAMBDA([&](bool value) {
+                                 result = value;
+                                 latch.Signal();
+                               }));
+
+  EmbedderConfigBuilder builder(context);
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetDartEntrypoint("render_image_snapshot_or_report_failure_test");
+  builder.SetSurface(DlISize(800, 600));
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  latch.Wait();
+
+  ASSERT_TRUE(result);
 }
 
 //------------------------------------------------------------------------------
