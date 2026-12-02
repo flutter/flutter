@@ -15,11 +15,10 @@ dependencies:
   material_ui: ^1.1.0
 
 dev_dependencies:
-  dbus: any
   meta: any
   test: any
 
 flutter:
   uses-material-design: true
 
-# PUBSPEC CHECKSUM: 22ptn2
+# PUBSPEC CHECKSUM: jh444h

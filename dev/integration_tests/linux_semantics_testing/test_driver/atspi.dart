@@ -7,8 +7,9 @@ library;
 
 import 'dart:async';
 
-import 'package:dbus/dbus.dart';
 import 'package:meta/meta.dart';
+
+import 'dbus.dart';
 
 const String _accessibleInterface = 'org.a11y.atspi.Accessible';
 const String _actionInterface = 'org.a11y.atspi.Action';
@@ -72,27 +73,24 @@ class AtspiClient {
 
   /// Connects to the accessibility bus of the current session.
   static Future<AtspiClient> connect() async {
-    final session = DBusClient.session();
+    final DBusClient session = await DBusClient.session();
     try {
-      final DBusMethodSuccessResponse response = await session.callMethod(
+      final List<Object?> values = await session.callMethod(
         destination: 'org.a11y.Bus',
-        path: DBusObjectPath('/org/a11y/bus'),
+        path: '/org/a11y/bus',
         interface: 'org.a11y.Bus',
         name: 'GetAddress',
-        replySignature: DBusSignature('s'),
+        replySignature: 's',
       );
-      return AtspiClient._(DBusClient(DBusAddress(response.values[0].asString())));
+      return AtspiClient._(await DBusClient.connect(values[0]! as String));
     } finally {
       await session.close();
     }
   }
 
   /// The desktop, which has the running applications as children.
-  AtspiAccessible get desktop => AtspiAccessible._(
-    this,
-    'org.a11y.atspi.Registry',
-    DBusObjectPath('/org/a11y/atspi/accessible/root'),
-  );
+  AtspiAccessible get desktop =>
+      AtspiAccessible._(this, 'org.a11y.atspi.Registry', '/org/a11y/atspi/accessible/root');
 
   /// Waits for an application with [name] to appear on the desktop.
   Future<AtspiAccessible> waitForApplication(
@@ -106,7 +104,7 @@ class AtspiClient {
           if (await application.getName() == name) {
             return application;
           }
-        } on DBusMethodResponseException {
+        } on DBusErrorException {
           // Ignore applications that have gone away.
         }
       }
@@ -123,27 +121,26 @@ class AtspiClient {
   Future<void> registerEvent(String event) async {
     await _bus.callMethod(
       destination: 'org.a11y.atspi.Registry',
-      path: DBusObjectPath('/org/a11y/atspi/registry'),
+      path: '/org/a11y/atspi/registry',
       interface: 'org.a11y.atspi.Registry',
       name: 'RegisterEvent',
-      values: <DBusValue>[
-        DBusString(event),
-        DBusArray.string(const <String>[]),
-        const DBusString(''),
-      ],
-      replySignature: DBusSignature.empty,
+      signature: 'sass',
+      values: <Object?>[event, const <Object?>[], ''],
+      replySignature: '',
     );
   }
 
   /// Gets the events emitted on the AT-SPI [interface] (e.g. 'Object').
   Stream<AtspiEvent> events(String interface) {
-    return DBusSignalStream(_bus, interface: 'org.a11y.atspi.Event.$interface').map(
-      (DBusSignal signal) => AtspiEvent._(
-        signal.name,
-        signal.values[0].asString(),
-        AtspiAccessible._(this, signal.sender ?? '', signal.path),
-      ),
-    );
+    return _bus
+        .signals('org.a11y.atspi.Event.$interface')
+        .map(
+          (DBusSignal signal) => AtspiEvent._(
+            signal.name,
+            signal.values[0]! as String,
+            AtspiAccessible._(this, signal.sender, signal.path),
+          ),
+        );
   }
 
   /// Closes the connection.
@@ -178,7 +175,7 @@ class AtspiAccessible {
   final String busName;
 
   /// The object path of this accessible.
-  final DBusObjectPath path;
+  final String path;
 
   @override
   bool operator ==(Object other) =>
@@ -190,77 +187,71 @@ class AtspiAccessible {
   @override
   String toString() => '$busName:$path';
 
-  Future<List<DBusValue>> _call(
+  Future<List<Object?>> _call(
     String interface,
     String name,
-    List<DBusValue> values,
-    String replySignature,
-  ) async {
-    final DBusMethodSuccessResponse response = await _client._bus.callMethod(
+    String replySignature, {
+    String signature = '',
+    List<Object?> values = const <Object?>[],
+  }) {
+    return _client._bus.callMethod(
       destination: busName,
       path: path,
       interface: interface,
       name: name,
+      signature: signature,
       values: values,
-      replySignature: DBusSignature(replySignature),
+      replySignature: replySignature,
     );
-    return response.values;
   }
 
-  Future<DBusValue> _getProperty(String interface, String name) async {
-    final List<DBusValue> values = await _call(
+  Future<Object?> _getProperty(String interface, String name) async {
+    final List<Object?> values = await _call(
       'org.freedesktop.DBus.Properties',
       'Get',
-      <DBusValue>[DBusString(interface), DBusString(name)],
       'v',
+      signature: 'ss',
+      values: <Object?>[interface, name],
     );
-    return values[0].asVariant();
+    return (values[0]! as DBusVariant).value;
   }
 
-  Future<void> _setProperty(String interface, String name, DBusValue value) async {
-    await _call('org.freedesktop.DBus.Properties', 'Set', <DBusValue>[
-      DBusString(interface),
-      DBusString(name),
-      DBusVariant(value),
-    ], '');
+  Future<void> _setProperty(String interface, String name, DBusVariant value) async {
+    await _call(
+      'org.freedesktop.DBus.Properties',
+      'Set',
+      '',
+      signature: 'ssv',
+      values: <Object?>[interface, name, value],
+    );
   }
 
-  AtspiAccessible _fromReference(DBusValue value) {
-    final List<DBusValue> reference = value.asStruct();
-    return AtspiAccessible._(_client, reference[0].asString(), reference[1].asObjectPath());
+  AtspiAccessible _fromReference(Object? value) {
+    final reference = value! as List<Object?>;
+    return AtspiAccessible._(_client, reference[0]! as String, reference[1]! as String);
   }
 
   /// Gets the accessible name.
-  Future<String> getName() async => (await _getProperty(_accessibleInterface, 'Name')).asString();
+  Future<String> getName() async => (await _getProperty(_accessibleInterface, 'Name'))! as String;
 
   /// Gets the accessible description.
   Future<String> getDescription() async =>
-      (await _getProperty(_accessibleInterface, 'Description')).asString();
+      (await _getProperty(_accessibleInterface, 'Description'))! as String;
 
   /// Gets the role, e.g. 'push button'.
   Future<String> getRoleName() async =>
-      (await _call(_accessibleInterface, 'GetRoleName', <DBusValue>[], 's'))[0].asString();
+      (await _call(_accessibleInterface, 'GetRoleName', 's'))[0]! as String;
 
   /// Gets the child accessibles.
   Future<List<AtspiAccessible>> getChildren() async {
-    final List<DBusValue> values = await _call(
-      _accessibleInterface,
-      'GetChildren',
-      <DBusValue>[],
-      'a(so)',
-    );
-    return values[0].asArray().map(_fromReference).toList();
+    final List<Object?> values = await _call(_accessibleInterface, 'GetChildren', 'a(so)');
+    return (values[0]! as List<Object?>).map(_fromReference).toList();
   }
 
   /// Gets the names of the states this accessible is in.
   Future<Set<String>> getStates() async {
-    final List<DBusValue> values = await _call(
-      _accessibleInterface,
-      'GetState',
-      <DBusValue>[],
-      'au',
-    );
-    final List<int> words = values[0].asUint32Array().toList();
+    final List<Object?> values = await _call(_accessibleInterface, 'GetState', 'au');
+    final List<int> words = (values[0]! as List<Object?>).cast<int>();
     final states = <String>{};
     for (var i = 0; i < _stateNames.length; i++) {
       final int word = i ~/ 32;
@@ -273,24 +264,17 @@ class AtspiAccessible {
 
   /// Gets the object attributes.
   Future<Map<String, String>> getAttributes() async {
-    final List<DBusValue> values = await _call(
-      _accessibleInterface,
-      'GetAttributes',
-      <DBusValue>[],
-      'a{ss}',
-    );
-    return values[0].asDict().map(
-      (DBusValue key, DBusValue value) =>
-          MapEntry<String, String>(key.asString(), value.asString()),
-    );
+    final List<Object?> values = await _call(_accessibleInterface, 'GetAttributes', 'a{ss}');
+    return (values[0]! as Map<Object?, Object?>).cast<String, String>();
   }
 
   /// Gets the names of the actions that can be performed.
   Future<List<String>> getActionNames() async {
-    final DBusValue count = await _getProperty(_actionInterface, 'NActions');
+    final count = (await _getProperty(_actionInterface, 'NActions'))! as int;
     return <String>[
-      for (int i = 0; i < count.asInt32(); i++)
-        (await _call(_actionInterface, 'GetName', <DBusValue>[DBusInt32(i)], 's'))[0].asString(),
+      for (int i = 0; i < count; i++)
+        (await _call(_actionInterface, 'GetName', 's', signature: 'i', values: <Object?>[i]))[0]!
+            as String,
     ];
   }
 
@@ -300,37 +284,46 @@ class AtspiAccessible {
     if (index < 0) {
       throw ArgumentError('$this has no action $name');
     }
-    await _call(_actionInterface, 'DoAction', <DBusValue>[DBusInt32(index)], 'b');
+    await _call(_actionInterface, 'DoAction', 'b', signature: 'i', values: <Object?>[index]);
   }
 
   /// Gets the current value of a range, e.g. a slider.
   Future<double> getCurrentValue() async =>
-      (await _getProperty(_valueInterface, 'CurrentValue')).asDouble();
+      (await _getProperty(_valueInterface, 'CurrentValue'))! as double;
 
   /// Gets the minimum value of a range.
   Future<double> getMinimumValue() async =>
-      (await _getProperty(_valueInterface, 'MinimumValue')).asDouble();
+      (await _getProperty(_valueInterface, 'MinimumValue'))! as double;
 
   /// Gets the maximum value of a range.
   Future<double> getMaximumValue() async =>
-      (await _getProperty(_valueInterface, 'MaximumValue')).asDouble();
+      (await _getProperty(_valueInterface, 'MaximumValue'))! as double;
 
   /// Sets the current value of a range.
   Future<void> setCurrentValue(double value) =>
-      _setProperty(_valueInterface, 'CurrentValue', DBusDouble(value));
+      _setProperty(_valueInterface, 'CurrentValue', DBusVariant('d', value));
 
   /// Gets the text contents.
   Future<String> getText() async {
-    final List<DBusValue> values = await _call(_textInterface, 'GetText', <DBusValue>[
-      const DBusInt32(0),
-      const DBusInt32(-1),
-    ], 's');
-    return values[0].asString();
+    final List<Object?> values = await _call(
+      _textInterface,
+      'GetText',
+      's',
+      signature: 'ii',
+      values: const <Object?>[0, -1],
+    );
+    return values[0]! as String;
   }
 
   /// Replaces the text contents with [text].
   Future<void> setTextContents(String text) async {
-    await _call(_editableTextInterface, 'SetTextContents', <DBusValue>[DBusString(text)], 'b');
+    await _call(
+      _editableTextInterface,
+      'SetTextContents',
+      'b',
+      signature: 's',
+      values: <Object?>[text],
+    );
   }
 
   /// Finds the first descendant (including this) for which [test] is true.
