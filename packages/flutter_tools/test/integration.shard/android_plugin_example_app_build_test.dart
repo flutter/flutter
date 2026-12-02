@@ -23,7 +23,11 @@ void main() {
     tryToDelete(tempDirPluginFfi);
   });
 
-  Future<void> testPlugin({required String template, required Directory tempDir}) async {
+  Future<void> testPlugin({
+    required String template,
+    required Directory tempDir,
+    required bool hasAndroidGradleSubproject,
+  }) async {
     final testName = '${template}_test';
 
     ProcessResult result = processManager.runSync(<String>[
@@ -106,9 +110,9 @@ android {
     );
     expect(exampleApk, exists);
 
-    // The FFI template has no plugin classes and no build.gradle.kts file,
-    // which the BuildConfig checks below need.
-    if (template != 'plugin_ffi') {
+    // Plugins with an Android Gradle subproject (android/build.gradle.kts) have
+    // compiled plugin classes and BuildConfig tasks to verify.
+    if (hasAndroidGradleSubproject) {
       // Turn on the plugin's BuildConfig, to check which build types it treats as
       // debuggable.
       final File pluginGradleFile = tempDir
@@ -214,10 +218,18 @@ android.useAndroidX=true''');
   }
 
   test('plugin example can be built using current Flutter Gradle plugin', () async {
-    await testPlugin(template: 'plugin', tempDir: tempDirPluginMethodChannels);
+    await testPlugin(
+      template: 'plugin',
+      tempDir: tempDirPluginMethodChannels,
+      hasAndroidGradleSubproject: true,
+    );
   });
 
   test('FFI plugin example can be built using current Flutter Gradle plugin', () async {
-    await testPlugin(template: 'plugin_ffi', tempDir: tempDirPluginFfi);
+    await testPlugin(
+      template: 'plugin_ffi',
+      tempDir: tempDirPluginFfi,
+      hasAndroidGradleSubproject: false,
+    );
   });
 }
