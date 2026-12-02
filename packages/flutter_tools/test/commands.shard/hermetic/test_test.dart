@@ -10,6 +10,7 @@ import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/test.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -2079,6 +2081,394 @@ resolution: workspace
       testRunner.lastDebuggingOptionsValue.buildInfo.packageConfigPath,
       package.childDirectory('.dart_tool').childFile('package_config.json').path,
     );
+  });
+
+  group('pub workspace test assets', () {
+    void writeWorkspaceMetadata(
+      Directory workspaceRoot, {
+      required Map<String, String> memberRoots,
+      required Map<String, List<String>> dependencies,
+      Map<String, List<String>> devDependencies = const <String, List<String>>{},
+    }) {
+      writePackageConfigFiles(
+        directory: workspaceRoot,
+        mainLibName: 'workspace_root',
+        packages: <String, String>{
+          ...memberRoots,
+          'test_api': 'file:///path/to/pubcache/.pub-cache/hosted/pub.dartlang.org/test_api-0.2.19',
+        },
+      );
+      final rootNames = <String>['workspace_root', ...memberRoots.keys];
+      workspaceRoot
+          .childDirectory('.dart_tool')
+          .childFile('package_graph.json')
+          .writeAsStringSync(
+            json.encode(<String, Object?>{
+              'configVersion': 1,
+              'roots': rootNames,
+              'packages': <Object?>[
+                for (final String name in rootNames)
+                  <String, Object?>{
+                    'name': name,
+                    'dependencies': dependencies[name] ?? const <String>[],
+                    'devDependencies': devDependencies[name] ?? const <String>[],
+                  },
+                <String, Object?>{'name': 'test_api', 'dependencies': const <String>[]},
+              ],
+            }),
+          );
+    }
+
+    TestCommand createWorkspaceTestCommand(
+      FakeFlutterTestRunner testRunner, {
+      ToolContext? customToolContext,
+    }) {
+      final ToolContext activeToolContext = customToolContext ?? toolContext;
+      return TestCommand(
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: '',
+          logger: logger,
+          platform: activeToolContext.platform,
+        ),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: activeToolContext,
+        testRunner: testRunner,
+      );
+    }
+
+    Directory createMemberWorkspace(String dirName) {
+      final String root = fs.path.rootPrefix(fs.currentDirectory.absolute.path);
+      final Directory workspaceRoot = fs.directory('$root$dirName').absolute
+        ..createSync(recursive: true);
+      workspaceRoot.childFile('pubspec.yaml').writeAsStringSync('''
+name: workspace_root
+flutter:
+  assets:
+    - assets/root_only.txt
+workspace:
+  - apps/app
+  - packages/my_assets
+''');
+      workspaceRoot.childDirectory('assets').childFile('root_only.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('root only');
+
+      final Directory assetsPkg = workspaceRoot
+          .childDirectory('packages')
+          .childDirectory('my_assets');
+      assetsPkg.childFile('pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+name: my_assets
+resolution: workspace
+flutter:
+  assets:
+    - assets/dep_asset.txt
+''');
+      assetsPkg.childDirectory('assets').childFile('dep_asset.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('dep asset');
+
+      final Directory app = workspaceRoot.childDirectory('apps').childDirectory('app');
+      app.childFile('pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+name: app
+resolution: workspace
+dependencies:
+  my_assets: any
+flutter:
+  assets:
+    - assets/app_asset.txt
+''');
+      app.childDirectory('assets').childFile('app_asset.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('app asset');
+      app.childDirectory('test').childFile('app_test.dart').createSync(recursive: true);
+
+      writeWorkspaceMetadata(
+        workspaceRoot,
+        memberRoots: const <String, String>{'app': 'apps/app', 'my_assets': 'packages/my_assets'},
+        dependencies: const <String, List<String>>{
+          'workspace_root': <String>[],
+          'app': <String>['my_assets'],
+          'my_assets': <String>[],
+        },
+        devDependencies: const <String, List<String>>{
+          'app': <String>['test_api'],
+        },
+      );
+
+      fs.currentDirectory = workspaceRoot;
+      return app;
+    }
+
+    test(
+      'builds member and transitive dependency assets when testing a member from workspace root',
+      () async {
+        final Directory app = createMemberWorkspace('workspace');
+
+        final testRunner = FakeFlutterTestRunner(0);
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          createWorkspaceTestCommand(testRunner),
+        );
+
+        await commandRunner.run(const <String>['test', '--no-pub', 'apps/app']);
+
+        final Directory expectedAssetsDir = app
+            .childDirectory('build')
+            .childDirectory('unit_test_assets');
+        expect(testRunner.lastExecutionSpec!.testAssetDirectory, expectedAssetsDir.path);
+        expect(
+          fs.file(fs.path.join(expectedAssetsDir.path, 'assets/app_asset.txt')).readAsStringSync(),
+          'app asset',
+        );
+        expect(
+          fs
+              .file(fs.path.join(expectedAssetsDir.path, 'packages/my_assets/assets/dep_asset.txt'))
+              .readAsStringSync(),
+          'dep asset',
+        );
+        expect(
+          fs.file(fs.path.join(expectedAssetsDir.path, 'assets/root_only.txt')),
+          isNot(exists),
+        );
+
+        // Updating the member pubspec triggers a rebuild of the member's asset bundle.
+        app.childDirectory('assets').childFile('added_asset.txt').writeAsStringSync('added');
+        app.childFile('pubspec.yaml').writeAsStringSync('''
+name: app
+resolution: workspace
+dependencies:
+  my_assets: any
+flutter:
+  assets:
+    - assets/app_asset.txt
+    - assets/added_asset.txt
+''');
+
+        await commandRunner.run(const <String>['test', '--no-pub', 'apps/app']);
+        expect(
+          fs
+              .file(fs.path.join(expectedAssetsDir.path, 'assets/added_asset.txt'))
+              .readAsStringSync(),
+          'added',
+        );
+      },
+    );
+
+    test('resolves member asset bundle when test path includes query parameters', () async {
+      final Directory app = createMemberWorkspace('workspace_query');
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createWorkspaceTestCommand(testRunner),
+      );
+
+      await commandRunner.run(const <String>[
+        'test',
+        '--no-pub',
+        'apps/app/test/app_test.dart?name=foo',
+      ]);
+
+      final Directory expectedAssetsDir = app
+          .childDirectory('build')
+          .childDirectory('unit_test_assets');
+      expect(testRunner.lastExecutionSpec!.testAssetDirectory, expectedAssetsDir.path);
+      expect(
+        fs.file(fs.path.join(expectedAssetsDir.path, 'assets/app_asset.txt')).readAsStringSync(),
+        'app asset',
+      );
+    });
+
+    test('honors custom build-dir config for workspace member test assets', () async {
+      final Directory app = createMemberWorkspace('workspace_custom_build');
+      final config = Config.test()..setValue('build-dir', 'custom_build');
+      final customToolContext = FakeToolContext(
+        config: config,
+        fs: fs,
+        logger: logger,
+        platform: toolContext.platform,
+        processManager: FakeProcessManager.any(),
+      );
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createWorkspaceTestCommand(testRunner, customToolContext: customToolContext),
+      );
+
+      await commandRunner.run(const <String>['test', '--no-pub', 'apps/app']);
+
+      final Directory expectedAssetsDir = app
+          .childDirectory('custom_build')
+          .childDirectory('unit_test_assets');
+      expect(testRunner.lastExecutionSpec!.testAssetDirectory, expectedAssetsDir.path);
+      expect(
+        fs.file(fs.path.join(expectedAssetsDir.path, 'assets/app_asset.txt')).readAsStringSync(),
+        'app asset',
+      );
+    });
+
+    test(
+      'builds per-member asset bundles when testing multiple workspace members from workspace root',
+      () async {
+        final String root = fs.path.rootPrefix(fs.currentDirectory.absolute.path);
+        final Directory workspaceRoot = fs.directory('${root}workspace_multi').absolute
+          ..createSync(recursive: true);
+        workspaceRoot.childFile('pubspec.yaml').writeAsStringSync('''
+name: workspace_root
+workspace:
+  - apps/app_a
+  - apps/app_b
+''');
+
+        final Directory appA = workspaceRoot.childDirectory('apps').childDirectory('app_a');
+        appA.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: app_a
+resolution: workspace
+flutter:
+  assets:
+    - assets/shared_name.txt
+''');
+        appA.childDirectory('assets').childFile('shared_name.txt')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('from A');
+        appA.childDirectory('test').childFile('a_test.dart').createSync(recursive: true);
+
+        final Directory appB = workspaceRoot.childDirectory('apps').childDirectory('app_b');
+        appB.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: app_b
+resolution: workspace
+flutter:
+  assets:
+    - assets/shared_name.txt
+''');
+        appB.childDirectory('assets').childFile('shared_name.txt')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('from B');
+        appB.childDirectory('test').childFile('b_test.dart').createSync(recursive: true);
+
+        writeWorkspaceMetadata(
+          workspaceRoot,
+          memberRoots: const <String, String>{'app_a': 'apps/app_a', 'app_b': 'apps/app_b'},
+          dependencies: const <String, List<String>>{},
+          devDependencies: const <String, List<String>>{
+            'app_a': <String>['test_api'],
+            'app_b': <String>['test_api'],
+          },
+        );
+
+        fs.currentDirectory = workspaceRoot;
+
+        final testRunner = FakeFlutterTestRunner(0);
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          createWorkspaceTestCommand(testRunner),
+        );
+
+        await commandRunner.run(const <String>['test', '--no-pub', 'apps/app_a', 'apps/app_b']);
+
+        final Directory assetsDirA = appA
+            .childDirectory('build')
+            .childDirectory('unit_test_assets');
+        final Directory assetsDirB = appB
+            .childDirectory('build')
+            .childDirectory('unit_test_assets');
+        expect(
+          fs.file(fs.path.join(assetsDirA.path, 'assets/shared_name.txt')).readAsStringSync(),
+          'from A',
+        );
+        expect(
+          fs.file(fs.path.join(assetsDirB.path, 'assets/shared_name.txt')).readAsStringSync(),
+          'from B',
+        );
+        expect(testRunner.lastExecutionSpec!.testAssetDirectory, isNull);
+        expect(testRunner.lastExecutionSpec!.testAssetDirectories, <String, String>{
+          fs.path.canonicalize(appA.childDirectory('test').childFile('a_test.dart').path):
+              assetsDirA.path,
+          fs.path.canonicalize(appB.childDirectory('test').childFile('b_test.dart').path):
+              assetsDirB.path,
+        });
+      },
+    );
+
+    test('resolves nested workspace member when testing from workspace root', () async {
+      final String root = fs.path.rootPrefix(fs.currentDirectory.absolute.path);
+      final Directory workspaceRoot = fs.directory('${root}workspace_nested').absolute
+        ..createSync(recursive: true);
+      workspaceRoot.childFile('pubspec.yaml').writeAsStringSync('''
+name: workspace_root
+workspace:
+  - child
+  - child/example
+''');
+
+      final Directory child = workspaceRoot.childDirectory('child');
+      child.childFile('pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+name: child
+resolution: workspace
+flutter:
+  assets:
+    - assets/child_asset.txt
+''');
+      child.childDirectory('assets').childFile('child_asset.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('child asset');
+
+      final Directory example = child.childDirectory('example');
+      example.childFile('pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+name: child_example
+resolution: workspace
+flutter:
+  assets:
+    - assets/example_asset.txt
+''');
+      example.childDirectory('assets').childFile('example_asset.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('example asset');
+      example.childDirectory('test').childFile('example_test.dart').createSync(recursive: true);
+
+      writeWorkspaceMetadata(
+        workspaceRoot,
+        memberRoots: const <String, String>{'child': 'child', 'child_example': 'child/example'},
+        dependencies: const <String, List<String>>{},
+        devDependencies: const <String, List<String>>{
+          'child_example': <String>['test_api'],
+        },
+      );
+
+      fs.currentDirectory = workspaceRoot;
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createWorkspaceTestCommand(testRunner),
+      );
+
+      await commandRunner.run(const <String>['test', '--no-pub', 'child/example']);
+
+      final Directory expectedAssetsDir = example
+          .childDirectory('build')
+          .childDirectory('unit_test_assets');
+      expect(testRunner.lastExecutionSpec!.testAssetDirectory, expectedAssetsDir.path);
+      expect(
+        fs
+            .file(fs.path.join(expectedAssetsDir.path, 'assets/example_asset.txt'))
+            .readAsStringSync(),
+        'example asset',
+      );
+      expect(
+        fs.file(fs.path.join(expectedAssetsDir.path, 'assets/child_asset.txt')),
+        isNot(exists),
+      );
+    });
   });
 
   test('The dart test exit code should be forwarded', () async {

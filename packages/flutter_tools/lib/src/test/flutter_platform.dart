@@ -74,6 +74,7 @@ FlutterPlatform installHook({
   String? precompiledDillPath,
   Uri? projectRootDirectory,
   InternetAddressType serverType = .IPv4,
+  Map<String, String>? testAssetDirectories,
   String? testAssetDirectory,
   TestTimeRecorder? testTimeRecorder,
   TestWrapper testWrapper = const TestWrapper(),
@@ -109,6 +110,7 @@ FlutterPlatform installHook({
     precompiledDillFiles: precompiledDillFiles,
     precompiledDillPath: precompiledDillPath,
     projectRootDirectory: projectRootDirectory,
+    testAssetDirectories: testAssetDirectories,
     testAssetDirectory: testAssetDirectory,
     testTimeRecorder: testTimeRecorder,
     updateGoldens: updateGoldens,
@@ -321,6 +323,7 @@ class FlutterPlatform extends PlatformPlugin {
     this.precompiledDillFiles,
     this.precompiledDillPath,
     this.projectRootDirectory,
+    this.testAssetDirectories,
     this.testAssetDirectory,
     this.testTimeRecorder,
     this.updateGoldens,
@@ -356,6 +359,7 @@ class FlutterPlatform extends PlatformPlugin {
   final String? precompiledDillPath;
   final Map<String, String>? precompiledDillFiles;
   final bool? updateGoldens;
+  final Map<String, String>? testAssetDirectories;
   final String? testAssetDirectory;
   final Uri? projectRootDirectory;
   final FlutterProject? flutterProject;
@@ -488,7 +492,7 @@ class FlutterPlatform extends PlatformPlugin {
     throw Exception('Failed to compile $expression');
   }
 
-  TestDevice _createTestDevice(int ourTestCount) {
+  TestDevice _createTestDevice(int ourTestCount, String testPath) {
     if (_isIntegrationTest) {
       return IntegrationTestTestDevice(
         applicationPackageFactory: _applicationPackageFactory!,
@@ -501,6 +505,11 @@ class FlutterPlatform extends PlatformPlugin {
         vmServiceConnector: _vmServiceConnector,
       );
     }
+    final String? resolvedTestAssetDirectory =
+        testAssetDirectories?[_toolContext.fs.path.canonicalize(testPath)] ?? testAssetDirectory;
+    final String? testAppName = flutterProject == null
+        ? null
+        : resolveTestProject(flutterProject!, testPath).manifest.appName;
     return FlutterTesterTestDevice(
       id: ourTestCount,
       toolContext: _toolContext,
@@ -509,12 +518,13 @@ class FlutterPlatform extends PlatformPlugin {
       machine: machine,
       debuggingOptions: debuggingOptions,
       host: host,
-      testAssetDirectory: testAssetDirectory,
+      testAssetDirectory: resolvedTestAssetDirectory,
       flutterProject: flutterProject,
       icudtlPath: icudtlPath,
       compileExpression: _compileExpressionService,
       fontConfigManager: _fontConfigManager,
       nativeAssetsBuilder: nativeAssetsBuilder,
+      appName: testAppName,
     );
   }
 
@@ -690,7 +700,7 @@ class FlutterPlatform extends PlatformPlugin {
       }
 
       logger.printTrace('test $ourTestCount: starting test device');
-      final TestDevice testDevice = _createTestDevice(ourTestCount);
+      final TestDevice testDevice = _createTestDevice(ourTestCount, testPath);
       final Stopwatch? testTimeRecorderStopwatch = testTimeRecorder?.start(TestTimePhases.Run);
       final remoteChannelCompleter = Completer<StreamChannel<String>>();
       unawaited(
