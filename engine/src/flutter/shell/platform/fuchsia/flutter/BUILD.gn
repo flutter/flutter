@@ -339,7 +339,13 @@ template("jit_runner") {
     ]
 
     if (!product) {
-      deps += [ "//flutter/shell/platform/fuchsia/runtime/dart/profiler_symbols:flutter_jit_runner" ]
+      vmservice_kernel_label = "kernel:vmservice_jit_kernel"
+      vmservice_kernel_gen_dir =
+          get_label_info(vmservice_kernel_label, "target_gen_dir")
+      deps += [
+        "//flutter/shell/platform/fuchsia/runtime/dart/profiler_symbols:flutter_jit_runner",
+        vmservice_kernel_label,
+      ]
       resources += [
         {
           path = rebase_path(
@@ -348,6 +354,11 @@ template("jit_runner") {
                       "target_gen_dir") +
                   "/flutter_jit_runner.dartprofilersymbols")
           dest = "data/flutter_jit_runner.dartprofilersymbols"
+        },
+        {
+          path =
+              rebase_path("$vmservice_kernel_gen_dir/vmservice_jit_kernel.dill")
+          dest = "data/assets/vmservice_snapshot.dill"
         },
       ]
     }
@@ -396,7 +407,13 @@ template("aot_runner") {
     ]
 
     if (!product) {
-      deps += [ "//flutter/shell/platform/fuchsia/runtime/dart/profiler_symbols:flutter_aot_runner" ]
+      vmservice_snapshot_label = "kernel:vmservice_aot_snapshot"
+      vmservice_snapshot_gen_dir =
+          get_label_info(vmservice_snapshot_label, "target_gen_dir")
+      deps += [
+        "//flutter/shell/platform/fuchsia/runtime/dart/profiler_symbols:flutter_aot_runner",
+        vmservice_snapshot_label,
+      ]
       resources += [
         {
           path = rebase_path(
@@ -405,6 +422,11 @@ template("aot_runner") {
                       "target_gen_dir") +
                   "/flutter_aot_runner.dartprofilersymbols")
           dest = "data/flutter_aot_runner.dartprofilersymbols"
+        },
+        {
+          path =
+              rebase_path("$vmservice_snapshot_gen_dir/vmservice_snapshot.so")
+          dest = "data/vmservice_snapshot.so"
         },
       ]
     }
@@ -664,6 +686,7 @@ if (enable_unittests) {
     deps = [
       "//flutter/runtime:runtime_fixtures",
       "//flutter/runtime:runtime_unittests",
+      "//flutter/shell/vmservice:vmservice_snapshot_dill",
     ]
     gen_cml_file = true
     binary = "runtime_unittests"
@@ -675,6 +698,10 @@ if (enable_unittests) {
       {
         path = "$root_gen_dir/flutter/runtime/assets/kernel_blob.bin"
         dest = "data/assets/kernel_blob.bin"
+      },
+      {
+        path = "$root_out_dir/vmservice_snapshot.dill"
+        dest = "data/assets/vmservice_snapshot.dill"
       },
     ]
   }
