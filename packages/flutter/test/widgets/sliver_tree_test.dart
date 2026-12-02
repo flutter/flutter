@@ -1015,21 +1015,30 @@ void main() {
     const rowExtent = 40.0;
     const animationDuration = Duration(seconds: 1);
 
-    // The top edge of every clip rect the sliver paints.
-    List<double> recordedClipTops(RenderObject renderObject) {
-      final tops = <double>[];
+    // Every clip rect the sliver paints.
+    List<Rect> recordedClipRects(RenderObject renderObject) {
+      final rects = <Rect>[];
       final canvas = TestRecordingCanvas();
       final context = TestRecordingPaintingContext(canvas);
       renderObject.paint(context, Offset.zero);
       for (final RecordedInvocation recorded in canvas.invocations) {
         if (recorded.invocation.memberName == #clipRect) {
-          tops.add((recorded.invocation.positionalArguments[0] as Rect).top);
+          rects.add(recorded.invocation.positionalArguments[0] as Rect);
         }
       }
-      return tops;
+      return rects;
     }
 
-    Widget buildTree(TreeSliverController controller) {
+    // The top edge of every clip rect the sliver paints.
+    List<double> recordedClipTops(RenderObject renderObject) {
+      return recordedClipRects(renderObject).map((Rect rect) => rect.top).toList();
+    }
+
+    Widget buildTree(
+      TreeSliverController controller, {
+      List<TreeSliverNode<String>>? nodes,
+      ScrollController? scrollController,
+    }) {
       final tree = <TreeSliverNode<String>>[
         TreeSliverNode<String>(
           'First',
@@ -1049,9 +1058,10 @@ void main() {
       return Directionality(
         textDirection: TextDirection.ltr,
         child: CustomScrollView(
+          controller: scrollController,
           slivers: <Widget>[
             TreeSliver<String>(
-              tree: tree,
+              tree: nodes ?? tree,
               controller: controller,
               treeRowExtentBuilder: (_, _) => rowExtent,
               toggleAnimationStyle: const AnimationStyle(
@@ -1110,6 +1120,50 @@ void main() {
       expect(clipTops, isNotEmpty);
       expect(clipTops, contains(rowExtent * 2));
       expect(clipTops, isNot(contains(0.0)));
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/197725.
+    testWidgets('clips at the trailing edge when the sliver is scrolled', (
+      WidgetTester tester,
+    ) async {
+      final controller = TreeSliverController();
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+      final nodes = <TreeSliverNode<String>>[
+        for (int i = 0; i < 30; i++)
+          TreeSliverNode<String>(
+            'Node $i',
+            children: <TreeSliverNode<String>>[
+              TreeSliverNode<String>('Node $i:0'),
+              TreeSliverNode<String>('Node $i:1'),
+            ],
+          ),
+      ];
+      await tester.pumpWidget(
+        buildTree(controller, nodes: nodes, scrollController: scrollController),
+      );
+      scrollController.jumpTo(rowExtent * 5);
+      await tester.pump();
+
+      await tester.tap(find.text('Node 10'));
+      await tester.pump();
+      await tester.pump(animationDuration ~/ 2); // Mid-animation.
+
+      final RenderTreeSliver renderTree = tester.renderObject<RenderTreeSliver>(
+        find.byType(TreeSliver<String>),
+      );
+      final List<Rect> clipRects = recordedClipRects(renderTree);
+      // Both edges subtract the 5 scrolled rows. The top is Node 10's
+      // trailing edge (11 rows down), the bottom is the last child's.
+      final double expectedBottom =
+          renderTree.childMainAxisPosition(renderTree.lastChild!) + rowExtent;
+      expect(
+        clipRects,
+        contains(
+          Rect.fromLTRB(0.0, rowExtent * 6, renderTree.constraints.crossAxisExtent, expectedBottom),
+        ),
+      );
+      expect(clipRects.map((Rect rect) => rect.top), isNot(contains(rowExtent * 11)));
     });
   });
 }
