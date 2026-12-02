@@ -1023,13 +1023,24 @@ const Capabilities& ContentContext::GetDeviceCapabilities() const {
 
 PipelineRef ContentContext::GetCachedRuntimeEffectPipeline(
     const std::string& unique_entrypoint_name,
+    const std::shared_ptr<const ShaderFunction>& shader_function,
     const ContentContextOptions& options,
     const std::function<std::shared_ptr<Pipeline<PipelineDescriptor>>()>&
         create_callback) const {
-  RuntimeEffectPipelineKey key{unique_entrypoint_name, options};
-  auto it = runtime_effect_pipelines_.find(key);
-  if (it == runtime_effect_pipelines_.end()) {
-    it = runtime_effect_pipelines_.insert(it, {key, create_callback()});
+  auto [entry, inserted] = runtime_effect_pipelines_.try_emplace(
+      unique_entrypoint_name, shader_function);
+  if (!inserted && entry->second.shader_function != shader_function) {
+    ClearCachedRuntimeEffectPipeline(unique_entrypoint_name);
+    entry = runtime_effect_pipelines_
+                .try_emplace(unique_entrypoint_name, shader_function)
+                .first;
+  }
+
+  auto& pipelines = entry->second.pipelines;
+  auto key = options.ToKey();
+  auto it = pipelines.find(key);
+  if (it == pipelines.end()) {
+    it = pipelines.emplace(key, create_callback()).first;
   }
   return raw_ptr(it->second);
 }
@@ -1043,14 +1054,7 @@ void ContentContext::ClearCachedRuntimeEffectPipeline(
     idle_waiter->WaitIdle();
   }
 #endif  // IMPELLER_DEBUG
-  for (auto it = runtime_effect_pipelines_.begin();
-       it != runtime_effect_pipelines_.end();) {
-    if (it->first.unique_entrypoint_name == unique_entrypoint_name) {
-      it = runtime_effect_pipelines_.erase(it);
-    } else {
-      it++;
-    }
-  }
+  runtime_effect_pipelines_.erase(unique_entrypoint_name);
 }
 
 void ContentContext::ResetTransientsBuffers() {
