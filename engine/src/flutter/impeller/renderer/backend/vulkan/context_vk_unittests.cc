@@ -582,5 +582,53 @@ TEST(ContextVKTest, DeviceWaitIdleExcludesQueueSubmitAndPresent) {
   }
 }
 
+TEST(ContextVKTest, DistinctQueuesRunConcurrentlyUnderQueueHostRWMutex) {
+  std::shared_ptr<ContextVK> context = MockVulkanContextBuilder().Build();
+  ASSERT_NE(context, nullptr);
+  const auto device = context->GetDevice();
+  const auto raw_queue = device.getQueue(0, 0);
+  const auto host_mutex = context->GetDeviceHolder()->GetQueueHostMutex();
+  QueueVK queue_a(QueueIndexVK{.family = 0, .index = 0}, raw_queue, host_mutex);
+  QueueVK queue_b(QueueIndexVK{.family = 1, .index = 0}, raw_queue, host_mutex);
+
+  fml::ManualResetWaitableEvent first_entered;
+  fml::ManualResetWaitableEvent second_entered;
+  fml::ManualResetWaitableEvent release_first;
+
+  SetMockVulkanQueueSubmitCallback(device, [&](MockFence*) {
+    first_entered.Signal();
+    EXPECT_FALSE(release_first.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+  });
+  SetMockVulkanQueuePresentCallback(device, [&] { second_entered.Signal(); });
+
+  vk::Result submit_result = vk::Result::eErrorUnknown;
+  vk::Result present_result = vk::Result::eErrorUnknown;
+  std::thread first([&] { submit_result = queue_a.Submit(vk::Fence{}); });
+  EXPECT_FALSE(first_entered.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+
+  std::thread second(
+      [&] { present_result = queue_b.Present(vk::PresentInfoKHR{}); });
+  const bool concurrent =
+      !second_entered.WaitWithTimeout(fml::TimeDelta::FromSeconds(5));
+  release_first.Signal();
+  first.join();
+  second.join();
+
+  SetMockVulkanQueueSubmitCallback(device, {});
+  SetMockVulkanQueuePresentCallback(device, {});
+  EXPECT_TRUE(concurrent)
+      << "Distinct QueueVK instances should not serialize each other";
+  EXPECT_EQ(submit_result, vk::Result::eSuccess);
+  EXPECT_EQ(present_result, vk::Result::eSuccess);
+}
+
+TEST(ContextVKTest, QueueVKHandlesNullDeviceQueueMutex) {
+  std::shared_ptr<ContextVK> context = MockVulkanContextBuilder().Build();
+  ASSERT_NE(context, nullptr);
+  const auto raw_queue = context->GetDevice().getQueue(0, 0);
+  QueueVK queue(QueueIndexVK{.family = 0, .index = 0}, raw_queue, nullptr);
+  EXPECT_EQ(queue.Submit(vk::Fence{}), vk::Result::eSuccess);
+}
+
 }  // namespace testing
 }  // namespace impeller

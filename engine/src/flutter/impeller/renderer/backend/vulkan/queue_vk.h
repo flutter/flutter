@@ -32,7 +32,7 @@ class QueueVK {
  public:
   QueueVK(QueueIndexVK index,
           vk::Queue queue,
-          std::shared_ptr<Mutex> device_queue_mutex);
+          std::shared_ptr<RWMutex> device_queue_mutex);
 
   ~QueueVK();
 
@@ -48,7 +48,7 @@ class QueueVK {
   void InsertDebugMarker(std::string_view label) const;
 
  private:
-  const std::shared_ptr<Mutex> device_queue_mutex_;
+  const std::shared_ptr<RWMutex> device_queue_mutex_;
   mutable Mutex queue_mutex_;
 
   const QueueIndexVK index_;
@@ -74,15 +74,16 @@ struct QueuesVK {
            std::shared_ptr<QueueVK> compute_queue,
            std::shared_ptr<QueueVK> transfer_queue);
 
-  static QueuesVK FromEmbedderQueue(vk::Queue queue,
-                                    uint32_t queue_family_index,
-                                    std::shared_ptr<Mutex> device_queue_mutex);
+  static QueuesVK FromEmbedderQueue(
+      vk::Queue queue,
+      uint32_t queue_family_index,
+      std::shared_ptr<RWMutex> device_queue_mutex);
 
   static QueuesVK FromQueueIndices(const vk::Device& device,
                                    QueueIndexVK graphics,
                                    QueueIndexVK compute,
                                    QueueIndexVK transfer,
-                                   std::shared_ptr<Mutex> device_queue_mutex);
+                                   std::shared_ptr<RWMutex> device_queue_mutex);
 
   bool IsValid() const;
 };

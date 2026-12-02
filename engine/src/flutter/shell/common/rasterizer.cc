@@ -191,6 +191,12 @@ void Rasterizer::NotifyLowMemoryWarning() const {
 }
 
 void Rasterizer::ClearRenderTargetCache() const {
+#if IMPELLER_SUPPORTS_RENDERING
+  if (headless_vulkan_context_) {
+    headless_vulkan_context_->ClearRenderTargetCache();
+    headless_vulkan_context_->ClearCachedTextures();
+  }
+#endif  // IMPELLER_SUPPORTS_RENDERING
   if (!surface_) {
     FML_DLOG(INFO)
         << "Rasterizer::ClearRenderTargetCache called with no surface.";

@@ -12,8 +12,9 @@ namespace impeller {
 
 QueueVK::QueueVK(QueueIndexVK index,
                  vk::Queue queue,
-                 std::shared_ptr<Mutex> device_queue_mutex)
-    : device_queue_mutex_(std::move(device_queue_mutex)),
+                 std::shared_ptr<RWMutex> device_queue_mutex)
+    : device_queue_mutex_(device_queue_mutex ? std::move(device_queue_mutex)
+                                             : std::make_shared<RWMutex>()),
       index_(index),
       queue_(queue) {}
 
@@ -25,19 +26,19 @@ const QueueIndexVK& QueueVK::GetIndex() const {
 
 vk::Result QueueVK::Submit(const vk::SubmitInfo& submit_info,
                            const vk::Fence& fence) const {
-  Lock device_lock(*device_queue_mutex_);
+  ReaderLock device_lock(*device_queue_mutex_);
   Lock lock(queue_mutex_);
   return queue_.submit(submit_info, fence);
 }
 
 vk::Result QueueVK::Submit(const vk::Fence& fence) const {
-  Lock device_lock(*device_queue_mutex_);
+  ReaderLock device_lock(*device_queue_mutex_);
   Lock lock(queue_mutex_);
   return queue_.submit({}, fence);
 }
 
 vk::Result QueueVK::Present(const vk::PresentInfoKHR& present_info) {
-  Lock device_lock(*device_queue_mutex_);
+  ReaderLock device_lock(*device_queue_mutex_);
   Lock lock(queue_mutex_);
   return queue_.presentKHR(present_info);
 }
@@ -48,7 +49,7 @@ void QueueVK::InsertDebugMarker(std::string_view label) const {
   }
   vk::DebugUtilsLabelEXT label_info;
   label_info.pLabelName = label.data();
-  Lock device_lock(*device_queue_mutex_);
+  ReaderLock device_lock(*device_queue_mutex_);
   Lock lock(queue_mutex_);
   queue_.insertDebugUtilsLabelEXT(label_info);
 }
@@ -66,7 +67,7 @@ QueuesVK::QueuesVK(std::shared_ptr<QueueVK> graphics_queue,
 QueuesVK QueuesVK::FromEmbedderQueue(
     vk::Queue queue,
     uint32_t queue_family_index,
-    std::shared_ptr<Mutex> device_queue_mutex) {
+    std::shared_ptr<RWMutex> device_queue_mutex) {
   auto graphics_queue = std::make_shared<QueueVK>(
       QueueIndexVK{.family = queue_family_index, .index = 0}, queue,
       device_queue_mutex);
@@ -75,11 +76,12 @@ QueuesVK QueuesVK::FromEmbedderQueue(
 }
 
 // static
-QueuesVK QueuesVK::FromQueueIndices(const vk::Device& device,
-                                    QueueIndexVK graphics,
-                                    QueueIndexVK compute,
-                                    QueueIndexVK transfer,
-                                    std::shared_ptr<Mutex> device_queue_mutex) {
+QueuesVK QueuesVK::FromQueueIndices(
+    const vk::Device& device,
+    QueueIndexVK graphics,
+    QueueIndexVK compute,
+    QueueIndexVK transfer,
+    std::shared_ptr<RWMutex> device_queue_mutex) {
   auto vk_graphics = device.getQueue(graphics.family, graphics.index);
   auto vk_compute = device.getQueue(compute.family, compute.index);
   auto vk_transfer = device.getQueue(transfer.family, transfer.index);

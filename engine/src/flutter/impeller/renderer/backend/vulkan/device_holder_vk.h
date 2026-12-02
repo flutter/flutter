@@ -26,12 +26,16 @@ class DeviceHolderVK {
 
   virtual const vk::PhysicalDevice& GetPhysicalDevice() const = 0;
 
-  // Serializes host queue access with device-wide idle waits.
-  // Acquire this mutex before an individual queue mutex.
-  std::shared_ptr<Mutex> GetQueueHostMutex() const { return queue_host_mutex_; }
+  // Serializes host queue access with device-wide idle waits while allowing
+  // concurrent operations on distinct Vulkan queues.
+  // Acquire this lock before an individual queue mutex.
+  std::shared_ptr<RWMutex> GetQueueHostMutex() const {
+    return queue_host_mutex_;
+  }
 
  private:
-  const std::shared_ptr<Mutex> queue_host_mutex_ = std::make_shared<Mutex>();
+  const std::shared_ptr<RWMutex> queue_host_mutex_ =
+      std::make_shared<RWMutex>();
 };
 
 }  // namespace impeller

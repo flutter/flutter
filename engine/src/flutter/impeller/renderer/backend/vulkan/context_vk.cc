@@ -141,7 +141,7 @@ ContextVK::ContextVK(const Flags& flags)
 
 ContextVK::~ContextVK() {
   if (device_holder_ && device_holder_->device) {
-    Lock device_lock(*device_holder_->GetQueueHostMutex());
+    WriterLock device_lock(*device_holder_->GetQueueHostMutex());
     [[maybe_unused]] auto result = device_holder_->device->waitIdle();
   }
   if (command_pool_recycler_) {

@@ -327,8 +327,11 @@ bool KHRSwapchainImplVK::IsValid() const {
 void KHRSwapchainImplVK::WaitIdle() const {
   if (auto context = context_.lock()) {
     const auto& context_vk = ContextVK::Cast(*context);
-    Lock device_lock(*context_vk.GetDeviceHolder()->GetQueueHostMutex());
-    [[maybe_unused]] auto result = context_vk.GetDevice().waitIdle();
+    if (auto device_holder = context_vk.GetDeviceHolder();
+        device_holder && device_holder->GetDevice()) {
+      WriterLock device_lock(*device_holder->GetQueueHostMutex());
+      [[maybe_unused]] auto result = device_holder->GetDevice().waitIdle();
+    }
   }
 }
 

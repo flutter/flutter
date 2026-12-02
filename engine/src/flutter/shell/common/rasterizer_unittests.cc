@@ -29,6 +29,7 @@
 #if IMPELLER_SUPPORTS_RENDERING
 #include "impeller/display_list/aiks_context.h"  // nogncheck
 #if IMPELLER_ENABLE_VULKAN
+#include "impeller/entity/render_target_cache.h"                // nogncheck
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"  // nogncheck
 #include "impeller/renderer/blit_pass.h"
 #include "impeller/renderer/command_buffer.h"
@@ -549,6 +550,44 @@ TEST(RasterizerTest, HeadlessCacheRejectsShutdownBackend) {
   ASSERT_TRUE(selection.CreateHeadlessAiksContext());
   backend->Shutdown();
   EXPECT_EQ(selection.CreateHeadlessAiksContext(), nullptr);
+}
+
+TEST(RasterizerTest, NotifyLowMemoryWarningClearsHeadlessVulkanCaches) {
+  using namespace impeller::testing;
+  NiceMock<MockDelegate> delegate;
+  Settings settings;
+  settings.enable_impeller = true;
+  ON_CALL(delegate, GetSettings()).WillByDefault(ReturnRef(settings));
+  auto backend = CreateMockVulkanContextWithShaders();
+  ASSERT_TRUE(backend);
+  Rasterizer rasterizer(delegate);
+  InstallSnapshotBackend(rasterizer, backend);
+  auto& selection = static_cast<SnapshotController::Delegate&>(rasterizer);
+  auto cached = selection.CreateHeadlessAiksContext();
+  ASSERT_TRUE(cached);
+
+  impeller::TextureDescriptor desc;
+  desc.size = {4, 4};
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  auto texture = backend->GetResourceAllocator()->CreateTexture(desc);
+  ASSERT_TRUE(texture);
+  const auto* dummy_key = reinterpret_cast<const DlImage*>(0x1);
+  cached->GetContentContext().SetTextureCachingEnabled(true);
+  cached->GetContentContext().SetCachedTexture(dummy_key, texture);
+  ASSERT_EQ(cached->GetContentContext().GetCachedTexture(dummy_key), texture);
+  auto& rt_cache = *static_cast<impeller::RenderTargetCache*>(
+      cached->GetContentContext().GetRenderTargetCache().get());
+  rt_cache.Start();
+  auto rt = rt_cache.CreateOffscreen(*backend, {8, 8}, /*mip_count=*/1);
+  ASSERT_TRUE(rt.IsValid());
+  rt_cache.End();
+  ASSERT_GT(rt_cache.CachedTextureCount(), 0u);
+
+  // No onscreen surface is attached; low-memory cleanup must still purge the
+  // cached headless context's transient caches.
+  rasterizer.NotifyLowMemoryWarning();
+  EXPECT_EQ(cached->GetContentContext().GetCachedTexture(dummy_key), nullptr);
+  EXPECT_EQ(rt_cache.CachedTextureCount(), 0u);
 }
 
 static void ExpectHeadlessVulkanSnapshot(
