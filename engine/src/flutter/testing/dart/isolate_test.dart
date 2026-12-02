@@ -32,28 +32,22 @@ void main() {
 
   // Regression test: this used to crash the engine instead of throwing.
   test('loadFontFromList throws in a background isolate', () async {
-    final Object? error = await Isolate.run(() async {
-      try {
-        await loadFontFromList(Uint8List(0));
-      } catch (e) {
-        return e;
-      }
-      return null;
-    });
-    expect(error, 'UI actions are only available on root isolate.');
+    await expectLater(
+      Isolate.run(() {
+        return loadFontFromList(Uint8List(0));
+      }),
+      throwsA('UI actions are only available on root isolate.'),
+    );
   });
 
   test('loadFontFromList throws in a registered background isolate', () async {
     final RootIsolateToken token = RootIsolateToken.instance!;
-    final Object? error = await Isolate.run(() async {
-      PlatformDispatcher.instance.registerBackgroundIsolate(token);
-      try {
-        await loadFontFromList(Uint8List(0));
-      } catch (e) {
-        return e;
-      }
-      return null;
-    });
-    expect(error, 'UI actions are only available on root isolate.');
+    await expectLater(
+      Isolate.run(() {
+        PlatformDispatcher.instance.registerBackgroundIsolate(token);
+        return loadFontFromList(Uint8List(0));
+      }),
+      throwsA('UI actions are only available on root isolate.'),
+    );
   });
 }
