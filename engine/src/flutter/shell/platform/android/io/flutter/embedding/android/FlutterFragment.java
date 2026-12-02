@@ -483,7 +483,6 @@ public class FlutterFragment extends Fragment
           ARG_FLUTTERVIEW_TRANSPARENCY_MODE,
           transparencyMode != null ? transparencyMode.name() : TransparencyMode.transparent.name());
       args.putBoolean(ARG_SHOULD_ATTACH_ENGINE_TO_ACTIVITY, shouldAttachEngineToActivity);
-      args.putBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT, true);
       args.putBoolean(
           ARG_SHOULD_AUTOMATICALLY_HANDLE_ON_BACK_PRESSED, shouldAutomaticallyHandleOnBackPressed);
       args.putBoolean(ARG_SHOULD_DELAY_FIRST_ANDROID_VIEW_DRAW, shouldDelayFirstAndroidViewDraw);
@@ -982,7 +981,6 @@ public class FlutterFragment extends Fragment
           ARG_FLUTTERVIEW_TRANSPARENCY_MODE,
           transparencyMode != null ? transparencyMode.name() : TransparencyMode.transparent.name());
       args.putBoolean(ARG_SHOULD_ATTACH_ENGINE_TO_ACTIVITY, shouldAttachEngineToActivity);
-      args.putBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT, true);
       args.putBoolean(
           ARG_SHOULD_AUTOMATICALLY_HANDLE_ON_BACK_PRESSED, shouldAutomaticallyHandleOnBackPressed);
       args.putBoolean(ARG_SHOULD_DELAY_FIRST_ANDROID_VIEW_DRAW, shouldDelayFirstAndroidViewDraw);
@@ -1449,8 +1447,9 @@ public class FlutterFragment extends Fragment
   public boolean shouldDestroyEngineWithHost() {
     boolean explicitDestructionRequested =
         getArguments().getBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT, false);
-    if (getCachedEngineId() != null || delegate.isFlutterEngineFromHost()) {
-      // Only destroy a cached engine if explicitly requested by app developer.
+    // delegate is null before onAttach() and after onDetach() releases it.
+    if (getCachedEngineId() != null || (delegate != null && delegate.isFlutterEngineFromHost())) {
+      // Only destroy a cached or host-provided engine if explicitly requested by app developer.
       return explicitDestructionRequested;
     } else {
       // If this Fragment created the FlutterEngine, destroy it by default unless
