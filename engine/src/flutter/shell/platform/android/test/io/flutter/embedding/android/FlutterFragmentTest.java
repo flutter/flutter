@@ -278,6 +278,31 @@ public class FlutterFragmentTest {
   }
 
   @Test
+  @Config(sdk = {Build.API_LEVELS.API_32, Build.API_LEVELS.API_33, Build.API_LEVELS.API_34})
+  public void itDisablesBackCallbackOnDetachFromFlutterEngine() {
+    FlutterActivityAndFragmentDelegate mockDelegate =
+        mock(FlutterActivityAndFragmentDelegate.class);
+    isDelegateAttached = true;
+    when(mockDelegate.isAttached()).thenAnswer(invocation -> isDelegateAttached);
+    doAnswer(invocation -> isDelegateAttached = false).when(mockDelegate).onDetach();
+    TestDelegateFactory delegateFactory = new TestDelegateFactory(mockDelegate);
+
+    FlutterFragment fragment =
+        FlutterFragment.withCachedEngine("my_cached_engine")
+            .shouldAutomaticallyHandleOnBackPressed(true)
+            .build();
+    fragment.setDelegateFactory(delegateFactory);
+
+    fragment.setFrameworkHandlesBack(true);
+    assertTrue(fragment.onBackPressedCallback.isEnabled());
+    assertTrue(fragment.getBackCallbackState());
+
+    fragment.detachFromFlutterEngine();
+    assertFalse(fragment.onBackPressedCallback.isEnabled());
+    assertFalse(fragment.getBackCallbackState());
+  }
+
+  @Test
   public void itReleaseEngineWhenOnDetach() {
     FlutterActivityAndFragmentDelegate mockDelegate =
         mock(FlutterActivityAndFragmentDelegate.class);

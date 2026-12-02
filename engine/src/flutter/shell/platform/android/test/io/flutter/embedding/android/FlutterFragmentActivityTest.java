@@ -583,6 +583,40 @@ public class FlutterFragmentActivityTest {
   }
 
   @Test
+  @Config(sdk = {Build.API_LEVELS.API_32, Build.API_LEVELS.API_33, Build.API_LEVELS.API_34})
+  public void itDisablesBackCallbackWhenEvictedByAnotherActivity() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine cachedEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(mockFlutterJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
+
+    Intent intent = FlutterFragmentActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityController<FlutterFragmentActivity> firstController =
+        Robolectric.buildActivity(FlutterFragmentActivity.class, intent).setup();
+    sendFrameworkHandlesBack(messageHandler, true);
+    FlutterFragment firstFragment =
+        firstController.get().retrieveExistingFlutterFragmentIfPossible();
+    assertTrue(firstFragment.onBackPressedCallback.isEnabled());
+
+    // Launching a second FlutterFragmentActivity on the same cached engine evicts the first via
+    // detachFromFlutterEngine() and replays the engine's back state to the second.
+    ActivityController<FlutterFragmentActivity> secondController =
+        Robolectric.buildActivity(FlutterFragmentActivity.class, intent).setup();
+    FlutterFragment secondFragment =
+        secondController.get().retrieveExistingFlutterFragmentIfPossible();
+    assertFalse(firstFragment.onBackPressedCallback.isEnabled());
+    assertTrue(secondFragment.onBackPressedCallback.isEnabled());
+
+    secondController.pause().stop().destroy();
+    firstController.pause().stop().destroy();
+  }
+
+  @Test
   @Config(minSdk = Build.API_LEVELS.API_34)
   @TargetApi(Build.API_LEVELS.API_34)
   public void onBackPressedCallsGetForwardedToFragment() {

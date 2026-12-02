@@ -244,6 +244,37 @@ public class FlutterActivityTest {
   }
 
   @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  @TargetApi(API_LEVELS.API_34)
+  public void itUnregistersOnBackInvokedCallbackWhenEvictedByAnotherActivity() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine cachedEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(mockFlutterJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
+
+    Intent intent = FlutterActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityController<FlutterActivity> firstController =
+        Robolectric.buildActivity(FlutterActivity.class, intent).setup();
+    sendFrameworkHandlesBack(messageHandler, true);
+    assertTrue(firstController.get().hasRegisteredBackCallback);
+
+    // Launching a second Activity on the same cached engine evicts the first via
+    // detachFromFlutterEngine().
+    ActivityController<FlutterActivity> secondController =
+        Robolectric.buildActivity(FlutterActivity.class, intent).setup();
+    assertFalse(firstController.get().hasRegisteredBackCallback);
+    assertTrue(secondController.get().hasRegisteredBackCallback);
+
+    secondController.pause().stop().destroy();
+    firstController.pause().stop().destroy();
+  }
+
+  @Test
   @Config(sdk = API_LEVELS.API_32)
   public void onBackInvokedCallbackIsNullForSdk32OrLower() {
     Intent intent = FlutterActivity.createDefaultIntent(ctx);
