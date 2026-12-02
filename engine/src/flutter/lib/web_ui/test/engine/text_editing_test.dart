@@ -219,14 +219,43 @@ Future<void> testMain() async {
       expect(defaultTextEditingRoot.querySelectorAll('input'), hasLength(1));
       final DomElement input = defaultTextEditingRoot.querySelector('input')!;
       expect(editingStrategy!.domElement, input);
-      if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs ||
-          ui_web.browser.operatingSystem == ui_web.OperatingSystem.android) {
-        expect(input.getAttribute('enterkeyhint'), 'send');
-      } else {
-        expect(input.getAttribute('enterkeyhint'), null);
-      }
+      expect(input.getAttribute('enterkeyhint'), 'send');
+
+      // Reconfiguring to an unmapped action removes the stale attribute.
+      editingStrategy!.applyConfiguration(
+        InputConfiguration(viewId: kImplicitViewId, inputAction: 'TextInputAction.none'),
+      );
+      expect(input.getAttribute('enterkeyhint'), isNull);
 
       editingStrategy!.disable();
+    });
+
+    test('Sets and clears inputmode regardless of detected operating system', () {
+      for (final os in <ui_web.OperatingSystem>[
+        ui_web.OperatingSystem.linux,
+        ui_web.OperatingSystem.windows,
+        ui_web.OperatingSystem.macOs,
+        ui_web.OperatingSystem.android,
+        ui_web.OperatingSystem.iOs,
+      ]) {
+        ui_web.browser.debugOperatingSystemOverride = os;
+        final config = InputConfiguration(
+          viewId: kImplicitViewId,
+          inputType: EngineInputType.emailAddress,
+          inputAction: 'TextInputAction.next',
+        );
+        editingStrategy!.enable(config, onChange: trackEditingState, onAction: trackInputAction);
+        final DomElement input = editingStrategy!.domElement!;
+        expect(input.getAttribute('inputmode'), 'email', reason: 'os=$os');
+        expect(input.getAttribute('enterkeyhint'), 'next', reason: 'os=$os');
+
+        editingStrategy!.applyConfiguration(InputConfiguration(viewId: kImplicitViewId));
+        expect(input.getAttribute('inputmode'), isNull, reason: 'os=$os');
+        expect(input.getAttribute('enterkeyhint'), 'done', reason: 'os=$os');
+
+        editingStrategy!.disable();
+      }
+      ui_web.browser.debugOperatingSystemOverride = null;
     });
 
     test('Knows to turn autocorrect off', () {
@@ -1941,7 +1970,7 @@ Future<void> testMain() async {
 
     test('singleTextField Autofill: setClient, setEditingState, show, '
         'setSizeAndTransform, setEditingState, clearClient', () async {
-      // Create a configuration with focused element has autofil hint.
+      // Create a configuration with focused element has autofill hint.
       final Map<String, dynamic> flutterSingleAutofillElementConfig = createFlutterConfig(
         'text',
         autofillHint: 'username',
@@ -1994,7 +2023,7 @@ Future<void> testMain() async {
 
     test('singleTextField Autofill setEditableSizeAndTransform preserves'
         'editing state', () async {
-      // Create a configuration with focused element has autofil hint.
+      // Create a configuration with focused element has autofill hint.
       final Map<String, dynamic> flutterSingleAutofillElementConfig = createFlutterConfig(
         'text',
         autofillHint: 'username',
@@ -2117,6 +2146,181 @@ Future<void> testMain() async {
       // Form stays on the DOM until autofill context is finalized.
       expect(defaultTextEditingRoot.querySelectorAll('form'), isNotEmpty);
       expect(dormantForms, hasLength(1));
+    });
+
+    test('TextInput.updateConfig preserves active autofill form', () async {
+      final Map<String, dynamic> initialConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+        autofillHintsForFields: <String>['username', 'password'],
+        obscureText: true,
+      );
+      final setClient = MethodCall('TextInput.setClient', <dynamic>[123, initialConfig]);
+      sendFrameworkMessage(codec.encodeMethodCall(setClient));
+
+      const setEditingState = MethodCall('TextInput.setEditingState', <String, dynamic>{
+        'text': 'secret',
+        'selectionBase': 6,
+        'selectionExtent': 6,
+        'composingBase': -1,
+        'composingExtent': -1,
+      });
+      sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+
+      const show = MethodCall('TextInput.show');
+      sendFrameworkMessage(codec.encodeMethodCall(show));
+
+      final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+        150,
+        50,
+        Matrix4.identity().storage.toList(),
+      );
+      sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+
+      final DefaultTextEditingStrategy strategy = textEditing!.strategy;
+      expect(strategy.appendedToForm, isTrue);
+
+      final EngineAutofillForm originalAutofillGroup = strategy.inputConfiguration.autofillGroup!;
+      final DomHTMLFormElement originalForm = originalAutofillGroup.formElement!;
+      final DomHTMLElement activeElement = strategy.activeDomElement;
+
+      expect(originalForm.contains(activeElement), isTrue);
+
+      // Simulates toggling obscureText (TextInput.updateConfig only describes
+      // the focused field, omitting 'fields').
+      final Map<String, dynamic> updatedConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+      );
+      final updateConfig = MethodCall('TextInput.updateConfig', updatedConfig);
+      sendFrameworkMessage(codec.encodeMethodCall(updateConfig));
+
+      final EngineAutofillForm updatedAutofillGroup = strategy.inputConfiguration.autofillGroup!;
+      expect(updatedAutofillGroup, same(originalAutofillGroup));
+      expect(updatedAutofillGroup.formElement, same(originalForm));
+      expect(originalForm.contains(activeElement), isTrue);
+
+      const clearClient = MethodCall('TextInput.clearClient');
+      sendFrameworkMessage(codec.encodeMethodCall(clearClient));
+
+      // The form must go dormant rather than having the DOM element removed.
+      expect(dormantForms, hasLength(1));
+      expect(dormantForms.values.single.formElement, same(originalForm));
+      expect(originalForm.isConnected, isTrue);
+    });
+
+    test(
+      'singleTextField Autofill: TextInput.updateConfig preserves form and allows dormancy',
+      () async {
+        final Map<String, dynamic> initialConfig = createFlutterConfig(
+          'text',
+          autofillHint: 'password',
+          obscureText: true,
+        );
+        final setClient = MethodCall('TextInput.setClient', <dynamic>[123, initialConfig]);
+        sendFrameworkMessage(codec.encodeMethodCall(setClient));
+
+        const setEditingState = MethodCall('TextInput.setEditingState', <String, dynamic>{
+          'text': 'secret',
+          'selectionBase': 6,
+          'selectionExtent': 6,
+          'composingBase': -1,
+          'composingExtent': -1,
+        });
+        sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+
+        const show = MethodCall('TextInput.show');
+        sendFrameworkMessage(codec.encodeMethodCall(show));
+
+        final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+          150,
+          50,
+          Matrix4.identity().storage.toList(),
+        );
+        sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+
+        final DefaultTextEditingStrategy strategy = textEditing!.strategy;
+        expect(strategy.appendedToForm, isTrue);
+
+        final DomHTMLFormElement originalForm = strategy.focusedFormElement!;
+        expect(originalForm.contains(strategy.activeDomElement), isTrue);
+
+        // Toggle obscureText
+        final Map<String, dynamic> updatedConfig = createFlutterConfig(
+          'text',
+          autofillHint: 'password',
+        );
+        final updateConfig = MethodCall('TextInput.updateConfig', updatedConfig);
+        sendFrameworkMessage(codec.encodeMethodCall(updateConfig));
+
+        expect(strategy.focusedFormElement, same(originalForm));
+
+        const clearClient = MethodCall('TextInput.clearClient');
+        sendFrameworkMessage(codec.encodeMethodCall(clearClient));
+
+        expect(dormantForms, hasLength(1));
+        expect(dormantForms.values.single.formElement, same(originalForm));
+        expect(originalForm.isConnected, isTrue);
+      },
+    );
+
+    test('autofill form remains reusable after TextInput.updateConfig', () async {
+      final Map<String, dynamic> initialConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+        autofillHintsForFields: <String>['username', 'password'],
+        obscureText: true,
+      );
+      final setClient = MethodCall('TextInput.setClient', <dynamic>[123, initialConfig]);
+      sendFrameworkMessage(codec.encodeMethodCall(setClient));
+
+      const show = MethodCall('TextInput.show');
+      sendFrameworkMessage(codec.encodeMethodCall(show));
+
+      final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+        150,
+        50,
+        Matrix4.identity().storage.toList(),
+      );
+      sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+
+      final DefaultTextEditingStrategy strategy = textEditing!.strategy;
+      final DomHTMLFormElement form = strategy.focusedFormElement!;
+
+      // Toggle obscureText
+      final Map<String, dynamic> updatedConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+      );
+      final updateConfig = MethodCall('TextInput.updateConfig', updatedConfig);
+      sendFrameworkMessage(codec.encodeMethodCall(updateConfig));
+
+      // Blur
+      const clearClient = MethodCall('TextInput.clearClient');
+      sendFrameworkMessage(codec.encodeMethodCall(clearClient));
+      expect(dormantForms, hasLength(1));
+
+      // Refocus the same field with its full autofill configuration.
+      final Map<String, dynamic> reconnectConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+        autofillHintsForFields: <String>['username', 'password'],
+      );
+      final setClientAgain = MethodCall('TextInput.setClient', <dynamic>[124, reconnectConfig]);
+      sendFrameworkMessage(codec.encodeMethodCall(setClientAgain));
+      sendFrameworkMessage(codec.encodeMethodCall(show));
+      sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+
+      // The dormant form is revived and reused.
+      expect(dormantForms, hasLength(1));
+      expect(strategy.focusedFormElement, same(form));
+      expect(form.contains(strategy.activeDomElement), isTrue);
+      expect(form.isConnected, isTrue);
+
+      const finishAutofillContext = MethodCall('TextInput.finishAutofillContext', false);
+      sendFrameworkMessage(codec.encodeMethodCall(finishAutofillContext));
+      expect(dormantForms, isEmpty);
+      expect(form.isConnected, isFalse);
     });
 
     test('No capitalization: setClient, setEditingState, show', () {
@@ -3103,6 +3307,36 @@ Future<void> testMain() async {
       hideKeyboard();
     });
 
+    test('sets correct input type on desktop Linux (e.g. Android Desktop site)', () {
+      ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.linux;
+      ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.blink;
+
+      textEditing = HybridTextEditing();
+
+      showKeyboard(inputType: 'text');
+      expect(getEditingInputMode(), isNull);
+
+      showKeyboard(inputType: 'number');
+      expect(getEditingInputMode(), 'numeric');
+
+      showKeyboard(inputType: 'number', decimal: true);
+      expect(getEditingInputMode(), 'decimal');
+
+      showKeyboard(inputType: 'phone');
+      expect(getEditingInputMode(), 'tel');
+
+      showKeyboard(inputType: 'emailAddress');
+      expect(getEditingInputMode(), 'email');
+
+      showKeyboard(inputType: 'url');
+      expect(getEditingInputMode(), 'url');
+
+      showKeyboard(inputType: 'none');
+      expect(getEditingInputMode(), 'none');
+
+      hideKeyboard();
+    });
+
     test('sets correct input type for Firefox on Android', () {
       ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.android;
       ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.firefox;
@@ -3650,6 +3884,12 @@ Future<void> testMain() async {
 
       // Editing state is applied to the element.
       expect(passwordElement.value, 'Test');
+      // Without semantics, password manager extensions fill these elements,
+      // and some skip elements hidden from assistive technology. Keep them out
+      // of the sequential focus order via tabIndex = -1 so keyboard/IME focus
+      // traversal cannot land on them.
+      expect(passwordElement.getAttribute('aria-hidden'), isNull);
+      expect(passwordElement.tabIndex, -1);
       // When we only set the `value` without changing selection, the browser
       // automatically sets the selection to the end of the value.
       expect(passwordElement.selectionStart, 4);
@@ -4534,9 +4774,12 @@ Future<void> testMain() async {
 
       expect(input.style.color, contains('transparent'));
       if (isSafari) {
-        // macOS 13 returns different values than macOS 12.
+        // macOS 13+ / 26 returns different values than macOS 12.
         expect(input.style.background, anyOf(contains('transparent'), contains('none')));
-        expect(input.style.outline, anyOf(contains('none'), contains('currentcolor')));
+        expect(
+          input.style.outline,
+          anyOf(contains('none'), contains('currentcolor'), contains('medium')),
+        );
         expect(input.style.border, anyOf(contains('none'), contains('medium')));
       } else {
         expect(input.style.background, contains('transparent'));
