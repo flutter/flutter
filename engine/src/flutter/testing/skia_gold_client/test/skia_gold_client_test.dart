@@ -1014,7 +1014,7 @@ void main() {
     test('throws AssertionError for invalid goldctlTimeoutPolicy', () {
       final fixture = _TestFixture();
       try {
-        for (final GoldctlTimeoutPolicy invalidPolicy in <GoldctlTimeoutPolicy>[
+        for (final invalidPolicy in <GoldctlTimeoutPolicy>[
           (timeout: Duration.zero, maxAttempts: 1),
           (timeout: const Duration(milliseconds: -1), maxAttempts: 1),
           (timeout: const Duration(milliseconds: 50), maxAttempts: 0),
