@@ -29,6 +29,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Looper;
 import android.window.BackEvent;
 import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedCallback;
@@ -47,12 +48,16 @@ import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.embedding.engine.FlutterEngineCache;
 import io.flutter.embedding.engine.FlutterJNI;
 import io.flutter.embedding.engine.FlutterShellArgs;
+import io.flutter.embedding.engine.dart.PlatformMessageHandler;
 import io.flutter.embedding.engine.loader.FlutterLoader;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding.OnSaveInstanceStateListener;
+import io.flutter.plugin.common.JSONMethodCodec;
+import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugins.GeneratedPluginRegistrant;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -60,8 +65,10 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.robolectric.Robolectric;
+import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLog;
@@ -85,6 +92,7 @@ public class FlutterActivityTest {
 
   @After
   public void tearDown() {
+    FlutterEngineCache.getInstance().clear();
     GeneratedPluginRegistrant.clearRegisteredEngines();
     FlutterInjector.reset();
   }
@@ -101,32 +109,85 @@ public class FlutterActivityTest {
     assertTrue(activity.findViewById(FlutterActivity.FLUTTER_VIEW_ID) instanceof FlutterView);
   }
 
+  private static void sendFrameworkHandlesBack(
+      PlatformMessageHandler messageHandler, boolean frameworkHandlesBack) {
+    ByteBuffer encoded =
+        JSONMethodCodec.INSTANCE.encodeMethodCall(
+            new MethodCall("SystemNavigator.setFrameworkHandlesBack", frameworkHandlesBack));
+    encoded.flip();
+    messageHandler.handleMessageFromDart("flutter/platform", encoded, 0, 0);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+  }
+
   @Test
   @Config(minSdk = API_LEVELS.API_34)
   @TargetApi(API_LEVELS.API_34)
-  public void whenUsingCachedEngine_predictiveBackStateIsSaved() {
+  public void whenUsingCachedEngine_predictiveBackStateIsPreservedOnRecreate() {
     FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
     FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
     when(mockFlutterJni.isAttached()).thenReturn(true);
     FlutterEngine cachedEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(mockFlutterJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
     FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
 
-    ActivityScenario<FlutterActivity> flutterActivityScenario =
-        ActivityScenario.launch(FlutterActivity.class);
+    Intent intent = FlutterActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityScenario<FlutterActivity> flutterActivityScenario = ActivityScenario.launch(intent);
 
-    // Set to framework handling and then recreate the activity and check the state is preserved.
-    flutterActivityScenario.onActivity(activity -> activity.setFrameworkHandlesBack(true));
+    // Set to framework handling via PlatformChannel, recreate, and verify state is preserved.
     flutterActivityScenario.onActivity(
-        activity ->
-            activity
-                .getIntent()
-                .putExtra(FlutterActivityLaunchConfigs.EXTRA_CACHED_ENGINE_ID, "my_cached_engine"));
+        activity -> {
+          sendFrameworkHandlesBack(messageHandler, true);
+          assertTrue(activity.hasRegisteredBackCallback);
+        });
 
     flutterActivityScenario.recreate();
     flutterActivityScenario.onActivity(activity -> assertTrue(activity.hasRegisteredBackCallback));
 
     // Clean up.
     flutterActivityScenario.close();
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  @TargetApi(API_LEVELS.API_34)
+  public void whenUsingCachedEngine_freshEngineDoesNotRestoreStaleSavedBackState() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI firstJni = mock(FlutterJNI.class);
+    when(firstJni.isAttached()).thenReturn(true);
+    FlutterEngine firstEngine = new FlutterEngine(ctx, mockFlutterLoader, firstJni);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(firstJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", firstEngine);
+
+    Intent intent = FlutterActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityController<FlutterActivity> firstController =
+        Robolectric.buildActivity(FlutterActivity.class, intent).setup();
+    sendFrameworkHandlesBack(messageHandler, true);
+    assertTrue(firstController.get().hasRegisteredBackCallback);
+
+    Bundle savedState = new Bundle();
+    firstController.pause().stop().saveInstanceState(savedState).destroy();
+
+    // Simulate process death where a fresh engine (with no PlatformChannel back state yet) is
+    // re-populated under the same cache ID before Activity restoration.
+    FlutterJNI freshJni = mock(FlutterJNI.class);
+    when(freshJni.isAttached()).thenReturn(true);
+    FlutterEngine freshEngine = new FlutterEngine(ctx, mockFlutterLoader, freshJni);
+    FlutterEngineCache.getInstance().put("my_cached_engine", freshEngine);
+
+    ActivityController<FlutterActivity> secondController =
+        Robolectric.buildActivity(FlutterActivity.class, intent)
+            .create(savedState)
+            .start()
+            .resume();
+    assertFalse(secondController.get().hasRegisteredBackCallback);
+
+    secondController.pause().stop().destroy();
   }
 
   @Test
