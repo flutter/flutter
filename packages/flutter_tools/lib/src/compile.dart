@@ -21,6 +21,7 @@ import 'base/process.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
 import 'bundle.dart';
+import 'cache.dart';
 import 'convert.dart';
 import 'dart/package_map.dart';
 
@@ -352,6 +353,7 @@ class KernelCompiler {
     final List<String> commandToStartFrontendServer = _commandToStartFrontendServer(
       artifacts: _artifacts,
       processManager: _processManager,
+      fileSystem: _fileSystem,
       frontendServerStarterPath: frontendServerStarterPath,
       platform: platform,
     );
@@ -428,6 +430,7 @@ class KernelCompiler {
 List<String> _commandToStartFrontendServer({
   required Artifacts artifacts,
   required ProcessManager processManager,
+  required FileSystem fileSystem,
   required String? frontendServerStarterPath,
   required TargetPlatform? platform,
 }) {
@@ -442,7 +445,22 @@ List<String> _commandToStartFrontendServer({
     platform: platform,
   );
   if (!processManager.canRun(engineDartAotRuntimePath)) {
-    throwToolExit('Unable to find dartaotruntime binary at $engineDartAotRuntimePath');
+    if (artifacts.localEngineInfo != null) {
+      throwToolExit(
+        'Unable to find dartaotruntime binary at $engineDartAotRuntimePath. '
+        'Rebuild your local engine to generate the missing binary.',
+      );
+    }
+    if (artifacts.usesLocalArtifacts) {
+      throwToolExit('Unable to find dartaotruntime binary at $engineDartAotRuntimePath.');
+    }
+    // Derive the cache directory from the Dart SDK path's parent so that the
+    // public Artifacts interface does not require changes.
+    final String dartSdkDir = artifacts.getArtifactPath(Artifact.engineDartSdkPath);
+    Cache.throwDartSdkCacheCorruptionToolExit(
+      cacheDir: fileSystem.directory(dartSdkDir).parent,
+      message: 'Unable to find dartaotruntime binary at $engineDartAotRuntimePath.',
+    );
   }
   return <String>[
     engineDartAotRuntimePath,
@@ -748,7 +766,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
     required this._processManager,
     required this.artifacts,
     required this._platform,
-    required FileSystem fileSystem,
+    required this._fileSystem,
     required this._shutdownHooks,
     required Config config,
     this.testCompilation = false,
@@ -764,7 +782,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
            buildInfo.initializeFromDill ??
            getDefaultCachedKernelPath(
              config: config,
-             fileSystem: fileSystem,
+             fileSystem: _fileSystem,
              trackWidgetCreation: buildInfo.trackWidgetCreation,
              dartDefines: buildInfo.dartDefines,
              targetModel: targetModel,
@@ -775,7 +793,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
        assumeInitializeFromDillUpToDate = buildInfo.assumeInitializeFromDillUpToDate,
        frontendServerStarterPath = buildInfo.frontendServerStarterPath,
        _logger = logger,
-       _stdoutHandler = stdoutHandler ?? StdoutHandler(logger: logger, fileSystem: fileSystem),
+       _stdoutHandler = stdoutHandler ?? StdoutHandler(logger: logger, fileSystem: _fileSystem),
        dartDefines = buildInfo.dartDefines,
        // This is a URI, not a file path, so the forward slash is correct even on Windows.
        sdkRoot = sdkRoot.endsWith('/') ? sdkRoot : '$sdkRoot/',
@@ -793,6 +811,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
   }
 
   final Logger _logger;
+  final FileSystem _fileSystem;
   final ProcessManager _processManager;
   final Artifacts artifacts;
   final Platform _platform;
@@ -970,6 +989,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
     final List<String> commandToStartFrontendServer = _commandToStartFrontendServer(
       artifacts: artifacts,
       processManager: _processManager,
+      fileSystem: _fileSystem,
       frontendServerStarterPath: frontendServerStarterPath,
       platform: platform,
     );
@@ -1015,7 +1035,8 @@ class DefaultResidentCompiler implements ResidentCompiler {
       ...?_filterExtraFrontEndOptions(extraFrontEndOptions),
     ];
     _logger.printTrace(command.join(' '));
-    _server = await _processManager.start(command);
+    final Process server = await _processManager.start(command);
+    _server = server;
     _server?.stdout
         .transform(utf8LineDecoder)
         .listen(
@@ -1045,14 +1066,39 @@ class DefaultResidentCompiler implements ResidentCompiler {
     );
 
     if (nativeAssetsUri != null && nativeAssetsUri.isNotEmpty) {
-      _server?.stdin.writeln('native-assets $nativeAssetsUri');
-      _logger.printTrace('<- native-assets $nativeAssetsUri');
+      if (!await _writelnToServerStdin(server.stdin, 'native-assets $nativeAssetsUri')) {
+        return _stdoutHandler.compilerOutput?.future;
+      }
     }
 
-    _server?.stdin.writeln('compile $scriptUri');
-    _logger.printTrace('<- compile $scriptUri');
+    await _writelnToServerStdin(server.stdin, 'compile $scriptUri');
 
     return _stdoutHandler.compilerOutput?.future;
+  }
+
+  /// Writes [line] to [stdin], the stdin of the frontend server process.
+  ///
+  /// If the frontend server exits right after starting, writing to its stdin
+  /// fails, for example with a "Broken pipe" [SocketException]. The listeners
+  /// on its stdout and exit code already report that failure, so the write
+  /// error is only logged.
+  ///
+  /// Returns whether the write succeeded. After a failed write, [stdin] must
+  /// not be written to again.
+  Future<bool> _writelnToServerStdin(IOSink stdin, String line) async {
+    var succeeded = true;
+    await ProcessUtils.writelnToStdinGuarded(
+      stdin: stdin,
+      line: line,
+      onError: (Object error, _) {
+        succeeded = false;
+        _logger.printTrace('Failed to write to the frontend server: $error');
+      },
+    );
+    if (succeeded) {
+      _logger.printTrace('<- $line');
+    }
+    return succeeded;
   }
 
   @override

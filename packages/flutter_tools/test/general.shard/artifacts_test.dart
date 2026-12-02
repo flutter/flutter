@@ -11,7 +11,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 
 import '../src/common.dart';
-import '../src/context.dart';
+import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 
 void main() {
@@ -40,6 +40,22 @@ void main() {
         platform: platform,
         operatingSystemUtils: FakeOperatingSystemUtils(),
       );
+    });
+
+    test('skyEnginePath lookups do not create bin/cache/pkg', () {
+      final Directory pkgDir = fileSystem.directory(
+        fileSystem.path.join('root', 'bin', 'cache', 'pkg'),
+      );
+
+      expect(
+        artifacts.getHostArtifact(HostArtifact.skyEnginePath).path,
+        fileSystem.path.join(pkgDir.path, 'sky_engine'),
+      );
+      expect(
+        artifacts.getArtifactPath(Artifact.skyEnginePath, platform: TargetPlatform.linux_x64),
+        fileSystem.path.join(pkgDir.path, 'sky_engine'),
+      );
+      expect(pkgDir.existsSync(), isFalse);
     });
 
     test('getArtifactPath', () {

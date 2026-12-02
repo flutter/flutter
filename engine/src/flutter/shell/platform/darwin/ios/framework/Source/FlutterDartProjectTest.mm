@@ -252,6 +252,48 @@ FLUTTER_ASSERT_ARC
   [mockMainBundle stopMocking];
 }
 
+- (void)testEmbedderAPIDisabledByDefault {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"]).andReturn(nil);
+  id mockProcessInfo = OCMPartialMock([NSProcessInfo processInfo]);
+  NSArray* arguments = @[ @"process_name" ];
+  OCMStub([mockProcessInfo arguments]).andReturn(arguments);
+
+  auto settings = FLTDefaultSettingsForBundle(nil, mockProcessInfo);
+
+  XCTAssertFalse(settings.enable_embedder_api);
+  [mockProcessInfo stopMocking];
+  [mockMainBundle stopMocking];
+}
+
+- (void)testEnableEmbedderAPICommandLineArgument {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"]).andReturn(nil);
+  id mockProcessInfo = OCMPartialMock([NSProcessInfo processInfo]);
+  NSArray* arguments = @[ @"process_name", @"--enable-embedder-api" ];
+  OCMStub([mockProcessInfo arguments]).andReturn(arguments);
+
+  auto settings = FLTDefaultSettingsForBundle(nil, mockProcessInfo);
+
+  XCTAssertTrue(settings.enable_embedder_api);
+  [mockProcessInfo stopMocking];
+  [mockMainBundle stopMocking];
+}
+
+- (void)testEmbedderAPIInfoPlistKeyOverridesCommandLineArgument {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"]).andReturn(@NO);
+  id mockProcessInfo = OCMPartialMock([NSProcessInfo processInfo]);
+  NSArray* arguments = @[ @"process_name", @"--enable-embedder-api" ];
+  OCMStub([mockProcessInfo arguments]).andReturn(arguments);
+
+  auto settings = FLTDefaultSettingsForBundle(nil, mockProcessInfo);
+
+  XCTAssertFalse(settings.enable_embedder_api);
+  [mockProcessInfo stopMocking];
+  [mockMainBundle stopMocking];
+}
+
 - (void)testWideGamutSettingUsesBundleValue {
   id mockBundle = OCMClassMock([NSBundle class]);
   id mockMainBundle = OCMClassMock([NSBundle class]);
