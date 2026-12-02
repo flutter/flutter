@@ -1702,6 +1702,7 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     _thumbDrag = null;
     _lastDragTargetScrollOffset = null;
     _dragViewportDimension = null;
+    _thumbDragGlobalToLocal = null;
   }
 
   void _disposeThumbHold() {
@@ -1732,14 +1733,14 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     // Changes to the scroll extent alone (for example, a lazy list refining
     // its estimated extent) keep the original anchor, so that the thumb keeps
     // following the pointer.
-    final double viewportDimension = scrollbarPainter._lastMetrics!.viewportDimension;
+    final double viewportDimension = position.viewportDimension;
     if (viewportDimension != _dragViewportDimension) {
       final double trackToScrollRatio = scrollbarPainter.getTrackToScroll(1.0);
       if (trackToScrollRatio.isFinite && trackToScrollRatio > 0.0) {
         _startDragScrollbarAxisOffset = _lastDragUpdateOffset;
         _startDragThumbOffset = lastTargetScrollOffset / trackToScrollRatio;
+        _dragViewportDimension = viewportDimension;
       }
-      _dragViewportDimension = viewportDimension;
     }
 
     late double primaryDeltaFromDragStart;
@@ -1855,7 +1856,7 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     _lastDragUpdateOffset = localPosition;
     _startDragThumbOffset = scrollbarPainter.getThumbScrollOffset();
     _lastDragTargetScrollOffset = position.pixels;
-    _dragViewportDimension = scrollbarPainter._lastMetrics!.viewportDimension;
+    _dragViewportDimension = position.viewportDimension;
     _dragIsActive = true;
     updateMouseCursor();
   }
