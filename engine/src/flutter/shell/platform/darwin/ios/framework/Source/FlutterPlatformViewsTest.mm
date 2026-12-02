@@ -12,7 +12,9 @@
 
 #include <memory>
 
+#include "flutter/common/constants.h"
 #include "flutter/display_list/effects/dl_image_filters.h"
+#include "flutter/fml/thread.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterViewController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
@@ -20,6 +22,8 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsTestHelper.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTouchInterceptingView+Test.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
+#import "flutter/shell/platform/darwin/ios/ios_external_view_embedder.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_layer_conversion.h"
 
 FLUTTER_ASSERT_ARC
@@ -342,6 +346,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testFlutterViewOnlyCreateOnceInOneFrame {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -374,8 +380,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto embeddedViewParams =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
 
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                    withParams:std::move(embeddedViewParams)];
+  embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams));
 
   XCTAssertNotNil(gMockPlatformView);
 
@@ -1639,6 +1644,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testBackdropFilterCorrectlyPushedAndReset {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -1670,18 +1677,14 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto embeddedViewParams = std::make_unique<flutter::EmbeddedViewParams>(
       screenScaleMatrix, flutter::DlSize(10, 10), stack);
 
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(0, 0)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                    withParams:std::move(embeddedViewParams)];
-  [flutterPlatformViewsController pushVisitedPlatformViewId:2];
+  embedder->PrepareFlutterView(flutter::DlISize(0, 0), [UIScreen mainScreen].scale);
+  embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams));
+  embedder->PushVisitedPlatformView(2);
   auto filter = flutter::DlBlurImageFilter::Make(5, 2, flutter::DlTileMode::kClamp, std::nullopt);
-  [flutterPlatformViewsController
-      pushFilterToVisitedPlatformViews:filter
-                              withRect:flutter::DlRect::MakeXYWH(0, 0, screenScale * 10,
-                                                                 screenScale * 10)];
-  [flutterPlatformViewsController submitFrame:CreateTestSurfaceFrame()
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->PushFilterToVisitedPlatformViews(
+      filter, flutter::DlRect::MakeXYWH(0, 0, screenScale * 10, screenScale * 10));
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
 
   XCTAssertTrue([gMockPlatformView.superview.superview isKindOfClass:[ChildClippingView class]]);
   ChildClippingView* childClippingView = (ChildClippingView*)gMockPlatformView.superview.superview;
@@ -1708,12 +1711,10 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   // New frame, with no filter pushed.
   auto embeddedViewParams2 = std::make_unique<flutter::EmbeddedViewParams>(
       screenScaleMatrix, flutter::DlSize(10, 10), stack);
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(0, 0)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                    withParams:std::move(embeddedViewParams2)];
-  [flutterPlatformViewsController submitFrame:CreateTestSurfaceFrame()
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->PrepareFlutterView(flutter::DlISize(0, 0), [UIScreen mainScreen].scale);
+  embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams2));
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
 
   XCTAssertTrue([gMockPlatformView.superview.superview isKindOfClass:[ChildClippingView class]]);
 
@@ -3784,6 +3785,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testFlutterPlatformViewControllerSubmitFrameWithoutFlutterViewNotCrashing {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -3811,42 +3814,35 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
 
   CompositeView(flutterPlatformViewsController, 2, *embeddedViewParams_1);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                    withParams:std::move(embeddedViewParams_1)];
+  embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams_1));
 
   // A frame whose encode fails is not submitted.
   auto encode_failed_frame_submitted = std::make_shared<bool>(false);
-  flutter::SurfaceFrame::FramebufferInfo framebuffer_info;
-  auto mock_surface = std::make_unique<flutter::SurfaceFrame>(
-      nullptr, framebuffer_info,
+  auto mock_surface = CreateTestSurfaceFrame(
       [](const flutter::SurfaceFrame& surface_frame, flutter::DlCanvas* canvas) { return false; },
       [encode_failed_frame_submitted](const flutter::SurfaceFrame& surface_frame) {
         *encode_failed_frame_submitted = true;
         return true;
-      },
-      /*frame_size=*/flutter::DlISize(800, 600));
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+      });
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
   XCTAssertFalse(*encode_failed_frame_submitted);
 
   auto embeddedViewParams_2 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
   CompositeView(flutterPlatformViewsController, 2, *embeddedViewParams_2);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                    withParams:std::move(embeddedViewParams_2)];
+  embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams_2));
 
   // A frame whose encode succeeds is submitted.
   auto encode_succeeded_frame_submitted = std::make_shared<bool>(false);
-  auto mock_surface_submit_true = std::make_unique<flutter::SurfaceFrame>(
-      nullptr, framebuffer_info,
+  auto mock_surface_submit_true = CreateTestSurfaceFrame(
       [](const flutter::SurfaceFrame& surface_frame, flutter::DlCanvas* canvas) { return true; },
       [encode_succeeded_frame_submitted](const flutter::SurfaceFrame& surface_frame) {
         *encode_succeeded_frame_submitted = true;
         return true;
-      },
-      /*frame_size=*/flutter::DlISize(800, 600));
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface_submit_true)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+      });
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface_submit_true));
   XCTAssertTrue(*encode_succeeded_frame_submitted);
 }
 
@@ -3854,6 +3850,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
     testFlutterPlatformViewControllerResetDeallocsPlatformViewWhenRootViewsNotBindedToFlutterView {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
@@ -3880,11 +3878,9 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
     flutter::DlMatrix finalMatrix;
     auto embeddedViewParams = std::make_unique<flutter::EmbeddedViewParams>(
         finalMatrix, flutter::DlSize(300, 300), stack);
-    [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                      withParams:std::move(embeddedViewParams)];
+    embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams));
 
-    // Not calling |[flutterPlatformViewsController submitFrame:withIosContext:]| so that
-    // the platform views are not added to flutter_view_.
+    // Not calling |SubmitFlutterView| so that the platform views are not added to flutter_view_.
 
     XCTAssertNotNil(gMockPlatformView);
     [flutterPlatformViewsController reset];
@@ -3895,6 +3891,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testFlutterPlatformViewControllerBeginFrameShouldResetCompisitionOrder {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
@@ -3916,36 +3914,43 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
                                                      }]
             result:result];
+  [flutterPlatformViewsController
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @1,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager"
+                                                     }]
+            result:result];
 
-  // First frame, |embeddedViewCount| is not empty after preroll.
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  // First frame, which is prerolled but not submitted.
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   flutter::MutatorsStack stack;
   flutter::DlMatrix finalMatrix;
   auto embeddedViewParams1 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:0
-                                                    withParams:std::move(embeddedViewParams1)];
+  embedder->PrerollCompositeEmbeddedView(0, std::move(embeddedViewParams1));
 
-  XCTAssertEqual(flutterPlatformViewsController.embeddedViewCount, 1UL);
-
-  // Second frame, |embeddedViewCount| should be empty at the start
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
-  XCTAssertEqual(flutterPlatformViewsController.embeddedViewCount, 0UL);
-
+  // Second frame, with view 1.
+  // We submit this frame so we can check which views were presented.
+  // No earlier frame was submitted, so this frame is only presented if it has a platform view.
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   auto embeddedViewParams2 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:0
-                                                    withParams:std::move(embeddedViewParams2)];
+  embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams2));
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
 
-  XCTAssertEqual(flutterPlatformViewsController.embeddedViewCount, 1UL);
+  // Verify that view 0 from the first frame was not carried over.
+  XCTAssertEqualObjects(flutterPlatformViewsController.previousCompositionOrder, (@[ @1 ]));
 }
 
 - (void)
     testFlutterPlatformViewControllerSubmitFrameShouldOrderSubviewsCorrectlyWithDifferentViewHierarchy {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
@@ -3978,23 +3983,20 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
             result:result];
   UIView* view2 = gMockPlatformView;
 
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   flutter::MutatorsStack stack;
   flutter::DlMatrix finalMatrix;
   auto embeddedViewParams1 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:0
-                                                    withParams:std::move(embeddedViewParams1)];
+  embedder->PrerollCompositeEmbeddedView(0, std::move(embeddedViewParams1));
 
   auto embeddedViewParams2 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(500, 500), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:1
-                                                    withParams:std::move(embeddedViewParams2)];
+  embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams2));
 
   auto mock_surface = CreateTestSurfaceFrame();
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
 
   // platform view is wrapped by touch interceptor, which itself is wrapped by clipping view.
   UIView* clippingView1 = view1.superview.superview;
@@ -4004,22 +4006,19 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
                 @"The first clipping view should be added before the second clipping view.");
 
   // Need to recreate these params since they are `std::move`ed.
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   // Process the second frame in the opposite order.
   embeddedViewParams2 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(500, 500), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:1
-                                                    withParams:std::move(embeddedViewParams2)];
+  embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams2));
 
   embeddedViewParams1 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:0
-                                                    withParams:std::move(embeddedViewParams1)];
+  embedder->PrerollCompositeEmbeddedView(0, std::move(embeddedViewParams1));
 
   mock_surface = CreateTestSurfaceFrame();
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
 
   XCTAssertTrue([flutterView.subviews indexOfObject:clippingView1] >
                     [flutterView.subviews indexOfObject:clippingView2],
@@ -4030,6 +4029,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
     testFlutterPlatformViewControllerSubmitFrameShouldOrderSubviewsCorrectlyWithSameViewHierarchy {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
@@ -4062,23 +4063,20 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
             result:result];
   UIView* view2 = gMockPlatformView;
 
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   flutter::MutatorsStack stack;
   flutter::DlMatrix finalMatrix;
   auto embeddedViewParams1 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:0
-                                                    withParams:std::move(embeddedViewParams1)];
+  embedder->PrerollCompositeEmbeddedView(0, std::move(embeddedViewParams1));
 
   auto embeddedViewParams2 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(500, 500), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:1
-                                                    withParams:std::move(embeddedViewParams2)];
+  embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams2));
 
   auto mock_surface = CreateTestSurfaceFrame();
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
 
   // platform view is wrapped by touch interceptor, which itself is wrapped by clipping view.
   UIView* clippingView1 = view1.superview.superview;
@@ -4088,22 +4086,19 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
                 @"The first clipping view should be added before the second clipping view.");
 
   // Need to recreate these params since they are `std::move`ed.
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   // Process the second frame in the same order.
   embeddedViewParams1 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:0
-                                                    withParams:std::move(embeddedViewParams1)];
+  embedder->PrerollCompositeEmbeddedView(0, std::move(embeddedViewParams1));
 
   embeddedViewParams2 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(500, 500), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:1
-                                                    withParams:std::move(embeddedViewParams2)];
+  embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams2));
 
   mock_surface = CreateTestSurfaceFrame();
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
 
   XCTAssertTrue([flutterView.subviews indexOfObject:clippingView1] <
                     [flutterView.subviews indexOfObject:clippingView2],
@@ -4421,6 +4416,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testDisposingViewInCompositionOrderDoNotCrash {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
@@ -4453,21 +4450,16 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   {
     // **** First frame, view id 0, 1 in the composition_order_, disposing view 0 is called. **** //
     // No view should be disposed, or removed from the composition order.
-    [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                      devicePixelRatio:[UIScreen mainScreen].scale];
+    embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
     flutter::MutatorsStack stack;
     flutter::DlMatrix finalMatrix;
     auto embeddedViewParams0 = std::make_unique<flutter::EmbeddedViewParams>(
         finalMatrix, flutter::DlSize(300, 300), stack);
-    [flutterPlatformViewsController prerollCompositeEmbeddedView:0
-                                                      withParams:std::move(embeddedViewParams0)];
+    embedder->PrerollCompositeEmbeddedView(0, std::move(embeddedViewParams0));
 
     auto embeddedViewParams1 = std::make_unique<flutter::EmbeddedViewParams>(
         finalMatrix, flutter::DlSize(300, 300), stack);
-    [flutterPlatformViewsController prerollCompositeEmbeddedView:1
-                                                      withParams:std::move(embeddedViewParams1)];
-
-    XCTAssertEqual(flutterPlatformViewsController.embeddedViewCount, 2UL);
+    embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams1));
 
     XCTestExpectation* expectation = [self expectationWithDescription:@"dispose call ended."];
     FlutterResult disposeResult = ^(id result) {
@@ -4480,11 +4472,11 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
     [self waitForExpectationsWithTimeout:30 handler:nil];
 
     auto mock_surface = CreateTestSurfaceFrame();
-    [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                                 withIosContext:std::make_shared<FakeIOSContext>()];
+    embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                                std::move(mock_surface));
 
     // Disposing won't remove embedded views until the view is removed from the composition_order_
-    XCTAssertEqual(flutterPlatformViewsController.embeddedViewCount, 2UL);
+    XCTAssertEqualObjects(flutterPlatformViewsController.previousCompositionOrder, (@[ @0, @1 ]));
     XCTAssertNotNil([flutterPlatformViewsController platformViewForId:0]);
     XCTAssertNotNil([flutterPlatformViewsController platformViewForId:1]);
   }
@@ -4492,32 +4484,29 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   {
     // **** Second frame, view id 1 in the composition_order_, no disposing view is called,  **** //
     // View 0 is removed from the composition order in this frame, hence also disposed.
-    [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                      devicePixelRatio:[UIScreen mainScreen].scale];
+    embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
     flutter::MutatorsStack stack;
     flutter::DlMatrix finalMatrix;
     auto embeddedViewParams1 = std::make_unique<flutter::EmbeddedViewParams>(
         finalMatrix, flutter::DlSize(300, 300), stack);
-    [flutterPlatformViewsController prerollCompositeEmbeddedView:1
-                                                      withParams:std::move(embeddedViewParams1)];
+    embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams1));
 
     auto mock_surface = CreateTestSurfaceFrame();
-    [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                                 withIosContext:std::make_shared<FakeIOSContext>()];
+    embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                                std::move(mock_surface));
 
-    // Disposing won't remove embedded views until the view is removed from the composition_order_
-    XCTAssertEqual(flutterPlatformViewsController.embeddedViewCount, 1UL);
+    // View 0 is no longer in the composition order, so it was disposed.
+    XCTAssertEqualObjects(flutterPlatformViewsController.previousCompositionOrder, (@[ @1 ]));
     XCTAssertNil([flutterPlatformViewsController platformViewForId:0]);
     XCTAssertNotNil([flutterPlatformViewsController platformViewForId:1]);
   }
 }
 // Prerolls `viewId` with a translation of `offset` points and submits a frame.
-- (void)submitFrameWithController:(FlutterPlatformViewsController*)controller
-                           viewId:(int64_t)viewId
-                           offset:(flutter::DlScalar)offset
-                   backdropFilter:(BOOL)backdropFilter {
-  [controller beginFrameWithSize:flutter::DlISize(300, 300)
-                devicePixelRatio:[UIScreen mainScreen].scale];
+- (void)submitFrameWithEmbedder:(flutter::ExternalViewEmbedder*)embedder
+                         viewId:(int64_t)viewId
+                         offset:(flutter::DlScalar)offset
+                 backdropFilter:(BOOL)backdropFilter {
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   flutter::MutatorsStack stack;
   flutter::DlScalar screenScale = [UIScreen mainScreen].scale;
   flutter::DlMatrix screenScaleMatrix = flutter::DlMatrix::MakeScale({screenScale, screenScale, 1});
@@ -4526,20 +4515,22 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   stack.PushTransform(translateMatrix);
   auto params = std::make_unique<flutter::EmbeddedViewParams>(screenScaleMatrix * translateMatrix,
                                                               flutter::DlSize(100, 100), stack);
-  [controller prerollCompositeEmbeddedView:viewId withParams:std::move(params)];
+  embedder->PrerollCompositeEmbeddedView(viewId, std::move(params));
   if (backdropFilter) {
-    [controller pushVisitedPlatformViewId:viewId];
-    [controller pushFilterToVisitedPlatformViews:flutter::DlBlurImageFilter::Make(
-                                                     5, 5, flutter::DlTileMode::kClamp)
-                                        withRect:flutter::DlRect::MakeLTRB(0, 0, 300, 300)];
+    embedder->PushVisitedPlatformView(viewId);
+    embedder->PushFilterToVisitedPlatformViews(
+        flutter::DlBlurImageFilter::Make(5, 5, flutter::DlTileMode::kClamp),
+        flutter::DlRect::MakeLTRB(0, 0, 300, 300));
   }
-  [controller submitFrame:CreateTestSurfaceFrame()
-           withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
 }
 
 - (void)testSubmitFrameRecompositesOnlyViewsWhoseParamsChanged {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4560,10 +4551,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   flutterPlatformViewsController.flutterView = flutterView;
 
   // Verify the view is composited in its first frame.
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   FlutterTouchInterceptingView* touchInterceptor = FindTouchInterceptingView(gMockPlatformView);
   XCTAssertNotNil(touchInterceptor);
   XCTAssertEqual(touchInterceptor.alpha, 1.0);
@@ -4573,17 +4561,11 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   touchInterceptor.alpha = 0.5;
 
   // Verify an unchanged view is not recomposited.
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   XCTAssertEqual(touchInterceptor.alpha, 0.5);
 
   // Verify a changed view is recomposited.
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:20
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:20 backdropFilter:NO];
   XCTAssertEqual(touchInterceptor.alpha, 1.0);
   CGRect rectInFlutterView = [gMockPlatformView convertRect:gMockPlatformView.bounds
                                                      toView:flutterView];
@@ -4593,6 +4575,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testSubmitFrameDoesNotRecompositeUnchangedViewUnderBackdropFilter {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4614,27 +4598,18 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   // The backdrop filter is appended to the parameters after preroll.
   // Verify that if a view's filter has not changed, it is not recomposited.
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:YES];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:YES];
   FlutterTouchInterceptingView* touchInterceptor = FindTouchInterceptingView(gMockPlatformView);
   ChildClippingView* clippingView = (ChildClippingView*)touchInterceptor.superview;
   XCTAssertEqual(clippingView.backdropFilterSubviews.count, 1u);
   touchInterceptor.alpha = 0.5;
 
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:YES];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:YES];
   XCTAssertEqual(touchInterceptor.alpha, 0.5);
   XCTAssertEqual(clippingView.backdropFilterSubviews.count, 1u);
 
   // Verify removing the filter triggers a recomposite.
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   XCTAssertEqual(touchInterceptor.alpha, 1.0);
   XCTAssertEqual(clippingView.backdropFilterSubviews.count, 0u);
 }
@@ -4642,6 +4617,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testSubmitFrameRecompositesRecreatedViewWithSameId {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4661,20 +4638,16 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   UIView* firstView = gMockPlatformView;
 
   // Dispose the view and submit a frame without it, then recreate it with the same ID.
   [flutterPlatformViewsController
       onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"dispose" arguments:@0]
             result:result];
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
-  [flutterPlatformViewsController submitFrame:CreateTestSurfaceFrame()
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
 
   // Verify the old view's clipping view was removed from the Flutter view.
   XCTAssertNil(firstView.superview.superview.superview);
@@ -4683,10 +4656,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   // The new view has never been composited.
   // Verify it is composited, even when the params are identical.
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   CGRect rectInFlutterView = [gMockPlatformView convertRect:gMockPlatformView.bounds
                                                      toView:flutterView];
   XCTAssertTrue(CGRectEqualToRect(rectInFlutterView, CGRectMake(10, 10, 100, 100)));
@@ -4695,6 +4665,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testSubmitFrameRecompositesViewAbsentFromPreviousFrame {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4714,10 +4686,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   FlutterTouchInterceptingView* touchInterceptor = FindTouchInterceptingView(gMockPlatformView);
   XCTAssertNotNil(touchInterceptor);
 
@@ -4726,25 +4695,23 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   touchInterceptor.alpha = 0.5;
 
   // Submit a frame without the view.
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
-  [flutterPlatformViewsController submitFrame:CreateTestSurfaceFrame()
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
   // Verify the view was removed from the Flutter view and was not recomposited.
   XCTAssertNil(touchInterceptor.superview.superview);
   XCTAssertEqual(touchInterceptor.alpha, 0.5);
 
   // Verify the view is recomposited when it is next in a frame, even when the params are identical.
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   XCTAssertEqual(touchInterceptor.alpha, 1.0);
 }
 
 - (void)testSubmitFrameRecompositesViewsWhenFlutterViewChanges {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4764,10 +4731,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   FlutterTouchInterceptingView* touchInterceptor = FindTouchInterceptingView(gMockPlatformView);
   XCTAssertNotNil(touchInterceptor);
 
@@ -4779,16 +4743,15 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   // identical.
   UIView* otherFlutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = otherFlutterView;
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   XCTAssertEqual(touchInterceptor.alpha, 1.0);
 }
 
 - (void)testSubmitFrameConvertsToPointsUsingDevicePixelRatioOfFrame {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4810,8 +4773,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   // Use a device pixel ratio that differs from the scale of the main screen.
   flutter::DlScalar devicePixelRatio = [UIScreen mainScreen].scale + 1;
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:devicePixelRatio];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), devicePixelRatio);
   flutter::MutatorsStack stack;
   flutter::DlMatrix scaleMatrix =
       flutter::DlMatrix::MakeScale({devicePixelRatio, devicePixelRatio, 1});
@@ -4822,9 +4784,9 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   stack.PushClipRect(flutter::DlRect::MakeXYWH(0, 0, 50, 100));
   auto params = std::make_unique<flutter::EmbeddedViewParams>(scaleMatrix * translateMatrix,
                                                               flutter::DlSize(100, 100), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:0 withParams:std::move(params)];
-  [flutterPlatformViewsController submitFrame:CreateTestSurfaceFrame()
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->PrerollCompositeEmbeddedView(0, std::move(params));
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
   gMockPlatformView.backgroundColor = UIColor.redColor;
   [flutterView setNeedsLayout];
   [flutterView layoutIfNeeded];
@@ -4838,9 +4800,58 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertEqual([self alphaOfPoint:CGPointMake(85, 70) onView:flutterView], 0);
 }
 
+- (void)testSubmitFrameResizesInsteadOfPresentingWithoutPlatformViews {
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
+  FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
+  [flutterPlatformViewsController
+                   registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  FlutterResult result = ^(id value) {
+  };
+  [flutterPlatformViewsController
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @0,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager"
+                                                     }]
+            result:result];
+  UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
+  flutterPlatformViewsController.flutterView = flutterView;
+  id mockController = OCMPartialMock(flutterPlatformViewsController);
+
+  // A frame with a platform view is presented.
+  OCMExpect([mockController presentFrame:[OCMArg any]]).andForwardToRealObject();
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
+  OCMVerifyAll(mockController);
+
+  // A frame without platform views is presented if the previous frame had platform views.
+  OCMExpect([mockController presentFrame:[OCMArg any]]).andForwardToRealObject();
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
+  OCMVerifyAll(mockController);
+
+  // A frame without platform views isn't presented if the previous frame had none.
+  // The Flutter view is resized to the frame size instead.
+  OCMReject([mockController presentFrame:[OCMArg any]]);
+  OCMExpect([mockController performResize:CGSizeMake(300, 300)]);
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
+  OCMVerifyAll(mockController);
+}
+
 - (void)testOnlyPlatformViewsAreRemovedWhenReset {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4859,8 +4870,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
             result:result];
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   // Create embedded view params
   flutter::MutatorsStack stack;
   // Layer tree always pushes a screen scale factor to the stack
@@ -4875,12 +4885,11 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto embeddedViewParams =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
 
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                    withParams:std::move(embeddedViewParams)];
+  embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams));
 
   auto mock_surface = CreateTestSurfaceFrame();
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
 
   UIView* someView = [[UIView alloc] init];
   [flutterView addSubview:someView];
@@ -4893,6 +4902,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testResetRemovesPlatformViewsNotInFrameBeingBuilt {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4912,16 +4923,12 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
   UIView* rootView = FindTouchInterceptingView(gMockPlatformView).superview;
   XCTAssertEqual(rootView.superview, flutterView);
 
   // Begin a frame that doesn't include the view.
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
 
   // Verify that reset removes the view from the Flutter view, even though it isn't in the frame
   // being built.
@@ -4932,6 +4939,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testResetClearsPreviousCompositionOrder {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -4950,8 +4959,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
             result:result];
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   // Create embedded view params
   flutter::MutatorsStack stack;
   // Layer tree always pushes a screen scale factor to the stack
@@ -4966,12 +4974,11 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto embeddedViewParams =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
 
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                    withParams:std::move(embeddedViewParams)];
+  embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams));
 
   auto mock_surface = CreateTestSurfaceFrame();
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
 
   // The above code should result in previousCompositionOrder having one viewId in it
   XCTAssertEqual(flutterPlatformViewsController.previousCompositionOrder.count, 1ul);
@@ -4987,6 +4994,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   // Create a platform views controller and register a platform view factory.
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -5011,11 +5020,9 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   flutterPlatformViewsController.flutterView = flutterView;
 
   // Submit a frame with the view, so that the frame without it below is presented.
-  // `submitFrame:` doesn't present a frame without platform views if the previous frame had none.
-  [self submitFrameWithController:flutterPlatformViewsController
-                           viewId:0
-                           offset:10
-                   backdropFilter:NO];
+  // `IOSExternalViewEmbedder::SubmitFlutterView` doesn't present a frame without platform views if
+  // the previous frame had none.
+  [self submitFrameWithEmbedder:embedder.get() viewId:0 offset:10 backdropFilter:NO];
 
   // Dispose the view, and reset while its disposal is still pending.
   [flutterPlatformViewsController
@@ -5025,10 +5032,9 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   // Recreate the view with the same ID, and submit a frame without it.
   [flutterPlatformViewsController onMethodCall:create result:result];
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
-  [flutterPlatformViewsController submitFrame:CreateTestSurfaceFrame()
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
 
   // Verify the recreated view was not disposed.
   XCTAssertNotNil([flutterPlatformViewsController platformViewForId:0]);
@@ -5037,6 +5043,8 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 - (void)testNilPlatformViewDoesntCrash {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   FlutterPlatformViewsTestNilFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestNilFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -5056,8 +5064,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   // Create embedded view params
   flutter::MutatorsStack stack;
   // Layer tree always pushes a screen scale factor to the stack
@@ -5072,12 +5079,11 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto embeddedViewParams =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
 
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:2
-                                                    withParams:std::move(embeddedViewParams)];
+  embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams));
 
   auto mock_surface = CreateTestSurfaceFrame();
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
 
   XCTAssertEqual(flutterView.subviews.count, 1u);
 }
@@ -5099,9 +5105,9 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto pool = flutter::OverlayLayerPool{};
 
   // Add layers to the pool.
-  pool.CreateLayer(ios_context, MTLPixelFormatBGRA8Unorm);
+  pool.CreateLayer(ios_context, /*contents_scale=*/2.0, MTLPixelFormatBGRA8Unorm);
   XCTAssertEqual(pool.size(), 1u);
-  pool.CreateLayer(ios_context, MTLPixelFormatBGRA8Unorm);
+  pool.CreateLayer(ios_context, /*contents_scale=*/2.0, MTLPixelFormatBGRA8Unorm);
   XCTAssertEqual(pool.size(), 2u);
 
   // Mark all layers as unused.
@@ -5114,9 +5120,392 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertEqual(pool.size(), 1u);
 }
 
+#pragma mark - Overlay views
+
+// Returns the subview of `flutterView` whose accessibility identifier is `identifier`, or nil if
+// there is none.
+static UIView* FindSubviewWithIdentifier(UIView* flutterView, NSString* identifier) {
+  for (UIView* subview in flutterView.subviews) {
+    if ([subview.accessibilityIdentifier isEqualToString:identifier]) {
+      return subview;
+    }
+  }
+  return nil;
+}
+
+// Returns the overlay layer displayed by an overlay's clipping view.
+//
+// `FlutterPlatformViewsController` adds the layer as a sublayer of the overlay view, which is the
+// only subview of the clipping view.
+static CALayer* OverlayLayerForClippingView(UIView* clippingView) {
+  return clippingView.subviews.firstObject.layer.sublayers.firstObject;
+}
+
+// Returns a 500x500 point `FlutterView`.
+//
+// `IOSExternalViewEmbedder` creates overlay layers with the pixel format of the Flutter view's
+// Metal layer, so the overlay tests use a `FlutterView` rather than a `UIView`.
+static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
+  FlutterView* flutterView =
+      [[FlutterView alloc] initWithDelegate:(id<FlutterViewEngineDelegate>)engine
+                                     opaque:YES
+                            enableWideGamut:NO];
+  flutterView.frame = CGRectMake(0, 0, 500, 500);
+  return flutterView;
+}
+
+// Returns a running engine, whose IOSContext the overlay tests use.
+//
+// Overlay layers need a Metal context to create their surfaces, so the overlay tests can't use
+// `CreateTestExternalViewEmbedder`.
+- (FlutterEngine*)createRunningEngine {
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar"];
+  [engine run];
+  XCTAssertTrue(engine.platformView != nullptr);
+  return engine;
+}
+
+// Returns a platform views controller that displays platform view 0 in `flutterView`.
+- (FlutterPlatformViewsController*)createOverlayTestControllerWithFlutterView:(UIView*)flutterView {
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+  FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
+  [flutterPlatformViewsController
+                   registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  FlutterResult result = ^(id value) {
+  };
+  [flutterPlatformViewsController
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @0,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager"
+                                                     }]
+            result:result];
+  flutterPlatformViewsController.flutterView = flutterView;
+  return flutterPlatformViewsController;
+}
+
+// Prerolls platform view 0 at (10, 10) points and submits a frame the size of `flutterView`.
+//
+// If `paintOverlay` is YES, the frame paints a rect above the platform view, so it needs an
+// overlay.
+- (void)submitOverlayFrameWithEmbedder:(flutter::ExternalViewEmbedder*)embedder
+                           flutterView:(UIView*)flutterView
+                      devicePixelRatio:(flutter::DlScalar)devicePixelRatio
+                          paintOverlay:(BOOL)paintOverlay {
+  CGSize size = flutterView.bounds.size;
+  flutter::DlISize frameSize(size.width * devicePixelRatio, size.height * devicePixelRatio);
+  flutter::DlMatrix scaleMatrix =
+      flutter::DlMatrix::MakeScale({devicePixelRatio, devicePixelRatio, 1});
+  flutter::DlMatrix translateMatrix = flutter::DlMatrix::MakeTranslation({10, 10});
+  flutter::MutatorsStack stack;
+  stack.PushTransform(scaleMatrix);
+  stack.PushTransform(translateMatrix);
+
+  embedder->PrepareFlutterView(frameSize, devicePixelRatio);
+  embedder->PrerollCompositeEmbeddedView(
+      0, std::make_unique<flutter::EmbeddedViewParams>(scaleMatrix * translateMatrix,
+                                                       flutter::DlSize(100, 100), stack));
+  if (paintOverlay) {
+    flutter::DlCanvas* canvas = embedder->CompositeEmbeddedView(0);
+    canvas->DrawRect(flutter::DlRect::MakeXYWH(20 * devicePixelRatio, 20 * devicePixelRatio,
+                                               30 * devicePixelRatio, 30 * devicePixelRatio),
+                     flutter::DlPaint(flutter::DlColor::kRed()));
+  }
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              CreateTestSurfaceFrame());
+}
+
+- (void)testSubmitFrameReusesOverlayViewsAcrossFrames {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         engine.platformView->GetIosContext(),
+                                                         GetCurrentThreadTaskRunner());
+
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* clippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  XCTAssertNotNil(clippingView);
+  CALayer* overlayLayer = OverlayLayerForClippingView(clippingView);
+  XCTAssertNotNil(overlayLayer);
+
+  // Verify that the next frame displays the same overlay layer in the same views.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  XCTAssertEqual(FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"),
+                 clippingView);
+  XCTAssertEqual(OverlayLayerForClippingView(clippingView), overlayLayer);
+}
+
+- (void)testSubmitFrameAddsAndRemovesOverlay {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         engine.platformView->GetIosContext(),
+                                                         GetCurrentThreadTaskRunner());
+
+  // Submit a frame that paints a 30x30 point rect above the platform view.
+  // Verify that an overlay that covers the rect is added above the platform view.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* platformViewClippingView = FindTouchInterceptingView(gMockPlatformView).superview;
+  UIView* clippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  XCTAssertNotNil(clippingView);
+  XCTAssertEqualObjects(flutterView.subviews, (@[ platformViewClippingView, clippingView ]));
+  XCTAssertTrue(CGRectEqualToRect(clippingView.frame, CGRectMake(20, 20, 30, 30)));
+  CALayer* overlayLayer = OverlayLayerForClippingView(clippingView);
+  XCTAssertNotNil(overlayLayer);
+
+  // Submit a frame that paints nothing above the platform view.
+  // Verify that the overlay's views are removed from the Flutter view, and its layer from its view.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:NO];
+  XCTAssertNil(clippingView.superview);
+  XCTAssertNil(overlayLayer.superlayer);
+  XCTAssertEqualObjects(flutterView.subviews, @[ platformViewClippingView ]);
+
+  // `OverlayLayerPool::RemoveUnusedLayers` keeps one layer in the pool, so the next frame that
+  // needs an overlay reuses `overlayLayer`.
+  // Verify that the reused layer is displayed in new views.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* newClippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  XCTAssertNotNil(newClippingView);
+  XCTAssertNotEqual(newClippingView, clippingView);
+  XCTAssertEqual(OverlayLayerForClippingView(newClippingView), overlayLayer);
+}
+
+- (void)testOverlayLayerFillsFlutterViewWithoutAnimating {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         engine.platformView->GetIosContext(),
+                                                         GetCurrentThreadTaskRunner());
+
+  // Verify that the overlay layer is the size of the Flutter view, and that setting its frame isn't
+  // animated.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* clippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  UIView* overlayView = clippingView.subviews.firstObject;
+  CALayer* overlayLayer = OverlayLayerForClippingView(clippingView);
+  XCTAssertTrue(CGRectEqualToRect(overlayView.bounds, flutterView.bounds));
+  XCTAssertTrue(CGRectEqualToRect(overlayLayer.frame, overlayView.bounds));
+  XCTAssertNil(overlayLayer.animationKeys);
+
+  // Resize the Flutter view, as on rotation.
+  // Verify that the overlay layer is resized with it, and that the resize isn't animated.
+  flutterView.frame = CGRectMake(0, 0, 400, 600);
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  XCTAssertTrue(CGRectEqualToRect(overlayView.bounds, flutterView.bounds));
+  XCTAssertTrue(CGRectEqualToRect(overlayLayer.frame, overlayView.bounds));
+  XCTAssertNil(overlayLayer.animationKeys);
+}
+
+- (void)testOverlayLayerMatchesFlutterViewPixelFormat {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  // `FlutterView` uses `MTLPixelFormatBGRA10_XR` for wide gamut, but the simulator doesn't support
+  // IOSurface-backed XR10 textures, so the overlay can't render in that format here.
+  // `MTLPixelFormatRGBA16Float` is also a wide gamut format.
+  ((CAMetalLayer*)flutterView.layer).pixelFormat = MTLPixelFormatRGBA16Float;
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         engine.platformView->GetIosContext(),
+                                                         GetCurrentThreadTaskRunner());
+
+  // Verify that the overlay layer has the Flutter view's wide gamut pixel format and colour space.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  CAMetalLayer* overlayLayer = (CAMetalLayer*)OverlayLayerForClippingView(
+      FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"));
+  XCTAssertNotNil(overlayLayer);
+  XCTAssertEqual(overlayLayer.pixelFormat, MTLPixelFormatRGBA16Float);
+  XCTAssertNotNil((__bridge id)overlayLayer.colorspace);
+}
+
+- (void)testOverlayLayerContentsScaleIsDevicePixelRatio {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         engine.platformView->GetIosContext(),
+                                                         GetCurrentThreadTaskRunner());
+
+  // Verify that the overlay layer's scale is the frame's device pixel ratio, not the screen's.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:3.0
+                          paintOverlay:YES];
+  CALayer* overlayLayer = OverlayLayerForClippingView(
+      FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"));
+  XCTAssertNotNil(overlayLayer);
+  XCTAssertEqual(overlayLayer.contentsScale, 3.0);
+  XCTAssertEqual(overlayLayer.rasterizationScale, 3.0);
+}
+
+- (void)testFlutterViewPixelFormat {
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+
+  // Verify that the pixel format is BGRA8Unorm when there is no Flutter view.
+  XCTAssertEqual([flutterPlatformViewsController flutterViewPixelFormat], MTLPixelFormatBGRA8Unorm);
+
+  // Verify that the pixel format is BGRA8Unorm when the Flutter view's layer isn't a Metal layer.
+  UIView* plainView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
+  flutterPlatformViewsController.flutterView = plainView;
+  XCTAssertEqual([flutterPlatformViewsController flutterViewPixelFormat], MTLPixelFormatBGRA8Unorm);
+
+  // Verify that the pixel format is that of the Flutter view's Metal layer.
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  ((CAMetalLayer*)flutterView.layer).pixelFormat = MTLPixelFormatBGRA10_XR;
+  flutterPlatformViewsController.flutterView = flutterView;
+  XCTAssertEqual([flutterPlatformViewsController flutterViewPixelFormat], MTLPixelFormatBGRA10_XR);
+
+  // Verify that the pixel format is BGRA8Unorm again once the Flutter view is cleared.
+  flutterPlatformViewsController.flutterView = nil;
+  XCTAssertEqual([flutterPlatformViewsController flutterViewPixelFormat], MTLPixelFormatBGRA8Unorm);
+}
+
+// The raster thread must not wait on the platform thread to create overlay layers. The platform
+// thread can itself be blocked waiting on the raster thread, for example in
+// `Shell::OnPlatformViewDestroyed`, or in `SyncSwitch::SetSwitch` while the raster thread is
+// drawing, in which case the two threads deadlock.
+- (void)testSubmitFrameDoesNotWaitOnPlatformThreadToCreateOverlays {
+  // Create an IOSContext.
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar"];
+  [engine run];
+  XCTAssertTrue(engine.platformView != nullptr);
+  auto ios_context = engine.platformView->GetIosContext();
+
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+  FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
+  [flutterPlatformViewsController
+                   registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  FlutterResult result = ^(id value) {
+  };
+  [flutterPlatformViewsController
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @0,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager"
+                                                     }]
+            result:result];
+  // The overlay is created with the pixel format of the Flutter view, so this needs to be a
+  // FlutterView.
+  FlutterView* flutterView =
+      [[FlutterView alloc] initWithDelegate:(id<FlutterViewEngineDelegate>)engine
+                                     opaque:YES
+                            enableWideGamut:NO];
+  flutterView.frame = CGRectMake(0, 0, 500, 500);
+  flutterPlatformViewsController.flutterView = flutterView;
+
+  // From a separate raster thread, submit a frame that paints a rect above the platform view.
+  // The layer pool is empty, so the frame needs a new overlay layer.
+  flutter::DlScalar screenScale = [UIScreen mainScreen].scale;
+  dispatch_semaphore_t submitted = dispatch_semaphore_create(0);
+  XCTestExpectation* rasterTaskDone = [self expectationWithDescription:@"raster task done"];
+  fml::Thread rasterThread("raster");
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         ios_context, rasterThread.GetTaskRunner());
+  rasterThread.GetTaskRunner()->PostTask([&] {
+    flutter::DlISize frameSize(500 * screenScale, 500 * screenScale);
+    flutter::DlMatrix screenScaleMatrix =
+        flutter::DlMatrix::MakeScale({screenScale, screenScale, 1});
+    flutter::DlMatrix translateMatrix = flutter::DlMatrix::MakeTranslation({10, 10});
+    flutter::MutatorsStack stack;
+    stack.PushTransform(screenScaleMatrix);
+    stack.PushTransform(translateMatrix);
+
+    embedder->PrepareFlutterView(frameSize, screenScale);
+    embedder->PrerollCompositeEmbeddedView(
+        0, std::make_unique<flutter::EmbeddedViewParams>(screenScaleMatrix * translateMatrix,
+                                                         flutter::DlSize(100, 100), stack));
+    flutter::DlCanvas* canvas = embedder->CompositeEmbeddedView(0);
+    canvas->DrawRect(flutter::DlRect::MakeXYWH(20 * screenScale, 20 * screenScale, 30 * screenScale,
+                                               30 * screenScale),
+                     flutter::DlPaint(flutter::DlColor::kRed()));
+    embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                                CreateTestSurfaceFrame());
+    dispatch_semaphore_signal(submitted);
+    [rasterTaskDone fulfill];
+  });
+
+  // Block the platform thread without running its run loop, as it would be while waiting on the
+  // raster thread. The raster thread must still finish submitting the frame.
+  long timedOut =
+      dispatch_semaphore_wait(submitted, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+  XCTAssertEqual(timedOut, 0, @"SubmitFlutterView waited on the platform thread.");
+
+  // Let the platform thread run its tasks, which presents the frame.
+  [self waitForExpectations:@[ rasterTaskDone ] timeout:30];
+  rasterThread.Join();
+  [self waitForPlatformThreadTasks];
+
+  // Verify the frame was presented with an overlay above the platform view.
+  NSPredicate* isOverlay =
+      [NSPredicate predicateWithBlock:^BOOL(UIView* view, NSDictionary* bindings) {
+        return [view.accessibilityIdentifier isEqualToString:@"platform_view[0].overlay[0]"];
+      }];
+  XCTAssertEqual([flutterView.subviews filteredArrayUsingPredicate:isOverlay].count, 1u);
+}
+
+// Runs the platform thread's run loop until the tasks posted to it so far have run.
+- (void)waitForPlatformThreadTasks {
+  XCTestExpectation* drained = [self expectationWithDescription:@"platform thread tasks run"];
+  [GetDefaultTaskRunner() postTask:^{
+    [drained fulfill];
+  }];
+  [self waitForExpectations:@[ drained ] timeout:30];
+}
+
 - (void)testFlutterPlatformViewControllerSubmitFramePreservingFrameDamage {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      CreateTestExternalViewEmbedder(flutterPlatformViewsController);
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
@@ -5147,38 +5536,31 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
                                                      }]
             result:result];
 
-  [flutterPlatformViewsController beginFrameWithSize:flutter::DlISize(300, 300)
-                                    devicePixelRatio:[UIScreen mainScreen].scale];
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   flutter::MutatorsStack stack;
   flutter::DlMatrix finalMatrix;
   auto embeddedViewParams1 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:0
-                                                    withParams:std::move(embeddedViewParams1)];
+  embedder->PrerollCompositeEmbeddedView(0, std::move(embeddedViewParams1));
 
   auto embeddedViewParams2 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(500, 500), stack);
-  [flutterPlatformViewsController prerollCompositeEmbeddedView:1
-                                                    withParams:std::move(embeddedViewParams2)];
+  embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams2));
 
-  flutter::SurfaceFrame::FramebufferInfo framebuffer_info;
   std::optional<flutter::SurfaceFrame::SubmitInfo> submit_info;
-  auto mock_surface = std::make_unique<flutter::SurfaceFrame>(
-      nullptr, framebuffer_info,
+  auto mock_surface = CreateTestSurfaceFrame(
       [](const flutter::SurfaceFrame& surface_frame, flutter::DlCanvas* canvas) { return true; },
       [&](const flutter::SurfaceFrame& surface_frame) {
         submit_info = surface_frame.submit_info();
         return true;
-      },
-      /*frame_size=*/flutter::DlISize(800, 600), nullptr,
-      /*display_list_fallback=*/true);
+      });
   mock_surface->set_submit_info({
       .frame_damage = flutter::DlIRect::MakeWH(800, 600),
       .buffer_damage = flutter::DlIRect::MakeWH(400, 600),
   });
 
-  [flutterPlatformViewsController submitFrame:std::move(mock_surface)
-                               withIosContext:std::make_shared<FakeIOSContext>()];
+  embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
+                              std::move(mock_surface));
 
   XCTAssertTrue(submit_info.has_value());
   XCTAssertEqual(*submit_info->frame_damage, flutter::DlIRect::MakeWH(800, 600));
