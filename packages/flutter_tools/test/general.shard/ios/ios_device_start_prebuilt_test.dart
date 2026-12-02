@@ -1987,6 +1987,81 @@ void main() {
         ]);
       });
     });
+
+    test(
+      'discovers Dart VM Service via logs across multiple launches on the same CoreDevice',
+      () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          const FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-prepareDeviceSupport',
+              '-destination',
+              'id=123',
+            ],
+          ),
+          const FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-prepareDeviceSupport',
+              '-destination',
+              'id=123',
+            ],
+          ),
+        ]);
+        final Directory bundleLocation = fileSystem.currentDirectory;
+        final fakeLauncher = FakeIOSCoreDeviceLauncher(
+          vmServiceUrls: <String>[
+            'http://127.0.0.1:54786/JDUT_hdoLgs=/',
+            'http://127.0.0.1:50756/dWdIhjLJBRQ=/',
+          ],
+        );
+        final mdnsDiscovery = FakeMDnsVmServiceDiscovery(
+          allowThrowOnError: false,
+          waitToReturn: Completer<void>(),
+        );
+        final IOSDevice device = setUpIOSDevice(
+          processManager: processManager,
+          fileSystem: fileSystem,
+          isCoreDevice: true,
+          coreDeviceLauncher: fakeLauncher,
+          mdnsVmServiceDiscovery: mdnsDiscovery,
+          xcode: FakeXcode(currentVersion: Version(26, 6, 0)),
+        );
+        final IOSApp iosApp = PrebuiltIOSApp(
+          projectBundleId: 'app',
+          bundleName: 'Runner',
+          uncompressedBundle: bundleLocation,
+          applicationPackage: bundleLocation,
+        );
+        device.portForwarder = const NoOpDevicePortForwarder();
+
+        final LaunchResult firstLaunch = await device.startApp(
+          iosApp,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+          platformArgs: <String, Object?>{},
+        );
+        expect(firstLaunch.started, isTrue);
+        expect(firstLaunch.vmServiceUri, Uri.parse('http://127.0.0.1:54786/JDUT_hdoLgs=/'));
+
+        await device.stopApp(iosApp);
+        await device.dispose();
+
+        final LaunchResult secondLaunch = await device.startApp(
+          iosApp,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+          platformArgs: <String, Object?>{},
+        );
+        expect(secondLaunch.started, isTrue);
+        expect(secondLaunch.vmServiceUri, Uri.parse('http://127.0.0.1:50756/dWdIhjLJBRQ=/'));
+        expect(processManager, hasNoRemainingExpectations);
+      },
+    );
   });
 }
 
@@ -2088,6 +2163,7 @@ class FakeMDnsVmServiceDiscovery extends Fake implements MDnsVmServiceDiscovery 
   Completer<void> discoveryStarted = Completer<void>();
 
   Completer<void>? waitToReturn;
+
   @override
   Future<Uri?> getVMServiceUriForLaunch(
     String applicationId,
@@ -2099,7 +2175,9 @@ class FakeMDnsVmServiceDiscovery extends Fake implements MDnsVmServiceDiscovery 
     bool useDeviceIPAsHost = false,
     bool usesIpv6 = false,
   }) async {
-    discoveryStarted.complete();
+    if (!discoveryStarted.isCompleted) {
+      discoveryStarted.complete();
+    }
     await waitToReturn?.future;
     if (returnsNull) {
       return null;
@@ -2194,6 +2272,7 @@ class FakeIOSCoreDeviceLauncher extends Fake implements IOSCoreDeviceLauncher {
     this.lldbLaunchResult = true,
     this.xcodeLaunchResult = true,
     this.launchWithoutLLDBResult = true,
+    this.vmServiceUrls = const <String>['http://127.0.0.1:456'],
   });
   bool lldbLaunchResult;
   bool xcodeLaunchResult;
@@ -2201,6 +2280,8 @@ class FakeIOSCoreDeviceLauncher extends Fake implements IOSCoreDeviceLauncher {
   bool launchedWithLLDB = false;
   bool launchedWithoutLLDB = false;
   bool launchedWithXcode = false;
+  final List<String> vmServiceUrls;
+  var _launchCount = 0;
 
   Completer<void>? xcodeCompleter;
 
@@ -2222,8 +2303,10 @@ class FakeIOSCoreDeviceLauncher extends Fake implements IOSCoreDeviceLauncher {
   }) async {
     launchedWithLLDB = true;
     if (lldbLaunchResult) {
+      final String url = vmServiceUrls[_launchCount < vmServiceUrls.length ? _launchCount : 0];
+      _launchCount++;
       coreDeviceLogForwarder.addLog('Foo');
-      coreDeviceLogForwarder.addLog('The Dart VM service is listening on http://127.0.0.1:456');
+      coreDeviceLogForwarder.addLog('The Dart VM service is listening on $url');
     }
     return lldbLaunchResult;
   }
@@ -2259,6 +2342,7 @@ class FakeIOSCoreDeviceLauncher extends Fake implements IOSCoreDeviceLauncher {
 
   @override
   Future<bool> stopApp({required String deviceId, int? processId}) async {
+    await Future.wait(<Future<bool>>[coreDeviceLogForwarder.exit(), lldbLogForwarder.exit()]);
     return false;
   }
 }

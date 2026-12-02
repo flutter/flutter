@@ -42,26 +42,29 @@ You can check which processes are using port 5353 by running:
 $err
 ''';
 
-/// Callback type to create an [MDnsClient].
-typedef MDnsClientFactory = MDnsClient Function();
-
 /// A wrapper around [MDnsClient] to find a Dart VM Service instance.
 class MDnsVmServiceDiscovery {
-  /// [mdnsClientFactory] is invoked once per mDNS query so cached records do
-  /// not persist across queries.
+  /// Creates a new [MDnsVmServiceDiscovery] object.
+  ///
+  /// When [mdnsClient] is not provided, a new [MDnsClient] is created for each
+  /// query so cached mDNS records from previous launches are not reused.
   MDnsVmServiceDiscovery({
     required this._analytics,
     required this._logger,
     required this._platform,
-    MDnsClientFactory mdnsClientFactory = MDnsClient.new,
+    MDnsClient? mdnsClient,
+    @visibleForTesting MDnsClient Function()? mdnsClientFactory,
     MDnsClient? preliminaryMDnsClient,
-  }) : _clientFactory = mdnsClientFactory,
+  }) : assert(mdnsClient == null || mdnsClientFactory == null),
+       _mdnsClientFactory = mdnsClient != null
+           ? (() => mdnsClient)
+           : (mdnsClientFactory ?? MDnsClient.new),
        _preliminaryClient = preliminaryMDnsClient;
 
-  final MDnsClientFactory _clientFactory;
+  final MDnsClient Function() _mdnsClientFactory;
 
-  // Overrides `_clientFactory` for the initial running-service check in
-  // `queryForAttach`.
+  // Used in tests when discovering VM services with `queryForAttach` to inject
+  // a separate client for the preliminary check for already running services.
   final MDnsClient? _preliminaryClient;
 
   final Logger _logger;
@@ -111,12 +114,12 @@ class MDnsVmServiceDiscovery {
     bool useDeviceIPAsHost = false,
   }) async {
     // Poll for 5 seconds to see if there are already services running.
-    // Use a separate MDnsClient instance so cached records do not carry over to the main query.
+    // Use a new instance of MDnsClient so results don't get cached across queries.
     // If no results are found, poll for a longer duration to wait for connections.
     // If more than 1 result is found, throw an error since it can't be determined which to pick.
     // If only one is found, return it.
     final List<MDnsVmServiceDiscoveryResult> results = await _pollingVmService(
-      _preliminaryClient ?? _clientFactory(),
+      _preliminaryClient ?? _mdnsClientFactory(),
       applicationId: applicationId,
       deviceVmServicePort: deviceVmservicePort,
       ipv6: ipv6,
@@ -126,7 +129,7 @@ class MDnsVmServiceDiscovery {
     );
     if (results.isEmpty) {
       return firstMatchingVmService(
-        _clientFactory(),
+        _mdnsClientFactory(),
         applicationId: applicationId,
         deviceVmservicePort: deviceVmservicePort,
         ipv6: ipv6,
@@ -191,7 +194,7 @@ class MDnsVmServiceDiscovery {
 
     // Query for a specific application matching on either device port or device name.
     return firstMatchingVmService(
-      _clientFactory(),
+      _mdnsClientFactory(),
       applicationId: applicationId,
       deviceName: deviceName,
       deviceVmservicePort: deviceVmservicePort,

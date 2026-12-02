@@ -779,6 +779,29 @@ void main() {
       await exitCompleter.future;
       lldbLogForwarder.addLog('hello world');
     });
+
+    test('can forward logs to new listeners after exit', () async {
+      final firstExitCompleter = Completer<void>();
+      final lldbLogForwarder = LLDBLogForwarder();
+
+      final firstLogs = <String>[];
+      final StreamSubscription<String> firstSub = lldbLogForwarder.logLines.listen(
+        firstLogs.add,
+        onDone: firstExitCompleter.complete,
+      );
+      lldbLogForwarder.addLog('first launch');
+      await lldbLogForwarder.exit();
+      await firstExitCompleter.future;
+      await firstSub.cancel();
+      expect(firstLogs, <String>['first launch']);
+
+      final Future<void> secondLogExpectation = expectLater(
+        lldbLogForwarder.logLines,
+        emits('second launch'),
+      );
+      lldbLogForwarder.addLog('second launch');
+      await secondLogExpectation;
+    });
   });
 
   test('Stops are handled manually for iOS 27+', () async {
