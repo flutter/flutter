@@ -1159,6 +1159,8 @@ VkResult vkCreateFramebuffer(VkDevice device,
                              const VkAllocationCallbacks* pAllocator,
                              VkFramebuffer* pFramebuffer) {
   *pFramebuffer = reinterpret_cast<VkFramebuffer>(new MockFramebuffer());
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkCreateFramebuffer");
   return VK_SUCCESS;
 }
 

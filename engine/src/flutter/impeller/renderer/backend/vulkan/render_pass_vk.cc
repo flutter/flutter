@@ -92,16 +92,35 @@ static size_t GetVKClearValues(
   return offset;
 }
 
-SharedHandleVK<vk::RenderPass> RenderPassVK::CreateVKRenderPass(
-    const ContextVK& context,
-    const SharedHandleVK<vk::RenderPass>& recycled_renderpass,
-    const std::shared_ptr<CommandBufferVK>& command_buffer,
-    bool is_swapchain) const {
-  if (recycled_renderpass != nullptr) {
-    return recycled_renderpass;
-  }
+/// Calls `callback` with each image view a framebuffer for `target` holds, in
+/// attachment order. This order must match the render pass built by
+/// `RenderPassVK::ConfigureRenderPassBuilder`: color attachments (each followed
+/// by its resolve), then depth-stencil, then stencil.
+template <typename Callback>
+static void IterateFramebufferAttachments(const RenderTarget& target,
+                                          const Callback& callback) {
+  target.IterateAllColorAttachments(
+      [&callback](size_t index, const ColorAttachment& attachment) -> bool {
+        callback(TextureVK::Cast(*attachment.texture), attachment.mip_level,
+                 attachment.slice);
+        if (attachment.resolve_texture) {
+          // The resolve texture resolves into its own base level/layer.
+          callback(TextureVK::Cast(*attachment.resolve_texture), 0u, 0u);
+        }
+        return true;
+      });
 
-  RenderPassBuilderVK builder;
+  if (const auto& depth = target.GetDepthAttachment(); depth.has_value()) {
+    callback(TextureVK::Cast(*depth->texture), depth->mip_level, depth->slice);
+  } else if (const auto& stencil = target.GetStencilAttachment();
+             stencil.has_value()) {
+    callback(TextureVK::Cast(*stencil->texture), stencil->mip_level,
+             stencil->slice);
+  }
+}
+
+void RenderPassVK::ConfigureRenderPassBuilder(RenderPassBuilderVK& builder,
+                                              bool is_swapchain) const {
   render_target_.IterateAllColorAttachments([&](size_t bind_point,
                                                 const ColorAttachment&
                                                     attachment) -> bool {
@@ -132,7 +151,11 @@ SharedHandleVK<vk::RenderPass> RenderPassVK::CreateVKRenderPass(
         stencil->store_action                                   //
     );
   }
+}
 
+SharedHandleVK<vk::RenderPass> RenderPassVK::CreateVKRenderPass(
+    const ContextVK& context,
+    const RenderPassBuilderVK& builder) const {
   auto pass = builder.Build(context.GetDevice());
 
   if (!pass) {
@@ -149,6 +172,16 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
                            const RenderTarget& target,
                            std::shared_ptr<CommandBufferVK> command_buffer)
     : RenderPass(context, target), command_buffer_(std::move(command_buffer)) {
+  // A Vulkan render pass and its cached framebuffer hang off color attachment
+  // zero, so a target without one (or with mismatched attachments) is
+  // rejected here, as the Metal backend does.
+  if (!render_target_.IsValid()) {
+    VALIDATION_LOG << "Could not create a render pass for an invalid render "
+                      "target.";
+    is_valid_ = false;
+    return;
+  }
+
   const ColorAttachment& color0 = render_target_.GetColorAttachment(0);
   color_image_vk_ = color0.texture;
   resolve_image_vk_ = color0.resolve_texture;
@@ -161,32 +194,50 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
     return true;
   });
 
-  FramebufferAndRenderPass frame_data;
-  bool is_swapchain = false;
   SampleCount sample_count =
       color_image_vk_->GetTextureDescriptor().sample_count;
-  // The framebuffer references attachment views bound to a specific
-  // subresource, so the cache is keyed on color0's (mip_level, slice) as
-  // well as sample count. Caller-side invariants on the rest of the
-  // attachment set are the same as before.
+  // The render pass and framebuffer are cached on the texture color0 renders
+  // or resolves into, per subresource. Within that, a render pass is reused
+  // only for equal attachment descriptions (which carry the load and store
+  // ops and layouts), and a framebuffer only for the same attachment views.
   const uint32_t cache_mip_level = color0.mip_level;
   const uint32_t cache_slice = color0.slice;
   TextureVK& frame_data_texture = TextureVK::Cast(
       resolve_image_vk_ ? *resolve_image_vk_ : *color_image_vk_);
-  is_swapchain = frame_data_texture.IsSwapchainImage();
-  frame_data = frame_data_texture.GetCachedFrameData(
-      sample_count, cache_mip_level, cache_slice);
+  const bool is_swapchain = frame_data_texture.IsSwapchainImage();
+
+  RenderPassBuilderVK builder;
+  ConfigureRenderPassBuilder(builder, is_swapchain);
+  const RenderPassDescriptionVK description = builder.GetDescription();
+
+  FramebufferAttachmentsVK framebuffer_attachments;
+  IterateFramebufferAttachments(
+      render_target_,
+      [&framebuffer_attachments](const TextureVK& texture, uint32_t mip_level,
+                                 uint32_t slice) {
+        framebuffer_attachments.push_back({.source = texture.GetTextureSource(),
+                                           .mip_level = mip_level,
+                                           .slice = slice});
+      });
+
+  FramebufferAndRenderPass frame_data = frame_data_texture.GetCachedFrameData(
+      sample_count, cache_mip_level, cache_slice, description,
+      framebuffer_attachments);
 
   const auto& target_size = render_target_.GetRenderTargetSize();
 
-  render_pass_ = CreateVKRenderPass(vk_context, frame_data.render_pass,
-                                    command_buffer_, is_swapchain);
+  render_pass_ = frame_data.render_pass
+                     ? frame_data.render_pass
+                     : CreateVKRenderPass(vk_context, builder);
   if (!render_pass_) {
     VALIDATION_LOG << "Could not create renderpass.";
     is_valid_ = false;
     return;
   }
 
+  // A cached framebuffer may have been created with a different render pass.
+  // That is fine, since render passes that only differ in load and store ops
+  // and layouts are compatible.
   auto framebuffer = (frame_data.framebuffer == nullptr)
                          ? CreateVKFramebuffer(vk_context, *render_pass_)
                          : frame_data.framebuffer;
@@ -206,7 +257,8 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
   frame_data.render_pass = render_pass_;
 
   frame_data_texture.SetCachedFrameData(frame_data, sample_count,
-                                        cache_mip_level, cache_slice);
+                                        cache_mip_level, cache_slice,
+                                        description, framebuffer_attachments);
 
   // If the resolve image exists and has mipmaps, transition mip levels besides
   // the base to shader read only in preparation for mipmap generation.
@@ -308,35 +360,12 @@ SharedHandleVK<vk::Framebuffer> RenderPassVK::CreateVKFramebuffer(
   std::array<vk::ImageView, kMaxAttachments> attachments;
   size_t count = 0;
 
-  // This bit must be consistent to ensure compatibility with the pass created
-  // earlier. Follow this order: Color attachments, then depth-stencil, then
-  // stencil.
-  render_target_.IterateAllColorAttachments(
-      [&attachments, &count](size_t index,
-                             const ColorAttachment& attachment) -> bool {
-        // The bind point doesn't matter here since that information is present
-        // in the render pass.
-        attachments[count++] =
-            TextureVK::Cast(*attachment.texture)
-                .GetRenderTargetView(attachment.mip_level, attachment.slice);
-        if (attachment.resolve_texture) {
-          // The resolve texture resolves into its own base level/layer.
-          attachments[count++] = TextureVK::Cast(*attachment.resolve_texture)
-                                     .GetRenderTargetView();
-        }
-        return true;
+  IterateFramebufferAttachments(
+      render_target_,
+      [&attachments, &count](const TextureVK& texture, uint32_t mip_level,
+                             uint32_t slice) {
+        attachments[count++] = texture.GetRenderTargetView(mip_level, slice);
       });
-
-  if (auto depth = render_target_.GetDepthAttachment(); depth.has_value()) {
-    attachments[count++] =
-        TextureVK::Cast(*depth->texture)
-            .GetRenderTargetView(depth->mip_level, depth->slice);
-  } else if (auto stencil = render_target_.GetStencilAttachment();
-             stencil.has_value()) {
-    attachments[count++] =
-        TextureVK::Cast(*stencil->texture)
-            .GetRenderTargetView(stencil->mip_level, stencil->slice);
-  }
 
   fb_info.setPAttachments(attachments.data());
   fb_info.setAttachmentCount(count);

@@ -119,6 +119,16 @@ RenderPassBuilderVK& RenderPassBuilderVK::SetStencilAttachment(
   return *this;
 }
 
+RenderPassDescriptionVK RenderPassBuilderVK::GetDescription() const {
+  return RenderPassDescriptionVK{
+      .color0 = color0_,
+      .color0_resolve = color0_resolve_,
+      .colors = colors_,
+      .resolves = resolves_,
+      .depth_stencil = depth_stencil_,
+  };
+}
+
 vk::UniqueRenderPass RenderPassBuilderVK::Build(
     const vk::Device& device) const {
   // This must be less than `VkPhysicalDeviceLimits::maxColorAttachments` but we
