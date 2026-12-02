@@ -115,9 +115,9 @@ abstract class AccessibilityEvaluation {
 /// An evaluation which enforces that all tappable semantics nodes have a minimum
 /// size.
 ///
-/// Targets at a scrollable boundary are skipped when the scrollable exposes an
-/// action that can reveal more of the target. This avoids reporting targets
-/// whose tap areas have been partially scrolled out of view.
+/// A target at a scrollable boundary may be partially scrolled out of view. Its
+/// width or height is not checked when scrolling can reveal more of the target
+/// along that axis.
 @internal
 class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
   /// Create a new [MinimumTapTargetEvaluation].
@@ -164,15 +164,29 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     Rect paintBounds = node.rect;
     SemanticsNode? current = node;
 
+    // Whether scrolling can reveal more of the target's width and height, in
+    // the coordinate space of paintBounds.
+    var canRevealWidth = false;
+    var canRevealHeight = false;
+
     while (current != null) {
-      // Skip potentially clipped targets only when scrolling can reveal more
-      // of them. Compare bounds before moving into the parent's coordinate space.
-      if (current.flagsCollection.hasImplicitScrolling &&
-          _isAtScrollableBoundary(paintBounds, current)) {
-        return violations;
+      // A target can only be scrolled out of view by its ancestors. Compare
+      // bounds before moving into the parent's coordinate space.
+      if (current != node && current.flagsCollection.hasImplicitScrolling) {
+        final (bool width, bool height) = _revealableAxes(paintBounds, current);
+        canRevealWidth = canRevealWidth || width;
+        canRevealHeight = canRevealHeight || height;
+        if (canRevealWidth && canRevealHeight) {
+          return violations;
+        }
       }
       final Matrix4? transform = current.transform;
       if (transform != null) {
+        (canRevealWidth, canRevealHeight) = _transformAxes(
+          transform,
+          canRevealWidth,
+          canRevealHeight,
+        );
         paintBounds = MatrixUtils.transformRect(transform, paintBounds);
       }
       current = current.parent;
@@ -185,8 +199,8 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
 
     // Shrink by device pixel ratio.
     final Size candidateSize = paintBounds.size / view.devicePixelRatio;
-    if (candidateSize.width < size.width - precisionErrorTolerance ||
-        candidateSize.height < size.height - precisionErrorTolerance) {
+    if ((!canRevealWidth && candidateSize.width < size.width - precisionErrorTolerance) ||
+        (!canRevealHeight && candidateSize.height < size.height - precisionErrorTolerance)) {
       violations.add(
         Violation(
           node,
@@ -198,19 +212,53 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     return violations;
   }
 
-  static bool _isAtScrollableBoundary(Rect child, SemanticsNode parent) {
-    final SemanticsData data = parent.getSemanticsData();
-    final Rect bounds = parent.rect;
+  /// Returns whether scrolling `scrollable` can reveal more of the width and
+  /// the height of `child`, whose bounds are in the scrollable's coordinate
+  /// space.
+  static (bool, bool) _revealableAxes(Rect child, SemanticsNode scrollable) {
+    final Rect bounds = scrollable.rect;
+    final bool atLeft = child.left - bounds.left <= _kMinimumGapToBoundary;
+    final bool atRight = bounds.right - child.right <= _kMinimumGapToBoundary;
+    final bool atTop = child.top - bounds.top <= _kMinimumGapToBoundary;
+    final bool atBottom = bounds.bottom - child.bottom <= _kMinimumGapToBoundary;
+    if (!atLeft && !atRight && !atTop && !atBottom) {
+      return (false, false);
+    }
+    final SemanticsData data = scrollable.getSemanticsData();
+    final bool scrollLeft = data.hasAction(ui.SemanticsAction.scrollLeft);
+    final bool scrollRight = data.hasAction(ui.SemanticsAction.scrollRight);
+    final bool scrollUp = data.hasAction(ui.SemanticsAction.scrollUp);
+    final bool scrollDown = data.hasAction(ui.SemanticsAction.scrollDown);
+    if (!scrollLeft && !scrollRight && !scrollUp && !scrollDown) {
+      // A scrollable that is not dragged directly, such as the body of a
+      // NestedScrollView, has no directional scroll actions. Its scroll
+      // direction is unknown, so any edge may hide part of the target when
+      // there is content to scroll to.
+      final bool canScroll = (data.scrollExtentMax ?? 0.0) > (data.scrollExtentMin ?? 0.0);
+      return (canScroll && (atLeft || atRight), canScroll && (atTop || atBottom));
+    }
     // Scroll actions describe finger movement, not viewport movement. For
     // example, scrollRight reveals content clipped at the left edge.
-    return (child.left - bounds.left <= _kMinimumGapToBoundary &&
-            data.hasAction(ui.SemanticsAction.scrollRight)) ||
-        (bounds.right - child.right <= _kMinimumGapToBoundary &&
-            data.hasAction(ui.SemanticsAction.scrollLeft)) ||
-        (child.top - bounds.top <= _kMinimumGapToBoundary &&
-            data.hasAction(ui.SemanticsAction.scrollDown)) ||
-        (bounds.bottom - child.bottom <= _kMinimumGapToBoundary &&
-            data.hasAction(ui.SemanticsAction.scrollUp));
+    return (
+      (atLeft && scrollRight) || (atRight && scrollLeft),
+      (atTop && scrollDown) || (atBottom && scrollUp),
+    );
+  }
+
+  /// Maps the axes along which scrolling can reveal more of a target through
+  /// `transform`.
+  ///
+  /// For example, a quarter turn swaps the two axes.
+  static (bool, bool) _transformAxes(Matrix4 transform, bool width, bool height) {
+    bool affects(int row, int column) {
+      return transform.entry(row, column).abs() > precisionErrorTolerance ||
+          transform.entry(3, column).abs() > precisionErrorTolerance;
+    }
+
+    return (
+      (width && affects(0, 0)) || (height && affects(0, 1)),
+      (width && affects(1, 0)) || (height && affects(1, 1)),
+    );
   }
 
   static bool _isAtBoundary(Rect child, Rect parent) {

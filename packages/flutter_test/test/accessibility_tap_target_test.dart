@@ -187,9 +187,13 @@ void main() {
         addTearDown(controller.dispose);
         await tester.pumpWidget(
           MaterialApp(
-            home: Center(
+            home: Align(
+              alignment: Alignment.topLeft,
               child: Transform.scale(
-                scale: 1.5,
+                // The scaled viewport stays inside the bounds it has in its own
+                // coordinate space, so the targets only touch its edges when the
+                // bounds are compared before its transform is applied.
+                scale: 0.5,
                 child: SizedBox.square(
                   dimension: 200.0,
                   child: SingleChildScrollView(
@@ -233,6 +237,286 @@ void main() {
           expect(result.passed, isTrue, reason: result.reason);
         }
       });
+
+      testWidgets('Clipped $axis target with undersized cross axis, reverse: $reverse', (
+        WidgetTester tester,
+      ) async {
+        final controller = ScrollController(initialScrollOffset: 90.0);
+        addTearDown(controller.dispose);
+        final Widget target = Semantics(
+          onTap: () {},
+          child: SizedBox(
+            width: axis == Axis.horizontal ? 100.0 : 20.0,
+            height: axis == Axis.vertical ? 100.0 : 20.0,
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox.square(
+                dimension: 200.0,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  scrollDirection: axis,
+                  reverse: reverse,
+                  child: Flex(
+                    direction: axis,
+                    children: <Widget>[target, const SizedBox.square(dimension: 400.0), target],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        // Scrolling reveals more of the target along the scroll axis, but never
+        // along the cross axis.
+        final Evaluation result = await androidTapTargetGuideline.evaluate(tester);
+        expect(result.passed, isFalse);
+      });
     }
+
+    testWidgets('Clipped $axis target in a rotated scrollable is skipped', (
+      WidgetTester tester,
+    ) async {
+      final controller = ScrollController(initialScrollOffset: 90.0);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: RotatedBox(
+              quarterTurns: 1,
+              child: SizedBox.square(
+                dimension: 200.0,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  scrollDirection: axis,
+                  child: Flex(
+                    direction: axis,
+                    children: <Widget>[
+                      Semantics(
+                        key: const ValueKey<String>('target'),
+                        onTap: () {},
+                        child: const SizedBox.square(dimension: 100.0),
+                      ),
+                      const SizedBox.square(dimension: 400.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final SemanticsNode target = tester.getSemantics(
+        find.byKey(const ValueKey<String>('target')),
+      );
+      expect(axis == Axis.vertical ? target.rect.height : target.rect.width, 10.0);
+      final Evaluation result = await androidTapTargetGuideline.evaluate(tester);
+      expect(result.passed, isTrue, reason: result.reason);
+    });
+
+    testWidgets('Targets at the boundary of a $axis ListView', (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox.square(
+              dimension: 200.0,
+              child: ListView(
+                controller: controller,
+                scrollDirection: axis,
+                children: <Widget>[
+                  Semantics(
+                    key: const ValueKey<String>('target'),
+                    onTap: () {},
+                    child: const SizedBox.square(dimension: 40.0),
+                  ),
+                  const SizedBox.square(dimension: 520.0),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final Finder targetFinder = find.byKey(const ValueKey<String>('target'));
+      // A ListView keeps its scrolling children in an inner semantics node.
+      expect(
+        tester.getSemantics(targetFinder).isTagged(RenderViewport.useTwoPaneSemantics),
+        isTrue,
+      );
+
+      Evaluation result = await androidTapTargetGuideline.evaluate(tester);
+      expect(result.passed, isFalse);
+
+      controller.jumpTo(30.0);
+      await tester.pump();
+      final SemanticsNode target = tester.getSemantics(targetFinder);
+      expect(axis == Axis.vertical ? target.rect.height : target.rect.width, 10.0);
+      result = await androidTapTargetGuideline.evaluate(tester);
+      expect(result.passed, isTrue, reason: result.reason);
+    });
+  }
+
+  for (final reverse in <bool>[false, true]) {
+    testWidgets('Clipped targets in a right-to-left viewport are skipped, reverse: $reverse', (
+      WidgetTester tester,
+    ) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Center(
+              child: SizedBox.square(
+                dimension: 200.0,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  scrollDirection: Axis.horizontal,
+                  reverse: reverse,
+                  child: Row(
+                    children: <Widget>[
+                      const SizedBox.square(dimension: 190.0),
+                      Semantics(
+                        key: const ValueKey<String>('leading target'),
+                        onTap: () {},
+                        child: const SizedBox.square(dimension: 100.0),
+                      ),
+                      const SizedBox.square(dimension: 20.0),
+                      Semantics(
+                        key: const ValueKey<String>('trailing target'),
+                        onTap: () {},
+                        child: const SizedBox.square(dimension: 100.0),
+                      ),
+                      const SizedBox.square(dimension: 190.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final offset in <double>[0.0, 400.0]) {
+        controller.jumpTo(offset);
+        await tester.pump();
+        final leadingTargetIsVisible = (offset == 0.0) != reverse;
+        final SemanticsNode target = tester.getSemantics(
+          find.byKey(
+            ValueKey<String>(leadingTargetIsVisible ? 'leading target' : 'trailing target'),
+          ),
+        );
+        expect(target.flagsCollection.isHidden, isFalse);
+        expect(target.rect.width, 10.0);
+
+        SemanticsNode? scrollable = target.parent;
+        while (scrollable != null && !scrollable.flagsCollection.hasImplicitScrolling) {
+          scrollable = scrollable.parent;
+        }
+        // The leading target is at the right, so it is clipped at the left edge.
+        final SemanticsAction revealAction = leadingTargetIsVisible
+            ? SemanticsAction.scrollRight
+            : SemanticsAction.scrollLeft;
+        final SemanticsData scrollData = scrollable!.getSemanticsData();
+        for (final action in <SemanticsAction>[
+          SemanticsAction.scrollLeft,
+          SemanticsAction.scrollRight,
+        ]) {
+          expect(scrollData.hasAction(action), action == revealAction);
+        }
+        final Evaluation result = await androidTapTargetGuideline.evaluate(tester);
+        expect(result.passed, isTrue, reason: result.reason);
+      }
+    });
+  }
+
+  testWidgets('Clipped target in a NestedScrollView body is skipped', (WidgetTester tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 200.0,
+            height: 400.0,
+            child: NestedScrollView(
+              controller: controller,
+              headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
+                return const <Widget>[SliverToBoxAdapter(child: SizedBox(height: 100.0))];
+              },
+              body: ListView(
+                padding: EdgeInsets.zero,
+                children: <Widget>[
+                  const SizedBox(height: 390.0),
+                  Semantics(
+                    key: const ValueKey<String>('target'),
+                    onTap: () {},
+                    child: const SizedBox(height: 100.0),
+                  ),
+                  const SizedBox(height: 1000.0),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Scroll the header away. The body fills the viewport and can scroll on.
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pump();
+    final SemanticsNode target = tester.getSemantics(find.byKey(const ValueKey<String>('target')));
+    expect(target.flagsCollection.isHidden, isFalse);
+    expect(target.rect.height, 10.0);
+
+    // The body is dragged through the outer scrollable, so its own semantics
+    // node has no directional scroll actions.
+    SemanticsNode? scrollable = target.parent;
+    while (scrollable != null && !scrollable.flagsCollection.hasImplicitScrolling) {
+      scrollable = scrollable.parent;
+    }
+    final SemanticsData scrollData = scrollable!.getSemanticsData();
+    expect(scrollData.scrollExtentMax, greaterThan(0.0));
+    for (final action in <SemanticsAction>[
+      SemanticsAction.scrollLeft,
+      SemanticsAction.scrollRight,
+      SemanticsAction.scrollUp,
+      SemanticsAction.scrollDown,
+    ]) {
+      expect(scrollData.hasAction(action), isFalse);
+    }
+    final Evaluation result = await androidTapTargetGuideline.evaluate(tester);
+    expect(result.passed, isTrue, reason: result.reason);
+  });
+
+  testWidgets('Undersized scrollable target is not skipped against itself', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(child: SizedBox.square(dimension: 40.0, child: _TappableScrollable())),
+      ),
+    );
+    final Evaluation result = await androidTapTargetGuideline.evaluate(tester);
+    expect(result.passed, isFalse);
+  });
+}
+
+class _TappableScrollable extends LeafRenderObjectWidget {
+  const _TappableScrollable();
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderTappableScrollable();
+}
+
+class _RenderTappableScrollable extends RenderProxyBox {
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    config
+      ..isSemanticBoundary = true
+      ..hasImplicitScrolling = true
+      ..onTap = () {}
+      ..onScrollUp = () {};
   }
 }
