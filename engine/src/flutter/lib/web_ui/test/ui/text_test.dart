@@ -250,6 +250,174 @@ void testMain() {
         );
       }
     });
+
+    test('renders intermediate FontVariation weights and width axis with default Roboto', () async {
+      Future<({ui.Image image, double width})> drawVariedText({
+        required String? fontFamily,
+        ui.FontWeight? paragraphWeight,
+        List<ui.FontVariation>? fontVariations,
+      }) async {
+        const bounds = ui.Rect.fromLTRB(0, 0, 240, 100);
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder, bounds);
+        final builder = ui.ParagraphBuilder(
+          ui.ParagraphStyle(fontFamily: fontFamily, fontSize: 28, fontWeight: paragraphWeight),
+        );
+        builder.pushStyle(
+          ui.TextStyle(color: const ui.Color(0xFF000000), fontVariations: fontVariations),
+        );
+        builder.addText('Hello 123');
+        builder.pop();
+        final ui.Paragraph paragraph = builder.build();
+        try {
+          paragraph.layout(const ui.ParagraphConstraints(width: 240));
+          final double width = paragraph.maxIntrinsicWidth;
+          canvas.drawParagraph(paragraph, ui.Offset.zero);
+          final ui.Picture picture = recorder.endRecording();
+          try {
+            final ui.Image image = await picture.toImage(240, 100);
+            addTearDown(image.dispose);
+            return (image: image, width: width);
+          } finally {
+            picture.dispose();
+          }
+        } finally {
+          paragraph.dispose();
+        }
+      }
+
+      for (final fontFamily in <String?>[null, 'Roboto']) {
+        final ({ui.Image image, double width}) w300 = await drawVariedText(
+          fontFamily: fontFamily,
+          paragraphWeight: ui.FontWeight.w300,
+        );
+        final ({ui.Image image, double width}) w350 = await drawVariedText(
+          fontFamily: fontFamily,
+          fontVariations: const <ui.FontVariation>[ui.FontVariation.weight(350)],
+        );
+        final ({ui.Image image, double width}) w400 = await drawVariedText(
+          fontFamily: fontFamily,
+          paragraphWeight: ui.FontWeight.w400,
+        );
+        final ({ui.Image image, double width}) w500 = await drawVariedText(
+          fontFamily: fontFamily,
+          paragraphWeight: ui.FontWeight.w500,
+        );
+        final ({ui.Image image, double width}) w500OverriddenTo300 = await drawVariedText(
+          fontFamily: fontFamily,
+          paragraphWeight: ui.FontWeight.w500,
+          fontVariations: const <ui.FontVariation>[ui.FontVariation.weight(300)],
+        );
+        final ({ui.Image image, double width}) condensed = await drawVariedText(
+          fontFamily: fontFamily,
+          fontVariations: const <ui.FontVariation>[ui.FontVariation.width(75)],
+        );
+
+        expect(
+          await matchImage(w300.image, w350.image),
+          isFalse,
+          reason: 'Expected wght=350 to render distinctly from w300 for fontFamily=$fontFamily',
+        );
+        expect(
+          await matchImage(w350.image, w400.image),
+          isFalse,
+          reason: 'Expected wght=350 to render distinctly from w400 for fontFamily=$fontFamily',
+        );
+        expect(
+          await matchImage(w500OverriddenTo300.image, w500.image),
+          isFalse,
+          reason: 'Expected FontVariation.weight(300) to override w500 for fontFamily=$fontFamily',
+        );
+        expect(
+          await matchImage(w500OverriddenTo300.image, w300.image),
+          isTrue,
+          reason:
+              'Expected FontVariation.weight(300) on w500 to match w300 for fontFamily=$fontFamily',
+        );
+        expect(
+          condensed.width,
+          lessThan(w400.width),
+          reason:
+              'Expected wdth=75 to measure narrower than default width for fontFamily=$fontFamily',
+        );
+        expect(
+          await matchImage(condensed.image, w400.image),
+          isFalse,
+          reason:
+              'Expected wdth=75 to render distinctly from default width for fontFamily=$fontFamily',
+        );
+      }
+    });
+
+    test('renders distinct TextStyle weights across nested spans with default Roboto', () async {
+      Future<ui.Image> drawSpans({
+        required String? fontFamily,
+        required ui.FontWeight firstWeight,
+        required ui.FontWeight secondWeight,
+      }) async {
+        const bounds = ui.Rect.fromLTRB(0, 0, 240, 100);
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder, bounds);
+        final builder = ui.ParagraphBuilder(
+          ui.ParagraphStyle(fontFamily: fontFamily, fontSize: 28, fontWeight: ui.FontWeight.w400),
+        );
+        builder.pushStyle(ui.TextStyle(color: const ui.Color(0xFF000000), fontWeight: firstWeight));
+        builder.addText('Hi ');
+        builder.pushStyle(
+          ui.TextStyle(color: const ui.Color(0xFF000000), fontWeight: secondWeight),
+        );
+        builder.addText('123');
+        builder.pop();
+        builder.pop();
+        builder.pushStyle(ui.TextStyle(color: const ui.Color(0xFF000000)));
+        builder.addText('!');
+        builder.pop();
+        final ui.Paragraph paragraph = builder.build();
+        try {
+          paragraph.layout(const ui.ParagraphConstraints(width: 240));
+          canvas.drawParagraph(paragraph, ui.Offset.zero);
+          final ui.Picture picture = recorder.endRecording();
+          try {
+            final ui.Image image = await picture.toImage(240, 100);
+            addTearDown(image.dispose);
+            return image;
+          } finally {
+            picture.dispose();
+          }
+        } finally {
+          paragraph.dispose();
+        }
+      }
+
+      for (final fontFamily in <String?>[null, 'Roboto']) {
+        final ui.Image uniformRegular = await drawSpans(
+          fontFamily: fontFamily,
+          firstWeight: ui.FontWeight.w400,
+          secondWeight: ui.FontWeight.w400,
+        );
+        final ui.Image mixedWeights = await drawSpans(
+          fontFamily: fontFamily,
+          firstWeight: ui.FontWeight.w200,
+          secondWeight: ui.FontWeight.w800,
+        );
+        final ui.Image uniformBold = await drawSpans(
+          fontFamily: fontFamily,
+          firstWeight: ui.FontWeight.w800,
+          secondWeight: ui.FontWeight.w800,
+        );
+
+        expect(
+          await matchImage(mixedWeights, uniformRegular),
+          isFalse,
+          reason: 'Expected mixed TextStyle weights to differ from w400 for fontFamily=$fontFamily',
+        );
+        expect(
+          await matchImage(mixedWeights, uniformBold),
+          isFalse,
+          reason: 'Expected mixed TextStyle weights to differ from w800 for fontFamily=$fontFamily',
+        );
+      }
+    });
     // TODO(hterkelsen): https://github.com/flutter/flutter/issues/71520
   }, skip: isSafari || isFirefox);
 }
