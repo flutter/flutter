@@ -56,7 +56,6 @@ std::shared_ptr<OverlayLayer> OverlayLayerPool::GetNextLayer() {
 void OverlayLayerPool::CreateLayer(const std::shared_ptr<IOSContext>& ios_context,
                                    CGFloat contents_scale,
                                    MTLPixelFormat pixel_format) {
-  FML_DCHECK([[NSThread currentThread] isMainThread]);
   CALayer* ca_layer = CreateOverlayCALayer(contents_scale, pixel_format);
   std::unique_ptr<IOSSurface> ios_surface = IOSSurface::Create(ios_context, ca_layer);
   std::unique_ptr<Surface> surface = ios_surface->CreateGPUSurface();
