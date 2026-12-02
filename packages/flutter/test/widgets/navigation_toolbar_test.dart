@@ -45,6 +45,40 @@ void main() {
     }
   });
 
+  testWidgets('NavigationToolbar preserves middleSpacing next to a wider leading widget', (
+    WidgetTester tester,
+  ) async {
+    const wideLeadingWidth = 120.0;
+    const narrowTrailingWidth = 48.0;
+    const middleWidth = 120.0; // Centered, it would touch the leading widget.
+    for (final TextDirection textDirection in TextDirection.values) {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: textDirection,
+          child: const Center(
+            child: SizedBox(
+              width: toolbarWidth,
+              child: NavigationToolbar(
+                middleSpacing: middleSpacing,
+                leading: SizedBox(key: leadingKey, width: wideLeadingWidth),
+                middle: SizedBox(key: middleKey, width: middleWidth),
+                trailing: SizedBox(width: narrowTrailingWidth),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Rect leading = tester.getRect(find.byKey(leadingKey));
+      final Rect middle = tester.getRect(find.byKey(middleKey));
+      final double leadingGap = switch (textDirection) {
+        .ltr => middle.left - leading.right,
+        .rtl => leading.left - middle.right,
+      };
+      expect(leadingGap, middleSpacing);
+    }
+  });
+
   // Regression test for https://github.com/flutter/flutter/issues/196207.
   for (final TextDirection textDirection in TextDirection.values) {
     for (final middleWidth in <double>[
