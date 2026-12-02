@@ -243,7 +243,6 @@ class XCDevice {
             onEvent: handleEvent,
           );
           if (canceled) {
-            ProcessSignal.sighup.kill(startedUsbProcess);
             ProcessSignal.sighup.kill(startedWifiProcess);
             return;
           }
@@ -252,12 +251,16 @@ class XCDevice {
           final Future<void> usbProcessExited = startedUsbProcess.exitCode.then((int status) {
             logger.printTrace('xcdevice observe --usb exited with code $exitCode');
             // Kill other process in case only one was killed.
-            ProcessSignal.sighup.kill(startedWifiProcess);
+            if (!canceled) {
+              ProcessSignal.sighup.kill(startedWifiProcess);
+            }
           });
           final Future<void> wifiProcessExited = startedWifiProcess.exitCode.then((int status) {
             logger.printTrace('xcdevice observe --wifi exited with code $exitCode');
             // Kill other process in case only one was killed.
-            ProcessSignal.sighup.kill(startedUsbProcess);
+            if (!canceled) {
+              ProcessSignal.sighup.kill(startedUsbProcess);
+            }
           });
 
           await Future.wait<void>(<Future<void>>[usbProcessExited, wifiProcessExited]);

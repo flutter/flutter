@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:io' as io show ProcessSignal;
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
@@ -946,187 +947,134 @@ void main() {
           expect(logger.traceText, contains('xcdevice observe --wifi exited with code 0'));
         });
 
-        testWithoutContext(
-          'can restart observing before previous observe processes finish exiting',
-          () async {
-            final firstObserveCompleter = Completer<void>();
-            final secondObserveCompleter = Completer<void>();
-            addTearDown(() {
-              if (!firstObserveCompleter.isCompleted) {
-                firstObserveCompleter.complete();
-              }
-              if (!secondObserveCompleter.isCompleted) {
-                secondObserveCompleter.complete();
-              }
-            });
-            final firstWifiEventReceived = Completer<XCDeviceEventNotification>();
-            fakeProcessManager.addCommands(<FakeCommand>[
-              FakeCommand(
-                command: const <String>[
-                  'script',
-                  '-t',
-                  '0',
-                  '/dev/null',
-                  'xcrun',
-                  'xcdevice',
-                  'observe',
-                  '--usb',
-                ],
-                completer: firstObserveCompleter,
-              ),
-              FakeCommand(
-                command: const <String>[
-                  'script',
-                  '-t',
-                  '0',
-                  '/dev/null',
-                  'xcrun',
-                  'xcdevice',
-                  'observe',
-                  '--wifi',
-                ],
-                stdout: 'Attach: 00008027-00192736010F802E\n',
-                completer: firstObserveCompleter,
-              ),
-              FakeCommand(
-                command: const <String>[
-                  'script',
-                  '-t',
-                  '0',
-                  '/dev/null',
-                  'xcrun',
-                  'xcdevice',
-                  'observe',
-                  '--usb',
-                ],
-                stdout: 'Attach: d83d5bc53967baa0ee18626ba87b6254b2ab5418\n',
-                completer: secondObserveCompleter,
-              ),
-              FakeCommand(
-                command: const <String>[
-                  'script',
-                  '-t',
-                  '0',
-                  '/dev/null',
-                  'xcrun',
-                  'xcdevice',
-                  'observe',
-                  '--wifi',
-                ],
-                completer: secondObserveCompleter,
-              ),
-            ]);
+        const usbObserveCommand = <String>[
+          'script',
+          '-t',
+          '0',
+          '/dev/null',
+          'xcrun',
+          'xcdevice',
+          'observe',
+          '--usb',
+        ];
+        const wifiObserveCommand = <String>[
+          'script',
+          '-t',
+          '0',
+          '/dev/null',
+          'xcrun',
+          'xcdevice',
+          'observe',
+          '--wifi',
+        ];
 
-            final StreamSubscription<XCDeviceEventNotification> firstSubscription = xcdevice
-                .observedDeviceEvents()!
-                .listen(firstWifiEventReceived.complete);
-            // Wait until both USB and Wi-Fi observe processes are fully started and emitting.
-            final XCDeviceEventNotification firstEvent = await firstWifiEventReceived.future;
-            expect(firstEvent.deviceIdentifier, '00008027-00192736010F802E');
-            expect(firstEvent.eventInterface, XCDeviceEventInterface.wifi);
+        ({FakeProcess usb, FakeProcess wifi, void Function() completeExit}) addObservePair({
+          String? usbStdout,
+          bool outputFollowsExit = false,
+        }) {
+          final usbExit = Completer<void>();
+          final wifiExit = Completer<void>();
+          final usb = FakeProcess(
+            completer: usbExit,
+            stdout: usbStdout?.codeUnits ?? const <int>[],
+            outputFollowsExit: outputFollowsExit,
+          );
+          final wifi = FakeProcess(completer: wifiExit);
+          fakeProcessManager.addCommands(<FakeCommand>[
+            FakeCommand(command: usbObserveCommand, process: usb),
+            FakeCommand(command: wifiObserveCommand, process: wifi),
+          ]);
+          return (
+            usb: usb,
+            wifi: wifi,
+            completeExit: () {
+              usbExit.complete();
+              wifiExit.complete();
+            },
+          );
+        }
 
-            // Cancel first subscription while the first processes have only received
-            // SIGHUP and have not yet exited, then immediately subscribe again.
-            await firstSubscription.cancel();
+        test('can restart before previous observe processes exit', () async {
+          final ({FakeProcess usb, FakeProcess wifi, void Function() completeExit}) first =
+              addObservePair(usbStdout: 'Attach: stale-usb-device\n', outputFollowsExit: true);
+          final ({FakeProcess usb, FakeProcess wifi, void Function() completeExit}) second =
+              addObservePair(usbStdout: 'Attach: restarted-usb-device\n');
 
-            final attachCompleter = Completer<XCDeviceEventNotification>();
-            var secondSubscriptionDone = false;
-            final StreamSubscription<XCDeviceEventNotification> secondSubscription = xcdevice
-                .observedDeviceEvents()!
-                .listen(
-                  attachCompleter.complete,
-                  onDone: () {
-                    secondSubscriptionDone = true;
-                  },
-                );
+          final StreamSubscription<XCDeviceEventNotification> firstSubscription = xcdevice
+              .observedDeviceEvents()!
+              .listen((_) {});
+          await pumpEventQueue();
 
-            final XCDeviceEventNotification notification = await attachCompleter.future;
-            expect(notification.deviceIdentifier, 'd83d5bc53967baa0ee18626ba87b6254b2ab5418');
-            expect(notification.eventType, XCDeviceEvent.attach);
-            expect(notification.eventInterface, XCDeviceEventInterface.usb);
+          // Cancel and immediately re-listen before the first pair exits.
+          await firstSubscription.cancel();
+          expect(first.usb.signals, <io.ProcessSignal>[io.ProcessSignal.sighup]);
+          expect(first.wifi.signals, <io.ProcessSignal>[io.ProcessSignal.sighup]);
 
-            // Completing the first session's processes must not close the active second session.
-            firstObserveCompleter.complete();
-            await pumpEventQueue();
-            expect(secondSubscriptionDone, isFalse);
+          final receivedEvents = <XCDeviceEventNotification>[];
+          var secondClosed = false;
+          final StreamSubscription<XCDeviceEventNotification> secondSubscription = xcdevice
+              .observedDeviceEvents()!
+              .listen(receivedEvents.add, onDone: () => secondClosed = true);
+          await pumpEventQueue();
 
-            secondObserveCompleter.complete();
-            await secondSubscription.cancel();
-            expect(fakeProcessManager, hasNoRemainingExpectations);
-          },
-        );
+          // Completing the old processes must not signal or close the new session.
+          first.completeExit();
+          await pumpEventQueue();
 
-        testWithoutContext(
-          'can cancel and immediately re-listen while initial observe startup is still in flight',
-          () async {
-            final firstObserveCompleter = Completer<void>();
-            addTearDown(() {
-              if (!firstObserveCompleter.isCompleted) {
-                firstObserveCompleter.complete();
-              }
-            });
-            fakeProcessManager.addCommands(<FakeCommand>[
-              FakeCommand(
-                command: const <String>[
-                  'script',
-                  '-t',
-                  '0',
-                  '/dev/null',
-                  'xcrun',
-                  'xcdevice',
-                  'observe',
-                  '--usb',
-                ],
-                completer: firstObserveCompleter,
-              ),
-              const FakeCommand(
-                command: <String>[
-                  'script',
-                  '-t',
-                  '0',
-                  '/dev/null',
-                  'xcrun',
-                  'xcdevice',
-                  'observe',
-                  '--usb',
-                ],
-                stdout: 'Attach: d83d5bc53967baa0ee18626ba87b6254b2ab5418\n',
-              ),
-              const FakeCommand(
-                command: <String>[
-                  'script',
-                  '-t',
-                  '0',
-                  '/dev/null',
-                  'xcrun',
-                  'xcdevice',
-                  'observe',
-                  '--wifi',
-                ],
-              ),
-            ]);
+          expect(secondClosed, isFalse);
+          expect(first.usb.signals, <io.ProcessSignal>[io.ProcessSignal.sighup]);
+          expect(first.wifi.signals, <io.ProcessSignal>[io.ProcessSignal.sighup]);
+          expect(second.usb.signals, isEmpty);
+          expect(second.wifi.signals, isEmpty);
+          expect(receivedEvents.map((XCDeviceEventNotification e) => e.deviceIdentifier), <String>[
+            'restarted-usb-device',
+          ]);
 
-            final StreamSubscription<XCDeviceEventNotification> firstSubscription = xcdevice
-                .observedDeviceEvents()!
-                .listen((_) {});
-            // Cancel and immediately re-subscribe synchronously before the first --usb start completes.
-            unawaited(firstSubscription.cancel());
+          await secondSubscription.cancel();
+          expect(second.usb.signals, <io.ProcessSignal>[io.ProcessSignal.sighup]);
+          expect(second.wifi.signals, <io.ProcessSignal>[io.ProcessSignal.sighup]);
+          second.completeExit();
+          await pumpEventQueue();
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+        });
 
-            final attachCompleter = Completer<XCDeviceEventNotification>();
-            final StreamSubscription<XCDeviceEventNotification> secondSubscription = xcdevice
-                .observedDeviceEvents()!
-                .listen(attachCompleter.complete);
+        test('cleans up usb observe process when starting wifi observe process fails', () async {
+          final firstUsbExit = Completer<void>();
+          final firstUsb = FakeProcess(completer: firstUsbExit);
+          fakeProcessManager.addCommands(<FakeCommand>[
+            FakeCommand(command: usbObserveCommand, process: firstUsb),
+            const FakeCommand(
+              command: wifiObserveCommand,
+              exception: ProcessException('script', <String>[], 'failed to start wifi observe'),
+            ),
+          ]);
+          final void Function() completeSecondExit = addObservePair(
+            usbStdout: 'Attach: recovered-device\n',
+          ).completeExit;
 
-            final XCDeviceEventNotification notification = await attachCompleter.future;
-            expect(notification.deviceIdentifier, 'd83d5bc53967baa0ee18626ba87b6254b2ab5418');
-            expect(notification.eventType, XCDeviceEvent.attach);
-            expect(notification.eventInterface, XCDeviceEventInterface.usb);
+          final errorCompleter = Completer<Object>();
+          xcdevice.observedDeviceEvents()!.listen(
+            (_) {},
+            onError: errorCompleter.complete,
+            cancelOnError: true,
+          );
 
-            firstObserveCompleter.complete();
-            await secondSubscription.cancel();
-            expect(fakeProcessManager, hasNoRemainingExpectations);
-          },
-        );
+          expect(await errorCompleter.future, isA<ProcessException>());
+          expect(firstUsb.signals, <io.ProcessSignal>[io.ProcessSignal.sighup]);
+
+          final restartedEvent = Completer<XCDeviceEventNotification>();
+          final StreamSubscription<XCDeviceEventNotification> secondSubscription = xcdevice
+              .observedDeviceEvents()!
+              .listen(restartedEvent.complete);
+          final XCDeviceEventNotification event = await restartedEvent.future;
+          expect(event.deviceIdentifier, 'recovered-device');
+
+          await secondSubscription.cancel();
+          firstUsbExit.complete();
+          completeSecondExit();
+          await pumpEventQueue();
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+        });
       });
 
       group('wait device events', () {
