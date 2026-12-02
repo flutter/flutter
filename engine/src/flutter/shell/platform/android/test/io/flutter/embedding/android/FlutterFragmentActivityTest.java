@@ -16,6 +16,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -72,6 +73,8 @@ public class FlutterFragmentActivityTest {
 
   @After
   public void tearDown() {
+    FlutterFragmentActivityWithRetainedEngine.retainedEngine = null;
+    FlutterEngineCache.getInstance().clear();
     GeneratedPluginRegistrant.clearRegisteredEngines();
     FlutterInjector.reset();
   }
@@ -720,6 +723,35 @@ public class FlutterFragmentActivityTest {
                       any(), eq(FlutterActivityLaunchConfigs.EXTRA_DART_ENTRYPOINT)))
           .thenReturn(null);
       assertEquals("meta_entrypoint", flutterActivity.getDartEntrypointFunctionName());
+    }
+  }
+
+  @Test
+  public void itDoesNotDestroyHostProvidedEngineWhenDestroyed() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine retainedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    FlutterFragmentActivityWithRetainedEngine.retainedEngine = retainedEngine;
+
+    ActivityController<FlutterFragmentActivityWithRetainedEngine> controller =
+        Robolectric.buildActivity(FlutterFragmentActivityWithRetainedEngine.class).setup();
+    FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+    assertNotNull(fragment);
+    assertFalse(fragment.shouldDestroyEngineWithHost());
+
+    controller.pause().stop().destroy();
+
+    verify(retainedEngine, never()).destroy();
+  }
+
+  static class FlutterFragmentActivityWithRetainedEngine extends FlutterFragmentActivity {
+    @Nullable static FlutterEngine retainedEngine;
+
+    @Nullable
+    @Override
+    public FlutterEngine provideFlutterEngine(@NonNull Context context) {
+      return retainedEngine;
     }
   }
 

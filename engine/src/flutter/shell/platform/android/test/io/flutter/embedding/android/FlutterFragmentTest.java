@@ -155,6 +155,24 @@ public class FlutterFragmentTest {
   }
 
   @Test
+  public void itDoesNotDestroyHostProvidedEngineByDefault() {
+    FlutterActivityAndFragmentDelegate hostProvidedDelegate =
+        mock(FlutterActivityAndFragmentDelegate.class);
+    when(hostProvidedDelegate.isFlutterEngineFromHost()).thenReturn(true);
+
+    FlutterFragment newEngineFragment = FlutterFragment.withNewEngine().build();
+    assertTrue(newEngineFragment.shouldDestroyEngineWithHost());
+    newEngineFragment.setDelegateFactory(new TestDelegateFactory(hostProvidedDelegate));
+    assertFalse(newEngineFragment.shouldDestroyEngineWithHost());
+
+    FlutterFragment groupFragment =
+        FlutterFragment.withNewEngineInGroup("my_cached_engine_group").build();
+    assertTrue(groupFragment.shouldDestroyEngineWithHost());
+    groupFragment.setDelegateFactory(new TestDelegateFactory(hostProvidedDelegate));
+    assertFalse(groupFragment.shouldDestroyEngineWithHost());
+  }
+
+  @Test
   public void itCreatesCachedEngineFragmentWithExpectedDefaults() {
     FlutterFragment fragment = FlutterFragment.withCachedEngine("my_cached_engine").build();
 
