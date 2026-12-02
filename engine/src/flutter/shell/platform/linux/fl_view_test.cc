@@ -152,6 +152,60 @@ TEST_F(FlViewTest, SemanticsUpdate) {
   EXPECT_STREQ(atk_object_get_name(root_object), "root");
 }
 
+// Check semantics update converts physical extents using widget scale factor.
+TEST_F(FlViewTest, SemanticsUpdateScaled) {
+  ::testing::NiceMock<flutter::testing::MockGtk> mock_gtk;
+  ON_CALL(mock_gtk, gtk_widget_get_scale_factor(::testing::_))
+      .WillByDefault(::testing::Return(2));
+
+  FlView* view = fl_view_new(project);
+  g_object_ref_sink(view);
+
+  FlEngine* engine = fl_view_get_engine(view);
+  StartEngine(engine);
+
+  int32_t root_children[] = {1};
+  FlutterSemanticsFlags flags = {};
+  FlutterSemanticsNode2 root_node = {
+      .id = 0,
+      .label = "root",
+      .rect = {0, 0, 1600, 1200},
+      .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+      .child_count = 1,
+      .children_in_traversal_order = root_children,
+      .flags2 = &flags,
+      .identifier = ""};
+  FlutterSemanticsNode2 button_node = {
+      .id = 1,
+      .label = "button",
+      .rect = {0, 0, 400, 80},
+      .transform = {2, 0, 0, 0, 2, 400, 0, 0, 1},
+      .flags2 = &flags,
+      .identifier = ""};
+  FlutterSemanticsNode2* nodes[2] = {&root_node, &button_node};
+  FlutterSemanticsUpdate2 update = {
+      .node_count = 2, .nodes = nodes, .view_id = 0};
+  g_signal_emit_by_name(engine, "update-semantics", &update);
+
+  FlViewAccessible* accessible = fl_view_get_accessible(view);
+  AtkObject* root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  AtkObject* button_object = atk_object_ref_accessible_child(root_object, 0);
+
+  gint x = 0, y = 0, width = 0, height = 0;
+  atk_component_get_extents(ATK_COMPONENT(button_object), &x, &y, &width,
+                            &height, ATK_XY_WINDOW);
+  EXPECT_EQ(x, 0);
+  EXPECT_EQ(y, 200);
+  EXPECT_EQ(width, 400);
+  EXPECT_EQ(height, 80);
+
+  g_object_unref(button_object);
+  g_object_unref(root_object);
+  fl_gtk_widget_destroy(GTK_WIDGET(view));
+  g_object_unref(view);
+}
+
 // Check semantics update ignored for other view
 TEST_F(FlViewTest, SemanticsUpdateOtherView) {
   FlView* view = fl_view_new(project);

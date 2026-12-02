@@ -555,11 +555,12 @@ TEST_F(FlAccessibleNodeTest, ParentRectOriginDoesNotOffsetChildExtents) {
   EXPECT_EQ(width, 200);
   EXPECT_EQ(height, 100);
 
-  // ATK_XY_PARENT returns coordinates relative to the immediate parent.
+  // ATK_XY_PARENT returns coordinates relative to the immediate parent's
+  // bounding box origin: child (0, 200) minus parent (10, 150).
   atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
                             ATK_XY_PARENT);
-  EXPECT_EQ(x, 0);
-  EXPECT_EQ(y, 100);
+  EXPECT_EQ(x, -10);
+  EXPECT_EQ(y, 50);
   EXPECT_EQ(width, 200);
   EXPECT_EQ(height, 100);
 }

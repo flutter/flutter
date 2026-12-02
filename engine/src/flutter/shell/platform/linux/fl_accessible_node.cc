@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "flutter/shell/platform/linux/fl_engine_private.h"
+#include "flutter/shell/platform/linux/fl_view_accessible.h"
 
 // Maps Flutter semantics actions to ATK actions.
 typedef struct {
@@ -374,33 +375,39 @@ static void transform_rect(gdouble* left,
   *bottom = max_y;
 }
 
-// Implements AtkComponent::get_extents.
-static void fl_accessible_node_get_extents(AtkComponent* component,
-                                           gint* x,
-                                           gint* y,
-                                           gint* width,
-                                           gint* height,
-                                           AtkCoordType coord_type) {
-  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(component);
+// Computes the axis-aligned bounding box of `node` relative to the root view's
+// origin in GTK logical coordinates by transforming through ancestor
+// `FlAccessibleNode` transforms and dividing by the owning `FlViewAccessible`'s
+// scale factor. If `top_parent_out` is non-null and the walk stops at a
+// non-`FlAccessibleNode` parent, transfers a reference to it into
+// `*top_parent_out`.
+static void get_view_extents(FlAccessibleNode* node,
+                             gdouble* left_out,
+                             gdouble* top_out,
+                             gdouble* right_out,
+                             gdouble* bottom_out,
+                             AtkObject** top_parent_out) {
+  if (top_parent_out != nullptr) {
+    *top_parent_out = nullptr;
+  }
+
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(node);
 
   gdouble left = priv->x;
   gdouble top = priv->y;
   gdouble right = priv->x + priv->width;
   gdouble bottom = priv->y + priv->height;
+  gint scale_factor = 1;
 
   // Walk up the ancestor chain applying each node's transform without adding
   // ancestors' rect origins, since Flutter child coordinates are relative to
   // the parent's (0, 0) origin.
   g_autoptr(AtkObject) current_ref = nullptr;
-  FlAccessibleNode* current = FL_ACCESSIBLE_NODE(component);
+  FlAccessibleNode* current = node;
   while (current != nullptr) {
     FlAccessibleNodePrivate* current_priv =
         FL_ACCESSIBLE_NODE_GET_PRIVATE(current);
     transform_rect(&left, &top, &right, &bottom, current_priv->transform);
-
-    if (coord_type == ATK_XY_PARENT) {
-      break;
-    }
 
     g_autoptr(AtkObject) parent =
         ATK_OBJECT(g_weak_ref_get(&current_priv->parent));
@@ -411,29 +418,82 @@ static void fl_accessible_node_get_extents(AtkComponent* component,
       g_clear_object(&current_ref);
       current_ref = static_cast<AtkObject*>(g_steal_pointer(&parent));
       current = FL_ACCESSIBLE_NODE(current_ref);
-    } else if (ATK_IS_COMPONENT(parent)) {
-      gint parent_x = 0;
-      gint parent_y = 0;
-      gint parent_width = 0;
-      gint parent_height = 0;
-      atk_component_get_extents(ATK_COMPONENT(parent), &parent_x, &parent_y,
-                                &parent_width, &parent_height, coord_type);
-      // ATK sets extents to -1 when they cannot be obtained (for example, an
-      // unparented FlViewAccessible).
-      if (parent_width >= 0 && parent_height >= 0) {
-        left += parent_x;
-        top += parent_y;
-        right += parent_x;
-        bottom += parent_y;
-      }
-      break;
     } else {
+      if (FL_IS_VIEW_ACCESSIBLE(parent)) {
+        scale_factor =
+            fl_view_accessible_get_scale_factor(FL_VIEW_ACCESSIBLE(parent));
+      }
+      if (top_parent_out != nullptr) {
+        *top_parent_out = static_cast<AtkObject*>(g_steal_pointer(&parent));
+      }
       break;
     }
   }
 
-  const gint out_x = static_cast<gint>(std::round(left));
-  const gint out_y = static_cast<gint>(std::round(top));
+  // Flutter semantics coordinates in root space are in physical pixels, while
+  // ATK/GTK reports extents in logical window coordinates.
+  if (scale_factor > 1) {
+    left /= scale_factor;
+    top /= scale_factor;
+    right /= scale_factor;
+    bottom /= scale_factor;
+  }
+
+  *left_out = left;
+  *top_out = top;
+  *right_out = right;
+  *bottom_out = bottom;
+}
+
+// Implements AtkComponent::get_extents.
+static void fl_accessible_node_get_extents(AtkComponent* component,
+                                           gint* x,
+                                           gint* y,
+                                           gint* width,
+                                           gint* height,
+                                           AtkCoordType coord_type) {
+  FlAccessibleNode* self = FL_ACCESSIBLE_NODE(component);
+  gdouble left = 0;
+  gdouble top = 0;
+  gdouble right = 0;
+  gdouble bottom = 0;
+  g_autoptr(AtkObject) top_parent = nullptr;
+  get_view_extents(self, &left, &top, &right, &bottom,
+                   coord_type == ATK_XY_PARENT ? nullptr : &top_parent);
+
+  gint out_x = static_cast<gint>(std::round(left));
+  gint out_y = static_cast<gint>(std::round(top));
+  const gint out_width = static_cast<gint>(std::round(right)) - out_x;
+  const gint out_height = static_cast<gint>(std::round(bottom)) - out_y;
+
+  if (coord_type == ATK_XY_PARENT) {
+    FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+    g_autoptr(AtkObject) parent = ATK_OBJECT(g_weak_ref_get(&priv->parent));
+    if (parent != nullptr && FL_IS_ACCESSIBLE_NODE(parent)) {
+      gdouble parent_left = 0;
+      gdouble parent_top = 0;
+      gdouble parent_right = 0;
+      gdouble parent_bottom = 0;
+      get_view_extents(FL_ACCESSIBLE_NODE(parent), &parent_left, &parent_top,
+                       &parent_right, &parent_bottom, nullptr);
+      out_x -= static_cast<gint>(std::round(parent_left));
+      out_y -= static_cast<gint>(std::round(parent_top));
+    }
+  } else if (top_parent != nullptr && ATK_IS_COMPONENT(top_parent)) {
+    gint parent_x = 0;
+    gint parent_y = 0;
+    gint parent_width = 0;
+    gint parent_height = 0;
+    atk_component_get_extents(ATK_COMPONENT(top_parent), &parent_x, &parent_y,
+                              &parent_width, &parent_height, coord_type);
+    // ATK sets extents to -1 when they cannot be obtained (for example, an
+    // unparented FlViewAccessible).
+    if (parent_width >= 0 && parent_height >= 0) {
+      out_x += parent_x;
+      out_y += parent_y;
+    }
+  }
+
   if (x != nullptr) {
     *x = out_x;
   }
@@ -441,10 +501,10 @@ static void fl_accessible_node_get_extents(AtkComponent* component,
     *y = out_y;
   }
   if (width != nullptr) {
-    *width = static_cast<gint>(std::round(right)) - out_x;
+    *width = out_width;
   }
   if (height != nullptr) {
-    *height = static_cast<gint>(std::round(bottom)) - out_y;
+    *height = out_height;
   }
 }
 
