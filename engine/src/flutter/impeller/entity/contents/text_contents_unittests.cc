@@ -440,7 +440,7 @@ TEST_P(TextContentsTest, SimpleSubpixel80) {
 }
 
 TEST(TextContentsTest, DarkTextCoverageGammaRamp) {
-  constexpr Scalar kFull = 1.0f / 1.26f;
+  constexpr Scalar kFull = 1.0f / 1.40f;
 
   // Above kDarkTextLumaRange the ramp is the identity: mid greys, light greys
   // and chromatic colours keep the appearance they have today. This is the

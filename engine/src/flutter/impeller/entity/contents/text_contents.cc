@@ -133,7 +133,11 @@ Scalar TextContents::ComputeDarkTextCoverageGamma(Scalar luma) {
   // themes use for body text.
   constexpr Scalar kDarkTextLumaRange = 0.26f;  // no effect above ~#464646
   constexpr Scalar kDarkTextLumaFull = 0.20f;   // full effect below ~#333333
-  constexpr Scalar kDarkTextCoverageGamma = 1.0f / 1.26f;
+  // 1.40 is calibrated against Windows-native text rendering: measured total
+  // ink reaches 100.6% of native ClearType at 12-14px YaHei. 1.26 matches
+  // Chrome's grayscale AA instead (~97.6%), and 1.60 overshoots native
+  // (~104.4% ink, +16% dark-core pixels), reading as heavier than the OS.
+  constexpr Scalar kDarkTextCoverageGamma = 1.0f / 1.40f;
   const Scalar dark = std::clamp((kDarkTextLumaRange - luma) /
                                      (kDarkTextLumaRange - kDarkTextLumaFull),
                                  0.0f, 1.0f);
