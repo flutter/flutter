@@ -42,6 +42,22 @@ void main() {
       );
     });
 
+    test('skyEnginePath lookups do not create bin/cache/pkg', () {
+      final Directory pkgDir = fileSystem.directory(
+        fileSystem.path.join('root', 'bin', 'cache', 'pkg'),
+      );
+
+      expect(
+        artifacts.getHostArtifact(HostArtifact.skyEnginePath).path,
+        fileSystem.path.join(pkgDir.path, 'sky_engine'),
+      );
+      expect(
+        artifacts.getArtifactPath(Artifact.skyEnginePath, platform: TargetPlatform.linux_x64),
+        fileSystem.path.join(pkgDir.path, 'sky_engine'),
+      );
+      expect(pkgDir.existsSync(), isFalse);
+    });
+
     test('getArtifactPath', () {
       final String xcframeworkPath = artifacts.getArtifactPath(
         Artifact.flutterXcframework,
@@ -162,6 +178,38 @@ void main() {
           'bin',
           'snapshots',
           'frontend_server_aot.dart.snapshot',
+        ),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.vmserviceFramework,
+          platform: TargetPlatform.ios,
+          mode: BuildMode.profile,
+        ),
+        fileSystem.path.join(
+          'root',
+          'bin',
+          'cache',
+          'artifacts',
+          'engine',
+          'ios-profile',
+          'VMService.framework',
+        ),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.vmserviceFramework,
+          platform: TargetPlatform.darwin,
+          mode: BuildMode.profile,
+        ),
+        fileSystem.path.join(
+          'root',
+          'bin',
+          'cache',
+          'artifacts',
+          'engine',
+          'darwin-x64-profile',
+          'VMService.framework',
         ),
       );
     });
@@ -506,6 +554,22 @@ void main() {
       expect(
         artifacts.getArtifactPath(Artifact.genSnapshot),
         fileSystem.path.join('/out', 'android_debug_unopt', 'universal', 'gen_snapshot'),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.vmserviceFramework,
+          platform: TargetPlatform.ios,
+          mode: BuildMode.profile,
+        ),
+        fileSystem.path.join('/out', 'android_debug_unopt', 'VMService.framework'),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.vmserviceFramework,
+          platform: TargetPlatform.darwin,
+          mode: BuildMode.profile,
+        ),
+        fileSystem.path.join('/out', 'android_debug_unopt', 'VMService.framework'),
       );
     });
 
