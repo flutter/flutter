@@ -3,10 +3,9 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dwds/dwds.dart';
-
-import '../base/file_system.dart';
 
 import '../compile.dart';
 import '../convert.dart';
@@ -15,10 +14,9 @@ import '../convert.dart';
 ///
 /// This is only used in development mode.
 class WebExpressionCompiler implements ExpressionCompiler {
-  WebExpressionCompiler(this._generator, {required this._fileSystem});
+  WebExpressionCompiler(this._generator);
 
   final ResidentCompiler _generator;
-  final FileSystem _fileSystem;
 
   @override
   Future<ExpressionCompilationResult> compileExpressionToJs(
@@ -43,11 +41,9 @@ class WebExpressionCompiler implements ExpressionCompiler {
       expression,
     );
 
-    if (compilerOutput != null) {
-      final String content = utf8.decode(
-        compilerOutput.expressionData ??
-            _fileSystem.file(compilerOutput.outputFilename).readAsBytesSync(),
-      );
+    final Uint8List? expressionData = compilerOutput?.expressionData;
+    if (compilerOutput != null && expressionData != null) {
+      final String content = utf8.decode(expressionData);
       return ExpressionCompilationResult(content, compilerOutput.errorCount > 0);
     }
 

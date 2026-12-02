@@ -726,8 +726,9 @@ abstract interface class ResidentCompiler {
   /// variable name is the name originally used in JavaScript to contain the
   /// module object, for example:
   /// { 'dart':'dart_sdk', 'main': '/packages/hello_world_main.dart' }
-  /// Returns a [CompilerOutput] including the name of the file containing the
-  /// compilation result and a number of errors.
+  /// Returns a [CompilerOutput] including the compiled JavaScript in
+  /// [CompilerOutput.expressionData], the name of the output file, and the
+  /// number of errors.
   Future<CompilerOutput?> compileExpressionToJs(
     String libraryUri,
     String scriptUri,

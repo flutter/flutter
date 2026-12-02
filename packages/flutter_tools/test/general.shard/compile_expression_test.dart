@@ -339,7 +339,7 @@ void main() {
     );
     await compileFuture;
 
-    final expressionCompiler = WebExpressionCompiler(generator, fileSystem: fileSystem);
+    final expressionCompiler = WebExpressionCompiler(generator);
     final List<ExpressionCompilationResult> results = await Future.wait(
       <Future<ExpressionCompilationResult>>[
         expressionCompiler.compileExpressionToJs(
