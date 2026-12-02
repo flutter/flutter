@@ -4297,6 +4297,53 @@ void _testBallisticCoordination() {
     });
   }
 
+  for (final enabledBodies in <int>[1, 2]) {
+    testWidgets('NestedScrollView flings past a body with muted tickers ($enabledBodies active)', (
+      WidgetTester tester,
+    ) async {
+      final key = GlobalKey<NestedScrollViewState>();
+      Widget build(int visibleTab) => _buildBallisticTestWidget(
+        key,
+        body: Stack(
+          children: <Widget>[
+            for (var i = 0; i <= enabledBodies; i++)
+              Visibility(
+                visible: i == visibleTab || i >= 2,
+                maintainState: true,
+                child: ListView.builder(
+                  primary: true,
+                  itemExtent: 50,
+                  itemCount: 100,
+                  itemBuilder: (context, index) => const SizedBox.expand(),
+                ),
+              ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(build(0));
+      final ScrollPosition outer = key.currentState!.outerController.position;
+      final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+      outer.jumpTo(outer.maxScrollExtent);
+      await tester.pumpAndSettle();
+      bodies[0].setPixels(100);
+      bodies[1].setPixels(300);
+      if (enabledBodies == 2) {
+        bodies[2].setPixels(150);
+      }
+      await tester.pumpWidget(build(1));
+      _flingBallisticBody(bodies[1], -3000);
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      for (final ScrollPosition body in bodies.skip(1)) {
+        expect(body.pixels, body.minScrollExtent);
+      }
+      expect(outer.pixels, outer.minScrollExtent);
+      expect(bodies[0].pixels, 100);
+      expect(bodies[0].isScrollingNotifier.value, isFalse);
+      expect(tester.binding.transientCallbackCount, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final (double velocity, bool recoverAtEnd) in <(double, bool)>[
     (-1000, true),
     (-1000, false),

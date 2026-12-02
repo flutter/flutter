@@ -28,6 +28,7 @@ import 'scroll_physics.dart';
 import 'scroll_position.dart';
 import 'scroll_view.dart';
 import 'sliver_fill.dart';
+import 'ticker_provider.dart';
 import 'viewport.dart';
 
 /// Signature used by [NestedScrollView] for building its header.
@@ -763,7 +764,13 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
   @override
   void goBallistic(double velocity, {Set<_NestedScrollPosition> settledBodies = const {}}) {
     _outerPosition!.correctPixelsIfOutOfRange();
-    if (_innerPositions.isEmpty) {
+    // A muted body cannot apply a ballistic trajectory to its offset. Take a
+    // new snapshot of eligible bodies whenever a fling starts or restarts.
+    final bodies = <_NestedScrollPosition>[
+      for (final _NestedScrollPosition position in _innerPositions)
+        if (position._tickersEnabled) position,
+    ];
+    if (bodies.isEmpty) {
       beginActivity(
         _outerPosition!.createBallisticScrollActivity(
           _outerPosition!.physics.createBallisticSimulation(_outerPosition!, velocity),
@@ -775,14 +782,14 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
     // On release without a fling, the header's own physics may still snap it
     // into place. An overscrolled body first needs the coordinated recovery.
     final Simulation? headerSettlement =
-        velocity == 0.0 && _innerPositions.every((position) => !position.outOfRange)
+        velocity == 0.0 && bodies.every((position) => !position.outOfRange)
         ? _outerPosition!.physics.createBallisticSimulation(_outerPosition!, 0.0)
         : null;
-    if (_innerPositions.length > 1) {
+    if (bodies.length > 1) {
       final group = _NestedBallisticGroup(
         this,
         _outerPosition!,
-        _innerPositions.toList(),
+        bodies,
         velocity,
         settledBodies: settledBodies,
       );
@@ -790,25 +797,24 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
         group.done(_outerPosition!)
             ? _outerPosition!.createBallisticScrollActivity(headerSettlement)
             : _NestedGroupedBallisticActivity(group, _outerPosition!),
-        (_NestedScrollPosition position) =>
-            group.done(position) && !group._simulations[position]!._needsInitialRecoveryUpdate
-            ? _createIdleScrollActivity(position)
-            : _NestedGroupedBallisticActivity(group, position),
+        (_NestedScrollPosition position) {
+          final _NestedCoordinatedSimulation? simulation = group._simulations[position];
+          return simulation == null ||
+                  (group.done(position) && !simulation._needsInitialRecoveryUpdate)
+              ? _createIdleScrollActivity(position)
+              : _NestedGroupedBallisticActivity(group, position);
+        },
       );
       return;
     }
-    final simulation = _NestedCoordinatedSimulation(
-      this,
-      _outerPosition!,
-      _innerPositions.single,
-      velocity,
-    );
+    final simulation = _NestedCoordinatedSimulation(this, _outerPosition!, bodies.single, velocity);
     beginActivity(
       simulation._done || simulation.outerFinished
           ? _outerPosition!.createBallisticScrollActivity(headerSettlement)
           : _NestedCoordinatedBallisticActivity(this, _outerPosition!, simulation, true),
       (_NestedScrollPosition position) =>
-          simulation._done && !simulation._needsInitialRecoveryUpdate
+          !identical(position, simulation.inner) ||
+              (simulation._done && !simulation._needsInitialRecoveryUpdate)
           ? _createIdleScrollActivity(position)
           : _NestedCoordinatedBallisticActivity(this, position, simulation, false),
     );
@@ -1326,6 +1332,8 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
 
   @override
   ScrollDirection get userScrollDirection => coordinator.userScrollDirection;
+
+  bool get _tickersEnabled => TickerMode.getValuesNotifier(context.storageContext).value.enabled;
 
   DrivenScrollActivity createDrivenScrollActivity(double to, Duration duration, Curve curve) {
     return DrivenScrollActivity(
