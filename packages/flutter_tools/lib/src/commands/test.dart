@@ -69,7 +69,7 @@ const _kIntegrationTestDirectory = 'integration_test';
 /// See:
 /// - https://flutter.dev/to/integration-testing
 class TestCommand extends FlutterCommand
-    with PubAndToolingCommandMixin, DeviceBasedDevelopmentArtifacts {
+    with PubAndToolingCommandMixin, TargetDevicesCommandMixin, DeviceBasedDevelopmentArtifacts {
   TestCommand({
     required this._assetBundleFactory,
     required this._templateRenderer,

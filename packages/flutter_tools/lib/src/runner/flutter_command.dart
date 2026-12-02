@@ -292,11 +292,6 @@ abstract class FlutterCommand extends Command<void> {
 
   ProcessInfo get processInfo => toolContext.processInfo;
 
-  /// When the command runs and this is true, trigger an async process to
-  /// discover devices from discoverers that support wireless devices for an
-  /// extended amount of time and refresh the device cache with the results.
-  bool get refreshWirelessDevices => false;
-
   @override
   bool get hidden => deprecated;
 
@@ -494,13 +489,6 @@ abstract class FlutterCommand extends Command<void> {
     }
     return null;
   }
-
-  late final _targetDevices = TargetDevices(
-    deviceManager: _deviceManager!,
-    doctor: _doctor!,
-    toolContext: toolContext,
-    deviceConnectionInterface: deviceConnectionInterface,
-  );
 
   /// Configures the default build mode and excluded build modes for this command.
   void configureBuildModes({
@@ -1168,11 +1156,7 @@ abstract class FlutterCommand extends Command<void> {
       );
     }
 
-    if (refreshWirelessDevices) {
-      _targetDevices.startExtendedWirelessDeviceDiscovery(
-        deviceDiscoveryTimeout: deviceDiscoveryTimeout,
-      );
-    }
+    beforeVerify();
 
     final FlutterProject project;
     try {
@@ -1190,6 +1174,11 @@ abstract class FlutterCommand extends Command<void> {
 
     return runCommand();
   }
+
+  /// Synchronous hook called at the start of [verifyThenRunCommand], before
+  /// updating the cache and running [validateCommand].
+  @protected
+  void beforeVerify() {}
 
   /// Hook called after the cache is updated and [validateCommand] succeeds,
   /// while the cache lock is still held.
@@ -1231,50 +1220,6 @@ abstract class FlutterCommand extends Command<void> {
   /// Optionally provide a [FlutterCommandResult] to send more details about the
   /// execution for analytics.
   Future<FlutterCommandResult> runCommand();
-
-  /// Find and return all target [Device]s based upon currently connected
-  /// devices and criteria entered by the user on the command line.
-  /// If no device can be found that meets specified criteria,
-  /// then print an error message and return null.
-  ///
-  /// If [canPrompt] is true, the tool will interactively prompt the user to
-  /// select a device when multiple devices are found and a terminal is
-  /// attached. If [canPrompt] is false, the interactive prompt is bypassed.
-  /// If not specified, [canPrompt] defaults to `!outputMachineFormat`.
-  Future<List<Device>?> findAllTargetDevices({
-    bool? canPrompt,
-    bool includeDevicesUnsupportedByProject = false,
-  }) async {
-    return _targetDevices.findAllTargetDevices(
-      canPrompt: canPrompt ?? !outputMachineFormat,
-      deviceDiscoveryTimeout: deviceDiscoveryTimeout,
-      includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
-    );
-  }
-
-  /// Find and return the target [Device] based upon currently connected
-  /// devices and criteria entered by the user on the command line.
-  /// If a device cannot be found that meets specified criteria,
-  /// then print an error message and return null.
-  ///
-  /// If [includeDevicesUnsupportedByProject] is true, the tool does not filter
-  /// the list by the current project support list.
-  Future<Device?> findTargetDevice({bool includeDevicesUnsupportedByProject = false}) async {
-    final List<Device>? deviceList = await findAllTargetDevices(
-      includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
-    );
-    if (deviceList == null) {
-      return null;
-    }
-    if (deviceList.length > 1) {
-      _logger.printStatus(_userMessages.flutterSpecifyDevice);
-      final List<Device> allDevices = await _deviceManager!.getAllDevices();
-      _logger.printStatus('');
-      await Device.printDevices(allDevices, _logger);
-      return null;
-    }
-    return deviceList.single;
-  }
 
   @protected
   @mustCallSuper
@@ -1441,6 +1386,75 @@ mixin PubAndToolingCommandMixin on FlutterCommand {
       templatePathProvider: commandRunner.templatePathProvider,
       templateRenderer: commandRunner.templateRenderer,
     );
+  }
+}
+
+/// A mixin for [FlutterCommand]s that discover target [Device]s.
+mixin TargetDevicesCommandMixin on FlutterCommand {
+  /// When the command runs and this is true, trigger an async process to
+  /// discover devices from discoverers that support wireless devices for an
+  /// extended amount of time and refresh the device cache with the results.
+  bool get refreshWirelessDevices => false;
+
+  late final _targetDevices = TargetDevices(
+    deviceManager: _deviceManager!,
+    doctor: _doctor!,
+    toolContext: toolContext,
+    deviceConnectionInterface: deviceConnectionInterface,
+  );
+
+  @override
+  void beforeVerify() {
+    super.beforeVerify();
+    if (refreshWirelessDevices) {
+      _targetDevices.startExtendedWirelessDeviceDiscovery(
+        deviceDiscoveryTimeout: deviceDiscoveryTimeout,
+      );
+    }
+  }
+
+  /// Find and return all target [Device]s based upon currently connected
+  /// devices and criteria entered by the user on the command line.
+  /// If no device can be found that meets specified criteria,
+  /// then print an error message and return null.
+  ///
+  /// If [canPrompt] is true, the tool will interactively prompt the user to
+  /// select a device when multiple devices are found and a terminal is
+  /// attached. If [canPrompt] is false, the interactive prompt is bypassed.
+  /// If not specified, [canPrompt] defaults to `!outputMachineFormat`.
+  Future<List<Device>?> findAllTargetDevices({
+    bool? canPrompt,
+    bool includeDevicesUnsupportedByProject = false,
+  }) async {
+    return _targetDevices.findAllTargetDevices(
+      canPrompt: canPrompt ?? !outputMachineFormat,
+      deviceDiscoveryTimeout: deviceDiscoveryTimeout,
+      includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
+    );
+  }
+
+  /// Find and return the target [Device] based upon currently connected
+  /// devices and criteria entered by the user on the command line.
+  /// If a device cannot be found that meets specified criteria,
+  /// then print an error message and return null.
+  ///
+  /// If [includeDevicesUnsupportedByProject] is true, the tool does not filter
+  /// the list by the current project support list.
+  Future<Device?> findTargetDevice({bool includeDevicesUnsupportedByProject = false}) async {
+    final List<Device>? deviceList = await findAllTargetDevices(
+      includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
+    );
+    if (deviceList == null) {
+      return null;
+    }
+    if (deviceList.length > 1) {
+      _logger.printStatus(_userMessages.flutterSpecifyDevice);
+      final List<Device> allDevices = await _deviceManager!.getAllDevices();
+      _logger.printStatus('');
+      await Device.printDevices(allDevices, _logger);
+      return null;
+    }
+    return deviceList.single;
   }
 }
 

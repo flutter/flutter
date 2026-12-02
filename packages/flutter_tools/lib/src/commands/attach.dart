@@ -64,7 +64,7 @@ import 'daemon.dart';
 ///
 /// To attach to a flutter mod running on a fuchsia device, `--module` must
 /// also be provided.
-class AttachCommand extends FlutterCommand {
+class AttachCommand extends FlutterCommand with TargetDevicesCommandMixin {
   AttachCommand({
     required this._assetBundleFactory,
     required this._buildSystem,
