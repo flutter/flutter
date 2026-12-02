@@ -14,8 +14,8 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/version.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_apk.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -1134,16 +1134,19 @@ Future<BuildApkCommand> runBuildApkCommand(
     ),
   );
   final command = BuildApkCommand(
-    androidBuilder:
-        androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: resolvedAnalytics,
-          androidContext: androidContext,
-          toolContext: toolContext,
-        ),
-    androidContext: androidContext,
-    buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-    context: TestFlutterCommandContext(toolContext: toolContext),
+    context: _TestBuildApkCommandContext(
+      analytics: resolvedAnalytics,
+      androidBuilder:
+          androidBuilder ??
+          AndroidGradleBuilder.fromContexts(
+            analytics: resolvedAnalytics,
+            androidContext: androidContext,
+            toolContext: toolContext,
+          ),
+      androidContext: androidContext,
+      featureFlags: featureFlags,
+      toolContext: toolContext,
+    ),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
     command,
@@ -1158,6 +1161,26 @@ Future<BuildApkCommand> runBuildApkCommand(
     localFs.path.join(target, 'lib', 'main.dart'),
   ]);
   return command;
+}
+
+class _TestBuildApkCommandContext extends TestPubAndToolingCommandContext
+    implements BuildApkCommandContext {
+  _TestBuildApkCommandContext({
+    required this.androidBuilder,
+    super.analytics,
+    super.androidContext,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  final AndroidBuilder androidBuilder;
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
 }
 
 class FakeAndroidSdk extends Fake implements AndroidSdk {

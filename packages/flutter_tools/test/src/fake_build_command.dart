@@ -2,12 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -18,24 +18,144 @@ import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
 
 import 'android_common.dart';
 import 'contexts.dart';
 import 'fake_process_manager.dart';
 import 'fakes.dart';
+
+class TestBuildCommandContext extends TestPubAndToolingCommandContext
+    implements BuildCommandContext {
+  TestBuildCommandContext({
+    this._androidBuilder,
+    this._androidSdk,
+    this._applicationPackageFactory,
+    this._artifacts,
+    this._botDetector,
+    this._buildSystem,
+    this._buildTargets,
+    this._extensionBuildManager,
+    this._processManager,
+    this._processUtils,
+    this._terminal,
+    this._visualStudio,
+    this._xcode,
+    this._xcodeProjectInterpreter,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.cocoaPods,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.plistParser,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.pub,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.templatePathProvider,
+    super.templateRenderer,
+    super.toolContext,
+    super.userMessages,
+  });
+
+  final AndroidBuilder? _androidBuilder;
+  final AndroidSdk? _androidSdk;
+  final ApplicationPackageFactory? _applicationPackageFactory;
+  final Artifacts? _artifacts;
+  final BotDetector? _botDetector;
+  final BuildSystem? _buildSystem;
+  final BuildTargets? _buildTargets;
+  final ExtensionBuildManager? _extensionBuildManager;
+  final ProcessManager? _processManager;
+  final ProcessUtils? _processUtils;
+  final AnsiTerminal? _terminal;
+  final VisualStudio? _visualStudio;
+  final Xcode? _xcode;
+  final XcodeProjectInterpreter? _xcodeProjectInterpreter;
+
+  @override
+  late final AndroidBuilder androidBuilder = _androidBuilder ?? FakeAndroidBuilder();
+
+  @override
+  AndroidSdk? get androidSdk => _androidSdk;
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactory ??
+      FakeIOSApplicationPackageFactory(
+        templatePathProvider: templatePathProvider,
+        toolContext: toolContext,
+      );
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
+
+  @override
+  late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
+
+  @override
+  late final BuildSystem buildSystem = _buildSystem ?? FakeBuildSystem();
+
+  @override
+  late final BuildTargets buildTargets = _buildTargets ?? const BuildTargetsImpl();
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager =
+      _extensionBuildManager ??
+      ExtensionBuildManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+  @override
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final ProcessUtils processUtils =
+      _processUtils ?? ProcessUtils(processManager: processManager, logger: logger);
+
+  @override
+  late final AnsiTerminal terminal = _terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+
+  @override
+  VisualStudio get visualStudio => _visualStudio ?? VisualStudio(toolContext: toolContext);
+
+  @override
+  late final Xcode xcode = _xcode ?? FakeXcode();
+
+  @override
+  late final XcodeProjectInterpreter xcodeProjectInterpreter =
+      _xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter();
+}
 
 BuildCommand createFakeBuildCommand({
   AndroidBuilder? androidBuilder,
@@ -45,6 +165,7 @@ BuildCommand createFakeBuildCommand({
   BuildSystem? buildSystem,
   Cache? cache,
   Config? config,
+  ExtensionBuildManager? extensionBuildManager,
   FeatureFlags? featureFlags,
   FileSystem? fileSystem,
   FileSystemUtils? fileSystemUtils,
@@ -103,30 +224,35 @@ BuildCommand createFakeBuildCommand({
         ),
         terminal: terminal ?? FakeTerminal(),
       );
-  final command = BuildCommand(
-    androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
-    androidContext: FakeAndroidContext(androidSdk: androidSdk),
-    appleContext: appleCtx,
-    buildSystem: buildSystem ?? FakeBuildSystem(),
-    context: TestFlutterCommandContext(toolContext: targetToolContext),
-    featureFlags: targetFeatureFlags,
-    templatePathProvider: targetTemplatePathProvider,
-    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
-    verboseHelp: verboseHelp,
-  );
   final ApplicationPackageFactory packageFactory =
       applicationPackageFactory ??
       FakeIOSApplicationPackageFactory(
         templatePathProvider: targetTemplatePathProvider,
         toolContext: targetToolContext,
       );
-  command.applicationPackages = packageFactory;
-  for (final Command<void> subcommand in command.subcommands.values) {
-    if (subcommand is FlutterCommand) {
-      subcommand.applicationPackages = packageFactory;
-    }
-  }
-  return command;
+  final context = TestBuildCommandContext(
+    androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
+    androidContext: FakeAndroidContext(androidSdk: androidSdk),
+    androidSdk: androidSdk,
+    appleContext: appleCtx,
+    applicationPackageFactory: packageFactory,
+    artifacts: targetToolContext.artifacts,
+    buildSystem: buildSystem ?? FakeBuildSystem(),
+    cocoaPods: appleCtx.cocoaPods,
+    extensionBuildManager: extensionBuildManager,
+    featureFlags: targetFeatureFlags,
+    fileSystemUtils: fileSystemUtils,
+    plistParser: appleCtx.plistParser,
+    processManager: targetToolContext.processManager,
+    processUtils: processUtils ?? targetToolContext.processUtils,
+    templatePathProvider: targetTemplatePathProvider,
+    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
+    terminal: terminal ?? targetToolContext.terminal,
+    toolContext: targetToolContext,
+    xcode: appleCtx.xcode,
+    xcodeProjectInterpreter: appleCtx.xcodeProjectInterpreter,
+  );
+  return BuildCommand(context: context, verboseHelp: verboseHelp);
 }
 
 class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackageFactory {

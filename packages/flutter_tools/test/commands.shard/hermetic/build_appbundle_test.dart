@@ -4,11 +4,13 @@
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_appbundle.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -21,7 +23,6 @@ import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -88,12 +89,13 @@ flutter:
 
   test('has alias aab', () async {
     final command = BuildAppBundleCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildAppBundleCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
     expect(command.aliases, contains('aab'));
   });
@@ -102,12 +104,13 @@ flutter:
     createMinimalProject();
 
     final command = BuildAppBundleCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: FakeAndroidContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildAppBundleCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: FakeAndroidContext(),
+        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
 
     expect(
@@ -135,12 +138,13 @@ flutter:
     );
 
     final command = BuildAppBundleCommand(
-      androidBuilder: fakeBuilder,
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildAppBundleCommandContext(
+        androidBuilder: fakeBuilder,
+        androidContext: androidContext,
+        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
 
     await createTestCommandRunner(
@@ -158,18 +162,17 @@ flutter:
     createMinimalProject();
 
     final command = BuildAppBundleCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildAppBundleCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
+        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
 
-    final CommandRunner<void> runner = TestFlutterCommandRunner(
-      featureFlags: TestFeatureFlags(isHcppEnabled: true),
-      toolContext: toolContext,
-    )..addCommand(command);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['appbundle', '--no-pub']);
     final Event event = await command.unifiedAnalyticsUsageValues('appbundle');
     expect(
@@ -205,12 +208,13 @@ flutter:
     );
 
     final command = BuildAppBundleCommand(
-      androidBuilder: fakeBuilder,
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildAppBundleCommandContext(
+        androidBuilder: fakeBuilder,
+        androidContext: androidContext,
+        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
 
     await createTestCommandRunner(command).run(const <String>[
@@ -259,4 +263,28 @@ class _RecordingAndroidBuilder extends FakeAndroidBuilder {
       configOnly: configOnly,
     );
   }
+}
+
+class _TestBuildAppBundleCommandContext extends TestPubAndToolingCommandContext
+    implements BuildAppBundleCommandContext {
+  _TestBuildAppBundleCommandContext({
+    required this.androidBuilder,
+    super.androidContext,
+    super.featureFlags,
+    super.templatePathProvider,
+    super.templateRenderer,
+    super.toolContext,
+  });
+
+  @override
+  final AndroidBuilder androidBuilder;
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
 }

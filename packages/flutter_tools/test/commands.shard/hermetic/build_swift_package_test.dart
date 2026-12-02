@@ -78,14 +78,14 @@ void main() {
     Platform? platform,
   }) {
     return BuildSwiftPackage(
-      analytics: FakeAnalytics(),
-      buildSystem: FakeBuildSystem(),
-      cocoaPods: cocoaPods ?? FakeCocoaPods(),
       codesign: FakeDarwinAddToAppCodesigning(),
-      featureFlags: FakeFeatureFlags(),
-      templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-      templateRenderer: const MustacheTemplateRenderer(),
-      context: TestFlutterCommandContext(
+      context: _TestBuildSwiftPackageContext(
+        analytics: FakeAnalytics(),
+        buildSystem: FakeBuildSystem(),
+        cocoaPods: cocoaPods ?? FakeCocoaPods(),
+        featureFlags: FakeFeatureFlags(),
+        templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
+        templateRenderer: const MustacheTemplateRenderer(),
         toolContext: FakeToolContext(
           artifacts: FakeArtifacts(_engineArtifactPath),
           cache: FakeCache(fs, _flutterRoot),
@@ -97,9 +97,9 @@ void main() {
           processManager: processManager,
           signals: FakeSignals(),
         ),
+        xcode: FakeXcode(),
       ),
       verboseHelp: false,
-      xcode: FakeXcode(),
     );
   }
 
@@ -3696,6 +3696,35 @@ class FakePlugin extends Fake implements Plugin {
   bool supportSwiftPackageManagerForPlatform(FileSystem fileSystem, String platform) {
     return supportsSwiftPM;
   }
+}
+
+class _TestBuildSwiftPackageContext extends TestPubAndToolingCommandContext
+    implements BuildSwiftPackageContext {
+  _TestBuildSwiftPackageContext({
+    required this._buildSystem,
+    this._xcode,
+    super.analytics,
+    super.cocoaPods,
+    super.featureFlags,
+    super.templatePathProvider,
+    super.templateRenderer,
+    super.toolContext,
+  });
+
+  final BuildSystem _buildSystem;
+  final Xcode? _xcode;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  Xcode? get xcode => _xcode;
 }
 
 class FakeFeatureFlags extends Fake implements FeatureFlags {

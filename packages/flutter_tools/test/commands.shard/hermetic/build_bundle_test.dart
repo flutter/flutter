@@ -5,6 +5,7 @@
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -17,6 +18,7 @@ import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -94,10 +96,12 @@ flutter:
       ),
     );
     return BuildBundleCommand(
-      androidContext: androidContext ?? FakeAndroidContext(),
-      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildBundleCommandContext(
+        androidContext: androidContext ?? FakeAndroidContext(),
+        buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: featureFlags ?? TestFeatureFlags(),
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
       bundleBuilder: bundleBuilder ?? fakeBundleBuilder,
     );
@@ -545,10 +549,10 @@ flutter:
       capturedAndroidSdk = environment.androidSdk;
     });
     final command = BuildBundleCommand(
-      androidContext: androidContext,
-      buildSystem: buildSystem,
-      featureFlags: TestFeatureFlags(),
-      context: TestFlutterCommandContext(
+      context: _TestBuildBundleCommandContext(
+        androidContext: androidContext,
+        buildSystem: buildSystem,
+        featureFlags: TestFeatureFlags(),
         toolContext: FakeToolContext(
           cache: Cache.test(
             rootOverride: fileSystem.directory('/flutter'),
@@ -576,6 +580,31 @@ flutter:
     expect(sdkEvaluations, 1);
     expect(capturedAndroidSdk, same(fakeAndroidSdk));
   });
+}
+
+class _TestBuildBundleCommandContext extends TestPubAndToolingCommandContext
+    implements BuildBundleCommandContext {
+  _TestBuildBundleCommandContext({
+    required this.buildSystem,
+    super.androidContext,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
 }
 
 class FakeBundleBuilder extends Fake implements BundleBuilder {

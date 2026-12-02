@@ -4,11 +4,13 @@
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_apk.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -19,7 +21,6 @@ import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -88,10 +89,11 @@ flutter:
     createMinimalProject();
 
     final command = BuildApkCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: FakeAndroidContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildApkCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: FakeAndroidContext(),
+        toolContext: toolContext,
+      ),
     );
 
     expect(
@@ -117,10 +119,11 @@ flutter:
     );
 
     final command = BuildApkCommand(
-      androidBuilder: fakeBuilder,
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildApkCommandContext(
+        androidBuilder: fakeBuilder,
+        androidContext: androidContext,
+        toolContext: toolContext,
+      ),
     );
 
     final CommandRunner<void> runner = createTestCommandRunner(command, fakeAnalytics);
@@ -136,16 +139,15 @@ flutter:
     createMinimalProject();
 
     final command = BuildApkCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildApkCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
+        toolContext: toolContext,
+      ),
     );
 
-    final CommandRunner<void> runner = TestFlutterCommandRunner(
-      featureFlags: TestFeatureFlags(isHcppEnabled: true),
-      toolContext: toolContext,
-    )..addCommand(command);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['apk', '--no-pub']);
     final Event event = await command.unifiedAnalyticsUsageValues('apk');
     expect(
@@ -178,10 +180,11 @@ flutter:
     );
 
     final command = BuildApkCommand(
-      androidBuilder: fakeBuilder,
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildApkCommandContext(
+        androidBuilder: fakeBuilder,
+        androidContext: androidContext,
+        toolContext: toolContext,
+      ),
     );
 
     final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -225,4 +228,23 @@ class _RecordingAndroidBuilder extends FakeAndroidBuilder {
       configOnly: configOnly,
     );
   }
+}
+
+class _TestBuildApkCommandContext extends TestPubAndToolingCommandContext
+    implements BuildApkCommandContext {
+  _TestBuildApkCommandContext({
+    required this.androidBuilder,
+    super.androidContext,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  final AndroidBuilder androidBuilder;
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
 }

@@ -5,6 +5,7 @@
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -12,7 +13,10 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/assemble.dart';
 import 'package:flutter_tools/src/convert.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
@@ -56,11 +60,10 @@ void main() {
   test('flutter assemble can run a build', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          toolContext: toolContext,
+        ),
       ),
     );
     await commandRunner.run(<String>['assemble', '-o Output', 'debug_macos_bundle_flutter_assets']);
@@ -73,16 +76,15 @@ void main() {
       Target? builtTarget;
       final CommandRunner<void> commandRunner = createTestCommandRunner(
         AssembleCommand(
-          androidContext: FakeAndroidContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-            Target target,
-            Environment environment,
-          ) {
-            builtTarget = target;
-          }),
-          featureFlags: TestFeatureFlags(),
-          context: TestFlutterCommandContext(toolContext: toolContext),
-          xcode: null,
+          context: _TestAssembleCommandContext(
+            buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+              Target target,
+              Environment environment,
+            ) {
+              builtTarget = target;
+            }),
+            toolContext: toolContext,
+          ),
         ),
       );
       await commandRunner.run(<String>['assemble', '-o Output', targetName]);
@@ -95,16 +97,15 @@ void main() {
   test('flutter assemble can parse defines whose values contain =', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          expect(environment.defines, containsPair('FooBar', 'fizz=2'));
-        }),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            expect(environment.defines, containsPair('FooBar', 'fizz=2'));
+          }),
+          toolContext: toolContext,
+        ),
       ),
     );
     await commandRunner.run(<String>[
@@ -120,16 +121,15 @@ void main() {
   test('flutter assemble can parse empty defines', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          expect(environment.defines, const {'DeferredComponents': 'false'});
-        }),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            expect(environment.defines, const {'DeferredComponents': 'false'});
+          }),
+          toolContext: toolContext,
+        ),
       ),
     );
     await commandRunner.run(<String>[
@@ -144,16 +144,15 @@ void main() {
 
   test('flutter assemble can parse inputs', () async {
     final command = AssembleCommand(
-      androidContext: FakeAndroidContext(),
-      featureFlags: TestFeatureFlags(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-        Target target,
-        Environment environment,
-      ) {
-        expect(environment.inputs, containsPair('Foo', 'Bar.txt'));
-      }),
-      context: TestFlutterCommandContext(toolContext: toolContext),
-      xcode: null,
+      context: _TestAssembleCommandContext(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+          Target target,
+          Environment environment,
+        ) {
+          expect(environment.inputs, containsPair('Foo', 'Bar.txt'));
+        }),
+        toolContext: toolContext,
+      ),
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(command);
     await commandRunner.run(<String>[
@@ -169,11 +168,11 @@ void main() {
 
   test('flutter assemble sets required artifacts from target platform', () async {
     final command = AssembleCommand(
-      androidContext: FakeAndroidContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
-      featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-      xcode: null,
+      context: _TestAssembleCommandContext(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+        toolContext: toolContext,
+      ),
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(command);
     await commandRunner.run(<String>[
@@ -189,11 +188,10 @@ void main() {
 
   test('flutter assemble sends assemble-deferred-components', () async {
     final command = AssembleCommand(
-      androidContext: FakeAndroidContext(),
-      featureFlags: TestFeatureFlags(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
-      xcode: null,
+      context: _TestAssembleCommandContext(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: toolContext,
+      ),
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(command, fakeAnalytics);
     await commandRunner.run(<String>[
@@ -217,11 +215,11 @@ void main() {
 
   test('flutter assemble sends usage values correctly with platform', () async {
     final command = AssembleCommand(
-      androidContext: FakeAndroidContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
-      featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-      xcode: null,
+      context: _TestAssembleCommandContext(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+        toolContext: toolContext,
+      ),
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(command, fakeAnalytics);
     await commandRunner.run(<String>[
@@ -248,11 +246,10 @@ void main() {
   test('flutter assemble throws ToolExit if not provided with output', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          toolContext: toolContext,
+        ),
       ),
     );
 
@@ -265,11 +262,10 @@ void main() {
   test('flutter assemble can run a build if dart-defines are base64 encoded', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          toolContext: toolContext,
+        ),
       ),
     );
 
@@ -287,11 +283,10 @@ void main() {
   test('flutter assemble throws ToolExit if dart-defines are not base64 encoded', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          toolContext: toolContext,
+        ),
       ),
     );
 
@@ -346,11 +341,10 @@ void main() {
   test('flutter assemble throws ToolExit if called with non-existent rule', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          toolContext: toolContext,
+        ),
       ),
     );
 
@@ -360,18 +354,17 @@ void main() {
   test('flutter assemble does not log stack traces during build failure', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(
-          BuildResult(
-            success: false,
-            exceptions: <String, ExceptionMeasurement>{
-              'hello': ExceptionMeasurement('hello', 'bar', stackTrace, fatal: true),
-            },
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(
+            BuildResult(
+              success: false,
+              exceptions: <String, ExceptionMeasurement>{
+                'hello': ExceptionMeasurement('hello', 'bar', stackTrace, fatal: true),
+              },
+            ),
           ),
+          toolContext: toolContext,
         ),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
       ),
     );
 
@@ -386,24 +379,23 @@ void main() {
   test('flutter assemble outputs JSON performance data to provided file', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(
-          BuildResult(
-            success: true,
-            performance: <String, PerformanceMeasurement>{
-              'hello': PerformanceMeasurement(
-                target: 'hello',
-                analyticsName: 'bar',
-                elapsedMilliseconds: 123,
-                skipped: false,
-                succeeded: true,
-              ),
-            },
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(
+            BuildResult(
+              success: true,
+              performance: <String, PerformanceMeasurement>{
+                'hello': PerformanceMeasurement(
+                  target: 'hello',
+                  analyticsName: 'bar',
+                  elapsedMilliseconds: 123,
+                  skipped: false,
+                  succeeded: true,
+                ),
+              },
+            ),
           ),
+          toolContext: toolContext,
         ),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
       ),
     );
 
@@ -435,16 +427,15 @@ void main() {
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          expect(environment.engineVersion, isNull);
-        }),
-        context: TestFlutterCommandContext(toolContext: localToolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            expect(environment.engineVersion, isNull);
+          }),
+          toolContext: localToolContext,
+        ),
       ),
     );
     await commandRunner.run(<String>['assemble', '-o Output', 'debug_macos_bundle_flutter_assets']);
@@ -468,22 +459,21 @@ void main() {
     var buildInvoked = false;
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          buildInvoked = true;
-          expect(environment.artifacts.usesLocalArtifacts, isTrue);
-          expect(
-            environment.artifacts.localEngineInfo?.targetOutPath,
-            endsWith(fileSystem.path.join('engine', 'src', 'out', 'host_debug')),
-          );
-          expect(environment.engineVersion, isNull);
-        }),
-        context: TestFlutterCommandContext(toolContext: localToolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            buildInvoked = true;
+            expect(environment.artifacts.usesLocalArtifacts, isTrue);
+            expect(
+              environment.artifacts.localEngineInfo?.targetOutPath,
+              endsWith(fileSystem.path.join('engine', 'src', 'out', 'host_debug')),
+            );
+            expect(environment.engineVersion, isNull);
+          }),
+          toolContext: localToolContext,
+        ),
       ),
     );
     await commandRunner.run(<String>[
@@ -520,11 +510,7 @@ void main() {
     ]);
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: buildSystem,
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(buildSystem: buildSystem, toolContext: toolContext),
       ),
     );
     await commandRunner.run(<String>[
@@ -600,11 +586,10 @@ void main() {
   test('hides itself from usage unless --verbose', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.error(null),
-        context: TestFlutterCommandContext(toolContext: toolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.error(null),
+          toolContext: toolContext,
+        ),
       ),
     );
 
@@ -620,12 +605,11 @@ void main() {
   test('describes itself from usage if --verbose', () async {
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.error(null),
-        context: TestFlutterCommandContext(toolContext: toolContext),
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.error(null),
+          toolContext: toolContext,
+        ),
         verboseHelp: true,
-        xcode: null,
       ),
     );
 
@@ -649,11 +633,10 @@ void main() {
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(
       AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        featureFlags: TestFeatureFlags(),
-        buildSystem: TestBuildSystem.error(null),
-        context: TestFlutterCommandContext(toolContext: emptyToolContext),
-        xcode: null,
+        context: _TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.error(null),
+          toolContext: emptyToolContext,
+        ),
       ),
     );
 
@@ -662,6 +645,36 @@ void main() {
       throwsToolExit(message: 'No pubspec.yaml file found'),
     );
   });
+}
+
+class _TestAssembleCommandContext extends TestFlutterCommandContext
+    implements AssembleCommandContext {
+  _TestAssembleCommandContext({required this.buildSystem, super.featureFlags, super.toolContext});
+
+  @override
+  AndroidSdk? get androidSdk => null;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager = ExtensionBuildManager(
+    extensionManager: FakeExtensionManager(),
+    featureFlags: featureFlags,
+    logger: logger,
+  );
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
+
+  @override
+  Xcode? get xcode => null;
 }
 
 final class _StubCommand extends FlutterCommand<FlutterCommandContext> {

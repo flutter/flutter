@@ -9,6 +9,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -108,11 +109,13 @@ void main() {
       ),
     );
     return BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildWindowsCommandContext(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
+        toolContext: toolContext,
+        visualStudio: visualStudio ?? FakeVisualStudio(),
+      ),
       verboseHelp: verboseHelp,
-      visualStudio: visualStudio ?? FakeVisualStudio(),
     );
   }
 
@@ -998,6 +1001,31 @@ Error detected in pubspec.yaml:
 No file or variants found for asset: images/a_dot_burr.jpeg.
 ''');
   });
+}
+
+class _TestBuildWindowsCommandContext extends TestPubAndToolingCommandContext
+    implements BuildWindowsCommandContext {
+  _TestBuildWindowsCommandContext({
+    required this._buildSystem,
+    required this._visualStudio,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  final BuildSystem _buildSystem;
+  final VisualStudio _visualStudio;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  VisualStudio get visualStudio => _visualStudio;
 }
 
 class FakeVisualStudio extends Fake implements VisualStudio {

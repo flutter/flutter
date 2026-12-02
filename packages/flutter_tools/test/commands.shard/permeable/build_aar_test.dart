@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_aar.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
@@ -122,20 +121,20 @@ void main() {
       ),
     );
     final command = BuildAarCommand(
-      androidBuilder:
-          androidBuilder ??
-          AndroidGradleBuilder.fromContexts(
-            analytics: resolvedAnalytics,
-            androidContext: androidContext,
-            toolContext: toolContext,
-          ),
-      androidContext: androidContext,
-      buildSystem: FlutterBuildSystem(
-        fileSystem: localFs,
-        logger: resolvedLogger,
-        platform: localPlatform,
+      context: _TestBuildAarCommandContext(
+        analytics: resolvedAnalytics,
+        androidBuilder:
+            androidBuilder ??
+            AndroidGradleBuilder.fromContexts(
+              analytics: resolvedAnalytics,
+              androidContext: androidContext,
+              toolContext: toolContext,
+            ),
+        androidContext: androidContext,
+        featureFlags: featureFlags,
+        pub: pub,
+        toolContext: toolContext,
       ),
-      context: TestFlutterCommandContext(toolContext: toolContext),
     );
     final CommandRunner<void> runner = createTestCommandRunner(
       command,
@@ -746,4 +745,22 @@ class FakePub extends Fake implements Pub {
     bool enforceLockfile = false,
     PubOutputMode outputMode = PubOutputMode.all,
   }) async {}
+}
+
+class _TestBuildAarCommandContext extends TestPubAndToolingCommandContext
+    implements BuildAarCommandContext {
+  _TestBuildAarCommandContext({
+    required this.androidBuilder,
+    super.analytics,
+    super.androidContext,
+    super.featureFlags,
+    super.pub,
+    super.toolContext,
+  });
+
+  @override
+  final AndroidBuilder androidBuilder;
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
 }

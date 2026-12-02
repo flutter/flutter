@@ -6,12 +6,16 @@ import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
+import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -21,6 +25,7 @@ import 'package:flutter_tools/src/ios/code_signing.dart';
 import 'package:flutter_tools/src/ios/mac.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -34,6 +39,48 @@ import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
+
+class _TestBuildIOSCommandContext extends TestPubAndToolingCommandContext
+    implements BuildIOSCommandContext {
+  _TestBuildIOSCommandContext({
+    required this._buildSystem,
+    super.appleContext,
+    super.templateRenderer,
+    super.toolContext,
+  });
+
+  final BuildSystem _buildSystem;
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory = FakeIOSApplicationPackageFactory(
+    templatePathProvider: templatePathProvider,
+    toolContext: toolContext,
+  );
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+}
 
 class FakeXcodeProjectInterpreterWithBuildSettings extends FakeXcodeProjectInterpreter {
   FakeXcodeProjectInterpreterWithBuildSettings({
@@ -289,10 +336,12 @@ void main() {
     fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
 
     final bool supported = BuildIOSCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: FakeBuildSystem(),
-      templateRenderer: FakeTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: FakeToolContext(logger: BufferLogger.test())),
+      context: _TestBuildIOSCommandContext(
+        appleContext: FakeAppleContext(),
+        buildSystem: FakeBuildSystem(),
+        templateRenderer: FakeTemplateRenderer(),
+        toolContext: FakeToolContext(logger: BufferLogger.test()),
+      ),
       verboseHelp: false,
     ).supported;
     await expectLater(

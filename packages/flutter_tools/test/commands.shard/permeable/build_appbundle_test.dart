@@ -14,7 +14,7 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_appbundle.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -32,7 +32,6 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
     show
         FakeAndroidContext,
-        FakeBuildSystem,
         FakeFlutterVersion,
         FakeOperatingSystemUtils,
         FakeSignals,
@@ -242,12 +241,11 @@ void main() {
 
     test('alias aab', () async {
       final command = BuildAppBundleCommand(
-        androidBuilder: FakeAndroidBuilder(),
-        androidContext: FakeAndroidContext(),
-        buildSystem: FakeBuildSystem(),
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: const MustacheTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: _TestBuildAppBundleCommandContext(
+          androidBuilder: FakeAndroidBuilder(),
+          androidContext: FakeAndroidContext(),
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateRenderer: const MustacheTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
       );
@@ -679,22 +677,21 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
     ),
   );
   final command = BuildAppBundleCommand(
-    androidBuilder:
-        androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: resolvedAnalytics,
-          androidContext: androidContext,
-          toolContext: toolContext,
-        ),
-    androidContext: androidContext,
-    buildSystem: FlutterBuildSystem(
-      fileSystem: localFs,
-      logger: resolvedLogger,
-      platform: localPlatform,
+    context: _TestBuildAppBundleCommandContext(
+      analytics: resolvedAnalytics,
+      androidBuilder:
+          androidBuilder ??
+          AndroidGradleBuilder.fromContexts(
+            analytics: resolvedAnalytics,
+            androidContext: androidContext,
+            toolContext: toolContext,
+          ),
+      androidContext: androidContext,
+      featureFlags: featureFlags,
+      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+      templateRenderer: const MustacheTemplateRenderer(),
+      toolContext: toolContext,
     ),
-    templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-    templateRenderer: const MustacheTemplateRenderer(),
-    context: TestFlutterCommandContext(toolContext: toolContext),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
     command,
@@ -709,6 +706,31 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
     localFs.path.join(target, 'lib', 'main.dart'),
   ]);
   return command;
+}
+
+class _TestBuildAppBundleCommandContext extends TestPubAndToolingCommandContext
+    implements BuildAppBundleCommandContext {
+  _TestBuildAppBundleCommandContext({
+    required this.androidBuilder,
+    super.analytics,
+    super.androidContext,
+    super.featureFlags,
+    super.templatePathProvider,
+    super.templateRenderer,
+    super.toolContext,
+  });
+
+  @override
+  final AndroidBuilder androidBuilder;
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
 }
 
 class FakeAndroidSdk extends Fake implements AndroidSdk {

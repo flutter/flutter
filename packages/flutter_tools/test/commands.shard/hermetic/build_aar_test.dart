@@ -3,10 +3,11 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_aar.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -17,7 +18,6 @@ import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -68,10 +68,11 @@ flutter:
 ''');
 
     final command = BuildAarCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildAarCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        toolContext: toolContext,
+      ),
     );
 
     expect(
@@ -93,10 +94,11 @@ flutter:
     dotAndroidDir.childFile('gradlew').createSync();
 
     final command = BuildAarCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildAarCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        toolContext: toolContext,
+      ),
     );
 
     await createTestCommandRunner(command, fakeAnalytics).run(const <String>['aar', '--no-pub']);
@@ -123,10 +125,11 @@ flutter:
 ''');
 
     final command = BuildAarCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: FakeAndroidContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildAarCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: FakeAndroidContext(),
+        toolContext: toolContext,
+      ),
     );
 
     expect(
@@ -134,4 +137,19 @@ flutter:
       throwsToolExit(message: 'No Android SDK found'),
     );
   });
+}
+
+class _TestBuildAarCommandContext extends TestPubAndToolingCommandContext
+    implements BuildAarCommandContext {
+  _TestBuildAarCommandContext({
+    required this.androidBuilder,
+    super.androidContext,
+    super.toolContext,
+  });
+
+  @override
+  final AndroidBuilder androidBuilder;
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
 }

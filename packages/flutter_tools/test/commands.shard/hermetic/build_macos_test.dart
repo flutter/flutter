@@ -8,11 +8,14 @@ import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart' show HostPlatform, OperatingSystemUtils;
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/version.dart' show Version;
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
@@ -22,6 +25,7 @@ import 'package:flutter_tools/src/commands/build_macos.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -33,6 +37,43 @@ import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
+
+class _TestBuildMacosCommandContext extends TestPubAndToolingCommandContext
+    implements BuildMacosCommandContext {
+  _TestBuildMacosCommandContext({
+    required this._buildSystem,
+    super.appleContext,
+    super.featureFlags,
+    super.templateRenderer,
+    super.toolContext,
+  });
+
+  final BuildSystem _buildSystem;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+}
 
 class FakeXcodeProjectInterpreterWithProfile extends FakeXcodeProjectInterpreter {
   @override
@@ -581,11 +622,13 @@ STDERR STUFF
     );
 
     final bool supported = BuildMacosCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(),
-      templateRenderer: FakeTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: FakeToolContext()),
+      context: _TestBuildMacosCommandContext(
+        appleContext: FakeAppleContext(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(),
+        templateRenderer: FakeTemplateRenderer(),
+        toolContext: FakeToolContext(),
+      ),
       verboseHelp: false,
     ).supported;
     await expectLater(
@@ -597,11 +640,13 @@ STDERR STUFF
   test('hidden when not enabled on macOS host', () {
     expect(
       BuildMacosCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(toolContext: FakeToolContext(platform: macosPlatform)),
+        context: _TestBuildMacosCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(),
+          templateRenderer: FakeTemplateRenderer(),
+          toolContext: FakeToolContext(platform: macosPlatform),
+        ),
         verboseHelp: false,
       ).hidden,
       true,
@@ -611,11 +656,13 @@ STDERR STUFF
   test('Not hidden when enabled and on macOS host', () {
     expect(
       BuildMacosCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(toolContext: FakeToolContext(platform: macosPlatform)),
+        context: _TestBuildMacosCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+          templateRenderer: FakeTemplateRenderer(),
+          toolContext: FakeToolContext(platform: macosPlatform),
+        ),
         verboseHelp: false,
       ).hidden,
       false,

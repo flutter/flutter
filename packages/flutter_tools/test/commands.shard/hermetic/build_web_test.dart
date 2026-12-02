@@ -8,8 +8,10 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/build_system/targets/web.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_web.dart';
@@ -485,9 +487,9 @@ void main() {
   test('hidden if feature flag is not enabled', () async {
     expect(
       BuildWebCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(),
-        context: TestFlutterCommandContext(
+        context: _TestBuildWebCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(),
           toolContext: FakeToolContext(
             fs: fileSystem,
             logger: BufferLogger.test(),
@@ -504,9 +506,9 @@ void main() {
   test('not hidden if feature flag is enabled', () async {
     expect(
       BuildWebCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(isWebEnabled: true),
-        context: TestFlutterCommandContext(
+        context: _TestBuildWebCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(isWebEnabled: true),
           toolContext: FakeToolContext(
             fs: fileSystem,
             logger: BufferLogger.test(),
@@ -1155,7 +1157,29 @@ class UrlLauncherPlugin {}
       );
 }
 
-class TestWebBuildCommand extends FlutterCommand<FlutterCommandContext> {
+class _TestBuildWebCommandContext extends TestPubAndToolingCommandContext
+    implements BuildWebCommandContext {
+  _TestBuildWebCommandContext({required this._buildSystem, super.featureFlags, super.toolContext});
+
+  final BuildSystem _buildSystem;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  late final BuildTargets buildTargets = FakeBuildTargets();
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+}
+
+class TestWebBuildCommand extends FlutterCommand<BuildWebCommandContext> {
   TestWebBuildCommand({
     required BuildSystem buildSystem,
     required FileSystem fileSystem,
@@ -1166,8 +1190,9 @@ class TestWebBuildCommand extends FlutterCommand<FlutterCommandContext> {
     ToolContext? toolContext,
     bool verboseHelp = false,
   }) : this._(
-         buildSystem: buildSystem,
-         context: TestFlutterCommandContext(
+         context: _TestBuildWebCommandContext(
+           buildSystem: buildSystem,
+           featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
            toolContext:
                toolContext ??
                FakeToolContext(
@@ -1184,21 +1209,11 @@ class TestWebBuildCommand extends FlutterCommand<FlutterCommandContext> {
                  ),
                ),
          ),
-         featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
          verboseHelp: verboseHelp,
        );
 
-  TestWebBuildCommand._({
-    required BuildSystem buildSystem,
-    required super.context,
-    required FeatureFlags featureFlags,
-    required bool verboseHelp,
-  }) : webCommand = BuildWebCommand(
-         buildSystem: buildSystem,
-         context: context,
-         featureFlags: featureFlags,
-         verboseHelp: verboseHelp,
-       ) {
+  TestWebBuildCommand._({required super.context, required bool verboseHelp})
+    : webCommand = BuildWebCommand(context: context, verboseHelp: verboseHelp) {
     addSubcommand(webCommand);
   }
 

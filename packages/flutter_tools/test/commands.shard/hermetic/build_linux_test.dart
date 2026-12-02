@@ -5,23 +5,35 @@
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/utils.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/cmake.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/commands/build_linux.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../../src/android_common.dart';
 import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
@@ -138,13 +150,15 @@ void main() {
       ),
     );
     return BuildCommand(
-      androidContext: FakeAndroidContext(),
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: _kTestFlutterRoot),
-      templateRenderer: FakeTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildCommandContext(
+        androidContext: FakeAndroidContext(),
+        appleContext: FakeAppleContext(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
+        templatePathProvider: const TemplatePathProvider(flutterRoot: _kTestFlutterRoot),
+        templateRenderer: FakeTemplateRenderer(),
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
     );
   }
@@ -176,9 +190,11 @@ void main() {
       ),
     );
     return BuildLinuxCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: _TestBuildLinuxCommandContext(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
     );
   }
@@ -712,6 +728,95 @@ set(BINARY_NAME "fizz_bar")
     expect(logger.statusText, contains('libapp.so (Dart AOT)'));
     expect(fakeAnalytics.sentEvents, contains(Event.codeSizeAnalysis(platform: 'linux')));
   });
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
+
+class _TestBuildLinuxCommandContext extends TestPubAndToolingCommandContext
+    implements BuildLinuxCommandContext {
+  _TestBuildLinuxCommandContext({
+    required this._buildSystem,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  final BuildSystem _buildSystem;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+}
+
+class _TestBuildCommandContext extends TestPubAndToolingCommandContext
+    implements BuildCommandContext {
+  _TestBuildCommandContext({
+    required this._buildSystem,
+    super.androidContext,
+    super.appleContext,
+    super.featureFlags,
+    super.templatePathProvider,
+    super.templateRenderer,
+    super.toolContext,
+  });
+
+  final BuildSystem _buildSystem;
+
+  @override
+  late final AndroidBuilder androidBuilder = FakeAndroidBuilder();
+
+  @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  late final BuildTargets buildTargets = FakeBuildTargets();
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager = ExtensionBuildManager(
+    extensionManager: FakeExtensionManager(),
+    featureFlags: featureFlags,
+    logger: logger,
+  );
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+
+  @override
+  Xcode get xcode => appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
 }
 
 class CustomFakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {

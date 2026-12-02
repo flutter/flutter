@@ -8,6 +8,8 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -17,7 +19,9 @@ import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/xcode_project.dart';
 import 'package:test/fake.dart';
@@ -1788,6 +1792,41 @@ class FakeDarwinAddToAppCodesigning extends Fake implements DarwinAddToAppCodesi
   }
 }
 
+class _TestBuildFrameworkCommandContext extends TestPubAndToolingCommandContext
+    implements BuildFrameworkCommandContext {
+  _TestBuildFrameworkCommandContext({
+    required this._buildSystem,
+    super.appleContext,
+    super.cocoaPods,
+    super.plistParser,
+    super.templateRenderer,
+    super.toolContext,
+  });
+
+  final BuildSystem _buildSystem;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+}
+
 BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
   AppleContext? appleContext,
   Artifacts? artifacts,
@@ -1819,12 +1858,15 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
+  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildIOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    context: TestFlutterCommandContext(
+    context: _TestBuildFrameworkCommandContext(
+      appleContext: effectiveAppleContext,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      cocoaPods: effectiveAppleContext.cocoaPods,
+      plistParser: effectiveAppleContext.plistParser,
+      templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(
         artifacts: artifacts,
         flutterVersion: flutterVersion,
@@ -1870,12 +1912,15 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
+  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildMacOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    context: TestFlutterCommandContext(
+    context: _TestBuildFrameworkCommandContext(
+      appleContext: effectiveAppleContext,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      cocoaPods: effectiveAppleContext.cocoaPods,
+      plistParser: effectiveAppleContext.plistParser,
+      templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(
         artifacts: artifacts,
         flutterVersion: flutterVersion,

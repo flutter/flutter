@@ -3,13 +3,23 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/commands/build_ios.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/code_signing.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:process/process.dart';
+import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart';
@@ -26,10 +36,10 @@ void main() {
     test('generates simple plist for automatic signing', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: _TestBuildIOSCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -53,10 +63,10 @@ void main() {
     test('falls back to simple plist when profile UUID cannot be found', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: _TestBuildIOSCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -87,10 +97,10 @@ void main() {
     test('does not enhance plist for debug builds with manual signing', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: _TestBuildIOSCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -112,10 +122,10 @@ void main() {
     test('handles null buildSettings gracefully', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: _TestBuildIOSCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -138,10 +148,10 @@ void main() {
     test('generates enhanced plist for manual signing when profile is found', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: _TestBuildIOSCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -211,6 +221,47 @@ void main() {
       expect(plistContent, contains('<string>12345678-1234-1234-1234-123456789012</string>'));
     });
   });
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
+
+class _TestBuildIOSCommandContext extends TestPubAndToolingCommandContext
+    implements BuildIOSCommandContext {
+  _TestBuildIOSCommandContext({
+    required this._buildSystem,
+    super.appleContext,
+    super.templateRenderer,
+    super.toolContext,
+  });
+
+  final BuildSystem _buildSystem;
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  BuildSystem get buildSystem => _buildSystem;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
 }
 
 // Fake implementation for testing dependency injection - simplified without Fake base class
