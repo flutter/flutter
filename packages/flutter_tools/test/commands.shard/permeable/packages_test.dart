@@ -693,7 +693,6 @@ flutter:
       final logger = BufferLogger.test();
       final platform = FakePlatform(environment: <String, String>{});
       final stdio = FakeStdio()..stdout.terminalColumns = 80;
-      final botDetector = FakeBotDetector(isBot);
       final cache = Cache.test(
         flutterRoot: '/',
         fileSystem: fs,
@@ -702,7 +701,7 @@ flutter:
         processManager: processManager,
       );
       final toolContext = FakeToolContext(
-        botDetector: botDetector,
+        botDetector: FakeBotDetector(isBot),
         cache: cache,
         fs: fs,
         logger: logger,
@@ -710,17 +709,16 @@ flutter:
         processManager: processManager,
         stdio: stdio,
       );
-      final command = PackagesCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: toolContext,
-      );
       final featureFlags = TestFeatureFlags();
-      return createTestCommandRunner(
-        command,
-        null,
-        toolContext,
-        featureFlags,
-        Pub(featureFlags: featureFlags, toolContext: toolContext),
+      return TestFlutterCommandRunner(
+        featureFlags: featureFlags,
+        pub: Pub(featureFlags: featureFlags, toolContext: toolContext),
+        toolContext: toolContext,
+      )..addCommand(
+        PackagesCommand(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          toolContext: toolContext,
+        ),
       );
     }
 
@@ -790,6 +788,7 @@ flutter:
             'bar',
           ],
           stdin: stdin,
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
       await createRunner(
@@ -816,6 +815,7 @@ flutter:
             'list',
           ],
           stdin: stdin,
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
       await createRunner(
@@ -839,6 +839,7 @@ flutter:
             '-h',
           ],
           stdin: IOSink(StreamController<List<int>>().sink),
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
       await createRunner(
