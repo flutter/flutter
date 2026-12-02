@@ -52,5 +52,6 @@ impeller_component("typographer_unittests") {
     "backends/skia:typographer_skia_backend",
     "//flutter/display_list/testing:display_list_testing",
     "//flutter/txt",
+    "//third_party/abseil-cpp/absl/hash",
   ]
 }

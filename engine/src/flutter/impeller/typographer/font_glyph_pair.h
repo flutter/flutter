@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_TYPOGRAPHER_FONT_GLYPH_PAIR_H_
 #define FLUTTER_IMPELLER_TYPOGRAPHER_FONT_GLYPH_PAIR_H_
 
+#include <cstdint>
 #include <optional>
 #include <variant>
 
@@ -18,7 +19,7 @@
 namespace impeller {
 
 struct GlyphProperties {
-  enum class Tone {
+  enum class Tone : uint8_t {
     kDark,
     kLight,
   };
@@ -57,7 +58,16 @@ struct GlyphProperties {
   struct Equal {
     inline bool operator()(const impeller::GlyphProperties& lhs,
                            const impeller::GlyphProperties& rhs) const {
-      return lhs.tone_or_color == rhs.tone_or_color && lhs.stroke == rhs.stroke;
+      if (lhs.tone_or_color.index() != rhs.tone_or_color.index() ||
+          lhs.stroke != rhs.stroke) {
+        return false;
+      }
+      if (const auto* tone = std::get_if<Tone>(&lhs.tone_or_color)) {
+        return *tone == std::get<Tone>(rhs.tone_or_color);
+      }
+      // Match the ARGB8 color used to rasterize the glyph.
+      return std::get<Color>(lhs.tone_or_color).ToARGB() ==
+             std::get<Color>(rhs.tone_or_color).ToARGB();
     }
   };
 };
@@ -129,14 +139,36 @@ struct SubpixelGlyph {
 
   template <typename H>
   friend H AbslHashValue(H h, const SubpixelGlyph& sg) {
-    StrokeParameters stroke;
-    bool has_stroke = sg.properties.stroke.has_value();
-    if (has_stroke) {
-      stroke = sg.properties.stroke.value();
+    static_assert(sizeof(Glyph::index) == 2 && sizeof(Glyph::Type) == 1 &&
+                  sizeof(SubpixelPosition) == 1 &&
+                  sizeof(GlyphProperties::Tone) == 1);
+    const uint64_t glyph_key = uint64_t{sg.glyph.index} |
+                               (static_cast<uint64_t>(sg.glyph.type) << 16) |
+                               (uint64_t{sg.subpixel_offset} << 24);
+    // The final word distinguishes the four branches so no hash extension
+    // can be a suffix of another branch's extension.
+    const auto packed = [glyph_key](uint64_t tag, uint64_t tone = 0) {
+      return glyph_key | (tag << 32) | (tone << 34);
+    };
+
+    if (const auto* tone =
+            std::get_if<GlyphProperties::Tone>(&sg.properties.tone_or_color)) {
+      if (!sg.properties.stroke) {
+        return H::combine(std::move(h), packed(0, static_cast<uint64_t>(*tone)));
+      }
+      const auto& stroke = *sg.properties.stroke;
+      return H::combine(std::move(h), stroke.cap, stroke.join,
+                        stroke.miter_limit, stroke.width,
+                        packed(2, static_cast<uint64_t>(*tone)));
     }
-    return H::combine(std::move(h), sg.glyph.index, sg.subpixel_offset,
-                      sg.properties.tone_or_color, has_stroke, stroke.cap,
-                      stroke.join, stroke.miter_limit, stroke.width);
+    const uint32_t argb = std::get<Color>(sg.properties.tone_or_color).ToARGB();
+    if (!sg.properties.stroke) {
+      return H::combine(std::move(h), argb, packed(1));
+    }
+    const auto& stroke = *sg.properties.stroke;
+    return H::combine(std::move(h), argb, stroke.cap, stroke.join,
+                      stroke.miter_limit, stroke.width,
+                      packed(3));
   }
 
   struct Equal {

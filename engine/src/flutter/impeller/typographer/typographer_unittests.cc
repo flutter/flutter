@@ -2,6 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <optional>
+#include <tuple>
+#include <type_traits>
+#include <vector>
+
 #include "flutter/display_list/testing/dl_test_snippets.h"
 #include "flutter/testing/testing.h"
 #include "gtest/gtest.h"
@@ -13,6 +21,8 @@
 #include "impeller/typographer/font_glyph_pair.h"
 #include "impeller/typographer/lazy_glyph_atlas.h"
 #include "impeller/typographer/rectangle_packer.h"
+#include "third_party/abseil-cpp/absl/container/flat_hash_map.h"
+#include "third_party/abseil-cpp/absl/hash/hash.h"
 #include "third_party/skia/include/core/SkFont.h"
 #include "third_party/skia/include/core/SkFontMgr.h"
 #include "third_party/skia/include/core/SkRect.h"
@@ -632,6 +642,115 @@ TEST_P(TypographerTest, AlphaBitmapAtlasWithLightGlyphsSkiaBitmapIsRGBA8888) {
   SkImageInfo image_info = TypographerContextSkia::GetImageInfo(
       *atlas, Size{100, 100}, /*support_light_glyphs=*/true);
   EXPECT_EQ(image_info.colorType(), kRGBA_8888_SkColorType);
+}
+
+namespace {
+
+struct RecordingHashState {
+  std::vector<uint64_t> words;
+  template <typename... Args>
+  static RecordingHashState combine(RecordingHashState state, Args... args) {
+    auto word = [](auto v) -> uint64_t {
+      if constexpr (std::is_same_v<decltype(v), float>) {
+        return v == 0.0f ? 0u : std::bit_cast<uint32_t>(v);
+      } else {
+        return static_cast<uint64_t>(v);
+      }
+    };
+    (state.words.push_back(word(args)), ...);
+    return state;
+  }
+};
+
+SubpixelGlyph MakeSubpixelGlyph(
+    GlyphProperties::ToneOrColor tone_or_color,
+    std::optional<StrokeParameters> stroke = std::nullopt,
+    Glyph glyph = Glyph(0, Glyph::Type::kPath),
+    SubpixelPosition pos = kSubpixel00) {
+  return SubpixelGlyph(glyph, pos, {tone_or_color, stroke});
+}
+
+}  // namespace
+
+TEST(SubpixelGlyphTest, HashMatchesEqualityAndSeparatesBranches) {
+  std::vector<SubpixelGlyph> keys;
+  // Packed Tone boundary combinations must each combine a single distinct word.
+  for (uint16_t index : {uint16_t{0}, uint16_t{0xffff}}) {
+    for (auto type : {Glyph::Type::kPath, Glyph::Type::kBitmap}) {
+      for (auto pos : {kSubpixel00, kSubpixel33}) {
+        for (auto tone :
+             {GlyphProperties::Tone::kDark, GlyphProperties::Tone::kLight}) {
+          const auto glyph = MakeSubpixelGlyph(tone, std::nullopt, {index, type}, pos);
+          ASSERT_EQ(AbslHashValue(RecordingHashState{}, glyph).words.size(),
+                    1u);
+          keys.push_back(glyph);
+        }
+      }
+    }
+  }
+  // Exercise all four branches, fallback glyph types, stroke fields, and +-0.
+  const StrokeParameters base_stroke;
+  keys.push_back(MakeSubpixelGlyph(Color::Black()));
+  keys.push_back(MakeSubpixelGlyph(Color::Black(), std::nullopt,
+                           Glyph(0, Glyph::Type::kBitmap)));
+  keys.push_back(MakeSubpixelGlyph(GlyphProperties::Tone::kDark, base_stroke));
+  keys.push_back(MakeSubpixelGlyph(GlyphProperties::Tone::kDark, base_stroke,
+                           Glyph(0, Glyph::Type::kBitmap)));
+  keys.push_back(MakeSubpixelGlyph(Color::Black(), base_stroke));
+  keys.push_back(MakeSubpixelGlyph(Color::Black(), base_stroke,
+                           Glyph(0, Glyph::Type::kBitmap)));
+  keys.push_back(MakeSubpixelGlyph(Color::Black(), StrokeParameters{.width = 2.0f}));
+  keys.push_back(MakeSubpixelGlyph(Color::Black(), StrokeParameters{.cap = Cap::kRound}));
+  keys.push_back(
+      MakeSubpixelGlyph(Color::Black(), StrokeParameters{.join = Join::kBevel}));
+  keys.push_back(
+      MakeSubpixelGlyph(Color::Black(), StrokeParameters{.miter_limit = 8.0f}));
+  keys.push_back(MakeSubpixelGlyph(GlyphProperties::Tone::kDark,
+                           StrokeParameters{.width = 0.0f, .miter_limit = 0.0f}));
+  keys.push_back(MakeSubpixelGlyph(
+      GlyphProperties::Tone::kDark,
+      StrokeParameters{.width = -0.0f, .miter_limit = -0.0f}));
+
+  const SubpixelGlyph::Equal equal;
+  const absl::Hash<SubpixelGlyph> hash;
+  for (size_t i = 0; i < keys.size(); ++i) {
+    const auto a = AbslHashValue(RecordingHashState{}, keys[i]).words;
+    for (size_t j = i + 1; j < keys.size(); ++j) {
+      const auto b = AbslHashValue(RecordingHashState{}, keys[j]).words;
+      if (equal(keys[i], keys[j])) {
+        EXPECT_EQ(a, b);
+        EXPECT_EQ(hash(keys[i]), hash(keys[j]));
+      } else {
+        const auto& [shorter, longer] = a.size() <= b.size()
+                                            ? std::tie(a, b)
+                                            : std::tie(b, a);
+        EXPECT_FALSE(
+            std::equal(shorter.rbegin(), shorter.rend(), longer.rbegin()));
+      }
+    }
+  }
+}
+
+TEST(SubpixelGlyphTest, ColorKeysMatchRasterizedARGB) {
+  const Color below(0.4999f, 0.0f, 0.0f, 1.0f);     // 0xff7f0000
+  const Color same_argb(0.4998f, -0.0f, 0.0f, 1.0f);  // 0xff7f0000
+  const Color above(0.5001f, 0.0f, 0.0f, 1.0f);     // 0xff800000
+  ASSERT_NE(below.ToARGB(), above.ToARGB());
+  ASSERT_EQ(below.ToARGB(), same_argb.ToARGB());
+
+  using Map = absl::flat_hash_map<SubpixelGlyph, int, absl::Hash<SubpixelGlyph>,
+                                  SubpixelGlyph::Equal>;
+  for (std::optional<StrokeParameters> stroke :
+       {std::optional<StrokeParameters>{},
+        std::optional<StrokeParameters>{StrokeParameters{}}}) {
+    Map map;
+    map.emplace(MakeSubpixelGlyph(below, stroke), 1);
+    EXPECT_EQ(map.find(MakeSubpixelGlyph(above, stroke)), map.end());
+    map.emplace(MakeSubpixelGlyph(above, stroke), 2);
+    const auto found = map.find(MakeSubpixelGlyph(same_argb, stroke));
+    ASSERT_NE(found, map.end());
+    EXPECT_EQ(found->second, 1);
+  }
 }
 
 }  // namespace testing
