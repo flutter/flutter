@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:collection/collection.dart';
 import 'package:process/process.dart';
 
 import '../application_package.dart';
@@ -183,48 +184,73 @@ abstract class ChromiumDevice extends WebDevice {
     return flutterProject.web.existsSync();
   }
 
-  @override
-  Future<void> dispose() async {
-    await Future.wait(<Future<void>>[?_logReader?.dispose(), ?portForwarder?.dispose()]);
-  }
+  static const _kWindowsRegistryCommand = 'reg';
+  static final _kWindowsVersionPattern = RegExp(r'^\d+\.\d+\.\d+\.\d+$');
 
-  static final _windowsVersionDirectoryPattern = RegExp(r'^\d+\.\d+\.\d+\.\d+$');
-
-  /// Attempts to read the Chromium browser version from the versioned
-  /// subdirectory alongside the browser executable on Windows
-  /// (e.g. `...\Application\131.0.2903.70\`), avoiding spawning `reg.exe`.
-  String? _readVersionFromApplicationDirectory() {
-    final Directory applicationDir = _fileSystem.file(chromeLauncher.findExecutable()).parent;
-    if (!applicationDir.existsSync()) {
+  /// Resolves the browser version on Windows from the installation directory
+  /// next to [chromeLauncher]'s executable before falling back to querying the
+  /// Windows registry at [registryKey].
+  Future<String?> _getWindowsBrowserVersion({
+    required ProcessManager processManager,
+    required String registryKey,
+  }) async {
+    final String? installDirVersion = _findWindowsVersionFromInstallDir();
+    if (installDirVersion != null) {
+      return installDirVersion;
+    }
+    if (!processManager.canRun(_kWindowsRegistryCommand)) {
       return null;
     }
-    String? highestVersion;
-    List<int>? highestParts;
-    for (final FileSystemEntity entity in applicationDir.listSync()) {
+    final ProcessResult result = await processManager.run(<String>[
+      _kWindowsRegistryCommand,
+      'query',
+      registryKey,
+      '/v',
+      'version',
+    ]);
+    if (result.exitCode == 0) {
+      final List<String> parts = (result.stdout as String).split(RegExp(r'\s+'));
+      if (parts.length > 2) {
+        return parts[parts.length - 2];
+      }
+    }
+    return null;
+  }
+
+  String? _findWindowsVersionFromInstallDir() {
+    final String executable = chromeLauncher.findExecutable();
+    if (executable.isEmpty) {
+      return null;
+    }
+    final File executableFile = _fileSystem.file(executable);
+    if (!executableFile.existsSync()) {
+      return null;
+    }
+    final List<FileSystemEntity> entries;
+    try {
+      entries = executableFile.parent.listSync(followLinks: false);
+    } on FileSystemException {
+      return null;
+    }
+    String? bestVersion;
+    for (final entity in entries) {
       if (entity is! Directory) {
         continue;
       }
-      final String basename = _fileSystem.path.basename(entity.path);
-      if (!_windowsVersionDirectoryPattern.hasMatch(basename)) {
+      final String candidate = entity.basename;
+      if (!_kWindowsVersionPattern.hasMatch(candidate)) {
         continue;
       }
-      final List<int> parts = basename.split('.').map(int.parse).toList();
-      if (highestParts == null || _compareVersionParts(parts, highestParts) > 0) {
-        highestVersion = basename;
-        highestParts = parts;
+      if (bestVersion == null || compareNatural(candidate, bestVersion) > 0) {
+        bestVersion = candidate;
       }
     }
-    return highestVersion;
+    return bestVersion;
   }
 
-  static int _compareVersionParts(List<int> a, List<int> b) {
-    for (var i = 0; i < a.length; i++) {
-      final int comparison = a[i].compareTo(b[i]);
-      if (comparison != 0) {
-        return comparison;
-      }
-    }
-    return 0;
+  @override
+  Future<void> dispose() async {
+    await Future.wait(<Future<void>>[?_logReader?.dispose(), ?portForwarder?.dispose()]);
   }
 }
 
@@ -257,24 +283,12 @@ class GoogleChromeDevice extends ChromiumDevice {
     // See https://bugs.chromium.org/p/chromium/issues/detail?id=158372
     var version = 'unknown';
     if (_platform.isWindows) {
-      final String? directoryVersion = _readVersionFromApplicationDirectory();
-      if (directoryVersion != null) {
-        return 'Google Chrome $directoryVersion';
-      }
-      if (_processManager.canRun('reg')) {
-        final ProcessResult result = await _processManager.run(<String>[
-          r'reg',
-          'query',
-          r'HKEY_CURRENT_USER\Software\Google\Chrome\BLBeacon',
-          '/v',
-          'version',
-        ]);
-        if (result.exitCode == 0) {
-          final List<String> parts = (result.stdout as String).split(RegExp(r'\s+'));
-          if (parts.length > 2) {
-            version = 'Google Chrome ${parts[parts.length - 2]}';
-          }
-        }
+      final String? windowsVersion = await _getWindowsBrowserVersion(
+        processManager: _processManager,
+        registryKey: r'HKEY_CURRENT_USER\Software\Google\Chrome\BLBeacon',
+      );
+      if (windowsVersion != null) {
+        version = 'Google Chrome $windowsVersion';
       }
     } else {
       final String chrome = chromeLauncher.findExecutable();
@@ -320,27 +334,12 @@ class MicrosoftEdgeDevice extends ChromiumDevice {
   late final Future<String> sdkNameAndVersion = _getSdkNameAndVersion();
 
   Future<String> _getSdkNameAndVersion() async {
-    if (!await isSupported()) {
-      return '';
-    }
-    final String? directoryVersion = _readVersionFromApplicationDirectory();
-    if (directoryVersion != null) {
-      return 'Microsoft Edge $directoryVersion';
-    }
-    if (_processManager.canRun('reg')) {
-      final ProcessResult result = await _processManager.run(<String>[
-        r'reg',
-        'query',
-        r'HKEY_CURRENT_USER\Software\Microsoft\Edge\BLBeacon',
-        '/v',
-        'version',
-      ]);
-      if (result.exitCode == 0) {
-        final List<String> parts = (result.stdout as String).split(RegExp(r'\s+'));
-        if (parts.length > 2) {
-          return 'Microsoft Edge ${parts[parts.length - 2]}';
-        }
-      }
+    final String? windowsVersion = await _getWindowsBrowserVersion(
+      processManager: _processManager,
+      registryKey: r'HKEY_CURRENT_USER\Software\Microsoft\Edge\BLBeacon',
+    );
+    if (windowsVersion != null) {
+      return 'Microsoft Edge $windowsVersion';
     }
     // Return a non-null string so that the tool can validate the version
     // does not meet the constraint above in _meetsVersionConstraint.
@@ -414,7 +413,10 @@ class WebDevices extends PollingDeviceDiscovery {
     return <Device>[
       if (WebServerDevice.showWebServerDevice) _webServerDevice,
       if (await _chromeDevice.isSupported()) _chromeDevice,
-      if (edgeDevice != null && await edgeDevice._meetsVersionConstraint()) edgeDevice,
+      if (edgeDevice != null &&
+          await edgeDevice.isSupported() &&
+          await edgeDevice._meetsVersionConstraint())
+        edgeDevice,
     ];
   }
 

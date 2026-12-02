@@ -125,6 +125,7 @@ void main() {
             'Error details: $expectedDetails';
 
         expect(await androidDevices.pollingGetDevices(), isEmpty);
+        expect(logger.errorText, isEmpty);
         expect(logger.traceText, contains(expectedDiagnostic));
         expect(await androidDevices.getDiagnostics(), <String>[expectedDiagnostic]);
         expect(processManager, hasNoRemainingExpectations);

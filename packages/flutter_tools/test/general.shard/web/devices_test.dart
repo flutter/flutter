@@ -335,44 +335,37 @@ void main() {
   });
 
   test(
-    'Chrome and Edge read version from Application directory on Windows without invoking reg',
+    'Chrome and Edge resolve Windows version from install directory without invoking reg',
     () async {
-      final fileSystem = MemoryFileSystem.test(style: FileSystemStyle.windows);
-      const programFiles = r'C:\Program Files';
-      fileSystem
-          .file(r'C:\Program Files\Google\Chrome\Application\chrome.exe')
-          .createSync(recursive: true);
-      fileSystem
-          .directory(r'C:\Program Files\Google\Chrome\Application\130.0.6723.117')
-          .createSync(recursive: true);
-      fileSystem
-          .directory(r'C:\Program Files\Google\Chrome\Application\131.0.6778.69')
-          .createSync(recursive: true);
-      fileSystem
-          .directory(r'C:\Program Files\Google\Chrome\Application\131.0.6778.86')
-          .createSync(recursive: true);
-      fileSystem
-          .directory(r'C:\Program Files\Google\Chrome\Application\2026_backup')
-          .createSync(recursive: true);
-      fileSystem
-          .directory(r'C:\Program Files\Google\Chrome\Application\200.0.6778')
-          .createSync(recursive: true);
-      fileSystem
-          .file(r'C:\Program Files\Microsoft\Edge\Application\msedge.exe')
-          .createSync(recursive: true);
-      fileSystem
-          .directory(r'C:\Program Files\Microsoft\Edge\Application\131.0.2903.70')
-          .createSync(recursive: true);
+      final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final Directory chromeDir = fs.directory(r'C:\Program Files\Google\Chrome\Application')
+        ..createSync(recursive: true);
+      chromeDir.childFile('chrome.exe').createSync();
+      chromeDir.childDirectory('99.0.4844.51').createSync();
+      chromeDir.childDirectory('131.0.6778.109').createSync();
+      chromeDir.childDirectory('131.0.6778.99').createSync();
+      chromeDir.childDirectory('200.0.6778').createSync();
+      chromeDir.childDirectory('SetupMetrics').createSync();
 
+      final Directory edgeDir = fs.directory(r'C:\Program Files (x86)\Microsoft\Edge\Application')
+        ..createSync(recursive: true);
+      edgeDir.childFile('msedge.exe').createSync();
+      edgeDir.childDirectory('131.0.2903.70').createSync();
+
+      final platform = FakePlatform(
+        operatingSystem: 'windows',
+        environment: <String, String>{
+          'PROGRAMFILES': r'C:\Program Files',
+          'PROGRAMFILES(X86)': r'C:\Program Files (x86)',
+        },
+      );
       final processManager = FakeProcessManager.empty();
+
       final webDevices = WebDevices(
         featureFlags: TestFeatureFlags(isWebEnabled: true),
-        fileSystem: fileSystem,
+        fileSystem: fs,
         logger: BufferLogger.test(),
-        platform: FakePlatform(
-          operatingSystem: 'windows',
-          environment: <String, String>{'PROGRAMFILES': programFiles},
-        ),
+        platform: platform,
         processManager: processManager,
       );
 
@@ -380,28 +373,27 @@ void main() {
       final GoogleChromeDevice chromeDevice = devices.whereType<GoogleChromeDevice>().single;
       final MicrosoftEdgeDevice edgeDevice = devices.whereType<MicrosoftEdgeDevice>().single;
 
-      expect(await chromeDevice.sdkNameAndVersion, 'Google Chrome 131.0.6778.86');
+      expect(await chromeDevice.sdkNameAndVersion, 'Google Chrome 131.0.6778.109');
       expect(await edgeDevice.sdkNameAndVersion, 'Microsoft Edge 131.0.2903.70');
       expect(processManager, hasNoRemainingExpectations);
     },
   );
 
-  test('Edge is not listed and does not invoke reg when Edge executable cannot be run', () async {
-    final fileSystem = MemoryFileSystem.test(style: FileSystemStyle.windows);
-    final processManager = FakeProcessManager.empty();
-    processManager.excludedExecutables = <String>{
-      r'.\Google\Chrome\Application\chrome.exe',
-      r'.\Microsoft\Edge\Application\msedge.exe',
-    };
+  test('Edge does not invoke reg when Edge executable is unsupported on Windows', () async {
+    final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+    final platform = FakePlatform(operatingSystem: 'windows', environment: <String, String>{});
+    final processManager = FakeProcessManager.empty()
+      ..excludedExecutables.add(r'.\Microsoft\Edge\Application\msedge.exe');
+
     final webDevices = WebDevices(
       featureFlags: TestFeatureFlags(isWebEnabled: true),
-      fileSystem: fileSystem,
+      fileSystem: fs,
       logger: BufferLogger.test(),
-      platform: FakePlatform(operatingSystem: 'windows', environment: <String, String>{}),
+      platform: platform,
       processManager: processManager,
     );
 
-    expect(await webDevices.pollingGetDevices(), isEmpty);
+    expect((await webDevices.pollingGetDevices()).whereType<MicrosoftEdgeDevice>(), isEmpty);
     expect(processManager, hasNoRemainingExpectations);
   });
 
