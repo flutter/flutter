@@ -91,7 +91,6 @@ class ParagraphStyle {
   size_t max_lines = std::numeric_limits<size_t>::max();
   std::u16string ellipsis;
   std::string locale;
-  bool fake_missing_font_styles = true;
 
   // Whether to render the soft hyphen (U+00AD) glyph at a line-break
   // opportunity. Defaults to true, which renders the hyphen (Hyphens.manual);
@@ -101,6 +100,8 @@ class ParagraphStyle {
   // The string drawn at a soft hyphen line break when render_soft_hyphens is
   // true. Unset keeps Skia's default, "-"; the empty string draws nothing.
   std::optional<std::u16string> soft_hyphen_string;
+
+  bool fake_missing_font_styles = true;
 
   TextStyle GetTextStyle() const;
 

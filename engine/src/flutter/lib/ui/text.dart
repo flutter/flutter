@@ -2025,15 +2025,15 @@ Int32List _encodeParagraphStyle(
     result[0] |= 1 << 13;
     result[7] = hyphens.index;
   }
+  if (hyphenCharacter != null) {
+    result[0] |= 1 << 14;
+    // Passed separately to native.
+  }
   if (fakeMissingFontStyles != null) {
     result[0] |= 1 << 15; // Present
     if (fakeMissingFontStyles) {
       result[0] |= 1 << 16; // Value
     }
-  }
-  if (hyphenCharacter != null) {
-    result[0] |= 1 << 14;
-    // Passed separately to native.
   }
   return result;
 }
@@ -2113,6 +2113,14 @@ class ParagraphStyle {
   ///   The string is shaped as a single run in the style of the text before
   ///   it, so it should be short, typically one character, and supported by
   ///   that text's font.
+  ///
+  /// * `fakeMissingFontStyles`: Whether to fake bold and/or italics when the
+  ///   font family does not provide the requested styles. When false, the
+  ///   text will be rendered with the closest available style. When true, the
+  ///   text will be rendered with the requested style, but it may not look
+  ///   correct. For example, if the font family does not provide a bold style,
+  ///   the text will be rendered with a fake bold style, which may look too
+  ///   heavy or too light. Defaults to false.
   ParagraphStyle({
     TextAlign? textAlign,
     TextDirection? textDirection,
