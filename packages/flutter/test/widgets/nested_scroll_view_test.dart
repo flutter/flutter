@@ -4078,13 +4078,12 @@ void _testBallisticCoordination() {
     bodies[0].setPixels(edge + 50);
     bodies[1].setPixels(100);
     bodies[2].setPixels(50);
-    _flingBallisticBody(bodies[1], -1000);
+    _flingBallisticBody(bodies[1], 1000);
     await tester.pump();
-    for (var i = 0; i < 2000 && outer.pixels == 100; i++) {
-      await tester.pump(const Duration(milliseconds: 1));
+    for (var i = 0; i < 250 && outer.pixels == 100; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
     }
-    expect(outer.pixels, isNot(100));
-    expect(outer.pixels, inExclusiveRange(0, 200));
+    expect(outer.pixels, inExclusiveRange(100, 200));
     expect(bodies[0].pixels, edge);
     rebuild(() {
       headerExtent = 250;
@@ -4298,8 +4297,12 @@ void _testBallisticCoordination() {
     });
   }
 
-  for (final velocity in <double>[-1000, 1000]) {
-    testWidgets('NestedScrollView settled recovery does not veto the header ($velocity)', (
+  for (final (double velocity, bool recoverAtEnd) in <(double, bool)>[
+    (-1000, true),
+    (-1000, false),
+    (1000, false),
+  ]) {
+    testWidgets('NestedScrollView coordinates settled recovery ($velocity, end: $recoverAtEnd)', (
       WidgetTester tester,
     ) async {
       final key = GlobalKey<NestedScrollViewState>();
@@ -4330,8 +4333,8 @@ void _testBallisticCoordination() {
       final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
       outer.jumpTo(100);
       await tester.pumpAndSettle();
-      final double edge = velocity > 0 ? 0 : bodies[0].maxScrollExtent;
-      bodies[0].setPixels(edge + (velocity > 0 ? -50 : 50));
+      final double edge = recoverAtEnd ? bodies[0].maxScrollExtent : bodies[0].minScrollExtent;
+      bodies[0].setPixels(edge + (recoverAtEnd ? 50 : -50));
       bodies[1].setPixels(100);
       _flingBallisticBody(bodies[1], velocity);
       await tester.pump();
@@ -4340,7 +4343,10 @@ void _testBallisticCoordination() {
       expect(bodies[0].outOfRange, isTrue);
       expect(bodies[1].pixels, velocity > 0 ? 100 : 0);
       await tester.pumpAndSettle();
-      expect(outer.pixels, velocity > 0 ? outer.maxScrollExtent : outer.minScrollExtent);
+      expect(
+        outer.pixels,
+        velocity > 0 ? outer.maxScrollExtent : (recoverAtEnd ? 100 : outer.minScrollExtent),
+      );
       expect(bodies[0].pixels, edge);
       expect(bodies[1].pixels, velocity > 0 ? greaterThan(100) : 0);
       expect(tester.binding.transientCallbackCount, 0);

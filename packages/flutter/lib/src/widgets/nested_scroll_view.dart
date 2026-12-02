@@ -1470,10 +1470,11 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
 /// A dependent group either waits for the participating bodies or starts with a
 /// header leader. Only the leader advances the header. When it reaches the
 /// boundary, the waiting bodies resume from their retained offsets with the
-/// leader's arrival velocity. Bodies whose recovery has settled stay idle. If a
-/// participant stops before its boundary and all others are waiting or done,
-/// the group stops without starting the header. Detaching all bodies switches
-/// to an outer-only simulation; newly attached bodies do not join this group.
+/// leader's arrival velocity. Bodies whose recovery has settled stay idle. A
+/// reverse fling keeps the header closed while any stopped body remains
+/// scrolled. The group stops once the other bodies are waiting or done.
+/// Detaching all bodies switches to an outer-only simulation. Newly attached
+/// bodies do not join the group.
 class _NestedBallisticGroup {
   _NestedBallisticGroup(
     this.coordinator,
@@ -1481,8 +1482,8 @@ class _NestedBallisticGroup {
     List<_NestedScrollPosition> bodies,
     double velocity, {
     Set<_NestedScrollPosition> settledBodies = const {},
-  }) {
-    final bool holdBeforeOuter = velocity < 0.0 || bodies.any((body) => body.outOfRange);
+  }) : _reverse = velocity < 0.0 {
+    final bool holdBeforeOuter = _reverse || bodies.any((body) => body.outOfRange);
     for (final body in bodies) {
       _simulations[body] = _NestedCoordinatedSimulation(
         coordinator,
@@ -1502,6 +1503,7 @@ class _NestedBallisticGroup {
 
   final _NestedScrollCoordinator coordinator;
   _NestedScrollPosition outer;
+  final bool _reverse;
   final _simulations = <_NestedScrollPosition, _NestedCoordinatedSimulation>{};
   _NestedCoordinatedSimulation? _leader;
   // Waiting ends when every participant has arrived and a leader is selected,
@@ -1663,11 +1665,12 @@ class _NestedBallisticGroup {
         }
         final List<_NestedCoordinatedSimulation> participants = _participants.toList();
         if (participants.isEmpty) {
-          // Settled recoveries have no header phase and cannot veto or lead it.
+          // No body needs a header phase.
           _waiting = false;
           _independent = true;
           _released = true;
-        } else if (participants.every((simulation) => simulation._waitingForOuter)) {
+        } else if (!_blockedByStoppedBody &&
+            participants.every((simulation) => simulation._waitingForOuter)) {
           // Arrival time, rather than initial offset or frame callback order,
           // determines which body's velocity starts the header. For equal
           // times use the greater speed, independently of attachment order.
@@ -1721,9 +1724,21 @@ class _NestedBallisticGroup {
     (simulation) => simulation._waitingForOuter || !simulation.outerFinished,
   );
 
+  // A settled recovery cannot lead the header, but a body that settled at its
+  // end still keeps the header closed during a reverse fling.
+  bool get _blockedByStoppedBody =>
+      _reverse &&
+      _simulations.values.any(
+        (simulation) =>
+            simulation._done &&
+            simulation.outerFinished &&
+            simulation._innerPixels > simulation.inner.minScrollExtent,
+      );
+
   bool get _stoppedShort =>
       _waiting &&
-      _participants.any((simulation) => !simulation._waitingForOuter && simulation._done) &&
+      (_blockedByStoppedBody ||
+          _participants.any((simulation) => !simulation._waitingForOuter && simulation._done)) &&
       _participants.every((simulation) => simulation._waitingForOuter || simulation._done);
 
   // The leader controls completion while the shared header is moving.
