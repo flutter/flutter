@@ -1223,22 +1223,27 @@ io.Process _startUnhandled(FakeCommandLogEntry entry) {
 
 /// A fake [io.Process] that never exits until it is killed.
 final class _HangingProcess implements io.Process {
-  _HangingProcess({String stdout = '', String stderr = ''}) : _closeStreamsOnKill = true {
-    _stdout.add(io.systemEncoding.encode(stdout));
-    _stderr.add(io.systemEncoding.encode(stderr));
-  }
+  _HangingProcess({String stdout = '', String stderr = ''})
+    : this.withBytes(
+        stdout: io.systemEncoding.encode(stdout),
+        stderr: io.systemEncoding.encode(stderr),
+      );
 
-  _HangingProcess.withBytes({required List<int> stdout, required List<int> stderr})
-    : _closeStreamsOnKill = true {
+  _HangingProcess.withBytes({
+    required List<int> stdout,
+    required List<int> stderr,
+    bool closeStreamsOnKill = true,
+  }) : _closeStreamsOnKill = closeStreamsOnKill {
     _stdout.add(stdout);
     _stderr.add(stderr);
   }
 
   _HangingProcess.withUnclosedPipes({required String stdout, required String stderr})
-    : _closeStreamsOnKill = false {
-    _stdout.add(io.systemEncoding.encode(stdout));
-    _stderr.add(io.systemEncoding.encode(stderr));
-  }
+    : this.withBytes(
+        stdout: io.systemEncoding.encode(stdout),
+        stderr: io.systemEncoding.encode(stderr),
+        closeStreamsOnKill: false,
+      );
 
   final bool _closeStreamsOnKill;
   final Completer<int> _exitCode = Completer<int>();
