@@ -24,7 +24,16 @@ namespace impeller {
 
 using CreateTransactionCB = std::function<android::SurfaceTransaction()>;
 
-static constexpr const size_t kMaxPendingPresents = 2u;
+/// The maximum number of frames the GPU may still be rendering at once.
+static constexpr const size_t kMaxFramesInFlight = 2u;
+
+/// The maximum number of presented frames that may be waiting for their
+/// transaction to complete. When this limit is reached, new frames are skipped
+/// until a transaction completes.
+///
+/// This bounds the images allocated while transactions are not being applied,
+/// for example while the display is off.
+static constexpr const uint64_t kMaxOutstandingPresents = 10u;
 
 struct AHBFrameSynchronizerVK {
   vk::UniqueFence acquire;
@@ -108,7 +117,8 @@ class AHBSwapchainImplVK final
   ///             swapchain.
   ///
   /// @return     A surface if one can be created. If one cannot be created, it
-  ///             is likely due to resource exhaustion.
+  ///             is likely due to resource exhaustion, or because
+  ///             `kMaxOutstandingPresents` presents are outstanding.
   ///
   std::unique_ptr<Surface> AcquireNextDrawable();
 
