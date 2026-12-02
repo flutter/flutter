@@ -398,6 +398,8 @@ https://docs.flutter.dev/testing/integration-tests
     )
     Duration? timeout,
   }) async {
+    // A retry must report its own outcome, not retain the previous attempt's failure.
+    results.remove(description);
     await super.runTest(testBody, invariantTester, description: description);
     results[description] ??= _success;
   }
