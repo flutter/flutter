@@ -89,7 +89,13 @@ config("skia_public") {
 config("skia_private") {
   visibility = [ "./*" ]
 
-  defines = [ "SK_GAMMA_APPLY_TO_A8" ]
+  defines = []
+
+  # iOS: Impeller rasterizes glyphs black and unhinted, so this pre-blend
+  # thinned all text (thin weights to about 0.7 of UIKit); drop it there.
+  if (!is_ios) {
+    defines += [ "SK_GAMMA_APPLY_TO_A8" ]
+  }
   if (skia_use_fixed_gamma_text) {
     defines += [
       "SK_GAMMA_EXPONENT=1.4",
