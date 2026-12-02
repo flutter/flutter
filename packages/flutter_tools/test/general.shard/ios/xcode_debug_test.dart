@@ -17,7 +17,6 @@ import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
@@ -1163,7 +1162,7 @@ void main() {
       fileSystem = MemoryFileSystem.test();
     });
 
-    testUsingContext('creates temporary xcode project', () async {
+    test('creates temporary xcode project', () async {
       final Xcode xcode = setupXcode(
         fakeProcessManager: fakeProcessManager,
         fileSystem: fileSystem,

@@ -14,7 +14,7 @@ import 'package:flutter_tools/src/localizations/gen_l10n_types.dart';
 import 'package:flutter_tools/src/localizations/localizations_utils.dart';
 
 import '../src/common.dart';
-import '../src/context.dart';
+import '../src/fake_process_manager.dart';
 
 const defaultTemplateArbFileName = 'app_en.arb';
 const defaultOutputFileString = 'output-localization-file.dart';
@@ -855,7 +855,7 @@ class FooEn extends Foo {
 ''');
     });
 
-    testUsingContext('throws exception on missing flutter: generate: true flag', () async {
+    test('throws exception on missing flutter: generate: true flag', () async {
       _standardFlutterDirectoryL10nSetup(fs);
 
       // Missing flutter: generate: true should throw exception.
@@ -896,7 +896,7 @@ flutter:
       );
     });
 
-    testUsingContext('uses the same line terminator as pubspec.yaml', () async {
+    test('uses the same line terminator as pubspec.yaml', () async {
       _standardFlutterDirectoryL10nSetup(fs);
 
       fs.file('pubspec.yaml')
@@ -991,6 +991,51 @@ class AppLocalizationsEn extends AppLocalizations {
   String get title => 'Title';
 }
 ''');
+    });
+
+    test('throws ToolExit when dart format fails', () async {
+      _standardFlutterDirectoryL10nSetup(fs);
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        const FakeCommand(
+          command: <String>[
+            'Artifact.engineDartBinary',
+            'format',
+            '/lib/l10n/app_localizations_en.dart',
+            '/lib/l10n/app_localizations_es.dart',
+            '/lib/l10n/app_localizations.dart',
+          ],
+          exitCode: 65,
+          stdout: 'Formatted no files in 0.00 seconds.',
+          stderr: 'Could not format because the source could not be parsed.',
+        ),
+      ]);
+
+      await expectLater(
+        generateLocalizations(
+          fileSystem: fs,
+          options: LocalizationOptions(
+            arbDir: Uri.directory(defaultL10nPath).path,
+            outputDir: Uri.directory(defaultL10nPath, windows: false).path,
+            templateArbFile: Uri.file(defaultTemplateArbFileName, windows: false).path,
+          ),
+          logger: BufferLogger.test(),
+          projectDir: fs.currentDirectory,
+          dependenciesDir: fs.currentDirectory,
+          artifacts: artifacts,
+          processManager: processManager,
+        ),
+        throwsToolExit(
+          message: '''
+`dart format` failed with exit code 65
+
+stdout:
+Formatted no files in 0.00 seconds.
+
+stderr:
+Could not format because the source could not be parsed.''',
+        ),
+      );
+      expect(processManager, hasNoRemainingExpectations);
     });
   });
 
@@ -3343,6 +3388,24 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
       );
     });
 
+    test('supports language codes added to the IANA subtag registry since 2020', () {
+      const arbFileEn = '''
+{
+  "@@locale": "en",
+  "title": "Hello"
+}''';
+      const arbFileTok = '''
+{
+  "@@locale": "tok",
+  "title": "toki"
+}''';
+
+      setupLocalizations(<String, String>{'en': arbFileEn, 'tok': arbFileTok});
+      final String generated = getGeneratedFileContent(locale: 'tok');
+      expect(generated, contains('/// The translations for Toki Pona (`tok`).'));
+      expect(generated, contains("String get title => 'toki';"));
+    });
+
     test('handle number with multiple locale', () {
       setupLocalizations(<String, String>{
         'en': '''
@@ -3828,6 +3891,75 @@ flutter:
   ];
 '''),
       );
+    });
+  });
+
+  // Regression tests for https://github.com/flutter/flutter/issues/195904.
+  group('invalid identifier validation', () {
+    const cases = <({String description, String arb, String expectedMessage})>[
+      (
+        description: 'numeric template placeholder name',
+        arb: '{"handsPlayed": "Hands played: {count}", "@handsPlayed": {"placeholders": {"count": {"type": "int"}, "1": {"type": "String"}}}}',
+        expectedMessage: 'Invalid placeholder name "1" in message "handsPlayed".',
+      ),
+      (
+        description: 'empty template placeholder name',
+        arb: '{"greeting": "Hello", "@greeting": {"placeholders": {"": {"type": "String"}}}}',
+        expectedMessage: 'Invalid placeholder name "" in message "greeting".',
+      ),
+      (
+        description: 'wildcard template placeholder name',
+        arb: '{"greeting": "Hello", "@greeting": {"placeholders": {"_": {"type": "String"}}}}',
+        expectedMessage: 'Invalid placeholder name "_" in message "greeting".',
+      ),
+      (
+        description: 'punctuation in template placeholder name',
+        arb: '{"greeting": "Hello", "@greeting": {"placeholders": {"user-name": {"type": "String"}}}}',
+        expectedMessage: 'Invalid placeholder name "user-name" in message "greeting".',
+      ),
+      (
+        description: 'reserved-word template placeholder name',
+        arb:
+            '{"greeting": "Hello", "@greeting": {"placeholders": {"default": {"type": "String"}}}}',
+        expectedMessage: 'Invalid placeholder name "default" in message "greeting".',
+      ),
+      (
+        description: 'inferred undeclared invalid placeholder name',
+        arb: '{"greeting": "Hello {a|b}"}',
+        expectedMessage: 'Invalid placeholder name "a|b" in message "greeting".',
+      ),
+      (
+        description: 'reserved-word ARB resource ID',
+        arb: '{"continue": "Continue"}',
+        expectedMessage: 'Invalid ARB resource name "continue"',
+      ),
+    ];
+
+    for (final (:String description, :String arb, :String expectedMessage) in cases) {
+      test('throws L10nException on $description', () {
+        expect(
+          () => setupLocalizations(<String, String>{'en': arb}),
+          throwsA(
+            isA<L10nException>().having(
+              (L10nException e) => e.message,
+              'message',
+              contains(expectedMessage),
+            ),
+          ),
+        );
+        expect(
+          fs.file(fs.path.join(defaultL10nPath, defaultOutputFileString)).existsSync(),
+          isFalse,
+        );
+      });
+    }
+
+    test('ignores unused invalid placeholder keys in non-template ARB metadata', () {
+      setupLocalizations(<String, String>{
+        'en': '{"greeting": "Hello {user}", "@greeting": {"placeholders": {"user": {"type": "String"}}}}',
+        'es': '{"greeting": "Hola {user}", "@greeting": {"placeholders": {"user": {"type": "String"}, "1": {"type": "String"}}}}',
+      });
+      expect(getGeneratedFileContent(locale: 'es'), contains('String greeting(String user)'));
     });
   });
 }
