@@ -1924,6 +1924,7 @@ extension type SkParagraphStyleProperties._(JSObject _) implements JSObject {
   external set applyRoundingHack(bool applyRoundingHack);
   external set renderSoftHyphens(bool renderSoftHyphens);
   external set softHyphenString(String? softHyphenString);
+  external set fakeMissingFontStyles(bool fakeMissingFontStyles);
 }
 
 extension type SkTextStyle(JSObject _) implements JSObject {}

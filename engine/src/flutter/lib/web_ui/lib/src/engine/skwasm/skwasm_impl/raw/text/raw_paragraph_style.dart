@@ -97,3 +97,12 @@ external void paragraphStyleSetSoftHyphenString(
   ParagraphStyleHandle handle,
   SkStringHandle softHyphenString,
 );
+
+@Native<Void Function(ParagraphStyleHandle, Bool)>(
+  symbol: 'paragraphStyle_setFakeMissingFontStyles',
+  isLeaf: true,
+)
+external void paragraphStyleSetFakeMissingFontStyles(
+  ParagraphStyleHandle handle,
+  bool fakeMissingFontStyles,
+);

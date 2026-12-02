@@ -431,6 +431,9 @@ ParagraphStyleHandle _createNativeParagraphStyle(
     paragraphStyleSetSoftHyphenString(handle, hyphenCharacterHandle);
     skStringFree(hyphenCharacterHandle);
   }
+  if (style.fakeMissingFontStyles != null) {
+    paragraphStyleSetFakeMissingFontStyles(handle, style.fakeMissingFontStyles!);
+  }
   return handle;
 }
 
