@@ -34,12 +34,15 @@ public class SimplePlatformView implements PlatformView, MethodChannel.MethodCal
                 return true;
             }
         };
-        if (useVirtualDisplay) {
-            // Adding a SurfaceView forces PlatformViewsController to use Virtual Display mode
-            // so SingleViewPresentation intercepts WindowManager calls.
-            view.addView(new SurfaceView(context));
-        }
         view.setBackgroundColor(0xff0000ff);
+        if (useVirtualDisplay) {
+            // Include a 0x0 SurfaceView so PlatformViewsController falls back from TLHC
+            // to Virtual Display (SingleViewPresentation), which intercepts WindowManager
+            // calls via WindowManagerHandler and SingleViewFakeWindowViewGroup.
+            SurfaceView surfaceView = new SurfaceView(context);
+            surfaceView.setVisibility(View.GONE);
+            view.addView(surfaceView, new FrameLayout.LayoutParams(0, 0));
+        }
         this.methodChannel.setMethodCallHandler(this);
         touchPipe = new TouchPipe(this.methodChannel, view);
     }
@@ -67,7 +70,7 @@ public class SimplePlatformView implements PlatformView, MethodChannel.MethodCal
             case "showAndHideAlertDialog":
                 showAndHideAlertDialog(result);
                 return;
-            case "addWindowAndWaitForClick":
+            case "addWindow":
                 addWindow(result);
                 return;
 
@@ -85,7 +88,7 @@ public class SimplePlatformView implements PlatformView, MethodChannel.MethodCal
         view.postDelayed(new Runnable() {
             @Override
             public void run() {
-                alertDialog.hide();
+                alertDialog.dismiss();
                 result.success(null);
             }
         }, 1000);
@@ -95,32 +98,33 @@ public class SimplePlatformView implements PlatformView, MethodChannel.MethodCal
         Context context = view.getContext();
         final Button button = new Button(context);
         button.setText("This view is added as a window");
+        final WindowManager windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        WindowManager.LayoutParams layoutParams = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.OPAQUE);
+        layoutParams.gravity = Gravity.FILL;
         button.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(
-                    View v,
-                    int left,
-                    int top,
-                    int right,
-                    int bottom,
-                    int oldLeft,
-                    int oldTop,
-                    int oldRight,
-                    int oldBottom) {
+                View v,
+                int left,
+                int top,
+                int right,
+                int bottom,
+                int oldLeft,
+                int oldTop,
+                int oldRight,
+                int oldBottom) {
                 if (right > left && bottom > top) {
                     button.removeOnLayoutChangeListener(this);
-                    methodChannel.invokeMethod("onWindowAdded", null);
+                    result.success(null);
                 }
             }
         });
-        final WindowManager windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-        WindowManager.LayoutParams layoutParams = new WindowManager.LayoutParams(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.OPAQUE);
-        layoutParams.gravity = Gravity.FILL;
-        windowManager.addView(button, layoutParams);
         button.setOnClickListener(v -> {
             windowManager.removeView(button);
-            result.success(null);
+            methodChannel.invokeMethod("onWindowClicked", null);
         });
+        windowManager.addView(button, layoutParams);
     }
 
 }

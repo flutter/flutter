@@ -25,12 +25,19 @@ class WindowManagerBody extends StatefulWidget {
 enum _LastTestStatus { pending, success, error }
 
 class WindowManagerBodyState extends State<WindowManagerBody> {
+  static const String _windowAddedStatus = 'Window added';
+
   MethodChannel? viewChannel;
   _LastTestStatus _lastTestStatus = _LastTestStatus.pending;
   String? lastError;
-  int? id;
+  String? windowStatus;
   int windowClickCount = 0;
-  bool isWindowAdded = false;
+
+  @override
+  void dispose() {
+    viewChannel?.setMethodCallHandler(null);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +49,7 @@ class WindowManagerBodyState extends State<WindowManagerBody> {
             height: 300,
             child: AndroidView(
               key: const ValueKey<String>('PlatformView'),
-              viewType: 'simple_vd_view',
+              viewType: 'simple_virtual_display_view',
               onPlatformViewCreated: onPlatformViewCreated,
             ),
           ),
@@ -60,7 +67,8 @@ class WindowManagerBodyState extends State<WindowManagerBody> {
                   onPressed: onAddWindowPressed,
                   child: const Text('ADD WINDOW'),
                 ),
-                if (isWindowAdded) const SizedBox.shrink(key: ValueKey<String>('WindowAdded')),
+                if (windowStatus != null)
+                  Flexible(child: Text(windowStatus!, key: const ValueKey<String>('WindowStatus'))),
                 if (windowClickCount > 0)
                   Text(
                     'Click count: $windowClickCount',
@@ -107,36 +115,42 @@ class WindowManagerBodyState extends State<WindowManagerBody> {
   }
 
   Future<void> onAddWindowPressed() async {
-    try {
+    if (windowStatus != null) {
       setState(() {
-        isWindowAdded = false;
+        windowStatus = null;
       });
-      await viewChannel?.invokeMethod<void>('addWindowAndWaitForClick');
+    }
+    try {
+      await viewChannel?.invokeMethod<void>('addWindow');
+      if (!mounted) {
+        return;
+      }
       setState(() {
-        isWindowAdded = false;
-        windowClickCount++;
+        windowStatus = _windowAddedStatus;
       });
     } catch (e) {
+      if (!mounted) {
+        return;
+      }
       setState(() {
-        _lastTestStatus = _LastTestStatus.error;
-        lastError = '$e';
+        windowStatus = 'Error: $e';
       });
     }
   }
 
-  Future<Object?> onViewMethodChannelCall(MethodCall call) async {
-    if (call.method == 'onWindowAdded') {
+  Future<void> _onViewMethodCall(MethodCall call) async {
+    if (call.method == 'onWindowClicked' && mounted) {
       setState(() {
-        isWindowAdded = true;
+        windowStatus = null;
+        windowClickCount++;
       });
     }
-    return null;
   }
 
   void onPlatformViewCreated(int id) {
-    this.id = id;
+    final channel = MethodChannel('simple_view/$id')..setMethodCallHandler(_onViewMethodCall);
     setState(() {
-      viewChannel = MethodChannel('simple_view/$id')..setMethodCallHandler(onViewMethodChannelCall);
+      viewChannel = channel;
     });
   }
 }

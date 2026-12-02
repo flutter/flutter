@@ -13,7 +13,7 @@ import io.flutter.plugin.platform.PlatformViewFactory;
 
 public class SimpleViewFactory extends PlatformViewFactory {
     final DartExecutor executor;
-    private final boolean useVirtualDisplay;
+    final boolean useVirtualDisplay;
 
     public SimpleViewFactory(DartExecutor executor, boolean useVirtualDisplay) {
         super(null);

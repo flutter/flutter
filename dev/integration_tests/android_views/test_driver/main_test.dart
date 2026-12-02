@@ -51,13 +51,12 @@ Future<void> main() async {
 
     test('Child windows can handle touches', () async {
       final SerializableFinder addWindow = find.byValueKey('AddWindow');
-      await driver?.waitFor(addWindow);
-      await driver?.tap(addWindow);
-      await driver?.waitFor(find.byValueKey('WindowAdded'));
-      final SerializableFinder childView = find.byValueKey('PlatformView');
-      await driver?.tap(childView);
-      await driver?.waitFor(find.text('Click count: 1'));
-      final String windowClickCount = (await driver?.getText(find.byValueKey('WindowClickCount')))!;
+      await driver!.waitFor(addWindow);
+      await driver!.tap(addWindow);
+      final String windowStatus = await driver!.getText(find.byValueKey('WindowStatus'));
+      expect(windowStatus, 'Window added');
+      await driver!.tap(find.byValueKey('PlatformView'));
+      final String windowClickCount = await driver!.getText(find.byValueKey('WindowClickCount'));
       expect(windowClickCount, 'Click count: 1');
     }, timeout: Timeout.none);
   });

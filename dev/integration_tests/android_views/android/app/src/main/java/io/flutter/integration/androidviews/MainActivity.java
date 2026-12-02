@@ -39,11 +39,15 @@ public class MainActivity extends FlutterActivity implements MethodChannel.Metho
         flutterEngine
             .getPlatformViewsController()
             .getRegistry()
-            .registerViewFactory("simple_view", new SimpleViewFactory(executor, false));
+            .registerViewFactory(
+                "simple_view",
+                new SimpleViewFactory(executor, /* useVirtualDisplay= */ false));
         flutterEngine
             .getPlatformViewsController()
             .getRegistry()
-            .registerViewFactory("simple_vd_view", new SimpleViewFactory(executor, true));
+            .registerViewFactory(
+                "simple_virtual_display_view",
+                new SimpleViewFactory(executor, /* useVirtualDisplay= */ true));
         mMethodChannel = new MethodChannel(executor, "android_views_integration");
         mMethodChannel.setMethodCallHandler(this);
         GeneratedPluginRegistrant.registerWith(flutterEngine);
