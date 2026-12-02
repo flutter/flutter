@@ -13,6 +13,7 @@ import 'package:ui/ui.dart' as ui;
 
 import '../common/fake_asset_manager.dart';
 import '../common/test_initialization.dart';
+import 'utils.dart';
 
 void main() {
   internalBootstrapBrowserTest(() => testMain);
@@ -219,7 +220,7 @@ Future<void> testMain() async {
     final requestedUrls = <String>[];
     mockHttpFetchResponseFactory = (String url) async {
       requestedUrls.add(url);
-      if (url.endsWith('roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2')) {
+      if (url.endsWith('roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf')) {
         return MockHttpFetchResponse(
           url: url,
           status: 200,
@@ -242,7 +243,7 @@ Future<void> testMain() async {
     expect(result.fontFailures, isEmpty);
     expect(
       requestedUrls,
-      contains('assets/fallback_fonts/roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2'),
+      contains('assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf'),
     );
     expect(
       collection.debugRegisteredFonts
@@ -251,6 +252,103 @@ Future<void> testMain() async {
       <String>[ahemFontFamily, robotoFontFamily],
     );
   });
+
+  test(
+    'Default Roboto loaded via manifest and fallback URL renders distinct font weights',
+    () async {
+      final collection = renderer.fontCollection as EngineFontCollection;
+      addTearDown(() async {
+        mockHttpFetchResponseFactory = null;
+        collection.clear();
+        await collection.loadAssetFonts(await fetchFontManifest(fakeAssetManager));
+      });
+
+      Future<ui.Image> drawWeightedText(ui.FontWeight fontWeight) async {
+        const bounds = ui.Rect.fromLTRB(0, 0, 240, 100);
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder, bounds);
+        final builder = ui.ParagraphBuilder(
+          ui.ParagraphStyle(fontFamily: robotoFontFamily, fontSize: 28, fontWeight: fontWeight),
+        );
+        builder.pushStyle(ui.TextStyle(color: const ui.Color(0xFF000000)));
+        builder.addText('Hello 123');
+        builder.pop();
+        final ui.Paragraph paragraph = builder.build();
+        try {
+          paragraph.layout(const ui.ParagraphConstraints(width: 240));
+          canvas.drawParagraph(paragraph, ui.Offset.zero);
+          final ui.Picture picture = recorder.endRecording();
+          try {
+            final ui.Image image = await picture.toImage(240, 100);
+            addTearDown(image.dispose);
+            return image;
+          } finally {
+            picture.dispose();
+          }
+        } finally {
+          paragraph.dispose();
+        }
+      }
+
+      Future<void> expectDistinctWeights(String source) async {
+        const weights = <ui.FontWeight>[
+          ui.FontWeight.w300,
+          ui.FontWeight.w400,
+          ui.FontWeight.w500,
+          ui.FontWeight.w700,
+        ];
+        final images = <ui.Image>[
+          for (final ui.FontWeight weight in weights) await drawWeightedText(weight),
+        ];
+        for (var i = 0; i < weights.length; i++) {
+          for (int j = i + 1; j < weights.length; j++) {
+            expect(
+              await matchImage(images[i], images[j]),
+              isFalse,
+              reason:
+                  'Expected ${weights[i]} and ${weights[j]} to render distinctly '
+                  'when loaded via $source',
+            );
+          }
+        }
+      }
+
+      final FontManifest manifest = await fetchFontManifest(fakeAssetManager);
+      final FontFamily robotoFamily = manifest.families.singleWhere(
+        (FontFamily family) => family.name == robotoFontFamily,
+      );
+      expect(robotoFamily.fontAssets.single.descriptors['weight'], '100 900');
+
+      collection.clear();
+      final AssetFontsResult manifestResult = await collection.loadAssetFonts(manifest);
+      expect(warnings, isEmpty);
+      expect(manifestResult.fontFailures, isEmpty);
+      await expectDistinctWeights('manifest');
+
+      final ByteBuffer robotoBytes = await httpFetchByteBuffer(robotoTestFontUrl);
+      mockHttpFetchResponseFactory = (String url) async {
+        if (url.endsWith('roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf')) {
+          return MockHttpFetchResponse(
+            url: url,
+            status: 200,
+            payload: MockHttpFetchPayload(byteBuffer: robotoBytes),
+          );
+        }
+        return null;
+      };
+
+      collection.clear();
+      final AssetFontsResult fallbackResult = await collection.loadAssetFonts(
+        FontManifest(<FontFamily>[]),
+      );
+      expect(warnings, isEmpty);
+      expect(fallbackResult.fontFailures, isEmpty);
+      expect(fallbackResult.loadedFonts, <String>[
+        'assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf',
+      ]);
+      await expectDistinctWeights('fallback URL');
+    },
+  );
 
   test(
     'Loading asset fonts registers in manifest order when downloads finish out of order',

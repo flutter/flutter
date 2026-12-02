@@ -170,6 +170,86 @@ void testMain() {
         image.dispose();
       }
     });
+
+    test('renders distinct font weights with default Roboto', () async {
+      Future<ui.Image> drawWeightedText({
+        required String? fontFamily,
+        required ui.FontWeight fontWeight,
+        ui.FontStyle fontStyle = ui.FontStyle.normal,
+      }) async {
+        const bounds = ui.Rect.fromLTRB(0, 0, 240, 100);
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder, bounds);
+        final builder = ui.ParagraphBuilder(
+          ui.ParagraphStyle(
+            fontFamily: fontFamily,
+            fontSize: 28,
+            fontStyle: fontStyle,
+            fontWeight: fontWeight,
+          ),
+        );
+        builder.pushStyle(ui.TextStyle(color: const ui.Color(0xFF000000)));
+        builder.addText('Hello 123');
+        builder.pop();
+        final ui.Paragraph paragraph = builder.build();
+        try {
+          paragraph.layout(const ui.ParagraphConstraints(width: 240));
+          canvas.drawParagraph(paragraph, ui.Offset.zero);
+          final ui.Picture picture = recorder.endRecording();
+          try {
+            final ui.Image image = await picture.toImage(240, 100);
+            addTearDown(image.dispose);
+            return image;
+          } finally {
+            picture.dispose();
+          }
+        } finally {
+          paragraph.dispose();
+        }
+      }
+
+      for (final fontFamily in <String?>[null, 'Roboto']) {
+        final normalImages = <ui.Image>[
+          for (final ui.FontWeight weight in ui.FontWeight.values)
+            await drawWeightedText(fontFamily: fontFamily, fontWeight: weight),
+        ];
+        for (var i = 0; i < ui.FontWeight.values.length - 1; i++) {
+          expect(
+            await matchImage(normalImages[i], normalImages[i + 1]),
+            isFalse,
+            reason:
+                'Expected ${ui.FontWeight.values[i]} and ${ui.FontWeight.values[i + 1]} '
+                'to render distinctly for fontFamily=$fontFamily',
+          );
+        }
+
+        final ui.Image italicW300 = await drawWeightedText(
+          fontFamily: fontFamily,
+          fontWeight: ui.FontWeight.w300,
+          fontStyle: ui.FontStyle.italic,
+        );
+        final ui.Image italicW400 = await drawWeightedText(
+          fontFamily: fontFamily,
+          fontWeight: ui.FontWeight.w400,
+          fontStyle: ui.FontStyle.italic,
+        );
+        final ui.Image italicW700 = await drawWeightedText(
+          fontFamily: fontFamily,
+          fontWeight: ui.FontWeight.w700,
+          fontStyle: ui.FontStyle.italic,
+        );
+        expect(
+          await matchImage(italicW300, italicW400),
+          isFalse,
+          reason: 'Expected italic w300 and w400 to render distinctly for fontFamily=$fontFamily',
+        );
+        expect(
+          await matchImage(italicW400, italicW700),
+          isFalse,
+          reason: 'Expected italic w400 and w700 to render distinctly for fontFamily=$fontFamily',
+        );
+      }
+    });
     // TODO(hterkelsen): https://github.com/flutter/flutter/issues/71520
   }, skip: isSafari || isFirefox);
 }
