@@ -77,7 +77,7 @@ void main() {
     );
   });
 
-  test('FlutterValidator shows an error message if Rosetta is needed', () async {
+  test('FlutterValidator does not suggest Rosetta when gen_snapshot fails on ARM Macs', () async {
     final flutterVersion = FakeFlutterVersion(frameworkVersion: '1.0.0', branch: 'beta');
     final fileSystem = MemoryFileSystem.test();
     final artifacts = Artifacts.test();
@@ -111,9 +111,7 @@ void main() {
         messages: containsAll(const <ValidationMessage>[
           ValidationMessage.error(
             'Downloaded executables cannot execute on host.\n'
-            'See https://github.com/flutter/flutter/issues/6207 for more information.\n'
-            'Flutter requires the Rosetta translation environment on ARM Macs. Try running:\n'
-            '  sudo softwareupdate --install-rosetta --agree-to-license\n',
+            'See https://github.com/flutter/flutter/issues/6207 for more information.\n',
           ),
         ]),
       ),
