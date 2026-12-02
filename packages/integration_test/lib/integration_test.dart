@@ -18,6 +18,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:test_api/src/backend/invoker.dart'; // ignore: implementation_imports
 import 'package:vm_service/vm_service.dart' as vm;
 
 import 'common.dart';
@@ -387,6 +388,9 @@ https://docs.flutter.dev/testing/integration-tests
     registerServiceExtension(name: 'driver', callback: callback);
   }
 
+  Object? _currentTest;
+  Object? _resultBeforeCurrentTest;
+
   @override
   Future<void> runTest(
     Future<void> Function() testBody,
@@ -398,8 +402,20 @@ https://docs.flutter.dev/testing/integration-tests
     )
     Duration? timeout,
   }) async {
-    // A retry must report its own outcome, not retain the previous attempt's failure.
-    results.remove(description);
+    final Object? currentTest = Invoker.current?.liveTest.test;
+    if (currentTest != null) {
+      if (!identical(currentTest, _currentTest)) {
+        _currentTest = currentTest;
+        _resultBeforeCurrentTest = results[description];
+      }
+      // Reset this attempt without erasing a different same-named test's failure.
+      final Object? previousResult = _resultBeforeCurrentTest;
+      if (previousResult == null) {
+        results.remove(description);
+      } else {
+        results[description] = previousResult;
+      }
+    }
     await super.runTest(testBody, invariantTester, description: description);
     results[description] ??= _success;
   }
