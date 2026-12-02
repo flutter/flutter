@@ -144,8 +144,8 @@ class _ToolbarLayout extends MultiChildLayoutDelegate {
       final double middleEndBoundary = size.width - trailingWidth - middleSpacing;
       var middleStart = middleStartBoundary;
       final double middleY = (size.height - middleSize.height) / 2.0;
-      // If the centered middle will not fit between the leading and trailing
-      // widgets, then align its left or right edge with the adjacent boundary.
+      // If the centered middle would be closer than middleSpacing to the
+      // leading or trailing widget, align it with that boundary instead.
       if (centerMiddle) {
         middleStart = (size.width - middleSize.width) / 2.0;
         if (middleStart + middleSize.width > middleEndBoundary) {
