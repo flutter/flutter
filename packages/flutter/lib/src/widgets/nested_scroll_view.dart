@@ -249,14 +249,15 @@ class NestedScrollView extends StatefulWidget {
   /// [ScrollPhysics.createBallisticSimulation] allows this particular aspect of
   /// the physics to be overridden).
   ///
-  /// If null, uses the physics from an explicitly provided [scrollBehavior],
-  /// or the inherited [ScrollConfiguration] when no such behavior is provided.
+  /// The outer view takes its default physics from [scrollBehavior], or from
+  /// the inherited [ScrollConfiguration] when no such behavior is provided.
   /// If there is no ancestor [ScrollConfiguration], [ScrollConfiguration.of]
   /// supplies a default [ScrollBehavior]. The default behavior uses
   /// [BouncingScrollPhysics] on iOS and macOS and [ClampingScrollPhysics] on
-  /// other platforms. An inherited custom behavior can override this choice.
-  /// To use clamping ballistic motion on every platform, explicitly provide
-  /// [ClampingScrollPhysics].
+  /// other platforms. A non-null value overrides parts of these defaults and
+  /// delegates the rest. For example, [AlwaysScrollableScrollPhysics] uses
+  /// the scroll behavior's ballistic simulation. To use clamping ballistic
+  /// motion on every platform, explicitly provide [ClampingScrollPhysics].
   ///
   /// The outer scroll position applies the provided
   /// [ScrollPhysics.applyBoundaryConditions] before clamping the accepted

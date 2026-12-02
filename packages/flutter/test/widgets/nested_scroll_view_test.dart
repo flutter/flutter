@@ -6235,6 +6235,7 @@ void _testBallisticCoordination() {
     'nested behavior',
     'explicit outer',
     'outer parent',
+    'always scrollable',
     'body parent',
   ]) {
     testWidgets(
@@ -6244,7 +6245,9 @@ void _testBallisticCoordination() {
         const bouncing = BouncingScrollPhysics(decelerationRate: ScrollDecelerationRate.fast);
         final key = GlobalKey<NestedScrollViewState>();
         final bool inheritedBouncing =
-            configuration == 'inherited' || configuration == 'body parent';
+            configuration == 'inherited' ||
+            configuration == 'always scrollable' ||
+            configuration == 'body parent';
         await tester.pumpWidget(
           _buildBallisticTestWidget(
             key,
@@ -6255,6 +6258,7 @@ void _testBallisticCoordination() {
             physics: switch (configuration) {
               'explicit outer' => clamping,
               'outer parent' => const ScrollPhysics(parent: bouncing),
+              'always scrollable' => const AlwaysScrollableScrollPhysics(),
               _ => null,
             },
             bodyPhysics: configuration == 'body parent'
@@ -6265,7 +6269,9 @@ void _testBallisticCoordination() {
         final ScrollPosition outer = key.currentState!.outerController.position;
         final ScrollPosition inner = key.currentState!.innerController.position;
         final ScrollPhysics expectedOuter = configuration != 'explicit outer' ? bouncing : clamping;
-        final ScrollPhysics expectedInner = configuration == 'inherited' ? bouncing : clamping;
+        final ScrollPhysics expectedInner = inheritedBouncing && configuration != 'body parent'
+            ? bouncing
+            : clamping;
         for (final pair in [(outer, expectedOuter), (inner, expectedInner)]) {
           final metrics = FixedScrollMetrics(
             minScrollExtent: 0.0,
