@@ -5,21 +5,11 @@
 #import "shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #include "display_list/geometry/dl_geometry_types.h"
 
-#include "flutter/flow/surface_frame.h"
-#include "flutter/flow/view_slicer.h"
 #include "flutter/fml/logging.h"
-#include "flutter/fml/make_copyable.h"
-#include "flutter/fml/synchronization/count_down_latch.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterOverlayView.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewFrame.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
-#include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
-#import "flutter/shell/platform/darwin/ios/ios_surface.h"
-#import "flutter/shell/platform/darwin/ios/platform_view_layer_conversion.h"
-
-using flutter::DlRect;
 
 static constexpr NSUInteger kFlutterClippingMaskViewPoolCapacity = 5;
 
@@ -37,10 +27,42 @@ static void ResetAnchor(CALayer* layer) {
   layer.position = CGPointZero;
 }
 
-@interface FlutterPlatformViewsController ()
+/// The views that display an overlay's layer.
+///
+/// `view` hosts the layer as a sublayer, and is the size of the Flutter view. `clippingView` is the
+/// superview of `view`, and clips it to the overlay's rect. Resizing the clipping view instead of
+/// `view` keeps the size of the layer's surface unchanged between frames. Otherwise, an overlay
+/// whose size changes every frame, as in an animation, would reallocate its textures every frame.
+@interface FlutterOverlayViews : NSObject
 
-// The pool of reusable view layers. The pool allows to recycle layer in each frame.
-@property(nonatomic, readonly) flutter::OverlayLayerPool* layerPool;
+@property(nonatomic, readonly) UIView* view;
+@property(nonatomic, readonly) UIView* clippingView;
+
+- (instancetype)init NS_UNAVAILABLE;
+
+- (instancetype)initWithLayer:(CALayer*)layer NS_DESIGNATED_INITIALIZER;
+
+@end
+
+@implementation FlutterOverlayViews
+
+- (instancetype)initWithLayer:(CALayer*)layer {
+  if (self = [super init]) {
+    _view = [[UIView alloc] initWithFrame:CGRectZero];
+    _view.userInteractionEnabled = NO;
+    [_view.layer addSublayer:layer];
+
+    _clippingView = [[UIView alloc] initWithFrame:CGRectZero];
+    _clippingView.userInteractionEnabled = NO;
+    _clippingView.clipsToBounds = YES;
+    [_clippingView addSubview:_view];
+  }
+  return self;
+}
+
+@end
+
+@interface FlutterPlatformViewsController ()
 
 @property(nonatomic, readonly) FlutterClippingMaskViewPool* maskViewPool;
 
@@ -70,35 +92,22 @@ static void ResetAnchor(CALayer* layer) {
 /// This state must only be accessed on the platform thread.
 @property(nonatomic, readonly) NSMutableSet<NSNumber*>* viewsToDispose;
 
-/// Whether the previous frame had any platform views in active composition order.
+/// The views that display each overlay layer, keyed by the layer.
 ///
-/// This state is tracked so that the first frame after removing the last platform view
-/// runs through the platform view rendering code path, giving us a chance to remove the
-/// platform view from the UIView hierarchy.
+/// `updateOverlay:viewId:overlayId:devicePixelRatio:` creates the views the first time a frame
+/// includes the layer, and `removeUnusedOverlayViews:withCompositionOrder:` removes them when a
+/// frame reports the layer as unused.
 ///
-/// Only accessed from the raster thread.
-@property(nonatomic, assign) BOOL hadPlatformViews;
+/// This state must only be accessed on the platform thread.
+@property(nonatomic, readonly) NSMapTable<CALayer*, FlutterOverlayViews*>* overlayViews;
 
 /// Whether blurred backdrop filters can be applied.
 ///
 /// Defaults to YES, but becomes NO if blurred backdrop filters cannot be applied.
 @property(nonatomic, assign) BOOL canApplyBlurBackdrop;
 
-/// Populate any missing overlay layers.
-///
-/// This requires posting a task to the platform thread and blocking on its completion.
-- (void)createMissingOverlays:(size_t)requiredOverlayLayers
-               withIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext;
-
-/// Update the buffers and mutate the platform views in CATransaction on the platform thread.
-///
-/// This method composites only the platform views whose layers in `frame` differ from the layers
-/// they were last composited with.
-///
-/// Must run on the platform thread.
-- (void)presentFrame:(FlutterPlatformViewFrame*)frame;
-
-/// Sets the frames and accessibility identifiers of the views in `overlay`.
+/// Sets the frames and accessibility identifiers of the views that display `overlay`, creating them
+/// if this is the first frame that includes `overlay.layer`.
 ///
 /// `viewId` is the ID of the platform view above which the overlay is painted, and `overlayId` is
 /// the index of the overlay within the overlays in the frame.
@@ -137,18 +146,13 @@ static void ResetAnchor(CALayer* layer) {
 // Appends the overlay views and platform view and sets their z index based on the composition
 // order.
 - (void)bringOverlaysIntoView:(NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>*)overlays
-         withCompositionOrder:(const std::vector<int64_t>&)compositionOrder;
+         withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder;
 
-- (std::shared_ptr<flutter::OverlayLayer>)nextLayerInPool;
-
-/// Runs on the platform thread.
-- (void)createLayerWithIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext
-                      pixelFormat:(MTLPixelFormat)pixelFormat;
-
-/// Removes overlay views and platform views that aren't needed in the current frame.
+/// Removes the views of `unusedOverlayLayers`, and platform views that aren't needed in the current
+/// frame.
 /// Must run on the platform thread.
-- (void)removeUnusedOverlayViews:(NSArray<UIView*>*)unusedOverlayViews
-            withCompositionOrder:(const std::vector<int64_t>&)compositionOrder;
+- (void)removeUnusedOverlayViews:(NSArray<CALayer*>*)unusedOverlayLayers
+            withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder;
 
 /// Returns the views to be disposed (as requested via the `dispose` method channel call) and
 /// removes them from `self.platformViews`. Any views still in `compositionOrder` are not returned,
@@ -156,36 +160,32 @@ static void ResetAnchor(CALayer* layer) {
 ///
 /// Must run on the platform thread.
 - (NSArray<UIView*>*)computeViewsToDisposeWithCompositionOrder:
-    (const std::vector<int64_t>&)compositionOrder;
+    (NSArray<NSNumber*>*)compositionOrder;
 @end
 
 @implementation FlutterPlatformViewsController {
-  // TODO(cbracken): Replace with Obj-C types and use @property declarations to automatically
-  // synthesize the ivars.
-  //
-  // These ivars are required because we're transitioning the previous C++ implementation to Obj-C.
-  // We require ivars to declare the concrete types and then wrap with @property declarations that
-  // return a reference to the ivar, allowing for use like `self.layerPool`.
-  std::unique_ptr<flutter::OverlayLayerPool> _layerPool;
+  // TODO(cbracken): Use @property declarations to automatically synthesize the ivars.
   NSMutableDictionary<NSString*, NSObject<FlutterPlatformViewFactory>*>* _factories;
   NSMutableDictionary<NSString*, NSNumber*>* _gestureRecognizersBlockingPoliciesByType;
   FlutterFMLTaskRunner* _platformTaskRunner;
   NSMutableDictionary<NSNumber*, FlutterPlatformViewInfo*>* _platformViews;
   NSMutableSet<NSNumber*>* _viewsToDispose;
   NSMutableArray<NSNumber*>* _previousCompositionOrder;
+  NSMapTable<CALayer*, FlutterOverlayViews*>* _overlayViews;
+  // The layer of `flutterView`, which may be read on any thread. See `flutterViewPixelFormat`.
+  __weak CALayer* _flutterViewLayer;
 }
 
 - (id)init {
   if (self = [super init]) {
-    _layerPool = std::make_unique<flutter::OverlayLayerPool>();
     _factories = [[NSMutableDictionary alloc] init];
     _gestureRecognizersBlockingPoliciesByType = [[NSMutableDictionary alloc] init];
     _platformViews = [[NSMutableDictionary alloc] init];
     _viewsToDispose = [[NSMutableSet alloc] init];
     _previousCompositionOrder = [[NSMutableArray alloc] init];
+    _overlayViews = [NSMapTable strongToStrongObjectsMapTable];
     _maskViewPool =
         [[FlutterClippingMaskViewPool alloc] initWithCapacity:kFlutterClippingMaskViewPoolCapacity];
-    _hadPlatformViews = NO;
     _canApplyBlurBackdrop = YES;
   }
   return self;
@@ -368,6 +368,7 @@ static void ResetAnchor(CALayer* layer) {
     return;
   }
   _flutterView = flutterView;
+  _flutterViewLayer = flutterView.layer;
 
   // Clear the platform views' last composited layers so that they are recomposited in the next
   // frame that includes them.
@@ -375,6 +376,14 @@ static void ResetAnchor(CALayer* layer) {
   for (FlutterPlatformViewInfo* info in self.platformViews.objectEnumerator) {
     info.lastCompositedLayer = nil;
   }
+}
+
+- (MTLPixelFormat)flutterViewPixelFormat {
+  CALayer* layer = _flutterViewLayer;
+  if ([layer isKindOfClass:[CAMetalLayer class]]) {
+    return ((CAMetalLayer*)layer).pixelFormat;
+  }
+  return MTLPixelFormatBGRA8Unorm;
 }
 
 - (UIView*)platformViewForId:(int64_t)viewId {
@@ -600,181 +609,12 @@ static void ResetAnchor(CALayer* layer) {
   }];
 }
 
-- (void)submitFrame:(std::unique_ptr<flutter::SurfaceFrame>)background_frame
-       withIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext
-            frameSize:(flutter::DlISize)frameSize
-     devicePixelRatio:(CGFloat)devicePixelRatio
-     compositionOrder:(const std::vector<int64_t>&)compositionOrder
-    compositionParams:
-        (const std::unordered_map<int64_t, flutter::EmbeddedViewParams>&)compositionParams
-               slices:(std::unordered_map<int64_t, std::unique_ptr<flutter::EmbedderViewSlice>>&)
-                          slices {
-  TRACE_EVENT0("flutter", "PlatformViewsController::SubmitFrame");
-
-  // No platform views to render.
-  if (self.flutterView == nil || (compositionOrder.empty() && !self.hadPlatformViews)) {
-    // No platform views to render but the FlutterView may need to be resized.
-    __weak FlutterPlatformViewsController* weakSelf = self;
-    if (self.flutterView != nil) {
-      [self.taskRunner runNowOrPostTask:^{
-        FlutterPlatformViewsController* strongSelf = weakSelf;
-        if (!strongSelf) {
-          return;
-        }
-        [strongSelf performResize:frameSize];
-      }];
-    }
-
-    self.hadPlatformViews = NO;
-    background_frame->Submit();
-    return;
-  }
-  self.hadPlatformViews = !compositionOrder.empty();
-
-  NSMutableArray<FlutterPlatformViewLayer*>* layers =
-      [NSMutableArray arrayWithCapacity:compositionOrder.size()];
-  NSMutableDictionary<NSNumber*, FlutterPlatformViewOverlay*>* overlays =
-      [NSMutableDictionary dictionary];
-  std::vector<std::shared_ptr<flutter::OverlayLayer>> usedLayers;
-  std::vector<std::unique_ptr<flutter::SurfaceFrame>> surfaceFrames;
-  surfaceFrames.reserve(compositionOrder.size());
-  std::unordered_map<int64_t, DlRect> viewRects;
-
-  for (int64_t viewId : compositionOrder) {
-    const flutter::EmbeddedViewParams& params = compositionParams.at(viewId);
-    viewRects[viewId] = params.finalBoundingRect();
-    [layers addObject:flutter::GetPlatformViewLayerFromEmbeddedViewParams(viewId, params,
-                                                                          devicePixelRatio)];
-  }
-
-  std::unordered_map<int64_t, DlRect> overlayLayers =
-      SliceViews(background_frame->Canvas(), compositionOrder, slices, viewRects);
-
-  size_t requiredOverlayLayers = 0;
-  for (int64_t viewId : compositionOrder) {
-    std::unordered_map<int64_t, DlRect>::const_iterator overlay = overlayLayers.find(viewId);
-    if (overlay == overlayLayers.end()) {
-      continue;
-    }
-    requiredOverlayLayers++;
-  }
-
-  // If there are not sufficient overlay layers, we must construct them on the platform
-  // thread, at least until we've refactored iOS surface creation to use IOSurfaces
-  // instead of CALayers.
-  [self createMissingOverlays:requiredOverlayLayers withIosContext:iosContext];
-
-  for (int64_t viewId : compositionOrder) {
-    std::unordered_map<int64_t, DlRect>::const_iterator overlay = overlayLayers.find(viewId);
-    if (overlay == overlayLayers.end()) {
-      continue;
-    }
-    std::shared_ptr<flutter::OverlayLayer> layer = self.nextLayerInPool;
-    if (!layer) {
-      continue;
-    }
-
-    std::unique_ptr<flutter::SurfaceFrame> frame = layer->surface->AcquireFrame(frameSize);
-    // If frame is null, AcquireFrame already printed out an error message.
-    if (!frame) {
-      continue;
-    }
-    flutter::DlCanvas* overlayCanvas = frame->Canvas();
-    int restoreCount = overlayCanvas->GetSaveCount();
-    overlayCanvas->Save();
-    overlayCanvas->ClipRect(overlay->second);
-    overlayCanvas->Clear(flutter::DlColor::kTransparent());
-    slices[viewId]->render_into(overlayCanvas);
-    overlayCanvas->RestoreToCount(restoreCount);
-
-    // This flutter view is never the last in a frame, since we always submit the
-    // underlay view last.
-    frame->set_submit_info({.frame_boundary = false, .present_with_transaction = true});
-    frame->Encode();
-    const DlRect& rect = overlay->second;
-    overlays[@(viewId)] = [[FlutterPlatformViewOverlay alloc]
-        initWithView:layer->overlay_view
-        clippingView:layer->overlay_view_wrapper
-                rect:CGRectMake(rect.GetX(), rect.GetY(), rect.GetWidth(), rect.GetHeight())];
-    usedLayers.push_back(layer);
-    surfaceFrames.push_back(std::move(frame));
-  }
-
-  auto previousSubmitInfo = background_frame->submit_info();
-  background_frame->set_submit_info({
-      .frame_damage = previousSubmitInfo.frame_damage,
-      .buffer_damage = previousSubmitInfo.buffer_damage,
-      .present_with_transaction = true,
-  });
-  background_frame->Encode();
-  surfaceFrames.push_back(std::move(background_frame));
-
-  // Mark all layers as available, so they can be used in the next frame.
-  std::vector<std::shared_ptr<flutter::OverlayLayer>> unusedLayers =
-      self.layerPool->RemoveUnusedLayers();
-  self.layerPool->RecycleLayers();
-
-  NSMutableArray<UIView*>* unusedOverlayViews =
-      [NSMutableArray arrayWithCapacity:unusedLayers.size()];
-  for (const std::shared_ptr<flutter::OverlayLayer>& layer : unusedLayers) {
-    [unusedOverlayViews addObject:layer->overlay_view_wrapper];
-  }
-
-  // The block holds the overlay layers so that their surfaces are not destroyed before the frame
-  // has been presented.
-  auto submitSurfaceFrames = fml::MakeCopyable([surfaceFrames = std::move(surfaceFrames),  //
-                                                usedLayers = std::move(usedLayers),        //
-                                                unusedLayers = std::move(unusedLayers)]() {
-    for (const auto& frame : surfaceFrames) {
-      frame->Submit();
-    }
-  });
-  FlutterPlatformViewFrame* frame =
-      [[FlutterPlatformViewFrame alloc] initWithLayers:layers
-                                              overlays:overlays
-                                    unusedOverlayViews:unusedOverlayViews
-                                      devicePixelRatio:devicePixelRatio
-                                               present:^{
-                                                 submitSurfaceFrames();
-                                               }];
-
-  [self.taskRunner runNowOrPostTask:^{
-    [self presentFrame:frame];
-  }];
-}
-
-- (void)createMissingOverlays:(size_t)requiredOverlayLayers
-               withIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext {
-  TRACE_EVENT0("flutter", "PlatformViewsController::CreateMissingLayers");
-
-  if (requiredOverlayLayers <= self.layerPool->size()) {
-    return;
-  }
-  auto missingLayerCount = requiredOverlayLayers - self.layerPool->size();
-
-  // If the raster thread isn't merged, create layers on the platform thread and block until
-  // complete. The self-capture here is fine since this is effectively synchronous (we block on the
-  // latch right below).
-  auto latch = std::make_shared<fml::CountDownLatch>(1u);
-  [self.taskRunner runNowOrPostTask:^{
-    for (auto i = 0u; i < missingLayerCount; i++) {
-      [self createLayerWithIosContext:iosContext
-                          pixelFormat:((FlutterView*)self.flutterView).pixelFormat];
-    }
-    latch->CountDown();
-  }];
-  if (![[NSThread currentThread] isMainThread]) {
-    latch->Wait();
-  }
-}
-
-- (void)performResize:(const flutter::DlISize&)frameSize {
+- (void)performResize:(CGSize)frameSize {
   TRACE_EVENT0("flutter", "PlatformViewsController::PerformResize");
   FML_DCHECK([[NSThread currentThread] isMainThread]);
 
   if (self.flutterView != nil) {
-    [(FlutterView*)self.flutterView
-        setIntrinsicContentSize:CGSizeMake(frameSize.width, frameSize.height)];
+    [(FlutterView*)self.flutterView setIntrinsicContentSize:frameSize];
   }
 }
 
@@ -782,10 +622,10 @@ static void ResetAnchor(CALayer* layer) {
   TRACE_EVENT0("flutter", "PlatformViewsController::PerformSubmit");
   FML_DCHECK([[NSThread currentThread] isMainThread]);
 
-  std::vector<int64_t> compositionOrder;
-  compositionOrder.reserve(frame.layers.count);
+  NSMutableArray<NSNumber*>* compositionOrder =
+      [NSMutableArray arrayWithCapacity:frame.layers.count];
   for (FlutterPlatformViewLayer* layer in frame.layers) {
-    compositionOrder.push_back(layer.viewId);
+    [compositionOrder addObject:@(layer.viewId)];
   }
 
   [CATransaction begin];
@@ -825,7 +665,7 @@ static void ResetAnchor(CALayer* layer) {
 
   // If a layer was allocated in the previous frame, but it's not used in the current frame,
   // then it can be removed from the scene.
-  [self removeUnusedOverlayViews:frame.unusedOverlayViews withCompositionOrder:compositionOrder];
+  [self removeUnusedOverlayViews:frame.unusedOverlayLayers withCompositionOrder:compositionOrder];
 
   // Organize the layers by their z indexes.
   [self bringOverlaysIntoView:frame.overlays withCompositionOrder:compositionOrder];
@@ -837,46 +677,63 @@ static void ResetAnchor(CALayer* layer) {
                viewId:(int64_t)viewId
             overlayId:(int64_t)overlayId
      devicePixelRatio:(CGFloat)devicePixelRatio {
+  FlutterOverlayViews* views = [self.overlayViews objectForKey:overlay.layer];
+  if (views == nil) {
+    views = [[FlutterOverlayViews alloc] initWithLayer:overlay.layer];
+    [self.overlayViews setObject:views forKey:overlay.layer];
+  }
+
   // Set the size of the clipping view, which clips the overlay view to `overlay.rect`.
   CGRect rect = overlay.rect;
-  overlay.clippingView.frame =
+  views.clippingView.frame =
       CGRectMake(rect.origin.x / devicePixelRatio, rect.origin.y / devicePixelRatio,
                  rect.size.width / devicePixelRatio, rect.size.height / devicePixelRatio);
 
   // Set a unique view identifier.
   // This allows the clipping view to be identified in XCUITests.
-  overlay.clippingView.accessibilityIdentifier =
+  views.clippingView.accessibilityIdentifier =
       [NSString stringWithFormat:@"platform_view[%lld].overlay[%lld]", viewId, overlayId];
 
   // Make the overlay view the size of the Flutter view, and line it up with the Flutter view.
   UIView* flutterView = self.flutterView;
-  overlay.view.frame = [flutterView convertRect:flutterView.bounds toView:overlay.clippingView];
+  views.view.frame = [flutterView convertRect:flutterView.bounds toView:views.clippingView];
 
   // Set a unique view identifier.
   // This allows the overlay view to be identified in XCUITests.
-  overlay.view.accessibilityIdentifier =
+  views.view.accessibilityIdentifier =
       [NSString stringWithFormat:@"platform_view[%lld].overlay_view[%lld]", viewId, overlayId];
+
+  // Make the overlay layer fill the overlay view. The layer isn't the backing layer of a view, so
+  // Core Animation animates changes to it unless actions are disabled.
+  if (!CGRectEqualToRect(overlay.layer.frame, views.view.bounds)) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    overlay.layer.frame = views.view.bounds;
+    [CATransaction commit];
+  }
 }
 
 - (void)bringOverlaysIntoView:(NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>*)overlays
-         withCompositionOrder:(const std::vector<int64_t>&)compositionOrder {
+         withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder {
   UIView* flutterView = self.flutterView;
   if (flutterView == nil) {
     return;
   }
 
-  [_previousCompositionOrder removeAllObjects];
+  [_previousCompositionOrder setArray:compositionOrder];
   NSMutableArray* desiredPlatformSubviews = [NSMutableArray array];
-  for (int64_t platformViewId : compositionOrder) {
-    [_previousCompositionOrder addObject:@(platformViewId)];
-    UIView* platformViewRoot = self.platformViews[@(platformViewId)].rootView;
+  for (NSNumber* platformViewId in compositionOrder) {
+    UIView* platformViewRoot = self.platformViews[platformViewId].rootView;
     if (platformViewRoot != nil) {
       [desiredPlatformSubviews addObject:platformViewRoot];
     }
 
-    FlutterPlatformViewOverlay* overlay = overlays[@(platformViewId)];
+    FlutterPlatformViewOverlay* overlay = overlays[platformViewId];
     if (overlay != nil) {
-      [desiredPlatformSubviews addObject:overlay.clippingView];
+      UIView* overlayClippingView = [self.overlayViews objectForKey:overlay.layer].clippingView;
+      if (overlayClippingView != nil) {
+        [desiredPlatformSubviews addObject:overlayClippingView];
+      }
     }
   }
 
@@ -899,28 +756,17 @@ static void ResetAnchor(CALayer* layer) {
   }
 }
 
-- (std::shared_ptr<flutter::OverlayLayer>)nextLayerInPool {
-  return self.layerPool->GetNextLayer();
-}
-
-- (void)createLayerWithIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext
-                      pixelFormat:(MTLPixelFormat)pixelFormat {
-  self.layerPool->CreateLayer(iosContext, pixelFormat);
-}
-
-- (void)removeUnusedOverlayViews:(NSArray<UIView*>*)unusedOverlayViews
-            withCompositionOrder:(const std::vector<int64_t>&)compositionOrder {
-  for (UIView* view in unusedOverlayViews) {
-    [view removeFromSuperview];
+- (void)removeUnusedOverlayViews:(NSArray<CALayer*>*)unusedOverlayLayers
+            withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder {
+  for (CALayer* layer in unusedOverlayLayers) {
+    [[self.overlayViews objectForKey:layer].clippingView removeFromSuperview];
+    [layer removeFromSuperlayer];
+    [self.overlayViews removeObjectForKey:layer];
   }
 
-  std::unordered_set<int64_t> compositionOrderSet;
-  for (int64_t viewId : compositionOrder) {
-    compositionOrderSet.insert(viewId);
-  }
   // Remove unused platform views.
   for (NSNumber* viewId in _previousCompositionOrder) {
-    if (compositionOrderSet.find(viewId.longLongValue) == compositionOrderSet.end()) {
+    if (![compositionOrder containsObject:viewId]) {
       FlutterPlatformViewInfo* info = self.platformViews[viewId];
       [info.rootView removeFromSuperview];
       // Clear the layer so that the view is composited in the next frame that includes it.
@@ -930,16 +776,15 @@ static void ResetAnchor(CALayer* layer) {
 }
 
 - (NSArray<UIView*>*)computeViewsToDisposeWithCompositionOrder:
-    (const std::vector<int64_t>&)compositionOrder {
+    (NSArray<NSNumber*>*)compositionOrder {
   if (self.viewsToDispose.count == 0) {
     return @[];
   }
 
-  std::unordered_set<int64_t> viewsToComposite(compositionOrder.begin(), compositionOrder.end());
   NSMutableArray<UIView*>* views = [NSMutableArray array];
   NSMutableSet<NSNumber*>* viewsToDelayDispose = [NSMutableSet set];
   for (NSNumber* viewId in self.viewsToDispose) {
-    if (viewsToComposite.count(viewId.longLongValue)) {
+    if ([compositionOrder containsObject:viewId]) {
       [viewsToDelayDispose addObject:viewId];
       continue;
     }
@@ -954,10 +799,6 @@ static void ResetAnchor(CALayer* layer) {
 }
 
 #pragma mark - Properties
-
-- (flutter::OverlayLayerPool*)layerPool {
-  return _layerPool.get();
-}
 
 - (NSArray<NSNumber*>*)previousCompositionOrder {
   return [_previousCompositionOrder copy];
