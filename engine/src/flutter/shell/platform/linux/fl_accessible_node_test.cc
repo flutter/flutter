@@ -188,26 +188,31 @@ TEST_F(FlAccessibleNodeTest, SelectedFlags) {
 TEST_F(FlAccessibleNodeTest, EnabledFlags) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
 
+  // Nodes without an enabled state are treated as enabled.
   FlutterSemanticsFlags flags1 = {};
   flags1.is_enabled = kFlutterTristateNone;
   fl_accessible_node_set_flags(node, &flags1);
   AtkStateSet* state1 = atk_object_ref_state_set(ATK_OBJECT(node));
-  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_SENSITIVE));
-  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_ENABLED));
+  EXPECT_TRUE(atk_state_set_contains_state(state1, ATK_STATE_SENSITIVE));
+  EXPECT_TRUE(atk_state_set_contains_state(state1, ATK_STATE_ENABLED));
   g_object_unref(state1);
 
   FlutterSemanticsFlags flags2 = {};
   flags2.is_enabled = kFlutterTristateFalse;
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
-                            ::testing::_, ATK_STATE_SENSITIVE, TRUE));
+                            ::testing::_, ATK_STATE_SENSITIVE, FALSE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_ENABLED, FALSE));
   fl_accessible_node_set_flags(node, &flags2);
   AtkStateSet* state2 = atk_object_ref_state_set(ATK_OBJECT(node));
-  EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_SENSITIVE));
+  EXPECT_FALSE(atk_state_set_contains_state(state2, ATK_STATE_SENSITIVE));
   EXPECT_FALSE(atk_state_set_contains_state(state2, ATK_STATE_ENABLED));
   g_object_unref(state2);
 
   FlutterSemanticsFlags flags3 = {};
   flags3.is_enabled = kFlutterTristateTrue;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_SENSITIVE, TRUE));
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
                             ::testing::_, ATK_STATE_ENABLED, TRUE));
   fl_accessible_node_set_flags(node, &flags3);
