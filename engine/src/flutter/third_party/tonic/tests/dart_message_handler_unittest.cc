@@ -320,5 +320,53 @@ TEST_F(DartMessageHandlerTest,
 #endif
 }
 
+// Regression test for queued normal messages while paused on start:
+// notifications skipped while `Dart_IsPausedOnStart()` is true must be
+// re-scheduled on resume so additional queued normal messages are not stranded.
+TEST_F(DartMessageHandlerTest,
+       PauseOnStartDrainsMultipleQueuedMessagesOnResume) {
+#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG) || \
+    (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+  fml::AutoResetWaitableEvent extra_ran;
+  AddNativeCallback("SignalExtraMessage",
+                    CREATE_NATIVE_ENTRY([&](Dart_NativeArguments args) {
+                      extra_ran.Signal();
+                    }));
+
+  auto session = StartIsolateSession("pauseOnStartMain",
+                                     /*start_paused=*/true,
+                                     /*pause_on_exit=*/false);
+  ASSERT_TRUE(session);
+
+  // Enqueue a second normal message while paused on start.
+  ASSERT_TRUE(session->paused_isolate->RunInIsolateScope([]() {
+    EXPECT_TRUE(Dart_IsPausedOnStart());
+    Dart_Handle result =
+        tonic::DartInvokeField(Dart_RootLibrary(), "enqueueExtraMessage", {});
+    EXPECT_FALSE(Dart_IsError(result)) << Dart_GetError(result);
+    return true;
+  }));
+
+  // Synchronize on the UI thread so the notification task for the extra
+  // message runs and is skipped while paused on start.
+  ASSERT_TRUE(session->paused_isolate->RunInIsolateScope([]() {
+    EXPECT_TRUE(Dart_IsPausedOnStart());
+    return true;
+  }));
+  EXPECT_FALSE(session->main_ran.IsSignaledForTest());
+  EXPECT_FALSE(extra_ran.IsSignaledForTest());
+
+  ASSERT_TRUE(InvokeVmServiceResume(session->target_isolate_id));
+
+  // Both `main()` and the extra message queued while paused must run.
+  EXPECT_FALSE(
+      session->main_ran.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+  EXPECT_FALSE(extra_ran.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+#else
+  GTEST_SKIP();
+#endif
+}
+
 }  // namespace testing
 }  // namespace flutter
