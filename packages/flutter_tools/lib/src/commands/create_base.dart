@@ -45,8 +45,16 @@ const _kDefaultPlatformArgumentHelp =
     'Platform folders (e.g. android/) will be generated in the target project. '
     'Adding desktop platforms requires the corresponding desktop config setting to be enabled.';
 
+/// Strip the `-<commits>` count suffix from untagged pre-release versions (e.g.
+/// `3.28.0-1.0.pre-42` -> `3.28.0-1.0.pre`) because `pub_semver` compares
+/// alphanumeric pre-release identifiers lexicographically (`pre-100` < `pre-42`).
+final _kPreReleaseCommitSuffix = RegExp(r'\.pre-\d+$');
+
 /// Common behavior for `flutter create` and `flutter widget-preview start` commands.
 mixin CreateBase on FlutterCommand {
+  @protected
+  TemplatePathProvider get templatePathProvider;
+
   @protected
   TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
 
@@ -355,6 +363,7 @@ mixin CreateBase on FlutterCommand {
     bool withSwiftPackageManager = false,
     bool withFfiPluginHook = false,
     bool withFfiPackage = false,
+    bool withPackage = false,
     bool withEmptyMain = false,
     bool ios = false,
     bool android = false,
@@ -380,6 +389,11 @@ mixin CreateBase on FlutterCommand {
     // Linux uses the same scheme as the Android identifier.
     // https://developer.gnome.org/gio/stable/GApplication.html#g-application-id-is-valid
     final linuxIdentifier = androidIdentifier;
+
+    final String frameworkVersion = flutterVersion.frameworkVersion;
+    final String? flutterSdkVersionBounds = frameworkVersion == kUnknownFrameworkVersion
+        ? null
+        : '>=${frameworkVersion.replaceFirst(_kPreReleaseCommitSuffix, '.pre')}';
 
     return <String, Object?>{
       'organization': organization,
@@ -409,7 +423,9 @@ mixin CreateBase on FlutterCommand {
       'withFfiPluginHook': withFfiPluginHook,
       'withPlatformChannelPluginHook': withPlatformChannelPluginHook,
       'withSwiftPackageManager': withSwiftPackageManager,
-      'withPluginHook': withFfiPluginHook || withFfiPackage || withPlatformChannelPluginHook,
+      'withPluginHook':
+          withFfiPluginHook || withFfiPackage || withPlatformChannelPluginHook || withPackage,
+      'withPackage': withPackage,
       'withEmptyMain': withEmptyMain,
       'withJava': androidLanguage == 'java',
       'androidLanguage': androidLanguage,
@@ -427,6 +443,7 @@ mixin CreateBase on FlutterCommand {
       'windows': windows,
       'year': DateTime.now().year,
       'dartSdkVersionBounds': dartSdkVersionBounds,
+      'flutterSdkVersionBounds': flutterSdkVersionBounds,
       'implementationTests': implementationTests,
       'agpVersion': agpVersion,
       'agpVersionForModule': gradle.templateAndroidGradlePluginVersionForModule,
@@ -456,6 +473,7 @@ mixin CreateBase on FlutterCommand {
       templateName,
       fileSystem: fs,
       logger: logger,
+      templatePathProvider: templatePathProvider,
       templateRenderer: templateRenderer,
       templateManifest: _templateManifest,
     );
@@ -486,6 +504,7 @@ mixin CreateBase on FlutterCommand {
       directory,
       fileSystem: fs,
       logger: logger,
+      templatePathProvider: templatePathProvider,
       templateRenderer: templateRenderer,
       templateManifest: _templateManifest,
     );
