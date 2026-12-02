@@ -2053,7 +2053,7 @@ class FakeFeature extends Feature {
   final bool enabled;
 }
 
-class DummyFlutterCommandWithPub extends FlutterCommand {
+class DummyFlutterCommandWithPub extends FlutterCommand with PubAndToolingCommandMixin {
   DummyFlutterCommandWithPub({required super.toolContext}) {
     CommonOptions.pub.addTo(argParser);
   }

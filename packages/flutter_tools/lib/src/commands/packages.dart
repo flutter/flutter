@@ -269,7 +269,7 @@ class PackagesPassthroughCommand extends FlutterCommand {
 }
 
 /// Represents the pub sub-commands that makes package-resolutions.
-class PackagesGetCommand extends FlutterCommand {
+class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
   PackagesGetCommand(
     this._commandName,
     this._description,
