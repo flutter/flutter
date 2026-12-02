@@ -111,6 +111,8 @@ class MockDevice final {
   }
 
   std::function<std::remove_pointer_t<PFN_vkWaitForFences>> wait_for_fences;
+  VkResult device_wait_idle_result = VK_SUCCESS;
+  VkResult queue_submit_result = VK_SUCCESS;
 
   // Get the MockDevice wrapped by a VkDevice handle and check that the
   // VkDevice has not been destroyed.
@@ -236,6 +238,8 @@ struct MockVulkanState {
   std::function<std::remove_pointer_t<PFN_vkAcquireNextImageKHR>>
       acquire_next_image_callback;
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback;
+  VkResult device_wait_idle_result = VK_SUCCESS;
+  VkResult queue_submit_result = VK_SUCCESS;
   // When > 0, the next vkCreateImage for a fixed-rate-compressed image returns
   // VK_ERROR_COMPRESSION_EXHAUSTED_EXT and decrements (models PowerVR).
   int compression_exhausted_create_image_failures = 0;
@@ -465,10 +469,13 @@ VkResult vkCreateDevice(VkPhysicalDevice physicalDevice,
   // The builder state is thread-local. Worker threads read these callbacks
   // from the device.
   if (g_mock_vulkan_state) {
-    MockDevice::Unwrap(*pDevice)->wait_for_fences =
-        GetMockVulkanState().wait_for_fences_callback;
-    MockDevice::Unwrap(*pDevice)->SetGetPipelineCacheDataCallback(
-        GetMockVulkanState().get_pipeline_cache_data_callback);
+    auto* mock_device = MockDevice::Unwrap(*pDevice);
+    const auto& state = GetMockVulkanState();
+    mock_device->wait_for_fences = state.wait_for_fences_callback;
+    mock_device->device_wait_idle_result = state.device_wait_idle_result;
+    mock_device->queue_submit_result = state.queue_submit_result;
+    mock_device->SetGetPipelineCacheDataCallback(
+        state.get_pipeline_cache_data_callback);
   }
   return VK_SUCCESS;
 }
@@ -684,7 +691,7 @@ VkResult vkCreateGraphicsPipelines(
 VkResult vkDeviceWaitIdle(VkDevice device) {
   MockDevice* mock_device = MockDevice::Unwrap(device);
   mock_device->AddCalledFunction("vkDeviceWaitIdle");
-  return VK_SUCCESS;
+  return mock_device->device_wait_idle_result;
 }
 
 void vkDestroyDevice(VkDevice device, const VkAllocationCallbacks* pAllocator) {
@@ -856,7 +863,7 @@ VkResult vkQueueSubmit(VkQueue queue,
                        VkFence fence) {
   const MockQueue* mock_queue = reinterpret_cast<const MockQueue*>(queue);
   mock_queue->device().AddCalledFunction("vkQueueSubmit");
-  return VK_SUCCESS;
+  return mock_queue->device().queue_submit_result;
 }
 
 VkResult vkQueuePresentKHR(VkQueue queue,
@@ -1460,6 +1467,8 @@ ContextVK::Settings MockVulkanContextBuilder::PrepareSettings() {
   g_mock_vulkan_state->acquire_next_image_callback =
       acquire_next_image_callback_;
   g_mock_vulkan_state->wait_for_fences_callback = wait_for_fences_callback_;
+  g_mock_vulkan_state->device_wait_idle_result = device_wait_idle_result_;
+  g_mock_vulkan_state->queue_submit_result = queue_submit_result_;
   g_mock_vulkan_state->get_pipeline_cache_data_callback =
       get_pipeline_cache_data_callback_;
   g_mock_vulkan_state->compression_exhausted_create_image_failures =

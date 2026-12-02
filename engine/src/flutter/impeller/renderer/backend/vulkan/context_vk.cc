@@ -21,8 +21,10 @@
 #include <sys/time.h>
 #endif  // FML_OS_ANDROID
 
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,6 +49,58 @@
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 namespace impeller {
+
+// The waiters can report device loss on other threads. A notification never
+// takes a strong reference to ContextVK, whose destructor can join the fence
+// waiter thread.
+class ContextVK::DeviceLossNotifier {
+ public:
+  explicit DeviceLossNotifier(std::atomic_bool& is_valid)
+      : is_valid_(&is_valid) {}
+
+  void Invalidate() {
+    std::scoped_lock lock(mutex_);
+    if (is_valid_) {
+      is_valid_->store(false, std::memory_order_release);
+    }
+  }
+
+  void Detach() {
+    std::scoped_lock lock(mutex_);
+    is_valid_ = nullptr;
+  }
+
+ private:
+  std::mutex mutex_;
+  std::atomic_bool* is_valid_;
+};
+
+class IdleWaiterVK final : public IdleWaiter {
+ public:
+  IdleWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder,
+               std::function<void()> on_device_lost)
+      : device_holder_(std::move(device_holder)),
+        on_device_lost_(std::move(on_device_lost)) {}
+
+  void WaitIdle() const override { WaitIdleWithResult(); }
+
+  bool WaitIdleWithResult() const {
+    auto device_holder = device_holder_.lock();
+    if (!device_holder || !device_holder->GetDevice()) {
+      return false;
+    }
+
+    const auto result = device_holder->GetDevice().waitIdle();
+    if (result == vk::Result::eErrorDeviceLost) {
+      on_device_lost_();
+    }
+    return result == vk::Result::eSuccess;
+  }
+
+ private:
+  std::weak_ptr<DeviceHolderVK> device_holder_;
+  std::function<void()> on_device_lost_;
+};
 
 static bool gHasValidationLayers = false;
 
@@ -137,11 +191,14 @@ uint64_t CalculateHash(void* ptr) {
 }  // namespace
 
 ContextVK::ContextVK(const Flags& flags)
-    : Context(flags), hash_(CalculateHash(this)) {}
+    : Context(flags),
+      hash_(CalculateHash(this)),
+      device_loss_notifier_(std::make_shared<DeviceLossNotifier>(is_valid_)) {}
 
 ContextVK::~ContextVK() {
-  if (device_holder_ && device_holder_->device) {
-    [[maybe_unused]] auto result = device_holder_->device->waitIdle();
+  device_loss_notifier_->Detach();
+  if (idle_waiter_vk_) {
+    idle_waiter_vk_->WaitIdle();
   }
   if (command_pool_recycler_) {
     command_pool_recycler_->DestroyThreadLocalPools();
@@ -449,8 +506,11 @@ void ContextVK::Setup(DeviceSelection selection) {
   //----------------------------------------------------------------------------
   /// Create the fence waiter.
   ///
-  auto fence_waiter =
-      std::shared_ptr<FenceWaiterVK>(new FenceWaiterVK(device_holder));
+  auto on_device_lost = [notifier = device_loss_notifier_]() {
+    notifier->Invalidate();
+  };
+  auto fence_waiter = std::shared_ptr<FenceWaiterVK>(
+      new FenceWaiterVK(device_holder, on_device_lost));
 
   //----------------------------------------------------------------------------
   /// Create the resource manager and command pool recycler.
@@ -505,7 +565,8 @@ void ContextVK::Setup(DeviceSelection selection) {
 
   device_name_ = driver_info->GetDriverName();
   device_holder_ = std::move(device_holder);
-  idle_waiter_vk_ = std::make_shared<IdleWaiterVK>(device_holder_);
+  idle_waiter_vk_ =
+      std::make_shared<IdleWaiterVK>(device_holder_, std::move(on_device_lost));
   driver_info_ = std::move(driver_info);
   debug_report_ = std::move(debug_report);
   allocator_ = std::move(allocator);
@@ -523,7 +584,7 @@ void ContextVK::Setup(DeviceSelection selection) {
   command_queue_vk_ = std::make_shared<CommandQueueVK>(weak_from_this());
   should_enable_surface_control_ = settings.enable_surface_control;
   should_batch_cmd_buffers_ = !workarounds_.batch_submit_command_buffer_timeout;
-  is_valid_ = true;
+  is_valid_.store(true, std::memory_order_release);
 
   // Create the GPU Tracer later because it depends on state from
   // the ContextVK.
@@ -548,7 +609,11 @@ std::string ContextVK::DescribeGpuModel() const {
 }
 
 bool ContextVK::IsValid() const {
-  return is_valid_;
+  return is_valid_.load(std::memory_order_acquire);
+}
+
+void ContextVK::MarkDeviceLost() {
+  is_valid_.store(false, std::memory_order_release);
 }
 
 std::shared_ptr<Allocator> ContextVK::GetResourceAllocator() const {
@@ -639,6 +704,7 @@ ContextVK::GetConcurrentWorkerTaskRunner() const {
 }
 
 void ContextVK::Shutdown() {
+  is_valid_.store(false, std::memory_order_release);
   // There are multiple objects, for example |CommandPoolVK|, that in their
   // destructors make a strong reference to |ContextVK|. Resetting these shared
   // pointers ensures that cleanup happens in a correct order.
@@ -717,8 +783,11 @@ bool ContextVK::FlushCommandBuffers() {
 }
 
 bool ContextVK::FinishQueue() {
-  GetIdleWaiter()->WaitIdle();
-  return true;
+  return IsValid() && idle_waiter_vk_ && idle_waiter_vk_->WaitIdleWithResult();
+}
+
+std::shared_ptr<const IdleWaiter> ContextVK::GetIdleWaiter() const {
+  return idle_waiter_vk_;
 }
 
 // Creating a render pass is observed to take an additional 6ms on a Pixel 7

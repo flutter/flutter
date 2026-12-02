@@ -34,6 +34,11 @@ absl::Status CommandQueueVK::Submit(
     }
   });
 
+  auto context = context_.lock();
+  if (!context || !context->IsValid()) {
+    return absl::CancelledError("Vulkan context is no longer valid.");
+  }
+
   std::vector<vk::CommandBuffer> vk_buffers;
   std::vector<std::shared_ptr<TrackedObjectsVK>> tracked_objects;
   vk_buffers.reserve(buffers.size());
@@ -48,13 +53,11 @@ absl::Status CommandQueueVK::Submit(
     tracked_objects.push_back(std::move(command_buffer.tracked_objects_));
   }
 
-  auto context = context_.lock();
-  if (!context) {
-    VALIDATION_LOG << "Device lost.";
-    return absl::Status(absl::StatusCode::kCancelled, "Device lost.");
-  }
   auto [fence_result, fence] = context->GetDevice().createFenceUnique({});
   if (fence_result != vk::Result::eSuccess) {
+    if (fence_result == vk::Result::eErrorDeviceLost) {
+      context->MarkDeviceLost();
+    }
     VALIDATION_LOG << "Failed to create fence: " << vk::to_string(fence_result);
     return absl::Status(absl::StatusCode::kCancelled,
                         "Failed to create fence.");
@@ -62,11 +65,17 @@ absl::Status CommandQueueVK::Submit(
 
   // This will be called immediately by FenceWaiterVK::AddFence.
   auto submit_callback = [&context, &vk_buffers](vk::Fence submit_fence) {
+    if (!context->IsValid()) {
+      return absl::CancelledError("Vulkan context is no longer valid.");
+    }
     vk::SubmitInfo submit_info;
     submit_info.setCommandBuffers(vk_buffers);
     auto status =
         context->GetGraphicsQueue()->Submit(submit_info, submit_fence);
     if (status != vk::Result::eSuccess) {
+      if (status == vk::Result::eErrorDeviceLost) {
+        context->MarkDeviceLost();
+      }
       std::string submit_error =
           "Failed to submit command: " + vk::to_string(status);
       VALIDATION_LOG << submit_error;

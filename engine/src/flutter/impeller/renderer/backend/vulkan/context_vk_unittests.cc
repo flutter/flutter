@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
 #include <optional>
 #include <string_view>
 
@@ -11,6 +12,7 @@
 #include "impeller/core/formats.h"
 #include "impeller/renderer/backend/vulkan/command_pool_vk.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
+#include "impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
 #include "vulkan/vulkan_core.h"
 
@@ -28,6 +30,82 @@ TEST(ContextVKTest, CommonHardwareConcurrencyConfigurations) {
   EXPECT_EQ(ContextVK::ChooseThreadCountForWorkers(3u), 1u);
   EXPECT_EQ(ContextVK::ChooseThreadCountForWorkers(2u), 1u);
   EXPECT_EQ(ContextVK::ChooseThreadCountForWorkers(1u), 1u);
+}
+
+TEST(ContextVKTest, FinishQueueReturnsWaitIdleStatus) {
+  for (const auto result : {VK_SUCCESS, VK_ERROR_OUT_OF_HOST_MEMORY}) {
+    auto context =
+        MockVulkanContextBuilder().SetDeviceWaitIdleResult(result).Build();
+    ASSERT_TRUE(context);
+    auto surface_context = context->CreateSurfaceContext();
+
+    EXPECT_EQ(context->FinishQueue(), result == VK_SUCCESS);
+    EXPECT_EQ(surface_context->FinishQueue(), result == VK_SUCCESS);
+    EXPECT_TRUE(context->IsValid());
+  }
+}
+
+TEST(ContextVKTest, FinishQueueInvalidatesContextOnDeviceLoss) {
+  for (const bool finish_surface_queue : {false, true}) {
+    auto context = MockVulkanContextBuilder()
+                       .SetDeviceWaitIdleResult(VK_ERROR_DEVICE_LOST)
+                       .Build();
+    ASSERT_TRUE(context && context->IsValid());
+    auto surface_context = context->CreateSurfaceContext();
+
+    EXPECT_FALSE(finish_surface_queue ? surface_context->FinishQueue()
+                                      : context->FinishQueue());
+    EXPECT_FALSE(context->IsValid());
+    EXPECT_FALSE(surface_context->IsValid());
+
+    EXPECT_FALSE(context->FinishQueue());
+    EXPECT_FALSE(surface_context->FinishQueue());
+    const auto calls = GetMockVulkanFunctions(context->GetDevice());
+    EXPECT_EQ(std::count(calls->begin(), calls->end(), "vkDeviceWaitIdle"), 1);
+  }
+}
+
+TEST(ContextVKTest, IdleWaiterInvalidatesContextOnDeviceLoss) {
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceWaitIdleResult(VK_ERROR_DEVICE_LOST)
+                     .Build();
+  ASSERT_TRUE(context && context->IsValid());
+
+  context->GetIdleWaiter()->WaitIdle();
+
+  EXPECT_FALSE(context->IsValid());
+}
+
+TEST(ContextVKTest, QueueSubmitInvalidatesContextOnDeviceLoss) {
+  auto context = MockVulkanContextBuilder()
+                     .SetQueueSubmitResult(VK_ERROR_DEVICE_LOST)
+                     .Build();
+  ASSERT_TRUE(context && context->IsValid());
+  auto command_buffer = context->CreateCommandBuffer();
+  ASSERT_TRUE(command_buffer);
+  auto queue = context->GetCommandQueue();
+
+  ScopedValidationDisable suppress_expected_error;
+  EXPECT_FALSE(queue
+                   ->Submit({command_buffer},
+                            [&](CommandBuffer::Status status) {
+                              EXPECT_EQ(status, CommandBuffer::Status::kError);
+                              EXPECT_FALSE(context->IsValid());
+                            })
+                   .ok());
+
+  EXPECT_FALSE(context->IsValid());
+  EXPECT_FALSE(context->FinishQueue());
+}
+
+TEST(ContextVKTest, ShutdownInvalidatesContext) {
+  auto context = MockVulkanContextBuilder().Build();
+  ASSERT_TRUE(context && context->IsValid());
+
+  context->Shutdown();
+
+  EXPECT_FALSE(context->IsValid());
+  EXPECT_FALSE(context->FinishQueue());
 }
 
 TEST(ContextVKTest, DeletesCommandPools) {

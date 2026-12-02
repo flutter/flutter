@@ -190,6 +190,7 @@ TEST(FenceWaiterVKTest, DeviceLossFailsAllAcceptedSubmissions) {
   release_wait.Signal();
   EXPECT_FALSE(both_failed.WaitWithTimeout(deadline));
   EXPECT_TRUE(drained_both.load());
+  EXPECT_FALSE(context->IsValid());
   EXPECT_EQ(tracker->CompletedThrough(), before + 2);
   EXPECT_FALSE(submit(2).ok());
   context->Shutdown();
@@ -212,6 +213,7 @@ TEST(FenceWaiterVKTest, FenceStatusCanReportDeviceLoss) {
                              })
                   .ok());
   EXPECT_FALSE(completed.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+  EXPECT_FALSE(context->IsValid());
   context->Shutdown();
 }
 

@@ -53,8 +53,10 @@ class WaitSetEntry {
   WaitSetEntry& operator=(WaitSetEntry&&) = delete;
 };
 
-FenceWaiterVK::FenceWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder)
-    : device_holder_(std::move(device_holder)) {
+FenceWaiterVK::FenceWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder,
+                             std::function<void()> on_device_lost)
+    : device_holder_(std::move(device_holder)),
+      on_device_lost_(std::move(on_device_lost)) {
   waiter_thread_ = std::make_unique<std::thread>([&]() { Main(); });
 }
 
@@ -223,6 +225,7 @@ void FenceWaiterVK::DrainAfterDeviceLoss(const vk::Device& device) {
   {
     std::scoped_lock lock(wait_set_mutex_);
     device_lost_ = true;
+    on_device_lost_();
     pending.swap(wait_set_);
   }
   FML_LOG(ERROR) << "Vulkan device lost while waiting for submission fences.";

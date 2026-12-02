@@ -146,8 +146,7 @@ bool SurfaceContextVK::FlushCommandBuffers() {
 }
 
 bool SurfaceContextVK::FinishQueue() {
-  GetIdleWaiter()->WaitIdle();
-  return true;
+  return parent_->FinishQueue();
 }
 
 bool SurfaceContextVK::SubmitOnscreen(

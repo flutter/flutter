@@ -148,6 +148,16 @@ class MockVulkanContextBuilder {
     return *this;
   }
 
+  MockVulkanContextBuilder& SetDeviceWaitIdleResult(VkResult result) {
+    device_wait_idle_result_ = result;
+    return *this;
+  }
+
+  MockVulkanContextBuilder& SetQueueSubmitResult(VkResult result) {
+    queue_submit_result_ = result;
+    return *this;
+  }
+
   /// Sets the callback that implements `vkGetPipelineCacheData` for devices
   /// created by this builder. It is called on whichever thread persists the
   /// pipeline cache, which is usually a worker thread.
@@ -188,6 +198,8 @@ class MockVulkanContextBuilder {
       acquire_next_image_callback_;
   std::function<std::remove_pointer_t<PFN_vkWaitForFences>>
       wait_for_fences_callback_;
+  VkResult device_wait_idle_result_ = VK_SUCCESS;
+  VkResult queue_submit_result_ = VK_SUCCESS;
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
   int compression_exhausted_create_image_failures_ = 0;
 };

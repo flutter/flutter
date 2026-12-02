@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_CONTEXT_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_CONTEXT_VK_H_
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <string>
@@ -40,30 +41,13 @@ class CommandEncoderFactoryVK;
 class CommandEncoderVK;
 class CommandPoolRecyclerVK;
 class FenceWaiterVK;
+class IdleWaiterVK;
 class ResourceManagerVK;
 class SurfaceContextVK;
 class GPUTracerVK;
 class DescriptorPoolRecyclerVK;
 class CommandQueueVK;
 class DescriptorPoolVK;
-
-class IdleWaiterVK : public IdleWaiter {
- public:
-  explicit IdleWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder)
-      : device_holder_(std::move(device_holder)) {}
-
-  void WaitIdle() const override {
-    std::shared_ptr<DeviceHolderVK> strong_device_holder_ =
-        device_holder_.lock();
-    if (strong_device_holder_ && strong_device_holder_->GetDevice()) {
-      [[maybe_unused]] auto result =
-          strong_device_holder_->GetDevice().waitIdle();
-    }
-  }
-
- private:
-  std::weak_ptr<DeviceHolderVK> device_holder_;
-};
 
 class ContextVK final : public Context,
                         public BackendCast<ContextVK, Context>,
@@ -282,11 +266,13 @@ class ContextVK final : public Context,
 
   RuntimeStageBackend GetRuntimeStageBackend() const override;
 
-  std::shared_ptr<const IdleWaiter> GetIdleWaiter() const override {
-    return idle_waiter_vk_;
-  }
+  std::shared_ptr<const IdleWaiter> GetIdleWaiter() const override;
 
  private:
+  friend class CommandQueueVK;
+
+  class DeviceLossNotifier;
+
   struct DeviceHolderImpl : public DeviceHolderVK {
     // |DeviceHolder|
     const vk::Device& GetDevice() const override { return device.get(); }
@@ -328,7 +314,7 @@ class ContextVK final : public Context,
   std::shared_ptr<fml::ConcurrentMessageLoop> raster_message_loop_;
   std::shared_ptr<GPUTracerVK> gpu_tracer_;
   std::shared_ptr<CommandQueue> command_queue_vk_;
-  std::shared_ptr<const IdleWaiter> idle_waiter_vk_;
+  std::shared_ptr<const IdleWaiterVK> idle_waiter_vk_;
   WorkaroundsVK workarounds_;
 
   using DescriptorPoolMap =
@@ -343,11 +329,14 @@ class ContextVK final : public Context,
 
   const uint64_t hash_;
 
-  bool is_valid_ = false;
+  std::atomic_bool is_valid_ = false;
+  std::shared_ptr<DeviceLossNotifier> device_loss_notifier_;
 
   explicit ContextVK(const Flags& flags);
 
   void Setup(DeviceSelection selection);
+
+  void MarkDeviceLost();
 
   ContextVK(const ContextVK&) = delete;
 
