@@ -327,14 +327,23 @@ class AtspiAccessible {
   }
 
   /// Finds the first descendant (including this) for which [test] is true.
+  ///
+  /// The tree may be updated while it is being searched, so accessibles that
+  /// are removed during the search are skipped.
   Future<AtspiAccessible?> find(Future<bool> Function(AtspiAccessible accessible) test) async {
-    if (await test(this)) {
-      return this;
-    }
-    for (final AtspiAccessible child in await getChildren()) {
-      final AtspiAccessible? result = await child.find(test);
-      if (result != null) {
-        return result;
+    try {
+      if (await test(this)) {
+        return this;
+      }
+      for (final AtspiAccessible child in await getChildren()) {
+        final AtspiAccessible? result = await child.find(test);
+        if (result != null) {
+          return result;
+        }
+      }
+    } on DBusErrorException catch (e) {
+      if (e.name != 'org.freedesktop.DBus.Error.UnknownObject') {
+        rethrow;
       }
     }
     return null;
