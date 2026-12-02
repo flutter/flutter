@@ -19,6 +19,8 @@ class HybridCanvasRasterizer extends SurfaceRasterizer<HybridCanvasViewRasterize
 
   final OnscreenSurface Function(OnscreenCanvasProvider) createOnscreenSurface;
   @override
+  @protected
+  @visibleForTesting
   final OffscreenSurfaceProvider surfaceProvider;
   OffscreenSurface? _exportSurface;
   Future<void> _pendingFrame = Future<void>.value();

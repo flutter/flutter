@@ -304,6 +304,11 @@ class PlatformViewEmbedder {
     return _context.pictureToOptimizedCanvasMap![picture]!;
   }
 
+  /// Rasterizes the frame before publishing its platform views and canvas order.
+  ///
+  /// The previous composition stays in place while rasterization is pending.
+  /// If rasterization fails, newly leased canvases are released. When provided,
+  /// [recorder] records the frame's raster timing.
   Future<void> submitFrame(FrameTimingRecorder? recorder) async {
     final EmbedderFrameContext frameContext = _context;
     final Composition composition = frameContext.optimizedComposition!;
@@ -332,8 +337,8 @@ class PlatformViewEmbedder {
         }
         displayCanvases.add(entity.displayCanvas!);
       }
-      for (final ui.PictureRecorder recorder in frameContext.optimizedCanvasRecorders!) {
-        picturesToRasterize.add(recorder.endRecording());
+      for (final ui.PictureRecorder pictureRecorder in frameContext.optimizedCanvasRecorders!) {
+        picturesToRasterize.add(pictureRecorder.endRecording());
       }
       await rasterizer.rasterize(displayCanvases, picturesToRasterize, recorder);
     } catch (_) {
@@ -366,22 +371,19 @@ class PlatformViewEmbedder {
       if (_viewsToRecomposite.remove(viewId)) {
         _compositeWithParams(viewId, _currentCompositionParams[viewId]!);
       }
+      // Disposing a view can detach its root even when the composition order
+      // stays the same. Keep the canvas indices and reconcile the DOM.
+      if (indexMap == null && _viewClipChains[viewId]?.root.parentNode != sceneHost) {
+        indexMap = List<int>.generate(composition.entities.length, (int index) => index);
+      }
     }
     if (invalidViewIds != null) {
-      _compositionOrder.removeWhere(invalidViewIds.contains);
-      // Keep the indices of canvases leased before rasterization, even if a
-      // platform view disappeared between two reused canvases.
-      for (int i = composition.entities.length - 1; i >= 0; i--) {
-        final CompositionEntity entity = composition.entities[i];
-        if (entity is CompositionPlatformView && invalidViewIds.contains(entity.viewId)) {
-          indexMap ??= List<int>.generate(composition.entities.length, (int index) => index);
-          indexMap.removeAt(i);
-          composition.entities.removeAt(i);
-        }
-      }
-      printWarning(
-        'Cannot render platform views: ${invalidViewIds.join(', ')}. '
-        'These views have not been created, or they have been deleted.',
+      indexMap ??= List<int>.generate(composition.entities.length, (int index) => index);
+      _prunePlatformViews(
+        composition,
+        invalidViewIds,
+        indexMap: indexMap,
+        reason: 'These views have not been created, or they have been deleted.',
       );
     }
     if (indexMap == null) {
@@ -406,38 +408,61 @@ class PlatformViewEmbedder {
     _compositionOrder.clear();
     _context = EmbedderFrameContext();
 
-    // Draw the computed bounds for pictures and platform views if overlay
-    // optimization debugging is enabled.
     if (debugOverlayOptimizationBounds) {
-      debugBoundsCanvas ??= rasterizer.displayFactory.getCanvas();
-      final boundsRecorder = ui.PictureRecorder();
-      final boundsCanvas = ui.Canvas(boundsRecorder, ui.Offset.zero & _frameSize.toSize());
-      final platformViewBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 255, 0);
-      final pictureBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 0, 255);
-      for (final CompositionEntity entity in _activeComposition.entities) {
-        if (entity is CompositionPlatformView) {
-          if (entity.debugComputedBounds != null) {
-            boundsCanvas.drawRect(entity.debugComputedBounds!, platformViewBoundsPaint);
-          }
-        } else if (entity is CompositionCanvas) {
-          for (final PictureLayer picture in entity.pictures) {
-            boundsCanvas.drawRect(picture.sceneBounds!, pictureBoundsPaint);
-          }
+      await _drawDebugBounds();
+    }
+  }
+
+  void _prunePlatformViews(
+    Composition composition,
+    Set<int> viewIds, {
+    List<int>? indexMap,
+    required String reason,
+  }) {
+    bool isPrunedView(CompositionEntity entity) =>
+        entity is CompositionPlatformView && viewIds.contains(entity.viewId);
+
+    if (indexMap != null) {
+      // Preserve the indices of canvases leased before rasterization.
+      for (int i = composition.entities.length - 1; i >= 0; i--) {
+        if (isPrunedView(composition.entities[i])) {
+          indexMap.removeAt(i);
         }
       }
-      final ui.Picture boundsPicture = boundsRecorder.endRecording();
-      try {
-        await rasterizer.rasterize(
-          <DisplayCanvas>[debugBoundsCanvas!],
-          <ui.Picture>[boundsPicture],
-          null,
-        );
-      } finally {
-        boundsPicture.dispose();
+    }
+    composition.entities.removeWhere(isPrunedView);
+    _compositionOrder.removeWhere(viewIds.contains);
+    printWarning('Cannot render platform views: ${viewIds.join(', ')}. $reason');
+  }
+
+  Future<void> _drawDebugBounds() async {
+    debugBoundsCanvas ??= rasterizer.getOverlay();
+    final boundsRecorder = ui.PictureRecorder();
+    final boundsCanvas = ui.Canvas(boundsRecorder, ui.Offset.zero & _frameSize.toSize());
+    final platformViewBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 255, 0);
+    final pictureBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 0, 255);
+    for (final CompositionEntity entity in _activeComposition.entities) {
+      if (entity is CompositionPlatformView) {
+        if (entity.debugComputedBounds != null) {
+          boundsCanvas.drawRect(entity.debugComputedBounds!, platformViewBoundsPaint);
+        }
+      } else if (entity is CompositionCanvas) {
+        for (final PictureLayer picture in entity.pictures) {
+          boundsCanvas.drawRect(picture.sceneBounds!, pictureBoundsPaint);
+        }
       }
-      if (rasterizer.isDisposed) {
-        return;
-      }
+    }
+    final ui.Picture boundsPicture = boundsRecorder.endRecording();
+    try {
+      await rasterizer.rasterize(
+        <DisplayCanvas>[debugBoundsCanvas!],
+        <ui.Picture>[boundsPicture],
+        null,
+      );
+    } finally {
+      boundsPicture.dispose();
+    }
+    if (!rasterizer.isDisposed) {
       sceneHost.append(debugBoundsCanvas!.hostElement);
       rasterizer.commitFrame();
     }
@@ -555,73 +580,48 @@ class PlatformViewEmbedder {
     // composited. They are left out of the DOM.
     final missingViewIds = <int>{};
 
-    // At this point, the DOM contains the static elements and the elements from
-    // the previous composition which need to move. We iterate over the static
-    // elements and insert the elements which come before them into the DOM.
-    var staticElementIndex = 0;
-    var nextCompositionIndex = 0;
-    while (staticElementIndex < staticElements.length) {
-      final int staticElementIndexInActiveComposition = staticElements[staticElementIndex];
-      final DomElement? staticDomElement = _getElement(
-        _activeComposition.entities[staticElementIndexInActiveComposition],
-      );
-      if (staticDomElement == null) {
-        // This view is not in the DOM, so it can't position other elements.
-        // Use the next static element instead.
-        staticElementIndex++;
-        continue;
+    void placeEntity(int index, {DomElement? before}) {
+      final CompositionEntity entity = composition.entities[index];
+      if (entity is CompositionCanvas) {
+        handoffDisplayCanvas(entity, index);
       }
-      // Go through next composition elements until we reach the static element.
-      while (indexMap[nextCompositionIndex] != staticElementIndexInActiveComposition) {
-        final CompositionEntity nextEntity = composition.entities[nextCompositionIndex];
-        if (nextEntity is CompositionCanvas) {
-          handoffDisplayCanvas(nextEntity, nextCompositionIndex);
-        }
-        final DomElement? nextDomElement = _getElement(nextEntity);
-        if (nextDomElement != null) {
-          sceneHost.insertBefore(nextDomElement, staticDomElement);
-        } else if (nextEntity is CompositionPlatformView) {
-          missingViewIds.add(nextEntity.viewId);
-        }
-        nextCompositionIndex++;
+      final DomElement? element = _getElement(entity);
+      if (element != null) {
+        // Passing null appends the element to the scene.
+        sceneHost.insertBefore(element, before);
+      } else if (entity is CompositionPlatformView) {
+        missingViewIds.add(entity.viewId);
       }
-      if (composition.entities[nextCompositionIndex] is CompositionCanvas) {
-        handoffDisplayCanvas(
-          composition.entities[nextCompositionIndex] as CompositionCanvas,
-          nextCompositionIndex,
-        );
-      }
-      // Also increment the next composition index because this is the static
-      // element.
-      nextCompositionIndex++;
-      staticElementIndex++;
     }
 
-    // Add the leftover entities.
+    // Insert moving elements before the next static element in the scene.
+    var nextCompositionIndex = 0;
+    for (final previousIndex in staticElements) {
+      final DomElement? staticDomElement = _getElement(_activeComposition.entities[previousIndex]);
+      if (staticDomElement == null || staticDomElement.parentNode != sceneHost) {
+        continue;
+      }
+      while (indexMap[nextCompositionIndex] != previousIndex) {
+        placeEntity(nextCompositionIndex, before: staticDomElement);
+        nextCompositionIndex++;
+      }
+      final CompositionEntity staticEntity = composition.entities[nextCompositionIndex];
+      if (staticEntity is CompositionCanvas) {
+        handoffDisplayCanvas(staticEntity, nextCompositionIndex);
+      }
+      nextCompositionIndex++;
+    }
+
     while (nextCompositionIndex < composition.entities.length) {
-      final CompositionEntity nextEntity = composition.entities[nextCompositionIndex];
-      if (nextEntity is CompositionCanvas) {
-        handoffDisplayCanvas(nextEntity, nextCompositionIndex);
-      }
-      final DomElement? nextDomElement = _getElement(nextEntity);
-      if (nextDomElement != null) {
-        sceneHost.append(nextDomElement);
-      } else if (nextEntity is CompositionPlatformView) {
-        missingViewIds.add(nextEntity.viewId);
-      }
+      placeEntity(nextCompositionIndex);
       nextCompositionIndex++;
     }
 
     if (missingViewIds.isNotEmpty) {
-      // Only commit platform views that made it into the DOM.
-      composition.entities.removeWhere(
-        (CompositionEntity entity) =>
-            entity is CompositionPlatformView && missingViewIds.contains(entity.viewId),
-      );
-      _compositionOrder.removeWhere(missingViewIds.contains);
-      printWarning(
-        'Cannot render platform views: ${missingViewIds.join(', ')}. '
-        'These views were disposed while they were being composited.',
+      _prunePlatformViews(
+        composition,
+        missingViewIds,
+        reason: 'These views were disposed while they were being composited.',
       );
     }
   }

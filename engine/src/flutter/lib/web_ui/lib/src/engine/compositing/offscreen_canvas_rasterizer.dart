@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
@@ -17,6 +18,8 @@ class OffscreenCanvasRasterizer extends SurfaceRasterizer<OffscreenCanvasViewRas
       );
 
   @override
+  @protected
+  @visibleForTesting
   final OffscreenSurfaceProvider surfaceProvider;
 
   /// This is an SkSurface backed by an OffScreenCanvas. This single Surface is

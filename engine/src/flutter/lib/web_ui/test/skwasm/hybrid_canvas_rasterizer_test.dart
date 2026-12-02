@@ -606,6 +606,49 @@ void testMain() {
     expect(first.rasterizer.debugIsDirect, isTrue);
   });
 
+  test('reattaches a platform view disposed while exporting the same scene', () async {
+    await first.draw(1, overlay: true);
+    final DomElement scene = first.rasterizer.sceneElement;
+    final PlatformViewEmbedder embedder = first.rasterizer.viewEmbedder;
+    final List<HybridDisplayCanvas> canvases = first.canvases;
+    final List<DomElement> canvasHosts = canvases.map((canvas) => canvas.hostElement).toList();
+    final DomElement slot = scene.querySelector('flt-platform-view-slot')!;
+    expect(scene.children, orderedEquals(<DomElement>[canvasHosts.first, slot, canvasHosts.last]));
+
+    export.hold();
+    final Future<void> pending = first.draw(2, overlay: true);
+    try {
+      await export.reached.future.timeout(const Duration(seconds: 5));
+      expect(_pixel(canvases.first.canvasElement), <int>[1, 0, 0, 255]);
+      embedder.disposeView(1);
+    } finally {
+      export.release();
+      await pending;
+    }
+    expect(PlatformViewManager.instance.knowsViewId(1), isTrue);
+    expect(embedder.debugActiveCompositionOrder, isEmpty);
+    expect(scene.children, orderedEquals(canvasHosts));
+    expect(_pixel(canvases.first.canvasElement), <int>[2, 0, 0, 255]);
+
+    await first.draw(3, overlay: true);
+    final DomElement restoredSlot = scene.querySelector('flt-platform-view-slot')!;
+    expect(
+      scene.children,
+      orderedEquals(<DomElement>[canvasHosts.first, restoredSlot, canvasHosts.last]),
+    );
+    expect(embedder.debugActiveCompositionOrder, orderedEquals(<int>[1]));
+    expect(_pixel(canvases.first.canvasElement), <int>[3, 0, 0, 255]);
+  });
+
+  test('publishes the debug bounds bitmap above the scene', () async {
+    debugOverlayOptimizationBounds = true;
+    addTearDown(() => debugOverlayOptimizationBounds = false);
+    await first.draw(1, overlay: true);
+    final overlay = first.rasterizer.viewEmbedder.debugBoundsCanvas! as HybridDisplayCanvas;
+    expect(first.rasterizer.sceneElement.lastElementChild, overlay.hostElement);
+    expect(_pixel(overlay.canvasElement), <int>[0, 0, 255, 100]);
+  });
+
   test('keeps bitmap presentation while detached and promotes after attachment', () async {
     first.host.remove();
     await first.draw(1);
