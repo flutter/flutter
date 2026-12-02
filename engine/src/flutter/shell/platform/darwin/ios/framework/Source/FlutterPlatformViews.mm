@@ -571,10 +571,15 @@ static BOOL _preparedOnce = NO;
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
   // In release mode, FlutterTouchInterceptingView's init is called before flutterViewController
   // is set on platformViewsController.
-  if (self.flutterViewController == nil) {
-    _flutterViewController = self.platformViewsController.flutterViewController;
+  //
+  // Cache the weak property into a strong local to avoid repeated weak loads and to ensure
+  // consistency throughout this method.
+  UIViewController<FlutterViewResponder>* flutterViewController = self.flutterViewController;
+  if (flutterViewController == nil) {
+    flutterViewController = self.platformViewsController.flutterViewController;
+    _flutterViewController = flutterViewController;
   }
-  CGPoint pointInFlutterView = [self convertPoint:point toView:self.flutterViewController.view];
+  CGPoint pointInFlutterView = [self convertPoint:point toView:flutterViewController.view];
   // Consult the framework on if the touch should be handled by the platform view.
   //
   // If YES, the touch should continue to the standard hit-testing (through super), allowing the
@@ -602,13 +607,13 @@ static BOOL _preparedOnce = NO;
   //      the forwarding recognizer, rather than through the hit-test view's touch events, which
   //      are the only ones _UIPassthroughGateGestureRecognizer can delay or cancel.
   // See: https://github.com/flutter/flutter/issues/196236.
-  if (![self.flutterViewController
+  if (![flutterViewController
           platformViewShouldAcceptTouchAtTouchBeganLocation:pointInFlutterView]) {
     // The FlutterViewController's view should not be nil here, since touches are only delivered
     // when the FlutterView is on screen. Fall back to this view just in case, so that the platform
     // view is still blocked. Returning nil would make the hit-testing continue to the views behind
     // this view instead (e.g. the backdrop filter views in ChildClippingView).
-    return self.flutterViewController.view ?: self;
+    return flutterViewController.view ?: self;
   }
 
   return [super hitTest:point withEvent:event];
