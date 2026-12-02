@@ -7,14 +7,18 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
+#import "flutter/shell/platform/darwin/ios/ios_external_view_embedder.h"
 
 namespace flutter {
 namespace testing {
 
-FlutterFMLTaskRunner* GetDefaultTaskRunner() {
+fml::RefPtr<fml::TaskRunner> GetCurrentThreadTaskRunner() {
   fml::MessageLoop::EnsureInitializedForCurrentThread();
-  return [[FlutterFMLTaskRunner alloc]
-      initWithTaskRunner:fml::MessageLoop::GetCurrent().GetTaskRunner()];
+  return fml::MessageLoop::GetCurrent().GetTaskRunner();
+}
+
+FlutterFMLTaskRunner* GetDefaultTaskRunner() {
+  return [[FlutterFMLTaskRunner alloc] initWithTaskRunner:GetCurrentThreadTaskRunner()];
 }
 
 FlutterFMLTaskRunners* CreateTestTaskRunners(NSString* label) {
@@ -29,6 +33,12 @@ FlutterPlatformViewsController* CreateTestPlatformViewsController(NSString* labe
   FlutterPlatformViewsController* controller = [[FlutterPlatformViewsController alloc] init];
   controller.taskRunner = GetDefaultTaskRunner();
   return controller;
+}
+
+std::unique_ptr<ExternalViewEmbedder> CreateTestExternalViewEmbedder(
+    FlutterPlatformViewsController* controller) {
+  return std::make_unique<IOSExternalViewEmbedder>(controller, std::make_shared<FakeIOSContext>(),
+                                                   GetCurrentThreadTaskRunner());
 }
 
 std::unique_ptr<Texture> FakeIOSContext::CreateExternalTexture(int64_t texture_id,
