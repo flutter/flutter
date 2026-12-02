@@ -53,13 +53,15 @@ class FlutterTesterDevice extends Device {
     required this._buildSystem,
     required this._buildTargets,
     required this._featureFlags,
-    required ToolContext super.toolContext,
-  }) : super(logger: toolContext.logger, platformType: null, category: null, ephemeral: false);
+    required this._toolContext,
+  }) : super(logger: _toolContext.logger, platformType: null, category: null, ephemeral: false);
 
   final Analytics _analytics;
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
   final FeatureFlags _featureFlags;
+  final ToolContext _toolContext;
+  ToolContext get toolContext => _toolContext;
 
   Process? _process;
   final DevicePortForwarder _portForwarder = const NoOpDevicePortForwarder();
@@ -247,7 +249,7 @@ class FlutterTesterDevices extends PollingDeviceDiscovery {
     required BuildSystem buildSystem,
     required BuildTargets buildTargets,
     required FeatureFlags featureFlags,
-    required ToolContext super.toolContext,
+    required ToolContext toolContext,
   }) : _testerDevice = FlutterTesterDevice(
          kTesterDeviceId,
          analytics: analytics,

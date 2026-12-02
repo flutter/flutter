@@ -14,7 +14,6 @@ import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
-import 'context/tool_context.dart';
 import 'devfs.dart';
 import 'device_port_forwarder.dart';
 import 'device_vm_service_discovery_for_attach.dart';
@@ -453,16 +452,12 @@ abstract class DeviceDiscovery {
 /// A [DeviceDiscovery] implementation that uses polling to discover device adds
 /// and removals.
 abstract class PollingDeviceDiscovery extends DeviceDiscovery {
-  PollingDeviceDiscovery(this.name, {this._toolContext});
+  PollingDeviceDiscovery(this.name);
 
   static const _pollingInterval = Duration(seconds: 4);
   static const _pollingTimeout = Duration(seconds: 30);
 
   final String name;
-  final ToolContext? _toolContext;
-
-  @protected
-  ToolContext get toolContext => _toolContext!;
 
   @protected
   @visibleForTesting
@@ -600,7 +595,6 @@ abstract class Device {
   Device(
     this.id, {
     required this.logger,
-    this._toolContext,
     required this.category,
     required this.platformType,
     required this.ephemeral,
@@ -611,11 +605,6 @@ abstract class Device {
   /// The [Logger] used by this device.
   @protected
   final Logger logger;
-
-  final ToolContext? _toolContext;
-
-  @protected
-  ToolContext get toolContext => _toolContext!;
 
   /// The [Category] for this device type.
   final Category? category;

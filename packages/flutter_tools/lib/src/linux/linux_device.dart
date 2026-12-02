@@ -77,16 +77,15 @@ class LinuxDevice extends DesktopDevice {
 }
 
 class LinuxDevices extends PollingDeviceDiscovery {
-  LinuxDevices({
-    required this._analytics,
-    required this._featureFlags,
-    required ToolContext super.toolContext,
-  }) : _linuxWorkflow = LinuxWorkflow(platform: toolContext.platform, featureFlags: _featureFlags),
-       super('linux devices');
+  LinuxDevices({required this._analytics, required this._featureFlags, required this._toolContext})
+    : _linuxWorkflow = LinuxWorkflow(platform: _toolContext.platform, featureFlags: _featureFlags),
+      super('linux devices');
 
   final Analytics _analytics;
   final FeatureFlags _featureFlags;
   final LinuxWorkflow _linuxWorkflow;
+  final ToolContext _toolContext;
+  ToolContext get toolContext => _toolContext;
 
   @override
   bool get supportsPlatform => toolContext.platform.isLinux;

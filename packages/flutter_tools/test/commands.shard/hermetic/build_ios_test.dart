@@ -222,6 +222,7 @@ void main() {
     final FileSystem targetFileSystem = fs ?? fileSystem;
     final Platform targetPlatform = platform ?? macosPlatform;
     final BuildCommand command = createFakeBuildCommand(
+      analytics: fakeAnalytics,
       androidSdk: FakeAndroidSdk(),
       artifacts: FakeArtifacts(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),

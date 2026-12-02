@@ -120,6 +120,7 @@ flutter:
 
     final command = BuildApkCommand(
       context: _TestBuildApkCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
         androidContext: androidContext,
         toolContext: toolContext,
@@ -181,6 +182,7 @@ flutter:
 
     final command = BuildApkCommand(
       context: _TestBuildApkCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
         androidContext: androidContext,
         toolContext: toolContext,
@@ -234,6 +236,7 @@ class _TestBuildApkCommandContext extends TestPubAndToolingCommandContext
     implements BuildApkCommandContext {
   _TestBuildApkCommandContext({
     required this.androidBuilder,
+    super.analytics,
     super.androidContext,
     super.featureFlags,
     super.toolContext,

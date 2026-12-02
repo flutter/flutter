@@ -151,6 +151,7 @@ void main() {
     );
     return BuildCommand(
       context: _TestBuildCommandContext(
+        analytics: fakeAnalytics,
         androidContext: FakeAndroidContext(),
         appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -762,6 +763,7 @@ class _TestBuildCommandContext extends TestPubAndToolingCommandContext
     implements BuildCommandContext {
   _TestBuildCommandContext({
     required this._buildSystem,
+    super.analytics,
     super.androidContext,
     super.appleContext,
     super.featureFlags,

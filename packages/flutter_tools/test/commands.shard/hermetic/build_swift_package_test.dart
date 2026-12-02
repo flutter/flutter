@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/commands/build_swift_package.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
@@ -217,7 +216,6 @@ void main() {
           projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
           final runner = TestFlutterCommandRunner(
-            templateRenderer: const MustacheTemplateRenderer(),
             toolContext: command.context.toolContext,
             verboseHelp: true,
           );
@@ -258,7 +256,6 @@ void main() {
           projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
           final runner = TestFlutterCommandRunner(
-            templateRenderer: const MustacheTemplateRenderer(),
             toolContext: command.context.toolContext,
             verboseHelp: true,
           );
@@ -3727,16 +3724,8 @@ class _TestBuildSwiftPackageContext extends TestPubAndToolingCommandContext
   Xcode? get xcode => _xcode;
 }
 
-class FakeFeatureFlags extends Fake implements FeatureFlags {
-  @override
-  bool get isSwiftPackageManagerEnabled => true;
-
-  // Queried by getBuildInfo.
-  @override
-  bool get isHcppEnabled => false;
-
-  @override
-  bool get isToolExtensionsEnabled => false;
+class FakeFeatureFlags extends TestFeatureFlags {
+  FakeFeatureFlags() : super(isSwiftPackageManagerEnabled: true);
 }
 
 class CocoaPodPluginDependenciesSkipPodProcessing extends CocoaPodPluginDependencies {

@@ -34,6 +34,7 @@ import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import 'android_common.dart';
 import 'contexts.dart';
@@ -158,6 +159,7 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
 }
 
 BuildCommand createFakeBuildCommand({
+  Analytics? analytics,
   AndroidBuilder? androidBuilder,
   AndroidSdk? androidSdk,
   ApplicationPackageFactory? applicationPackageFactory,
@@ -231,6 +233,7 @@ BuildCommand createFakeBuildCommand({
         toolContext: targetToolContext,
       );
   final context = TestBuildCommandContext(
+    analytics: analytics,
     androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
     androidContext: FakeAndroidContext(androidSdk: androidSdk),
     androidSdk: androidSdk,

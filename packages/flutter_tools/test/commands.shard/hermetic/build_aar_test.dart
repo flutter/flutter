@@ -69,6 +69,7 @@ flutter:
 
     final command = BuildAarCommand(
       context: _TestBuildAarCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: FakeAndroidBuilder(),
         androidContext: androidContext,
         toolContext: toolContext,
@@ -95,6 +96,7 @@ flutter:
 
     final command = BuildAarCommand(
       context: _TestBuildAarCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: FakeAndroidBuilder(),
         androidContext: androidContext,
         toolContext: toolContext,
@@ -143,6 +145,7 @@ class _TestBuildAarCommandContext extends TestPubAndToolingCommandContext
     implements BuildAarCommandContext {
   _TestBuildAarCommandContext({
     required this.androidBuilder,
+    super.analytics,
     super.androidContext,
     super.toolContext,
   });

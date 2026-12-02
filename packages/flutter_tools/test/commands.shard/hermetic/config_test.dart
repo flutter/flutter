@@ -89,6 +89,7 @@ void main() {
     return ConfigCommand(
       verboseHelp: verboseHelp,
       context: _TestConfigCommandContext(
+        analytics: fakeAnalytics,
         androidSdk: androidSdk,
         androidStudio: androidStudio,
         config:
@@ -578,6 +579,7 @@ class _TestConfigCommandContext extends TestFlutterCommandContext implements Con
     required this.processManager,
     required this.processUtils,
     required this.terminal,
+    super.analytics,
     super.config,
     super.featureFlags,
     super.flutterVersion,

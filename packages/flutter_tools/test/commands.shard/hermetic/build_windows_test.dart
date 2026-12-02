@@ -110,6 +110,7 @@ void main() {
     );
     return BuildWindowsCommand(
       context: _TestBuildWindowsCommandContext(
+        analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
         toolContext: toolContext,
@@ -1008,6 +1009,7 @@ class _TestBuildWindowsCommandContext extends TestPubAndToolingCommandContext
   _TestBuildWindowsCommandContext({
     required this._buildSystem,
     required this._visualStudio,
+    super.analytics,
     super.featureFlags,
     super.toolContext,
   });

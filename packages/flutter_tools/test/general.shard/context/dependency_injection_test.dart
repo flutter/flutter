@@ -829,7 +829,6 @@ void main() {
 
       final runnerCtx = TestFlutterCommandRunnerContext.from(devicesCtx);
       expect(runnerCtx.deviceManager, same(devicesCtx.deviceManager));
-      expect(runnerCtx.doctor, same(devicesCtx.doctor));
       expect(runnerCtx.toolContext.artifacts, same(runnerCtx.artifacts));
     });
   });

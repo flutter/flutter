@@ -1205,7 +1205,8 @@ class ArtifactsRecordingFlutterCommand extends FlutterCommand<FlutterCommandCont
   }
 }
 
-class _DeviceManagerRecordingFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+class _DeviceManagerRecordingFlutterCommand
+    extends FlutterCommand<DeviceBasedDevelopmentArtifactsContext> {
   _DeviceManagerRecordingFlutterCommand({required super.context});
 
   static const commandName = 'record-device-manager';
@@ -1220,7 +1221,7 @@ class _DeviceManagerRecordingFlutterCommand extends FlutterCommand<FlutterComman
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    deviceManager = super.runner?.deviceManager;
+    deviceManager = context.deviceManager;
     return FlutterCommandResult.success();
   }
 }

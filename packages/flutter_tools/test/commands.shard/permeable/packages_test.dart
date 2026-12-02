@@ -144,11 +144,18 @@ void main() {
       final ToolContext toolContext = createLocalToolContext();
       final command = PackagesCommand(
         context: _TestPackagesCommandContext(
+          analytics: fakeAnalytics,
           artifacts: localArtifacts,
           botDetector: fakeBotDetector,
           buildSystem: FlutterBuildSystem(
             fileSystem: localFs,
             logger: logger,
+            platform: localPlatform,
+          ),
+          gradleUtils: GradleUtils(
+            cache: localCache,
+            logger: logger,
+            operatingSystemUtils: toolContext.os,
             platform: localPlatform,
           ),
           processManager: localProcessManager,
@@ -158,12 +165,6 @@ void main() {
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,
-        gradleUtils: GradleUtils(
-          cache: localCache,
-          logger: logger,
-          operatingSystemUtils: toolContext.os,
-          platform: localPlatform,
-        ),
         toolContext: toolContext,
       )..addCommand(command);
       await runner.run(<String>[
@@ -837,8 +838,10 @@ class _TestPackagesCommandContext extends TestPubAndToolingCommandContext
     this._artifacts,
     this._botDetector,
     this._terminal,
+    super.analytics,
     super.cache,
     super.fs,
+    super.gradleUtils,
     super.logger,
     super.platform,
     super.stdio,

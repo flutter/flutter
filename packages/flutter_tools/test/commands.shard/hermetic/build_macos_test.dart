@@ -176,6 +176,7 @@ void main() {
   }) {
     final FeatureFlags targetFeatureFlags = featureFlags ?? TestFeatureFlags(isMacOSEnabled: true);
     final BuildCommand command = createFakeBuildCommand(
+      analytics: fakeAnalytics,
       artifacts: artifacts,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       featureFlags: targetFeatureFlags,

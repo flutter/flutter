@@ -97,6 +97,7 @@ flutter:
     );
     return BuildBundleCommand(
       context: _TestBuildBundleCommandContext(
+        analytics: fakeAnalytics,
         androidContext: androidContext ?? FakeAndroidContext(),
         buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
         featureFlags: featureFlags ?? TestFeatureFlags(),
@@ -586,6 +587,7 @@ class _TestBuildBundleCommandContext extends TestPubAndToolingCommandContext
     implements BuildBundleCommandContext {
   _TestBuildBundleCommandContext({
     required this.buildSystem,
+    super.analytics,
     super.androidContext,
     super.featureFlags,
     super.toolContext,

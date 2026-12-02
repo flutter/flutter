@@ -334,19 +334,22 @@ class IOSDevice extends Device {
     required this._xcode,
     required this._xcodeProjectInterpreter,
     required this._templateRenderer,
-    required ToolContext super.toolContext,
+    required this._toolContext,
   }) : _iproxy = iProxy,
        super(
          category: Category.mobile,
          platformType: PlatformType.ios,
          ephemeral: true,
-         logger: toolContext.logger,
+         logger: _toolContext.logger,
        ) {
     if (!toolContext.platform.isMacOS) {
       assert(false, 'Control of iOS devices or simulators only supported on Mac OS.');
       return;
     }
   }
+
+  final ToolContext _toolContext;
+  ToolContext get toolContext => _toolContext;
 
   final String? _sdkVersion;
   final String? _modelCode;

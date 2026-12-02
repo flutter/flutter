@@ -7,8 +7,6 @@ import 'package:args/command_runner.dart';
 import 'package:completion/completion.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import '../android/gradle_utils.dart';
-import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/bot_detector.dart';
 import '../base/common.dart';
@@ -18,25 +16,18 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../cache.dart';
-import '../context/android_context.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
-import '../dart/pub.dart';
 import '../device.dart';
-import '../doctor.dart';
 import '../experimental/extension_manager.dart';
 import '../features.dart';
-import '../ios/plist_parser.dart';
-import '../macos/cocoapods.dart';
 import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
-import '../template.dart';
 import '../tester/flutter_tester.dart';
 import '../version.dart';
 import '../web/web_device.dart';
@@ -47,33 +38,24 @@ import 'local_engine.dart';
 abstract interface class FlutterCommandRunnerContext
     implements
         AnalyticsProvider,
-        AndroidContextProvider,
-        ApplicationPackageFactoryProvider,
         ArtifactsProvider,
         BotDetectorProvider,
         CacheProvider,
-        CocoaPodsProvider,
         DeviceManagerProvider,
         DevtoolsLauncherProvider,
-        DoctorProvider,
         ExtensionManagerProvider,
         FeatureFlagsProvider,
         FileSystemProvider,
         FlutterVersionProvider,
-        GradleUtilsProvider,
         LocalEngineLocatorProvider,
         LoggerProvider,
         OperatingSystemUtilsProvider,
         OutputPreferencesProvider,
         PlatformProvider,
-        PlistParserProvider,
         ProcessManagerProvider,
-        PubProvider,
         ShutdownHooksProvider,
         StdioProvider,
         SystemClockProvider,
-        TemplatePathProviderProvider,
-        TemplateRendererProvider,
         ToolContextProvider,
         UserMessagesProvider {}
 
@@ -368,42 +350,6 @@ class FlutterCommandRunner extends CommandRunner<void> {
       command!.usageException(error.message);
     }
   }
-
-  /// The [Analytics] instance.
-  Analytics get analytics => _context.analytics;
-
-  /// The [ApplicationPackageFactory] instance.
-  ApplicationPackageFactory get applicationPackageFactory => _context.applicationPackageFactory;
-
-  /// The [CocoaPods] instance.
-  CocoaPods get cocoaPods => _context.cocoaPods;
-
-  /// The [DeviceManager] instance.
-  DeviceManager get deviceManager => _context.deviceManager;
-
-  /// The [DevtoolsLauncher] instance.
-  DevtoolsLauncher get devtoolsLauncher => _context.devtoolsLauncher;
-
-  /// The [Doctor] instance.
-  Doctor get doctor => _context.doctor;
-
-  /// The [GradleUtils] instance.
-  GradleUtils get gradleUtils => _context.gradleUtils;
-
-  /// The [PlistParser] instance.
-  PlistParser get plistParser => _context.plistParser;
-
-  /// The [Pub] instance.
-  Pub get pub => _context.pub;
-
-  /// The [TemplatePathProvider] instance.
-  TemplatePathProvider get templatePathProvider => _context.templatePathProvider;
-
-  /// The [TemplateRenderer] instance.
-  TemplateRenderer get templateRenderer => _context.templateRenderer;
-
-  /// The [FeatureFlags] instance.
-  FeatureFlags get featureFlags => _context.featureFlags;
 
   // See https://github.com/flutter/flutter/issues/145158.
   late bool _machineFlagPresentInAnyCliArg;

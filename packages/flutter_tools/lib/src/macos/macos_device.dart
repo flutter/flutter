@@ -237,7 +237,7 @@ class MacOSDevices extends PollingDeviceDiscovery {
     required this._featureFlags,
     required this._macOSWorkflow,
     required this._templateRenderer,
-    required ToolContext super.toolContext,
+    required this._toolContext,
   }) : super('macOS devices');
 
   final Analytics _analytics;
@@ -245,6 +245,8 @@ class MacOSDevices extends PollingDeviceDiscovery {
   final FeatureFlags _featureFlags;
   final MacOSWorkflow _macOSWorkflow;
   final TemplateRenderer _templateRenderer;
+  final ToolContext _toolContext;
+  ToolContext get toolContext => _toolContext;
 
   @override
   bool get supportsPlatform => toolContext.platform.isMacOS;

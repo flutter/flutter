@@ -387,13 +387,11 @@ void main() {
       analytics: fakeAnalytics,
       deviceManager: fakeDeviceManager,
       featureFlags: effectiveFeatureFlags,
-      pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
       toolContext: toolContext,
     );
     runner.addCommand(
       createWidgetPreviewCommand(
-        deviceManager: runner.deviceManager,
+        deviceManager: fakeDeviceManager,
         featureFlags: effectiveFeatureFlags,
         pub: pub,
         toolContext: toolContext,
@@ -964,7 +962,6 @@ List<_i1.WidgetPreview> previews() => [
         fakeAnalytics,
         toolContext,
         TestFeatureFlags(isWebEnabled: true),
-        pub,
       );
 
       final startCommand =

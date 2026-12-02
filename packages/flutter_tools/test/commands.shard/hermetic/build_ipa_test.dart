@@ -192,6 +192,7 @@ void main() {
     final XcodeProjectInterpreter interpreter =
         xcodeProjectInterpreter ?? FakeXcodeProjectInterpreterWithBuildSettings();
     return createFakeBuildCommand(
+      analytics: fakeAnalytics,
       androidSdk: FakeAndroidSdk(),
       artifacts: FakeArtifacts(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),

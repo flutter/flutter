@@ -189,6 +189,7 @@ void main() {
   test('flutter assemble sends assemble-deferred-components', () async {
     final command = AssembleCommand(
       context: _TestAssembleCommandContext(
+        analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         toolContext: toolContext,
       ),
@@ -216,6 +217,7 @@ void main() {
   test('flutter assemble sends usage values correctly with platform', () async {
     final command = AssembleCommand(
       context: _TestAssembleCommandContext(
+        analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         featureFlags: TestFeatureFlags(isMacOSEnabled: true),
         toolContext: toolContext,
@@ -649,7 +651,12 @@ void main() {
 
 class _TestAssembleCommandContext extends TestFlutterCommandContext
     implements AssembleCommandContext {
-  _TestAssembleCommandContext({required this.buildSystem, super.featureFlags, super.toolContext});
+  _TestAssembleCommandContext({
+    required this.buildSystem,
+    super.analytics,
+    super.featureFlags,
+    super.toolContext,
+  });
 
   @override
   AndroidSdk? get androidSdk => null;

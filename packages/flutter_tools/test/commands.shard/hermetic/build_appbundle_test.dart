@@ -139,6 +139,7 @@ flutter:
 
     final command = BuildAppBundleCommand(
       context: _TestBuildAppBundleCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
         androidContext: androidContext,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
@@ -209,6 +210,7 @@ flutter:
 
     final command = BuildAppBundleCommand(
       context: _TestBuildAppBundleCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
         androidContext: androidContext,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
@@ -269,6 +271,7 @@ class _TestBuildAppBundleCommandContext extends TestPubAndToolingCommandContext
     implements BuildAppBundleCommandContext {
   _TestBuildAppBundleCommandContext({
     required this.androidBuilder,
+    super.analytics,
     super.androidContext,
     super.featureFlags,
     super.templatePathProvider,
