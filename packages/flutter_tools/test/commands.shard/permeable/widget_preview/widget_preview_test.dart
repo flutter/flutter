@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
@@ -17,9 +18,11 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
 import 'package:flutter_tools/src/dart/analysis.dart';
@@ -27,7 +30,9 @@ import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
@@ -36,7 +41,9 @@ import 'package:flutter_tools/src/widget_preview/analytics.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_services.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:flutter_tools/src/widget_preview/preview_code_generator.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:json_rpc_2/json_rpc_2.dart';
+import 'package:process/process.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -334,22 +341,32 @@ void main() {
     required Pub pub,
     required FakeToolContext toolContext,
     DeviceManager? deviceManager,
+    FeatureFlags? featureFlags,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ResidentRunnerFactory? residentRunnerFactoryOverride,
   }) {
     return WidgetPreviewCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: flutterRoot,
-        logger: logger,
-        platform: platform,
+      context: _TestWidgetPreviewCommandContext(
+        analytics: fakeAnalytics,
+        applicationPackageFactory: _FakeApplicationPackageFactory(),
+        artifacts: toolContext.artifacts,
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: flutterRoot,
+          logger: logger,
+          platform: platform,
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        deviceManager: deviceManager ?? fakeDeviceManager,
+        featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
+        processManager: toolContext.processManager,
+        pub: pub,
+        shutdownHooks: toolContext.shutdownHooks,
+        templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+        terminal: toolContext.terminal,
+        toolContext: toolContext,
       ),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      deviceManager: deviceManager ?? fakeDeviceManager,
-      pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-      context: TestFlutterCommandContext(toolContext: toolContext),
       dtdServicesOverride: fakeDtdServices,
       analysisServerFactoryOverride:
           analysisServerFactoryOverride ?? () async => FakeAnalysisServer(),
@@ -365,10 +382,11 @@ void main() {
   }) async {
     final FakeToolContext toolContext = createToolContext();
     final Pub pub = createPub();
+    final FeatureFlags effectiveFeatureFlags = featureFlags ?? TestFeatureFlags(isWebEnabled: true);
     final runner = TestFlutterCommandRunner(
       analytics: fakeAnalytics,
       deviceManager: fakeDeviceManager,
-      featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
+      featureFlags: effectiveFeatureFlags,
       pub: pub,
       templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
       toolContext: toolContext,
@@ -376,6 +394,7 @@ void main() {
     runner.addCommand(
       createWidgetPreviewCommand(
         deviceManager: runner.deviceManager,
+        featureFlags: effectiveFeatureFlags,
         pub: pub,
         toolContext: toolContext,
         analysisServerFactoryOverride: analysisServerFactoryOverride,
@@ -1042,3 +1061,69 @@ List<_i1.WidgetPreview> previews() => [
     });
   });
 }
+
+class _TestWidgetPreviewCommandContext extends TestFlutterCommandContext
+    implements WidgetPreviewCommandContext {
+  _TestWidgetPreviewCommandContext({
+    required this.applicationPackageFactory,
+    required this.artifacts,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.deviceManager,
+    required this.processManager,
+    required this.pub,
+    required this.shutdownHooks,
+    required this.templatePathProvider,
+    required this.terminal,
+    super.analytics,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final AssetBundleFactory assetBundleFactory;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final BuildTargets buildTargets;
+
+  @override
+  final DeviceManager deviceManager;
+
+  @override
+  FlutterHookRunner? get flutterHookRunner => null;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final Pub pub;
+
+  @override
+  final ShutdownHooks shutdownHooks;
+
+  @override
+  final TemplatePathProvider templatePathProvider;
+
+  @override
+  TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
+
+  @override
+  final AnsiTerminal terminal;
+
+  @override
+  VisualStudio get visualStudio => _FakeVisualStudio();
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}

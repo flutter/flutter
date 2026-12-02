@@ -5,18 +5,21 @@
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 
+import '../application_package.dart';
+import '../artifacts.dart';
 import '../asset.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
-import '../base/template.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../bundle_builder.dart';
-import '../context/tool_context.dart';
 import '../devfs.dart';
 import '../device.dart';
 import '../native_assets.dart';
@@ -32,6 +35,24 @@ import '../web/compile.dart';
 import '../web/web_constants.dart';
 import '../web/web_debug_config.dart';
 import '../web/web_options.dart';
+import '../windows/visual_studio.dart';
+
+/// Dependencies required by [TestCommand].
+abstract interface class TestCommandContext
+    implements
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        AssetBundleFactoryProvider,
+        BotDetectorProvider,
+        DeviceBasedDevelopmentArtifactsContext,
+        NativeAssetsBuilderProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        PubAndToolingCommandContext,
+        ShutdownHooksProvider,
+        TargetDevicesCommandContext,
+        TerminalProvider,
+        VisualStudioProvider {}
 
 /// The name of the directory where Integration Tests are placed.
 ///
@@ -68,17 +89,13 @@ const _kIntegrationTestDirectory = 'integration_test';
 ///
 /// See:
 /// - https://flutter.dev/to/integration-testing
-class TestCommand extends FlutterCommand<FlutterCommandContext>
+class TestCommand extends FlutterCommand<TestCommandContext>
     with
-        PubAndToolingCommandMixin<FlutterCommandContext>,
-        TargetDevicesCommandMixin<FlutterCommandContext>,
-        DeviceBasedDevelopmentArtifacts<FlutterCommandContext> {
+        PubAndToolingCommandMixin<TestCommandContext>,
+        TargetDevicesCommandMixin<TestCommandContext>,
+        DeviceBasedDevelopmentArtifacts<TestCommandContext> {
   TestCommand({
-    required this._assetBundleFactory,
-    required this._templateRenderer,
     required super.context,
-    super.applicationPackages,
-    this.nativeAssetsBuilder,
     FlutterTestRunner? testRunner,
     this.testWrapper = const TestWrapper(),
     this.verbose = false,
@@ -139,8 +156,6 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
       _uninstall,
     ], verboseHelp: verboseHelp);
   }
-
-  ToolContext get toolContext => context.toolContext;
 
   static const _experimentalFasterTesting = FlagOptionDescriptor(
     name: 'experimental-faster-testing',
@@ -393,21 +408,19 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
   /// The interface for starting and configuring the tester.
   final TestWrapper testWrapper;
 
-  final AssetBundleFactory _assetBundleFactory;
-  final TemplateRenderer _templateRenderer;
   final FlutterTestRunner? _customTestRunner;
 
   /// Interface for running the tester process.
   late final FlutterTestRunner _testRunner =
       _customTestRunner ??
       FlutterTestRunner(
-        analytics: analytics,
-        applicationPackageFactory: applicationPackages,
-        templateRenderer: _templateRenderer,
-        toolContext: toolContext,
+        analytics: context.analytics,
+        applicationPackageFactory: context.applicationPackageFactory,
+        templateRenderer: context.templateRenderer,
+        toolContext: context.toolContext,
       );
 
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => context.nativeAssetsBuilder;
 
   final bool verbose;
 
@@ -443,7 +456,7 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
 
   @override
   Future<FlutterCommandResult> verifyThenRunCommand(String? commandPath) {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final TestCommandContext(:FileSystem fs, :Logger logger) = context;
 
     final List<Uri> testUris = argResults!.rest.map(_parseTestArgument).toList();
     if (testUris.isEmpty) {
@@ -503,12 +516,12 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
+    final TestCommandContext(
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
       :Stdio stdio,
-    ) = toolContext;
+    ) = context;
 
     if (!fs.isFileSync('pubspec.yaml')) {
       throwToolExit(
@@ -588,8 +601,8 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
           ) // Don't build for host when running integration tests.
         : (await nativeAssetsBuilder?.buildWithHookResult(
                 buildInfo,
-                featureFlags: runner!.featureFlags,
-                toolContext: toolContext,
+                featureFlags: context.featureFlags,
+                toolContext: context.toolContext,
               ) ??
               (nativeAssetsManifest: null, flutterHookResult: null));
     String? testAssetPath;
@@ -671,7 +684,7 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
         packagesPath: buildInfo.packageConfigPath,
         resolver: await CoverageCollector.getResolver(buildInfo.packageConfigPath),
         testTimeRecorder: testTimeRecorder,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
         verbose: !outputMachineFormat,
       );
     }
@@ -824,7 +837,7 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
   /// Parses a test file/directory target passed as an argument and returns it
   /// as an absolute `file:///` [Uri] with optional querystring for name/line/col.
   Uri _parseTestArgument(String arg) {
-    final ToolContext(:FileSystem fs, :Platform platform) = toolContext;
+    final TestCommandContext(:FileSystem fs, :Platform platform) = context;
 
     // We can't parse Windows paths as URIs if they have query strings, so
     // parse the file and query parts separately.
@@ -854,8 +867,8 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
     required String packageConfigPath,
     FlutterHookResult? flutterHookResult,
   }) async {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
-    final AssetBundle assetBundle = _assetBundleFactory.createBundle();
+    final TestCommandContext(:Config config, :FileSystem fs) = context;
+    final AssetBundle assetBundle = context.assetBundleFactory.createBundle();
     final int build = await assetBundle.build(
       flutterHookResult: flutterHookResult,
       packageConfigPath: packageConfigPath,
@@ -874,7 +887,7 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
         impellerStatus: impellerStatus,
         projectDir: fs.currentDirectory,
         targetPlatform: TargetPlatform.tester,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
       );
 
       final File cachedFlavorFile = fs.file(
@@ -895,7 +908,7 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
     String? flavor,
     FlutterHookResult? flutterHookResult,
   ) async {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+    final TestCommandContext(:Config config, :FileSystem fs) = context;
     final String unitTestAssetsDir = fs.path.join(
       getBuildDirectory(config, fs),
       'unit_test_assets',

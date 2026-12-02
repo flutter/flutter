@@ -8,6 +8,11 @@ import 'dart:io' as io;
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
+import 'package:flutter_tools/src/android/android_workflow.dart';
+import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
@@ -17,6 +22,7 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
@@ -25,19 +31,25 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/commands/run.dart' show RunCommand;
+import 'package:flutter_tools/src/commands/run.dart' show RunCommand, RunCommandContext;
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/hook_runner.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/pre_run_validator.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart' show WebDevServerConfig;
 import 'package:flutter_tools/src/web/web_options.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/testing.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -2028,17 +2040,9 @@ CommandRunner<void> _createValidationRunner(ToolContext toolContext) {
 }
 
 class _TestRunCommandThatOnlyValidates extends RunCommand {
-  _TestRunCommandThatOnlyValidates({required ToolContext toolContext, super.deviceManager})
+  _TestRunCommandThatOnlyValidates({required ToolContext toolContext, DeviceManager? deviceManager})
     : super(
-        context: TestTargetDevicesCommandContext(
-          deviceManager: deviceManager,
-          toolContext: toolContext,
-        ),
-        appleContext: FakeAppleContext(),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
+        context: _TestRunCommandContext(deviceManager: deviceManager, toolContext: toolContext),
       );
 
   @override
@@ -2052,6 +2056,68 @@ class _TestRunCommandThatOnlyValidates extends RunCommand {
   @override
   bool get shouldRunPub => false;
 }
+
+class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
+    implements RunCommandContext {
+  _TestRunCommandContext({super.deviceManager, super.toolContext});
+
+  @override
+  AndroidSdk? get androidSdk => null;
+
+  @override
+  late final AndroidWorkflow androidWorkflow = _FakeAndroidWorkflow();
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
+
+  @override
+  late final Artifacts artifacts = Artifacts.test();
+
+  @override
+  late final AssetBundleFactory assetBundleFactory = _FakeAssetBundleFactory();
+
+  @override
+  late final BuildSystem buildSystem = TestBuildSystem.all(BuildResult(success: true));
+
+  @override
+  BuildTargets get buildTargets => const NoOpBuildTargets();
+
+  @override
+  late final DevtoolsLauncher devtoolsLauncher = FakeDevtoolsLauncher();
+
+  @override
+  FlutterHookRunner? get flutterHookRunner => null;
+
+  @override
+  late final IOSWorkflow iosWorkflow = FakeIOSWorkflow();
+
+  @override
+  Java? get java => null;
+
+  @override
+  late final ProcessManager processManager = FakeProcessManager.empty();
+
+  @override
+  late final ShutdownHooks shutdownHooks = ShutdownHooks();
+
+  @override
+  late final AnsiTerminal terminal = FakeTerminal();
+
+  @override
+  VisualStudio get visualStudio => _FakeVisualStudio();
+
+  @override
+  WebRunnerFactory? get webRunnerFactory => null;
+
+  @override
+  Xcode? get xcode => appleContext.xcode;
+}
+
+class _FakeAndroidWorkflow extends Fake implements AndroidWorkflow {}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}
 
 class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {}
 

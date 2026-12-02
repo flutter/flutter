@@ -39,6 +39,10 @@ import '../runner/flutter_command.dart';
 import '../vmservice.dart';
 import 'daemon.dart';
 
+/// Dependencies required by [AttachCommand].
+abstract interface class AttachCommandContext
+    implements AppDaemonContext, TargetDevicesCommandContext {}
+
 /// A Flutter-command that attaches to applications that have been launched
 /// without `flutter run`.
 ///
@@ -64,21 +68,13 @@ import 'daemon.dart';
 ///
 /// To attach to a flutter mod running on a fuchsia device, `--module` must
 /// also be provided.
-class AttachCommand extends FlutterCommand<FlutterCommandContext>
-    with TargetDevicesCommandMixin<FlutterCommandContext> {
+class AttachCommand extends FlutterCommand<AttachCommandContext>
+    with TargetDevicesCommandMixin<AttachCommandContext> {
   AttachCommand({
-    required this._assetBundleFactory,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._devtoolsLauncher,
     required super.context,
-    required this._xcode,
-    super.applicationPackages,
-    this._flutterHookRunner,
     HotRunnerFactory? hotRunnerFactory,
     super.verboseHelp = false,
-  }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory(),
-       _toolContext = context.toolContext {
+  }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory() {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false, excludeRelease: true),
       VmServicePortOptionsBundle(),
@@ -133,16 +129,7 @@ class AttachCommand extends FlutterCommand<FlutterCommandContext>
         'This parameter is case-insensitive.',
   );
 
-  final AssetBundleFactory _assetBundleFactory;
-  final DevtoolsLauncher _devtoolsLauncher;
-  final FlutterHookRunner? _flutterHookRunner;
   final HotRunnerFactory _hotRunnerFactory;
-  final ToolContext _toolContext;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final Xcode? _xcode;
-
-  ToolContext get toolContext => _toolContext;
 
   @override
   final name = 'attach';
@@ -266,7 +253,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
       // However we exited from the runner, ensure the terminal has line mode
       // and echo mode enabled before we return the user to the shell.
       try {
-        toolContext.terminal.singleCharMode = false;
+        context.terminal.singleCharMode = false;
       } on StdinException {
         // Do nothing, if the STDIN handle is no longer available, there is nothing actionable for us to do at this point
       }
@@ -276,12 +263,12 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   }
 
   Future<void> _attach({required Device device}) async {
-    final ToolContext(
+    final AttachCommandContext(
       :Logger logger,
       :ProcessInfo processInfo,
       :Signals signals,
       :Terminal terminal,
-    ) = toolContext;
+    ) = context;
     terminal.usesTerminalUi = true;
     final ResidentRunner runner = await _discoverVmServiceAndCreateResidentRunner(device: device);
     final onAppStart = Completer<void>.sync();
@@ -310,26 +297,17 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   }
 
   Future<void> _attachDaemon({required Device device}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :Stdio stdio) = toolContext;
+    final AttachCommandContext(:FileSystem fs, :Logger logger, :Stdio stdio) = context;
     final daemon = Daemon(
       DaemonConnection(
         daemonStreams: DaemonStreams.fromStdio(stdio, logger: logger),
         logger: logger,
       ),
-      analytics: analytics,
-      applicationPackageFactory: applicationPackages,
-      assetBundleFactory: _assetBundleFactory,
-      buildSystem: _buildSystem,
-      buildTargets: _buildTargets,
-      devtoolsLauncher: _devtoolsLauncher,
-      flutterHookRunner: _flutterHookRunner,
-      toolContext: toolContext,
-      xcode: _xcode,
+      context: context,
       notifyingLogger: (logger is NotifyingLogger)
           ? logger
           : NotifyingLogger(verbose: logger.isVerbose, parent: logger),
       logToStdout: true,
-      featureFlags: this.runner!.featureFlags,
     );
 
     final ResidentRunner runner = await _discoverVmServiceAndCreateResidentRunner(device: device);
@@ -371,7 +349,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 
     final FlutterDevice flutterDevice = await FlutterDevice.create(
       device,
-      toolContext: toolContext,
+      toolContext: context.toolContext,
       buildInfo: buildInfo,
       residentCompilerFactory: residentCompilerFactory,
       target: targetFile,
@@ -403,34 +381,34 @@ known, it can be explicitly provided to attach via the command-line, e.g.
             projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
             dillOutputPath: getValue(BuildInfoOptions.outputDill),
             nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
-            analytics: analytics,
-            applicationPackageFactory: applicationPackages,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            dartBuilder: _flutterHookRunner,
-            featureFlags: runner!.featureFlags,
-            toolContext: toolContext,
-            xcode: _xcode,
+            analytics: context.analytics,
+            applicationPackageFactory: context.applicationPackageFactory,
+            assetBundleFactory: context.assetBundleFactory,
+            buildSystem: context.buildSystem,
+            buildTargets: context.buildTargets,
+            dartBuilder: context.flutterHookRunner,
+            featureFlags: context.featureFlags,
+            toolContext: context.toolContext,
+            xcode: context.xcode,
           )
         : ColdRunner(
             flutterDevices,
             target: targetFile,
             debuggingOptions: debuggingOptions,
-            dartBuilder: _flutterHookRunner,
-            analytics: analytics,
-            applicationPackageFactory: applicationPackages,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            featureFlags: runner!.featureFlags,
-            toolContext: toolContext,
-            xcode: _xcode,
+            dartBuilder: context.flutterHookRunner,
+            analytics: context.analytics,
+            applicationPackageFactory: context.applicationPackageFactory,
+            assetBundleFactory: context.assetBundleFactory,
+            buildSystem: context.buildSystem,
+            buildTargets: context.buildTargets,
+            featureFlags: context.featureFlags,
+            toolContext: context.toolContext,
+            xcode: context.xcode,
           );
   }
 
   Future<Uri> _discoverVmService({required Device device}) async {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     final bool usesIpv6 = ipv6!;
     final String ipv6Loopback = InternetAddress.loopbackIPv6.address;
     final String ipv4Loopback = InternetAddress.loopbackIPv4.address;

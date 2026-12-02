@@ -7,21 +7,29 @@ import 'dart:async';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_device.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/daemon.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/proxied_devices/devices.dart';
+import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/vmservice.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -80,16 +88,16 @@ void main() {
     test('can list devices', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: _TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -110,16 +118,16 @@ void main() {
     test('calls supportsRuntimeMode', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: _TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -139,16 +147,16 @@ void main() {
     test('redirects logs', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: _TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -179,16 +187,16 @@ void main() {
     test('starts and stops app', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: _TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -239,16 +247,16 @@ void main() {
     test('takes screenshot', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: _TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -440,5 +448,55 @@ class FakePrebuiltApplicationPackage extends Fake implements PrebuiltApplication
   @override
   late File applicationPackage;
 }
+
+class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaemonContext {
+  _TestAppDaemonContext({
+    required this.applicationPackageFactory,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.devtoolsLauncher,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+
+  @override
+  late final Artifacts artifacts = Artifacts.test();
+
+  @override
+  final AssetBundleFactory assetBundleFactory;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final BuildTargets buildTargets;
+
+  @override
+  final DevtoolsLauncher devtoolsLauncher;
+
+  @override
+  FlutterHookRunner? get flutterHookRunner => null;
+
+  @override
+  late final ProcessManager processManager = FakeProcessManager.empty();
+
+  @override
+  late final ShutdownHooks shutdownHooks = ShutdownHooks();
+
+  @override
+  late final AnsiTerminal terminal = FakeTerminal();
+
+  @override
+  VisualStudio get visualStudio => _FakeVisualStudio();
+
+  @override
+  Xcode? get xcode => null;
+}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}
 
 class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {}

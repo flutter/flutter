@@ -5,19 +5,29 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
+import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
+import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
-    show FakeDevtoolsLauncher, FakePlistParser, FakeToolContext, TestFeatureFlags;
+    show FakeDevtoolsLauncher, FakePlistParser, FakeTerminal, FakeToolContext, TestFeatureFlags;
 import '../../src/test_build_system.dart';
 
 void main() {
@@ -30,22 +40,22 @@ void main() {
     final bindPorts = <int>[];
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      context: _TestAppDaemonContext(
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          toolContext: FakeToolContext(),
+        ),
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        featureFlags: TestFeatureFlags(),
         toolContext: FakeToolContext(),
       ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async {
         bindCalledTimes++;
         bindAddresses.add(address);
@@ -68,22 +78,22 @@ void main() {
     final bindPorts = <int>[];
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      context: _TestAppDaemonContext(
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          toolContext: FakeToolContext(),
+        ),
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        featureFlags: TestFeatureFlags(),
         toolContext: FakeToolContext(),
       ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async {
         bindCalledTimes++;
         bindAddresses.add(address);
@@ -105,22 +115,22 @@ void main() {
     final logger = BufferLogger.test();
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      context: _TestAppDaemonContext(
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          toolContext: FakeToolContext(),
+        ),
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        featureFlags: TestFeatureFlags(),
         toolContext: FakeToolContext(),
       ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async => socket,
     );
 
@@ -136,6 +146,56 @@ void main() {
     expect(completed, isTrue);
   });
 }
+
+class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaemonContext {
+  _TestAppDaemonContext({
+    required this.applicationPackageFactory,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.devtoolsLauncher,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+
+  @override
+  late final Artifacts artifacts = Artifacts.test();
+
+  @override
+  final AssetBundleFactory assetBundleFactory;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final BuildTargets buildTargets;
+
+  @override
+  final DevtoolsLauncher devtoolsLauncher;
+
+  @override
+  FlutterHookRunner? get flutterHookRunner => null;
+
+  @override
+  late final ProcessManager processManager = FakeProcessManager.empty();
+
+  @override
+  late final ShutdownHooks shutdownHooks = ShutdownHooks();
+
+  @override
+  late final AnsiTerminal terminal = FakeTerminal();
+
+  @override
+  VisualStudio get visualStudio => _FakeVisualStudio();
+
+  @override
+  Xcode? get xcode => null;
+}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}
 
 class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {}
 
