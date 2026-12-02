@@ -49,6 +49,22 @@
 /// Creates the platform and raster task runner wrappers from `taskRunners`.
 - (void)adoptTaskRunners:(const flutter::TaskRunners&)taskRunners;
 
+/// Creates the raster, IO, and (in debug and profile modes) profiler threads, and adopts the
+/// calling thread as the platform and UI thread.
+///
+/// Must be called on the main thread. Replaces any existing thread host.
+- (void)createThreadHostWithLabelPrefix:(NSString*)labelPrefix;
+
+/// Releases the profiler, then the thread host.
+///
+/// The shell using these threads must be destroyed before calling this method.
+- (void)destroyThreadHost;
+
+/// Releases the task runner wrappers.
+///
+/// @see `adoptTaskRunners:`.
+- (void)resetTaskRunners;
+
 @end
 
 #endif  // FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERSHELL_INTERNAL_H_

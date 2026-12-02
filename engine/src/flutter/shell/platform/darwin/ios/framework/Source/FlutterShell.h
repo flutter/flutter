@@ -22,6 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly, copy) NSString* labelPrefix;
 
 /// Whether the GPU is currently unavailable. Read when the shell is created, never cached.
+///
+/// Deprecated on the public API (`FlutterEngine.isGpuDisabled`); goes away when that does.
 @property(nonatomic, readonly) BOOL isGpuDisabled;
 
 /// The engine's platform views controller.
@@ -43,6 +45,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Whether this backend currently owns a shell.
 ///
 /// NO before `adoptShell:` and after `destroyShell`. A failed shell creation leaves this NO.
+/// This doesn't distinguish an engine that was never run from one that was destroyed.
+///
+/// @see `FlutterEngine.destroyed`
 @property(nonatomic, readonly) BOOL isShellRunning;
 
 /// The label used for this backend's threads and task runners, or nil before a thread host
@@ -63,12 +68,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// before task runners are adopted and after `resetTaskRunners`.
 @property(nonatomic, readonly, nullable) FlutterFMLTaskRunner* rasterTaskRunner;
 
-/// Creates the raster, IO, and (in debug and profile modes) profiler threads, and adopts the
-/// calling thread as the platform and UI thread.
-///
-/// Must be called on the main thread. Replaces any existing thread host.
-- (void)createThreadHostWithLabelPrefix:(NSString*)labelPrefix;
-
 /// Shares `shell`'s thread host and profiler with this backend. Used by spawned engines.
 ///
 /// This backend must not already have a thread host.
@@ -77,12 +76,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Starts the sampling profiler if the runtime mode supports it.
 - (void)startProfilerIfEnabled;
 
-/// Releases the profiler, then the thread host.
-///
-/// The shell using these threads must be destroyed before calling this method.
-- (void)destroyThreadHost;
-
-/// Releases the task runner wrappers, destroys the shell, then the profiler and thread host.
+/// Destroys the shell, then the profiler and thread host, then releases the task runner wrappers.
 ///
 /// Safe to call without a shell: any existing thread host (e.g. left by a failed shell creation) is
 /// still torn down. The shell must be destroyed before the threads it posts to during teardown, so
@@ -91,11 +85,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// @see `createShellWithSettings:platformData:entrypoint:libraryURI:` and `adoptShell:` in
 /// FlutterShell_Internal.h.
 - (void)destroyShell;
-
-/// Releases the task runner wrappers.
-///
-/// @see `adoptTaskRunners:` in FlutterShell_Internal.h.
-- (void)resetTaskRunners;
 
 @end
 

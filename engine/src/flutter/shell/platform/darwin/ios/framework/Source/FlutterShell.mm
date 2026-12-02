@@ -121,9 +121,12 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
 }  // namespace
 
 @implementation FlutterShell {
-  // ~Shell posts tasks to the raster and IO threads and waits for them, so _shell must be destroyed
-  // before _threadHost. Explicit ivars are destroyed in reverse declaration order, so _shell is
-  // declared last.
+  // Explicit ivars are destroyed in reverse declaration order, matching -destroyShell. ~Shell
+  // posts tasks to the raster and IO threads and waits for them, so _shell is declared after
+  // _threadHost. Raster thread callbacks can read the task runner wrappers until the shell is
+  // gone, so they are declared first.
+  FlutterFMLTaskRunner* _platformTaskRunner;
+  FlutterFMLTaskRunner* _rasterTaskRunner;
   std::shared_ptr<flutter::ThreadHost> _threadHost;
   std::shared_ptr<flutter::SamplingProfiler> _profiler;
   std::unique_ptr<flutter::Shell> _shell;
@@ -254,11 +257,11 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
 }
 
 - (void)destroyShell {
-  // Reverse of adoptShell: and createShellWithSettings:. The shell must be destroyed before the
-  // threads it posts to during teardown.
-  [self resetTaskRunners];
+  // The shell must be destroyed before the threads it posts to during teardown, and before the
+  // task runner wrappers, which raster thread callbacks can read until the shell is gone.
   _shell.reset();
   [self destroyThreadHost];
+  [self resetTaskRunners];
 }
 
 #pragma mark - Task runners
