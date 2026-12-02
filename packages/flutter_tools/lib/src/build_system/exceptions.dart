@@ -114,12 +114,11 @@ class ExtensionAssembleException implements Exception {
   }
 }
 
-/// An exception thrown when a compiler (such as the frontend server) fails
-/// to compile code, and has already emitted the compilation error messages to
-/// the logger.
-class CompilerException implements Exception {
-  const CompilerException();
+/// An exception thrown when Dart compilation fails and compiler diagnostics
+/// have already been logged.
+class DartCompilationException implements Exception {
+  const DartCompilationException();
 
   @override
-  String toString() => 'compilation failed';
+  String toString() => 'Dart compilation failed.';
 }

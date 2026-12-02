@@ -900,36 +900,40 @@ void main() {
     expect(result.exceptions.keys, containsAll(<String>['B', 'C']));
   });
 
-  test('BuildSystem.build sets fatal: false only for CompilerException', () async {
-    final fileSystem = MemoryFileSystem.test();
-    final environment = Environment.test(
-      fileSystem.currentDirectory,
-      artifacts: Artifacts.test(),
-      featureFlags: TestFeatureFlags(),
-      processManager: FakeProcessManager.any(),
-      fileSystem: fileSystem,
-      logger: BufferLogger.test(),
-    );
-    final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
+  test(
+    'BuildSystem records DartCompilationException as non-fatal and other exceptions as fatal',
+    () async {
+      final fileSystem = MemoryFileSystem.test();
+      final environment = Environment.test(
+        fileSystem.currentDirectory,
+        artifacts: Artifacts.test(),
+        featureFlags: TestFeatureFlags(),
+        processManager: FakeProcessManager.any(),
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+      );
+      final buildSystem = FlutterBuildSystem(
+        fileSystem: fileSystem,
+        logger: environment.logger,
+        platform: FakePlatform(),
+      );
+      final root = TestTarget()..name = 'root';
+      final compileTarget = TestTarget((Environment environment) {
+        throw const DartCompilationException();
+      })..name = 'compile';
+      final crashTarget = TestTarget((Environment environment) {
+        throw Exception('unexpected');
+      })..name = 'crash';
+      root.dependencies.addAll(<Target>[compileTarget, crashTarget]);
 
-    final compilerTarget = TestTarget((Environment environment) async {
-      throw const CompilerException();
-    })..name = 'compiler_target';
-    final BuildResult compilerResult = await buildSystem.build(compilerTarget, environment);
-    expect(compilerResult.success, isFalse);
-    expect(compilerResult.exceptions['compiler_target']?.fatal, isFalse);
-    expect(
-      compilerResult.exceptions['compiler_target']?.exception.toString(),
-      'compilation failed',
-    );
+      final BuildResult result = await buildSystem.build(root, environment);
 
-    final otherTarget = TestTarget((Environment environment) async {
-      throw Exception('unexpected error');
-    })..name = 'other_target';
-    final BuildResult otherResult = await buildSystem.build(otherTarget, environment);
-    expect(otherResult.success, isFalse);
-    expect(otherResult.exceptions['other_target']?.fatal, isTrue);
-  });
+      expect(result.success, false);
+      expect(result.exceptions['compile']?.fatal, false);
+      expect(result.exceptions['compile']?.exception, isA<DartCompilationException>());
+      expect(result.exceptions['crash']?.fatal, true);
+    },
+  );
 
   test(
     'BuildSystem.build does not delete shared hooks outputs from previous runs of the same target',

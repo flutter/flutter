@@ -147,6 +147,9 @@ class StdoutHandler {
   var _readFile = false;
   var _errorBuffer = StringBuffer();
 
+  /// Diagnostic messages collected during the current compilation, if any.
+  String? get errorMessage => _errorBuffer.isNotEmpty ? _errorBuffer.toString() : null;
+
   void handler(String message) {
     const kResultPrefix = 'result ';
     if (boundaryKey == null && message.startsWith(kResultPrefix)) {
@@ -177,7 +180,7 @@ class StdoutHandler {
         errorCount,
         sources,
         expressionData: expressionData,
-        errorMessage: _errorBuffer.isNotEmpty ? _errorBuffer.toString() : null,
+        errorMessage: errorMessage,
       );
       compilerOutput?.complete(output);
       return;
@@ -259,6 +262,10 @@ final _extraFrontEndOptionsFilterSet = <String>{
 
 Iterable<String>? _filterExtraFrontEndOptions(List<String>? options) =>
     options?.where((e) => !_extraFrontEndOptionsFilterSet.contains(e));
+
+/// Exit code returned by the Dart frontend server when compilation fails with
+/// Dart errors.
+const _kCompilationErrorExitCode = 254;
 
 /// A compiler interface for producing single (non-incremental) kernel files.
 class KernelCompiler {
@@ -409,11 +416,21 @@ class KernelCompiler {
     final Process server = await _processManager.start(command);
 
     // Use permissive decoder for compiler stderr which may contain invalid UTF-8
-    server.stderr.transform<String>(utf8AllowMalformed.decoder).listen(_logger.printError);
-    server.stdout.transform(utf8LineDecoder).listen(_stdoutHandler.handler);
+    final Future<void> stderrDone = server.stderr
+        .transform<String>(utf8AllowMalformed.decoder)
+        .listen(_logger.printError)
+        .asFuture<void>();
+    final Future<void> stdoutDone = server.stdout
+        .transform(utf8LineDecoder)
+        .listen(_stdoutHandler.handler)
+        .asFuture<void>();
     final int exitCode = await server.exitCode;
+    await Future.wait<void>(<Future<void>>[stderrDone, stdoutDone]);
     if (exitCode == 0) {
       return _stdoutHandler.compilerOutput?.future;
+    }
+    if (exitCode == _kCompilationErrorExitCode && _stdoutHandler.errorMessage != null) {
+      return CompilerOutput('', 1, const <Uri>[], errorMessage: _stdoutHandler.errorMessage);
     }
     return null;
   }
