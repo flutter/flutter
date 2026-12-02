@@ -64,6 +64,7 @@ void testParagraphStyle() {
   final ps4 = ParagraphStyle(fontWeight: FontWeight.w700, fontSize: 12.0, height: kTextHeightNone);
   final ps5 = ParagraphStyle(hyphens: Hyphens.hidden);
   final ps6 = ParagraphStyle(hyphenCharacter: '\u2010');
+  final ps7 = ParagraphStyle(fakeMissingFontStyles: false);
 
   test('ParagraphStyle toString works', () {
     expect(
@@ -106,6 +107,12 @@ void testParagraphStyle() {
       ps6.toString(),
       equals(
         'ParagraphStyle(textAlign: unspecified, textDirection: unspecified, fontWeight: unspecified, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: unspecified, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified, hyphens: unspecified, hyphenCharacter: "\u2010", fakeMissingFontStyles: unspecified)',
+      ),
+    );
+    expect(
+      ps7.toString(),
+      equals(
+        'ParagraphStyle(textAlign: unspecified, textDirection: unspecified, fontWeight: unspecified, fontStyle: unspecified, maxLines: unspecified, textHeightBehavior: unspecified, fontFamily: unspecified, fontSize: unspecified, height: unspecified, strutStyle: unspecified, ellipsis: unspecified, locale: unspecified, hyphens: unspecified, hyphenCharacter: unspecified, fakeMissingFontStyles: false)',
       ),
     );
   });
