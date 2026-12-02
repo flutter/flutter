@@ -40,6 +40,7 @@ class FlutterTesterTestDevice extends TestDevice {
     required this.compileExpression,
     required this.fontConfigManager,
     required this.nativeAssetsBuilder,
+    this.appName,
   }) : assert(!debuggingOptions.startPaused || enableVmService),
        _gotProcessVmServiceUri = enableVmService
            ? Completer<Uri?>()
@@ -58,6 +59,7 @@ class FlutterTesterTestDevice extends TestDevice {
   final CompileExpression? compileExpression;
   final FontConfigManager fontConfigManager;
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
+  final String? appName;
 
   late final _ddsLauncher = DartDevelopmentService(logger: toolContext.logger);
   final Completer<Uri?> _gotProcessVmServiceUri;
@@ -136,7 +138,7 @@ class FlutterTesterTestDevice extends TestDevice {
       'FLUTTER_TEST': flutterTest,
       'FONTCONFIG_FILE': fontConfigManager.fontConfigFile.path,
       'SERVER_PORT': _server!.port.toString(),
-      'APP_NAME': flutterProject?.manifest.appName ?? '',
+      'APP_NAME': appName ?? flutterProject?.manifest.appName ?? '',
       if (debuggingOptions.enableImpeller == ImpellerStatus.enabled)
         'FLUTTER_TEST_IMPELLER': 'true',
       'UNIT_TEST_ASSETS': ?testAssetDirectory,
@@ -183,7 +185,7 @@ class FlutterTesterTestDevice extends TestDevice {
             artifacts: artifacts,
             appName:
                 'Kind: Flutter - Device: flutter tester - '
-                'Package: ${flutterProject?.manifest.appName ?? 'unknown'}',
+                'Package: ${appName ?? flutterProject?.manifest.appName ?? 'unknown'}',
             debuggingOptions: debuggingOptions,
           );
           forwardingUri = _ddsLauncher.uri;

@@ -7,7 +7,6 @@ import 'package:package_config/package_config_types.dart';
 
 import '../asset.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -25,6 +24,7 @@ import '../runner/flutter_command.dart';
 import '../test/coverage_collector.dart';
 import '../test/event_printer.dart';
 import '../test/runner.dart';
+import '../test/test_config.dart';
 import '../test/test_time_recorder.dart';
 import '../test/test_wrapper.dart';
 import '../test/watcher.dart';
@@ -39,6 +39,9 @@ import '../web/web_options.dart';
 /// this directory, *relative to the package root*, the files will be executed
 /// as Integration Tests.
 const _kIntegrationTestDirectory = 'integration_test';
+const _kUnitTestAssetsDirectory = 'unit_test_assets';
+const _kTestCacheDirectory = 'test_cache';
+const _kFlavorCacheFileName = 'flavor.txt';
 
 /// A command to run tests.
 ///
@@ -585,27 +588,55 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
               ) ??
               (nativeAssetsManifest: null, flutterHookResult: null));
     String? testAssetPath;
-    if (buildTestAssets) {
-      await _buildTestAsset(
-        flavor: buildInfo.flavor,
-        impellerStatus: debuggingOptions.enableImpeller,
-        buildMode: debuggingOptions.buildInfo.mode,
-        packageConfigPath: buildInfo.packageConfigPath,
-        flutterHookResult: flutterHookResult,
-      );
-    }
+    Map<String, String>? testAssetDirectories;
     if (buildTestAssets || nativeAssetsManifest != null) {
-      testAssetPath = fs.path.join(flutterProject.directory.path, 'build', 'unit_test_assets');
-    }
-    if (nativeAssetsManifest != null) {
-      final Directory testAssetDirectory = fs.directory(testAssetPath);
-      if (!testAssetDirectory.existsSync()) {
-        await testAssetDirectory.create(recursive: true);
+      final testFileProjects = <String, FlutterProject>{};
+      final uniqueAssetProjects = <String, FlutterProject>{};
+      for (final Uri uri in _testFileUris) {
+        final String testPath = fs.path.canonicalize(uri.replace(query: '').toFilePath());
+        final FlutterProject testProject = resolveTestProject(flutterProject, testPath);
+        testFileProjects[testPath] = testProject;
+        uniqueAssetProjects[fs.path.canonicalize(testProject.directory.path)] = testProject;
       }
-      final File copiedNativeAssetsManifest = testAssetDirectory.childFile(
-        'NativeAssetsManifest.json',
-      );
-      await fs.file(nativeAssetsManifest).copy(copiedNativeAssetsManifest.path);
+      if (uniqueAssetProjects.isEmpty) {
+        uniqueAssetProjects[fs.path.canonicalize(flutterProject.directory.path)] = flutterProject;
+      }
+
+      for (final FlutterProject assetProject in uniqueAssetProjects.values) {
+        if (buildTestAssets) {
+          await _buildTestAsset(
+            flavor: buildInfo.flavor,
+            impellerStatus: debuggingOptions.enableImpeller,
+            buildMode: debuggingOptions.buildInfo.mode,
+            packageConfigPath: buildInfo.packageConfigPath,
+            project: assetProject,
+            flutterHookResult: flutterHookResult,
+          );
+        }
+        if (nativeAssetsManifest != null) {
+          final Directory testAssetDirectory = assetProject.buildDirectory.childDirectory(
+            _kUnitTestAssetsDirectory,
+          );
+          if (!testAssetDirectory.existsSync()) {
+            await testAssetDirectory.create(recursive: true);
+          }
+          final File copiedNativeAssetsManifest = testAssetDirectory.childFile(
+            'NativeAssetsManifest.json',
+          );
+          await fs.file(nativeAssetsManifest).copy(copiedNativeAssetsManifest.path);
+        }
+      }
+      if (uniqueAssetProjects.length == 1) {
+        testAssetPath = uniqueAssetProjects.values.single.buildDirectory
+            .childDirectory(_kUnitTestAssetsDirectory)
+            .path;
+      } else {
+        testAssetDirectories = <String, String>{
+          for (final MapEntry(key: String testPath, value: FlutterProject project)
+              in testFileProjects.entries)
+            testPath: project.buildDirectory.childDirectory(_kUnitTestAssetsDirectory).path,
+        };
+      }
     }
 
     int? jobs = getValue(_concurrency);
@@ -738,6 +769,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       machine: outputMachineFormat,
       updateGoldens: getValue(_updateGoldens),
       concurrency: jobs,
+      testAssetDirectories: testAssetDirectories,
       testAssetDirectory: testAssetPath,
       flutterProject: flutterProject,
       web: isWeb,
@@ -844,12 +876,13 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
     required ImpellerStatus impellerStatus,
     required BuildMode buildMode,
     required String packageConfigPath,
+    required FlutterProject project,
     FlutterHookResult? flutterHookResult,
   }) async {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
     final AssetBundle assetBundle = _assetBundleFactory.createBundle();
     final int build = await assetBundle.build(
       flutterHookResult: flutterHookResult,
+      manifestPath: project.pubspecFile.path,
       packageConfigPath: packageConfigPath,
       flavor: flavor,
       includeAssetsFromDevDependencies: true,
@@ -858,20 +891,20 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
     if (build != 0) {
       throwToolExit('Error: Failed to build asset bundle');
     }
-    if (await _needsRebuild(assetBundle.entries, flavor, flutterHookResult)) {
+    if (await _needsRebuild(project, assetBundle.entries, flavor, flutterHookResult)) {
       await writeBundle(
-        fs.directory(fs.path.join(getBuildDirectory(config, fs), 'unit_test_assets')),
+        project.buildDirectory.childDirectory(_kUnitTestAssetsDirectory),
         assetBundle.entries,
         buildMode: buildMode,
         impellerStatus: impellerStatus,
-        projectDir: fs.currentDirectory,
+        projectDir: project.directory,
         targetPlatform: TargetPlatform.tester,
         toolContext: toolContext,
       );
 
-      final File cachedFlavorFile = fs.file(
-        fs.path.join(getBuildDirectory(config, fs), 'test_cache', 'flavor.txt'),
-      );
+      final File cachedFlavorFile = project.buildDirectory
+          .childDirectory(_kTestCacheDirectory)
+          .childFile(_kFlavorCacheFileName);
       if (cachedFlavorFile.existsSync()) {
         await cachedFlavorFile.delete();
       }
@@ -883,28 +916,28 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
   }
 
   Future<bool> _needsRebuild(
+    FlutterProject project,
     Map<String, AssetBundleEntry> entries,
     String? flavor,
     FlutterHookResult? flutterHookResult,
   ) async {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
-    final String unitTestAssetsDir = fs.path.join(
-      getBuildDirectory(config, fs),
-      'unit_test_assets',
+    final FileSystem fs = toolContext.fs;
+    final Directory unitTestAssetsDir = project.buildDirectory.childDirectory(
+      _kUnitTestAssetsDirectory,
     );
-    final File manifest = fs.file(fs.path.join(unitTestAssetsDir, 'AssetManifest.bin'));
+    final File manifest = unitTestAssetsDir.childFile('AssetManifest.bin');
     if (!manifest.existsSync()) {
       return true;
     }
     final DateTime lastModified = manifest.lastModifiedSync();
-    final File pub = fs.file('pubspec.yaml');
+    final File pub = project.pubspecFile;
     if (pub.existsSync() && pub.lastModifiedSync().isAfter(lastModified)) {
       return true;
     }
 
     for (final MapEntry(key: String assetPath, value: AssetBundleEntry assetEntry)
         in entries.entries) {
-      final File file = fs.file(fs.path.join(unitTestAssetsDir, assetPath));
+      final File file = fs.file(fs.path.join(unitTestAssetsDir.path, assetPath));
       if (!file.existsSync()) {
         return true;
       }
@@ -932,9 +965,9 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       }
     }
 
-    final File cachedFlavorFile = fs.file(
-      fs.path.join(getBuildDirectory(config, fs), 'test_cache', 'flavor.txt'),
-    );
+    final File cachedFlavorFile = project.buildDirectory
+        .childDirectory(_kTestCacheDirectory)
+        .childFile(_kFlavorCacheFileName);
     final String? cachedFlavor = cachedFlavorFile.existsSync()
         ? cachedFlavorFile.readAsStringSync()
         : null;

@@ -398,6 +398,158 @@ void main() {
       process?.kill();
     }
   });
+
+  test('flutter test builds member asset bundles when run from a pub workspace root', () async {
+    final Directory workspaceRoot = createResolvedTempDirectorySync('workspace_test_assets.');
+    addTearDown(() => tryToDelete(workspaceRoot));
+
+    workspaceRoot.childFile('pubspec.yaml').writeAsStringSync('''
+name: workspace_root
+publish_to: none
+environment:
+  sdk: ^3.5.0
+workspace:
+  - apps/app
+  - packages/my_assets
+''');
+
+    final Directory assetsPkgDir = workspaceRoot
+        .childDirectory('packages')
+        .childDirectory('my_assets');
+    assetsPkgDir.childFile('pubspec.yaml')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('''
+name: my_assets
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  assets:
+    - assets/dep_asset.txt
+''');
+    assetsPkgDir.childDirectory('assets').childFile('dep_asset.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('hello from dependency asset');
+    assetsPkgDir.childDirectory('test').childFile('own_package_asset_test.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('''
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('loads own asset using package prefix', () async {
+    final String content = await rootBundle.loadString(
+      'packages/my_assets/assets/dep_asset.txt',
+    );
+    expect(content.trim(), 'hello from dependency asset');
+  });
+}
+''');
+
+    final Directory appDir = workspaceRoot.childDirectory('apps').childDirectory('app');
+    appDir.childFile('pubspec.yaml')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('''
+name: app
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter:
+    sdk: flutter
+  my_assets: any
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  assets:
+    - assets/app_asset.txt
+''');
+    appDir.childDirectory('assets').childFile('app_asset.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('hello from app asset');
+    appDir.childDirectory('test').childFile('asset_test.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('''
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('loads member own asset', () async {
+    final String content = await rootBundle.loadString('assets/app_asset.txt');
+    expect(content.trim(), 'hello from app asset');
+  });
+
+  test('loads member dependency package asset', () async {
+    final String content = await rootBundle.loadString(
+      'packages/my_assets/assets/dep_asset.txt',
+    );
+    expect(content.trim(), 'hello from dependency asset');
+  });
+}
+''');
+
+    expect(
+      await processManager.run(<String>[
+        flutterBin,
+        'pub',
+        'get',
+      ], workingDirectory: workspaceRoot.path),
+      const ProcessResultMatcher(),
+    );
+
+    const baseArgs = <String>[
+      'test',
+      '--no-color',
+      '--no-version-check',
+      '--no-pub',
+      '--reporter',
+      'compact',
+    ];
+
+    // Single member: own asset + local dependency package asset.
+    expect(
+      await processManager.run(<String>[
+        flutterBin,
+        ...baseArgs,
+        'apps/app',
+      ], workingDirectory: workspaceRoot.path),
+      ProcessResultMatcher(stdoutPattern: RegExp(r'\+2: All tests passed!')),
+    );
+
+    // Single member loading its own asset with its packages/<name>/ prefix.
+    expect(
+      await processManager.run(<String>[
+        flutterBin,
+        ...baseArgs,
+        'packages/my_assets',
+      ], workingDirectory: workspaceRoot.path),
+      ProcessResultMatcher(stdoutPattern: RegExp(r'\+1: All tests passed!')),
+    );
+
+    // Multiple workspace members in a single invocation.
+    expect(
+      await processManager.run(<String>[
+        flutterBin,
+        ...baseArgs,
+        'apps/app',
+        'packages/my_assets',
+      ], workingDirectory: workspaceRoot.path),
+      ProcessResultMatcher(stdoutPattern: RegExp(r'\+3: All tests passed!')),
+    );
+  });
 }
 
 Future<void> _testFile(
