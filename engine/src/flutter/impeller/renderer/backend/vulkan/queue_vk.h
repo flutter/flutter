@@ -27,6 +27,8 @@ struct QueueIndexVK {
 ///             then the external synchronization guarantees of Vulkan queues
 ///             cannot be met. So care must be taken the same device queue
 ///             doesn't form the basis of multiple `QueueVK`s.
+///             The device queue mutex must be non-null and shared by all queues
+///             and device idle waits for the same device.
 ///
 class QueueVK {
  public:
@@ -74,11 +76,15 @@ struct QueuesVK {
            std::shared_ptr<QueueVK> compute_queue,
            std::shared_ptr<QueueVK> transfer_queue);
 
+  // Requires a non-null mutex shared with all other queues and device idle
+  // waits for the embedder's device.
   static QueuesVK FromEmbedderQueue(
       vk::Queue queue,
       uint32_t queue_family_index,
       std::shared_ptr<RWMutex> device_queue_mutex);
 
+  // Requires a non-null mutex shared with all other queues and device idle
+  // waits for this device. Equal indices reuse the same QueueVK wrapper.
   static QueuesVK FromQueueIndices(const vk::Device& device,
                                    QueueIndexVK graphics,
                                    QueueIndexVK compute,

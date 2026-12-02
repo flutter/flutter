@@ -590,6 +590,72 @@ TEST(RasterizerTest, NotifyLowMemoryWarningClearsHeadlessVulkanCaches) {
   EXPECT_EQ(rt_cache.CachedTextureCount(), 0u);
 }
 
+TEST(RasterizerTest,
+     NotifyLowMemoryWarningClearsOnscreenAndHeadlessVulkanCaches) {
+  using namespace impeller::testing;
+  NiceMock<MockDelegate> delegate;
+  Settings settings;
+  settings.enable_impeller = true;
+  ON_CALL(delegate, GetSettings()).WillByDefault(ReturnRef(settings));
+  auto backend = CreateMockVulkanContextWithShaders();
+  ASSERT_TRUE(backend);
+  Rasterizer rasterizer(delegate);
+  InstallSnapshotBackend(rasterizer, backend);
+  auto& selection = static_cast<SnapshotController::Delegate&>(rasterizer);
+  auto headless = selection.CreateHeadlessAiksContext();
+  ASSERT_TRUE(headless);
+
+  auto onscreen = std::make_shared<impeller::AiksContext>(
+      backend, impeller::TypographerContextSkia::Make());
+  ASSERT_TRUE(onscreen->IsValid());
+  ASSERT_NE(onscreen, headless);
+  auto surface = std::make_unique<NiceMock<MockSurface>>();
+  ON_CALL(*surface, GetAiksContext()).WillByDefault(Return(onscreen));
+  ON_CALL(*surface, MakeRenderContextCurrent()).WillByDefault([] {
+    return std::make_unique<GLContextDefaultResult>(true);
+  });
+  rasterizer.Setup(std::move(surface));
+  ASSERT_EQ(selection.GetAiksContext(), onscreen);
+  ASSERT_EQ(selection.CreateHeadlessAiksContext(), headless);
+
+  const auto* dummy_key = reinterpret_cast<const DlImage*>(0x1);
+  for (const auto& aiks : {onscreen, headless}) {
+    auto& content = aiks->GetContentContext();
+    impeller::TextureDescriptor desc;
+    desc.size = {4, 4};
+    desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+    auto texture = backend->GetResourceAllocator()->CreateTexture(desc);
+    ASSERT_TRUE(texture);
+    content.SetTextureCachingEnabled(true);
+    content.SetCachedTexture(dummy_key, texture);
+    ASSERT_EQ(content.GetCachedTexture(dummy_key), texture);
+    auto& targets = *static_cast<impeller::RenderTargetCache*>(
+        content.GetRenderTargetCache().get());
+    targets.Start();
+    auto target = targets.CreateOffscreen(*backend, {8, 8}, /*mip_count=*/1);
+    ASSERT_TRUE(target.IsValid());
+    targets.End();
+    ASSERT_GT(targets.CachedTextureCount(), 0u);
+  }
+
+  // Both contexts are still attached to the rasterizer when the warning
+  // arrives.
+  rasterizer.NotifyLowMemoryWarning();
+  for (const auto& aiks : {onscreen, headless}) {
+    SCOPED_TRACE(aiks == onscreen ? "onscreen" : "headless");
+    auto& content = aiks->GetContentContext();
+    EXPECT_EQ(content.GetCachedTexture(dummy_key), nullptr);
+    auto& targets = *static_cast<impeller::RenderTargetCache*>(
+        content.GetRenderTargetCache().get());
+    EXPECT_EQ(targets.CachedTextureCount(), 0u);
+  }
+  EXPECT_EQ(selection.GetAiksContext(), onscreen);
+  EXPECT_EQ(selection.CreateHeadlessAiksContext(), headless);
+  // Join the fence waiter while the test still owns the backend. The mock idle
+  // call does not wait for asynchronous completion callbacks to release it.
+  backend->Shutdown();
+}
+
 static void ExpectHeadlessVulkanSnapshot(
     std::unique_ptr<SnapshotSurfaceProducer> producer) {
   NiceMock<MockDelegate> delegate;

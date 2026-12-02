@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -220,7 +221,17 @@ class MockDevice final {
 
   std::function<void()> next_idle_callback;
 
-  MockQueue& GetQueue() { return queue_; }
+  MockQueue& GetQueue(uint32_t family, uint32_t index) {
+    if (family == 0 && index == 0) {
+      return queue_;
+    }
+    Lock lock(queues_mutex_);
+    auto& queue = queues_[{family, index}];
+    if (!queue) {
+      queue = std::make_unique<MockQueue>(*this);
+    }
+    return *queue;
+  }
 
  private:
   MockDevice(const MockDevice&) = delete;
@@ -252,6 +263,9 @@ class MockDevice final {
       IPLR_GUARDED_BY(queue_present_callback_mutex_);
 
   MockQueue queue_;
+  Mutex queues_mutex_;
+  std::map<std::pair<uint32_t, uint32_t>, std::unique_ptr<MockQueue>> queues_
+      IPLR_GUARDED_BY(queues_mutex_);
   std::atomic<uint64_t> next_mock_timestamp_{1000000u};
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
 };
@@ -951,7 +965,8 @@ void vkGetDeviceQueue(VkDevice device,
                       uint32_t queueIndex,
                       VkQueue* pQueue) {
   MockDevice* mock_device = MockDevice::Unwrap(device);
-  *pQueue = reinterpret_cast<VkQueue>(&mock_device->GetQueue());
+  *pQueue = reinterpret_cast<VkQueue>(
+      &mock_device->GetQueue(queueFamilyIndex, queueIndex));
 }
 
 VkResult vkQueueSubmit(VkQueue queue,

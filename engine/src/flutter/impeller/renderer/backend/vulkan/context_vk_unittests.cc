@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <atomic>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <thread>
@@ -13,7 +15,9 @@
 #include "impeller/core/formats.h"
 #include "impeller/renderer/backend/vulkan/command_pool_vk.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
+#include "impeller/renderer/backend/vulkan/swapchain/khr/khr_swapchain_impl_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
+#include "impeller/renderer/surface.h"
 #include "vulkan/vulkan_core.h"
 
 namespace impeller {
@@ -494,6 +498,78 @@ TEST(ContextVKTest, CreateAcceptsKnownBadDriversByDefault) {
   EXPECT_TRUE(context->GetDriverInfo()->IsKnownBadDriver());
 }
 
+namespace {
+
+// Keep the first Vulkan call on the stack while the other thread attempts its
+// call. Always release and join both threads before checking the results, so a
+// missing lock fails the test instead of leaving a blocked worker behind.
+void ExpectDeviceIdleExcludesQueueCall(
+    vk::Device device,
+    const std::function<void()>& wait_idle,
+    const std::function<vk::Result()>& queue_call,
+    bool present,
+    bool idle_first) {
+  fml::ManualResetWaitableEvent first_entered;
+  fml::ManualResetWaitableEvent second_attempted;
+  fml::ManualResetWaitableEvent second_entered;
+  fml::ManualResetWaitableEvent release_first;
+  std::atomic<bool> first_active = false;
+  std::atomic<bool> overlapped = false;
+
+  const auto observe_host_call = [&](bool first) {
+    if (first) {
+      first_active = true;
+      first_entered.Signal();
+      EXPECT_FALSE(
+          release_first.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+      first_active = false;
+    } else {
+      overlapped = first_active.load();
+      second_entered.Signal();
+    }
+  };
+  SetNextMockIdleCallback(device, [&] { observe_host_call(idle_first); });
+  if (present) {
+    SetMockVulkanQueuePresentCallback(device,
+                                      [&] { observe_host_call(!idle_first); });
+  } else {
+    SetMockVulkanQueueSubmitCallback(
+        device, [&](MockFence*) { observe_host_call(!idle_first); });
+  }
+
+  vk::Result queue_result = vk::Result::eErrorUnknown;
+  const auto invoke = [&](bool idle) {
+    if (idle) {
+      wait_idle();
+    } else {
+      queue_result = queue_call();
+    }
+  };
+  std::thread first([&] { invoke(idle_first); });
+  EXPECT_FALSE(first_entered.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+  std::thread second([&] {
+    second_attempted.Signal();
+    invoke(!idle_first);
+  });
+  EXPECT_FALSE(
+      second_attempted.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+  const bool entered_while_blocked =
+      !second_entered.WaitWithTimeout(fml::TimeDelta::FromMilliseconds(200));
+  release_first.Signal();
+  first.join();
+  second.join();
+  SetMockVulkanQueueSubmitCallback(device, {});
+  SetMockVulkanQueuePresentCallback(device, {});
+  SetNextMockIdleCallback(device, {});
+  EXPECT_TRUE(second_entered.IsSignaledForTest());
+  EXPECT_EQ(queue_result, vk::Result::eSuccess);
+  EXPECT_FALSE(entered_while_blocked);
+  EXPECT_FALSE(overlapped.load())
+      << "vkDeviceWaitIdle overlapped a same-device queue host call";
+}
+
+}  // namespace
+
 TEST(ContextVKTest, DeviceWaitIdleExcludesQueueSubmitAndPresent) {
   struct QueueCall {
     const char* name;
@@ -519,66 +595,50 @@ TEST(ContextVKTest, DeviceWaitIdleExcludesQueueSubmitAndPresent) {
 
       std::shared_ptr<ContextVK> context = MockVulkanContextBuilder().Build();
       ASSERT_NE(context, nullptr);
-      auto const device = context->GetDevice();
-      const std::shared_ptr<QueueVK>& queue = context->GetGraphicsQueue();
-      const bool queue_first = !idle_first;
-      fml::ManualResetWaitableEvent first_entered;
-      fml::ManualResetWaitableEvent second_attempted;
-      fml::ManualResetWaitableEvent second_entered;
-      fml::ManualResetWaitableEvent release_first;
-
-      const auto observe_host_call = [&](bool first) {
-        if (first) {
-          first_entered.Signal();
-          EXPECT_FALSE(
-              release_first.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
-        } else {
-          second_entered.Signal();
-        }
-      };
-      SetNextMockIdleCallback(
-          device, [&, idle_first] { observe_host_call(idle_first); });
-      if (std::strcmp(name, "vkQueuePresentKHR") == 0) {
-        SetMockVulkanQueuePresentCallback(
-            device, [&, queue_first] { observe_host_call(queue_first); });
-      } else {
-        SetMockVulkanQueueSubmitCallback(device, [&, queue_first](MockFence*) {
-          observe_host_call(queue_first);
-        });
-      }
-
-      vk::Result queue_result = vk::Result::eErrorUnknown;
-      const auto invoke = [&](bool idle) {
-        if (idle) {
-          context->GetIdleWaiter()->WaitIdle();
-        } else {
-          queue_result = invoke_queue_call(*queue);
-        }
-      };
-
-      std::thread first([&] { invoke(!queue_first); });
-      EXPECT_FALSE(
-          first_entered.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
-
-      std::thread second([&] {
-        second_attempted.Signal();
-        invoke(queue_first);
-      });
-      EXPECT_FALSE(
-          second_attempted.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
-      const bool overlapped = !second_entered.WaitWithTimeout(
-          fml::TimeDelta::FromMilliseconds(200));
-      release_first.Signal();
-      first.join();
-      second.join();
-      SetMockVulkanQueueSubmitCallback(device, {});
-      SetMockVulkanQueuePresentCallback(device, {});
-      SetNextMockIdleCallback(device, {});
-      EXPECT_TRUE(second_entered.IsSignaledForTest());
-      EXPECT_EQ(queue_result, vk::Result::eSuccess);
-      EXPECT_FALSE(overlapped)
-          << "vkDeviceWaitIdle overlapped a same-device queue host call";
+      ExpectDeviceIdleExcludesQueueCall(
+          context->GetDevice(), [&] { context->GetIdleWaiter()->WaitIdle(); },
+          [&] { return invoke_queue_call(*context->GetGraphicsQueue()); },
+          std::strcmp(name, "vkQueuePresentKHR") == 0, idle_first);
     }
+  }
+}
+
+TEST(ContextVKTest, DestructorWaitIdleExcludesQueueSubmit) {
+  for (const bool idle_first : {false, true}) {
+    SCOPED_TRACE(idle_first);
+    auto context = MockVulkanContextBuilder().Build();
+    ASSERT_NE(context, nullptr);
+    // Keep the device and queue alive independently of the context being
+    // destroyed. The submit thread must not access the context itself.
+    const auto device_holder = context->GetDeviceHolder();
+    const auto queue = context->GetGraphicsQueue();
+    ExpectDeviceIdleExcludesQueueCall(
+        device_holder->GetDevice(), [&] { context.reset(); },
+        [&] { return queue->Submit(vk::Fence{}); }, false, idle_first);
+    EXPECT_EQ(context, nullptr);
+  }
+}
+
+TEST(ContextVKTest, KHRSwapchainWaitIdleExcludesQueueSubmit) {
+  for (const bool idle_first : {false, true}) {
+    SCOPED_TRACE(idle_first);
+    auto context = MockVulkanContextBuilder().Build();
+    ASSERT_NE(context, nullptr);
+    vk::UniqueSurfaceKHR surface;
+#if FML_OS_DARWIN
+    auto result = context->GetInstance().createMetalSurfaceEXTUnique({});
+    ASSERT_EQ(result.result, vk::Result::eSuccess);
+    surface = std::move(result.value);
+#endif
+    auto swapchain = KHRSwapchainImplVK::Create(context, std::move(surface),
+                                                ISize{1, 1}, false);
+    ASSERT_TRUE(swapchain);
+    ASSERT_TRUE(swapchain->IsValid());
+    ExpectDeviceIdleExcludesQueueCall(
+        context->GetDevice(), [&] { swapchain->DestroySwapchain(); },
+        [&] { return context->GetGraphicsQueue()->Submit(vk::Fence{}); }, false,
+        idle_first);
+    EXPECT_FALSE(swapchain->IsValid());
   }
 }
 
@@ -586,10 +646,16 @@ TEST(ContextVKTest, DistinctQueuesRunConcurrentlyUnderQueueHostRWMutex) {
   std::shared_ptr<ContextVK> context = MockVulkanContextBuilder().Build();
   ASSERT_NE(context, nullptr);
   const auto device = context->GetDevice();
-  const auto raw_queue = device.getQueue(0, 0);
   const auto host_mutex = context->GetDeviceHolder()->GetQueueHostMutex();
-  QueueVK queue_a(QueueIndexVK{.family = 0, .index = 0}, raw_queue, host_mutex);
-  QueueVK queue_b(QueueIndexVK{.family = 1, .index = 0}, raw_queue, host_mutex);
+  const auto queues =
+      QueuesVK::FromQueueIndices(device, {0, 0}, {1, 0}, {0, 0}, host_mutex);
+  ASSERT_TRUE(queues.IsValid());
+  EXPECT_EQ(queues.graphics_queue, queues.transfer_queue);
+  EXPECT_NE(queues.graphics_queue, queues.compute_queue);
+  EXPECT_EQ(device.getQueue(0, 0), device.getQueue(0, 0));
+  EXPECT_NE(device.getQueue(0, 0), device.getQueue(1, 0));
+  EXPECT_NE(device.getQueue(0, 0), device.getQueue(0, 1));
+  EXPECT_NE(device.getQueue(1, 0), device.getQueue(0, 1));
 
   fml::ManualResetWaitableEvent first_entered;
   fml::ManualResetWaitableEvent second_entered;
@@ -603,11 +669,13 @@ TEST(ContextVKTest, DistinctQueuesRunConcurrentlyUnderQueueHostRWMutex) {
 
   vk::Result submit_result = vk::Result::eErrorUnknown;
   vk::Result present_result = vk::Result::eErrorUnknown;
-  std::thread first([&] { submit_result = queue_a.Submit(vk::Fence{}); });
+  std::thread first(
+      [&] { submit_result = queues.graphics_queue->Submit(vk::Fence{}); });
   EXPECT_FALSE(first_entered.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
 
-  std::thread second(
-      [&] { present_result = queue_b.Present(vk::PresentInfoKHR{}); });
+  std::thread second([&] {
+    present_result = queues.compute_queue->Present(vk::PresentInfoKHR{});
+  });
   const bool concurrent =
       !second_entered.WaitWithTimeout(fml::TimeDelta::FromSeconds(5));
   release_first.Signal();
@@ -622,12 +690,65 @@ TEST(ContextVKTest, DistinctQueuesRunConcurrentlyUnderQueueHostRWMutex) {
   EXPECT_EQ(present_result, vk::Result::eSuccess);
 }
 
-TEST(ContextVKTest, QueueVKHandlesNullDeviceQueueMutex) {
-  std::shared_ptr<ContextVK> context = MockVulkanContextBuilder().Build();
+TEST(ContextVKTest, AliasedQueueCallsSerialize) {
+  auto context = MockVulkanContextBuilder().Build();
   ASSERT_NE(context, nullptr);
-  const auto raw_queue = context->GetDevice().getQueue(0, 0);
-  QueueVK queue(QueueIndexVK{.family = 0, .index = 0}, raw_queue, nullptr);
-  EXPECT_EQ(queue.Submit(vk::Fence{}), vk::Result::eSuccess);
+  const auto device = context->GetDevice();
+  const auto queues = QueuesVK::FromQueueIndices(
+      device, {0, 0}, {1, 0}, {0, 0},
+      context->GetDeviceHolder()->GetQueueHostMutex());
+  ASSERT_EQ(queues.graphics_queue, queues.transfer_queue);
+  for (const bool present : {false, true}) {
+    SCOPED_TRACE(present);
+    fml::ManualResetWaitableEvent submit_entered;
+    fml::ManualResetWaitableEvent release_submit;
+    fml::ManualResetWaitableEvent second_attempted;
+    fml::ManualResetWaitableEvent second_entered;
+    std::atomic<bool> submit_active = false;
+    std::atomic<bool> overlapped = false;
+    SetMockVulkanQueueSubmitCallback(device, [&](MockFence*) {
+      submit_active = true;
+      submit_entered.Signal();
+      EXPECT_FALSE(
+          release_submit.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+      submit_active = false;
+    });
+    std::thread first([&] {
+      EXPECT_EQ(queues.graphics_queue->Submit(vk::Fence{}),
+                vk::Result::eSuccess);
+    });
+    EXPECT_FALSE(
+        submit_entered.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+    const auto observe_second = [&] {
+      overlapped = submit_active.load();
+      second_entered.Signal();
+    };
+    if (present) {
+      SetMockVulkanQueuePresentCallback(device, observe_second);
+    } else {
+      SetMockVulkanQueueSubmitCallback(device,
+                                       [&](MockFence*) { observe_second(); });
+    }
+    std::thread second([&] {
+      second_attempted.Signal();
+      EXPECT_EQ(present ? queues.transfer_queue->Present(vk::PresentInfoKHR{})
+                        : queues.transfer_queue->Submit(vk::SubmitInfo{},
+                                                        vk::Fence{}),
+                vk::Result::eSuccess);
+    });
+    EXPECT_FALSE(
+        second_attempted.WaitWithTimeout(fml::TimeDelta::FromSeconds(5)));
+    const bool entered_while_blocked =
+        !second_entered.WaitWithTimeout(fml::TimeDelta::FromMilliseconds(200));
+    release_submit.Signal();
+    first.join();
+    second.join();
+    SetMockVulkanQueueSubmitCallback(device, {});
+    SetMockVulkanQueuePresentCallback(device, {});
+    EXPECT_TRUE(second_entered.IsSignaledForTest());
+    EXPECT_FALSE(entered_while_blocked);
+    EXPECT_FALSE(overlapped.load());
+  }
 }
 
 }  // namespace testing

@@ -6,6 +6,7 @@
 
 #include <utility>
 
+#include "flutter/fml/logging.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
 
 namespace impeller {
@@ -13,10 +14,12 @@ namespace impeller {
 QueueVK::QueueVK(QueueIndexVK index,
                  vk::Queue queue,
                  std::shared_ptr<RWMutex> device_queue_mutex)
-    : device_queue_mutex_(device_queue_mutex ? std::move(device_queue_mutex)
-                                             : std::make_shared<RWMutex>()),
+    : device_queue_mutex_(std::move(device_queue_mutex)),
       index_(index),
-      queue_(queue) {}
+      queue_(queue) {
+  FML_CHECK(device_queue_mutex_)
+      << "QueueVK requires a shared device queue mutex.";
+}
 
 QueueVK::~QueueVK() = default;
 
