@@ -1012,6 +1012,8 @@ class _SanitizedDetails {
 
 class _ButtonSanitizer {
   int _pressedButtons = 0;
+  // Keep the kind determined on down for the duration of the press, even if
+  // the eraser bit clears while another pen button remains pressed.
   ui.PointerDeviceKind? _pressedKind;
 
   /// Whether any button of the pointer is currently pressed.
@@ -1080,7 +1082,9 @@ class _ButtonSanitizer {
     }
 
     _pressedButtons = newPressedButtons;
-    _pressedKind = _pressedButtons == 0 ? null : _htmlButtonsToPointerKind(buttons, kind);
+    if (_pressedButtons == 0) {
+      _pressedKind = null;
+    }
 
     return _SanitizedDetails(
       change: _pressedButtons == 0 ? ui.PointerChange.hover : ui.PointerChange.move,
@@ -1153,13 +1157,12 @@ class _ButtonSanitizer {
         kind: sanitizedKind,
       );
     } else {
-      _pressedKind = _htmlButtonsToPointerKind(htmlButtons, kind);
       // There are still some unreleased buttons, we shouldn't send an up event
       // yet. Instead we send a move event to update the position of the pointer.
       return _SanitizedDetails(
         change: ui.PointerChange.move,
         buttons: _pressedButtons,
-        kind: _htmlButtonsToPointerKind(htmlButtons, kind),
+        kind: _pressedKind ?? _htmlButtonsToPointerKind(htmlButtons, kind),
       );
     }
   }
