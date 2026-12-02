@@ -132,6 +132,163 @@ Future<void> main() async {
     // to the bundled mingit.
     expect(await runDartWithReducedPath(), ProcessResultMatcher(stdoutPattern: mingitPath));
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/195791.
+  test(
+    'shared.bat ignores inherited git environment variables without modifying them for dart',
+    () async {
+      final Directory tempDir = createResolvedTempDirectorySync('batch_entrypoint_test.');
+      addTearDown(() => tryToDelete(tempDir));
+
+      final Directory sdkDir = tempDir.childDirectory('sdk')..createSync();
+      final Directory otherRepoDir = tempDir.childDirectory('other_repo')..createSync();
+
+      Future<String> initRepo(Directory dir) async {
+        for (final args in const <List<String>>[
+          <String>['init', '--initial-branch=master'],
+          <String>['add', '.'],
+          <String>[
+            '-c',
+            'user.email=test@example.com',
+            '-c',
+            'user.name=Test User',
+            'commit',
+            '--allow-empty',
+            '-m',
+            'init commit',
+          ],
+        ]) {
+          expect(
+            await processManager.run(<String>['git', ...args], workingDirectory: dir.path),
+            const ProcessResultMatcher(),
+          );
+        }
+        final ProcessResult head = await processManager.run(const <String>[
+          'git',
+          'rev-parse',
+          'HEAD',
+        ], workingDirectory: dir.path);
+        expect(head, const ProcessResultMatcher());
+        return (head.stdout as String).trim();
+      }
+
+      // Copy real entrypoint and internal scripts into the isolated SDK.
+      final Directory realInternalDir = flutterRoot
+          .childDirectory('bin')
+          .childDirectory('internal');
+      final Directory fakeInternalDir = sdkDir.childDirectory('bin').childDirectory('internal')
+        ..createSync(recursive: true);
+      final File fakeDartBatch = dartBatch.copySync(
+        sdkDir.childDirectory('bin').childFile('dart.bat').path,
+      );
+      for (final script in const <String>[
+        'shared.bat',
+        'update_engine_version.ps1',
+        'content_aware_hash.ps1',
+        'exit_with_errorlevel.bat',
+      ]) {
+        realInternalDir.childFile(script).copySync(fakeInternalDir.childFile(script).path);
+      }
+
+      // Pin a tracked engine version so update_engine_version.ps1 exercises git
+      // without needing to download a Dart SDK.
+      const testEngineVersion = 'test-engine-version';
+      fakeInternalDir.childFile('engine.version').writeAsStringSync(testEngineVersion);
+
+      final String sdkHead = await initRepo(sdkDir);
+      final String otherHead = await initRepo(otherRepoDir);
+      expect(otherHead, isNot(equals(sdkHead)));
+
+      // Populate warm cache files and ensure pubspec.lock is newer than pubspec.yaml.
+      final Directory fakeToolsDir =
+          sdkDir.childDirectory('packages').childDirectory('flutter_tools')
+            ..createSync(recursive: true);
+      final now = DateTime.now();
+      fakeToolsDir.childFile('pubspec.yaml')
+        ..createSync()
+        ..setLastModifiedSync(now.subtract(const Duration(hours: 1)));
+      fakeToolsDir.childFile('pubspec.lock')
+        ..createSync()
+        ..setLastModifiedSync(now);
+
+      final Directory cacheDir = sdkDir.childDirectory('bin').childDirectory('cache')
+        ..createSync(recursive: true);
+      cacheDir.childFile('engine-dart-sdk.stamp').writeAsStringSync('$testEngineVersion\r\n');
+      cacheDir.childFile('flutter_tools.snapshot').writeAsStringSync('dummy snapshot');
+      final File stampFile = cacheDir.childFile('flutter_tools.stamp')
+        ..writeAsStringSync('"$sdkHead:"\r\n');
+      final File versionJson = cacheDir.childFile('flutter.version.json')
+        ..writeAsStringSync('{"flutterVersion":"0.0.0"}\r\n');
+      final File legacyVersion = sdkDir.childFile('version')..writeAsStringSync('0.0.0\r\n');
+
+      // Link the real Dart SDK into the temp cache (unlinked first on teardown).
+      final Link dartSdkLink = cacheDir.childLink('dart-sdk')
+        ..createSync(
+          flutterRoot.childDirectory('bin').childDirectory('cache').childDirectory('dart-sdk').path,
+        );
+      addTearDown(() {
+        if (dartSdkLink.existsSync()) {
+          dartSdkLink.deleteSync();
+        }
+      });
+
+      final File printEnvScript = tempDir.childFile('print_env.dart')
+        ..writeAsStringSync(r'''
+import 'dart:io';
+
+void main() {
+  for (final key in const <String>[
+    'GIT_DIR',
+    'GIT_INDEX_FILE',
+    'GIT_WORK_TREE',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_QUARANTINE_PATH',
+    'GIT_COMMON_DIR',
+  ]) {
+    stdout.writeln('$key=${Platform.environment[key] ?? ''}');
+  }
+}
+''');
+
+      final baseEnv = <String, String>{
+        for (final MapEntry(:key, :value) in platform.environment.entries)
+          if (key.toUpperCase() != 'FLUTTER_TOOL_ARGS' &&
+              key.toUpperCase() != 'FLUTTER_PREBUILT_ENGINE_VERSION')
+            key: value,
+      };
+      final Directory otherGitDir = otherRepoDir.childDirectory('.git');
+      final Directory otherObjectsDir = otherGitDir.childDirectory('objects');
+      final allGitEnv = <String, String>{
+        'GIT_DIR': otherGitDir.path,
+        'GIT_INDEX_FILE': otherGitDir.childFile('index').path,
+        'GIT_WORK_TREE': otherRepoDir.path,
+        'GIT_OBJECT_DIRECTORY': otherObjectsDir.path,
+        'GIT_ALTERNATE_OBJECT_DIRECTORIES': otherObjectsDir.path,
+        'GIT_QUARANTINE_PATH': otherObjectsDir.path,
+        'GIT_COMMON_DIR': otherGitDir.path,
+      };
+
+      for (final gitEnv in <Map<String, String>>[
+        <String, String>{'GIT_DIR': otherGitDir.path},
+        allGitEnv,
+      ]) {
+        final ProcessResult result = await processManager.run(
+          <String>[fakeDartBatch.path, printEnvScript.path],
+          environment: <String, String>{...baseEnv, ...gitEnv},
+          includeParentEnvironment: false,
+        );
+        expect(result, const ProcessResultMatcher());
+        expect(result.stderr, isNot(contains('Building flutter tool...')));
+        expect(versionJson.existsSync(), isTrue);
+        expect(legacyVersion.existsSync(), isTrue);
+        expect(stampFile.readAsStringSync().trim(), '"$sdkHead:"');
+        for (final MapEntry(:key, :value) in gitEnv.entries) {
+          expect(result.stdout, contains('$key=$value'));
+        }
+      }
+    },
+  );
 }
 
 Future<String> runDartBatch() async {
