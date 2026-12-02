@@ -17,7 +17,12 @@ template("dart_kernel") {
     deps = [ invoker.kernel_platform_files ]
 
     gen_kernel_script = "$dart_src/pkg/vm/bin/gen_kernel.dart"
-    platform_dill = "$root_out_dir/dart_runner_patched_sdk/platform_strong.dill"
+    _kernel_platform = "dart_runner"
+    if (defined(invoker.kernel_platform)) {
+      _kernel_platform = invoker.kernel_platform
+    }
+    platform_dill =
+        "$root_out_dir/${_kernel_platform}_patched_sdk/platform_strong.dill"
 
     dot_packages = rebase_path("$dart_src/.dart_tool/package_config.json")
 
@@ -43,7 +48,7 @@ template("dart_kernel") {
 
     args = [
       "--packages=" + rebase_path(dot_packages),
-      "--target=dart_runner",
+      "--target=$_kernel_platform",
       "--platform=" + rebase_path(platform_dill),
       "--output=" + rebase_path(output),
     ]
