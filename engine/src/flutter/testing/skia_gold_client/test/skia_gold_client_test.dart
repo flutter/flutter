@@ -900,6 +900,52 @@ void main() {
       },
     );
 
+    test(
+      'addImg [post-submit] does not hang when exited process leaves stdout/stderr pipes open',
+      () async {
+        final fixture = _TestFixture();
+        try {
+          final exitedProcess = _UnclosedPipesProcess(
+            stdout: 'exited-stdout',
+            stderr: 'exited-stderr',
+          );
+          var imgtestAddCount = 0;
+          final SkiaGoldClient client = createClient(
+            fixture,
+            environment: postsubmitEnv,
+            verbose: true,
+            goldctlTimeoutPolicy: timeoutPolicy,
+            onRun: runGit,
+            onStart: (FakeCommandLogEntry entry) {
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+                return FakeProcess();
+              }
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+                imgtestAddCount++;
+                return exitedProcess;
+              }
+              return _startUnhandled(entry);
+            },
+          );
+
+          await client.addImg(
+            'test-name.foo',
+            io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+            screenshotSize: 1000,
+          );
+
+          expect(imgtestAddCount, 1);
+          expect(exitedProcess.killSignals, isEmpty);
+          expect(exitedProcess.stdoutCancelled, isTrue);
+          expect(exitedProcess.stderrCancelled, isTrue);
+          expect(fixture.outputSink.toString(), contains('exited-stdout'));
+          expect(fixture.outputSink.toString(), contains('exited-stderr'));
+        } finally {
+          fixture.dispose();
+        }
+      },
+    );
+
     test('auth kills and retries goldctl when it times out', () async {
       final fixture = _TestFixture();
       try {
@@ -1230,6 +1276,55 @@ final class _HangingProcess implements io.Process {
       _exitCode.complete(-9);
     }
     return true;
+  }
+
+  @override
+  int get pid => 0;
+
+  @override
+  Stream<List<int>> get stdout => _stdout.stream;
+
+  @override
+  Stream<List<int>> get stderr => _stderr.stream;
+
+  @override
+  io.IOSink get stdin => throw UnimplementedError();
+}
+
+/// A fake [io.Process] that exits immediately while leaving stdout/stderr open.
+final class _UnclosedPipesProcess implements io.Process {
+  _UnclosedPipesProcess({required String stdout, required String stderr}) {
+    _stdout.add(io.systemEncoding.encode(stdout));
+    _stderr.add(io.systemEncoding.encode(stderr));
+  }
+
+  late final StreamController<List<int>> _stdout = StreamController<List<int>>(
+    onCancel: () {
+      stdoutCancelled = true;
+    },
+  );
+  late final StreamController<List<int>> _stderr = StreamController<List<int>>(
+    onCancel: () {
+      stderrCancelled = true;
+    },
+  );
+
+  /// The signals passed to [kill], in order.
+  final List<io.ProcessSignal> killSignals = <io.ProcessSignal>[];
+
+  /// Whether the [stdout] stream subscription was cancelled.
+  bool stdoutCancelled = false;
+
+  /// Whether the [stderr] stream subscription was cancelled.
+  bool stderrCancelled = false;
+
+  @override
+  Future<int> get exitCode => Future<int>.value(0);
+
+  @override
+  bool kill([io.ProcessSignal signal = io.ProcessSignal.sigterm]) {
+    killSignals.add(signal);
+    return false;
   }
 
   @override

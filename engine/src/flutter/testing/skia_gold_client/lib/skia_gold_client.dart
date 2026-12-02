@@ -24,7 +24,7 @@ const String _kLuciEnvName = 'LUCI_CONTEXT';
 
 const String _skiaGoldHost = 'https://flutter-gold.skia.org';
 const String _instance = 'flutter';
-const Duration _kMaxPostKillDrainTimeout = Duration(seconds: 1);
+const Duration _kMaxPipeDrainTimeout = Duration(seconds: 1);
 
 /// Timeout and total attempt limit for a single `goldctl` command invocation.
 ///
@@ -281,9 +281,7 @@ interface class SkiaGoldClient {
       return process.run(command);
     }
     final (:Duration timeout, :int maxAttempts) = _goldctlTimeoutPolicy;
-    final Duration drainTimeout = timeout < _kMaxPostKillDrainTimeout
-        ? timeout
-        : _kMaxPostKillDrainTimeout;
+    final Duration drainTimeout = timeout < _kMaxPipeDrainTimeout ? timeout : _kMaxPipeDrainTimeout;
     var stdout = '';
     var stderr = '';
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -292,27 +290,21 @@ interface class SkiaGoldClient {
       final stderrBuffer = _ProcessOutputBuffer(goldctl.stderr);
       try {
         final int exitCode = await goldctl.exitCode.timeout(timeout);
-        await (stdoutBuffer.done, stderrBuffer.done).wait;
+        final bool drained = await _drainOutput(stdoutBuffer, stderrBuffer, drainTimeout);
         stdoutBuffer.throwIfError();
         stderrBuffer.throwIfError();
         return io.ProcessResult(
           goldctl.pid,
           exitCode,
-          stdoutBuffer.decode(allowMalformed: false),
-          stderrBuffer.decode(allowMalformed: false),
+          stdoutBuffer.decode(allowMalformed: !drained),
+          stderrBuffer.decode(allowMalformed: !drained),
         );
       } on TimeoutException {
         // Wait for the killed process to exit, so it can't race the next
         // attempt on the files in the work directory.
         goldctl.kill(io.ProcessSignal.sigkill);
         await goldctl.exitCode;
-        try {
-          await (stdoutBuffer.done, stderrBuffer.done).wait.timeout(drainTimeout);
-        } on TimeoutException {
-          // A grandchild holding the pipe FDs open keeps stdout/stderr from
-          // closing after the direct child exits; stop waiting so retries
-          // cannot hang.
-        }
+        await _drainOutput(stdoutBuffer, stderrBuffer, drainTimeout);
         stdout = stdoutBuffer.decode(allowMalformed: true);
         stderr = stderrBuffer.decode(allowMalformed: true);
         _stderr.writeln(
@@ -838,6 +830,21 @@ final class _ProcessOutputBuffer {
     } on FormatException {
       return utf8.decode(bytes, allowMalformed: true);
     }
+  }
+}
+
+Future<bool> _drainOutput(
+  _ProcessOutputBuffer stdoutBuffer,
+  _ProcessOutputBuffer stderrBuffer,
+  Duration timeout,
+) async {
+  try {
+    await (stdoutBuffer.done, stderrBuffer.done).wait.timeout(timeout);
+    return true;
+  } on TimeoutException {
+    // A descendant holding the pipe FDs open keeps stdout/stderr from closing
+    // after the direct child exits; stop waiting so the command cannot hang.
+    return false;
   }
 }
 
