@@ -276,34 +276,27 @@ class LocalFileSystem extends local_fs.LocalFileSystem {
   Directory get superSystemTempDirectory => super.systemTempDirectory;
 }
 
+// POSIX fcntl(F_SETLK) lock-contention errno values.
+const _kLinuxEagain = 11;
+const _kPosixEacces = 13;
+const _kMacOSEagain = 35;
+
+// Win32 LockFileEx lock-contention error codes.
+const _kWindowsSharingViolation = 32;
+const _kWindowsLockViolation = 33;
+
 extension FileSystemLocking on FileSystem {
-  static const _posixEinval = 22;
-  static const _linuxEnolck = 37;
-  static const _linuxEnosys = 38;
-  static const _linuxEnotsup = 95;
-  static const _macOSEnotsup = 45;
-  static const _macOSEnolck = 77;
-  static const _macOSEnosys = 78;
-  static const _windowsErrorNotSupported = 50;
-
-  static const _unsupportedLockErrorCodes = <int>{
-    _posixEinval,
-    _linuxEnolck,
-    _linuxEnosys,
-    _linuxEnotsup,
-    _macOSEnotsup,
-    _macOSEnolck,
-    _macOSEnosys,
-    _windowsErrorNotSupported,
-  };
-
   /// Runs [scope] while holding an exclusive file lock on the file at [lockPath].
   ///
   /// The lock is released after [scope] completes, even if it throws.
   ///
-  /// If the lock cannot be acquired immediately, it will retry every 50ms.
+  /// If the lock cannot be acquired immediately because another process holds
+  /// it, it will retry every 50ms. If locking fails for a reason other than
+  /// contention (for example, on network filesystems such as SMB that do not
+  /// support advisory file locking), [scope] runs without holding a lock.
   Future<T> runLocked<T>({
     required String lockPath,
+    required Platform platform,
     required FutureOr<T> Function() scope,
     Logger? logger,
     String? traceMessage,
@@ -330,14 +323,26 @@ extension FileSystemLocking on FileSystem {
           try {
             openedFile.closeSync();
           } on FileSystemException {
-            // Ignore errors when closing the file after lock acquisition fails.
+            // Best-effort cleanup before retrying or proceeding without lock.
           }
           openedFile = null;
         }
-        final int? errorCode = e.osError?.errorCode;
-        if (lockFailed && errorCode != null && _unsupportedLockErrorCodes.contains(errorCode)) {
-          logger?.printTrace('Locking not supported: $e');
-          break;
+        if (lockFailed) {
+          final int? errorCode = e.osError?.errorCode;
+          final bool isContention = switch (errorCode) {
+            null || OSError.noErrorCode => true,
+            _ when platform.isMacOS => errorCode == _kPosixEacces || errorCode == _kMacOSEagain,
+            _ when platform.isLinux => errorCode == _kLinuxEagain || errorCode == _kPosixEacces,
+            _ when platform.isWindows =>
+              errorCode == _kWindowsSharingViolation || errorCode == _kWindowsLockViolation,
+            _ => true,
+          };
+          if (!isContention) {
+            logger?.printTrace(
+              'Unable to acquire lock for ${lockFile.path} ($e); proceeding without lock.',
+            );
+            break;
+          }
         }
         if (!printed) {
           final details = lockFailed ? '' : ' (Error: $e)';
