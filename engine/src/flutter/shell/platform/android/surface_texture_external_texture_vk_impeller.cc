@@ -138,8 +138,12 @@ static bool SetTextureLayout(const ContextVK& context,
   // Wait on the semaphore at the stages in the barrier's first scope. This
   // chains the semaphore, the layout transition, and later shader reads.
   const vk::PipelineStageFlags wait_stage = barrier.src_stage;
-  if (wait_semaphore) {
-    submit_info.setWaitSemaphores(*wait_semaphore);
+  // The submit info points at this handle rather than copying it. Keep a copy
+  // here, because `wait_semaphore` is moved from (and nulled) before the
+  // asynchronous submission.
+  const vk::Semaphore raw_wait_semaphore = wait_semaphore.get();
+  if (raw_wait_semaphore) {
+    submit_info.setWaitSemaphores(raw_wait_semaphore);
     submit_info.setWaitDstStageMask(wait_stage);
   }
 
