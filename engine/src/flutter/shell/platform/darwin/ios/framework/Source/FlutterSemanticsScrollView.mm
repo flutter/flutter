@@ -9,6 +9,10 @@
 
 FLUTTER_ASSERT_ARC
 
+@interface UIScrollView (FlutterAccessibilityPrivate)
+- (nullable id)_accessibilityHitTest:(CGPoint)point withEvent:(nullable UIEvent*)event;
+@end
+
 @implementation FlutterSemanticsScrollView
 
 - (instancetype)initWithSemanticsObject:(SemanticsObject*)semanticsObject {
@@ -25,21 +29,42 @@ FLUTTER_ASSERT_ARC
   return nil;
 }
 
+- (id)_accessibilityHitTest:(CGPoint)point withEvent:(UIEvent*)event {
+  if (@available(iOS 27.0, *)) {
+    SemanticsObject* semanticsObject = self.semanticsObject;
+    UIView* bridgeView = semanticsObject.bridgeView;
+    if (!bridgeView) {
+      return nil;
+    }
+    CGPoint pointInBridgeView = [self convertPoint:point toView:bridgeView];
+    return [semanticsObject _accessibilityHitTest:pointInBridgeView withEvent:event];
+  } else {
+    return [super _accessibilityHitTest:point withEvent:event];
+  }
+}
+
 // The following methods are explicitly forwarded to the wrapped SemanticsObject because the
 // forwarding logic above doesn't apply to them since they are also implemented in the
 // UIScrollView class, the base class.
 
 - (BOOL)isAccessibilityElement {
-  flutter::AccessibilityBridgeIos* bridge = self.semanticsObject.bridge;
+  SemanticsObject* semanticsObject = self.semanticsObject;
+  flutter::AccessibilityBridgeIos* bridge = semanticsObject.bridge;
   if (!bridge) {
     return NO;
   }
 
-  if (bridge->isVoiceOverRunning()) {
-    return self.semanticsObject.accessibilityLabel.length > 0;
+  if (@available(iOS 27.0, *)) {
+    if ([semanticsObject hasChildren]) {
+      return NO;
+    }
   }
 
-  if (self.semanticsObject.isAccessibilityElement) {
+  if (bridge->isVoiceOverRunning()) {
+    return semanticsObject.accessibilityLabel.length > 0;
+  }
+
+  if (semanticsObject.isAccessibilityElement) {
     return YES;
   }
 
@@ -104,11 +129,52 @@ FLUTTER_ASSERT_ARC
 }
 
 - (id)accessibilityContainer {
-  return self.semanticsObject.accessibilityContainer;
+  SemanticsObject* semanticsObject = self.semanticsObject;
+  if (!semanticsObject.bridge) {
+    return nil;
+  }
+  if (@available(iOS 27.0, *)) {
+    return ([semanticsObject uid] == kRootNodeId) ? semanticsObject.bridgeView
+                                                  : semanticsObject.parent.accessibilityContainer;
+  } else {
+    return semanticsObject.accessibilityContainer;
+  }
 }
 
 - (NSInteger)accessibilityElementCount {
   return self.semanticsObject.children.count;
+}
+
+- (nullable id)accessibilityElementAtIndex:(NSInteger)index {
+  if (@available(iOS 27.0, *)) {
+    NSArray<SemanticsObject*>* children = self.semanticsObject.children;
+    if (index < 0 || index >= static_cast<NSInteger>(children.count)) {
+      return nil;
+    }
+    SemanticsObject* child = children[index];
+    if ([child hasChildren]) {
+      return child.accessibilityContainer;
+    }
+    return child.nativeAccessibility;
+  } else {
+    return [super accessibilityElementAtIndex:index];
+  }
+}
+
+- (NSInteger)indexOfAccessibilityElement:(id)element {
+  if (@available(iOS 27.0, *)) {
+    NSArray<SemanticsObject*>* children = self.semanticsObject.children;
+    for (size_t i = 0; i < children.count; i++) {
+      SemanticsObject* child = children[i];
+      if ((![child hasChildren] && child.nativeAccessibility == element) ||
+          ([child hasChildren] && [child accessibilityContainer] == element)) {
+        return i;
+      }
+    }
+    return NSNotFound;
+  } else {
+    return [super indexOfAccessibilityElement:element];
+  }
 }
 
 - (void)scrollViewWillEndDragging:(UIScrollView*)scrollView
