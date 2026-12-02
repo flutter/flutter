@@ -32,6 +32,7 @@
 #include "impeller/geometry/point.h"
 #include "impeller/geometry/scalar.h"
 #include "impeller/playground/widgets.h"
+#include "impeller/typographer/backends/skia/text_frame_skia.h"
 #include "impeller/typographer/backends/skia/typographer_context_skia.h"
 #include "impeller/typographer/glyph_atlas.h"
 #include "third_party/imgui/imgui.h"
@@ -1934,6 +1935,55 @@ TEST_P(DisplayListTest, FirstPassDispatcherSkipsTextRenderedAsPath) {
   atlas->IterateGlyphs([](const ScaledFont& scaled_font,
                           const SubpixelGlyph& glyph, const Rect& rect) {
     EXPECT_EQ(scaled_font.font.GetMetrics().point_size, 12);
+    return true;
+  });
+}
+
+// Text that is large enough to be rendered as a path but has no path available
+// falls back to the glyph atlas, so it must still be added to the glyph atlas.
+TEST_P(DisplayListTest, FirstPassDispatcherKeepsLargeTextWithoutPath) {
+  AiksContext aiks_context(GetContext(),
+                           std::make_shared<TypographerContextSkia>());
+  ContentContext& content_context = aiks_context.GetContentContext();
+
+  // Copy the runs into a new TextFrame that has no path creator.
+  std::shared_ptr<TextFrame> frame_with_path = MakeTextFrameFromTextBlobSkia(
+      SkTextBlob::MakeFromString("W", CreateTestFontOfSize(10)));
+  ASSERT_TRUE(frame_with_path);
+  std::vector<TextRun> runs = frame_with_path->GetRuns();
+  auto frame_without_path = std::make_shared<TextFrame>(
+      runs, frame_with_path->GetBounds(), frame_with_path->HasColor());
+  ASSERT_FALSE(frame_without_path->GetPath().ok());
+
+  // Large enough to exceed the path rendering threshold, but small enough for
+  // the glyph to fit in the glyph atlas.
+  constexpr Scalar kScale = 30;
+  Matrix transform = Matrix::MakeScale({kScale, kScale, 1});
+  ASSERT_TRUE(
+      Canvas::GetTextFramePath(*frame_with_path, transform).has_value());
+  ASSERT_FALSE(
+      Canvas::GetTextFramePath(*frame_without_path, transform).has_value());
+
+  flutter::DisplayListBuilder builder;
+  builder.Scale(kScale, kScale);
+  builder.DrawText(flutter::DlTextImpeller::Make(frame_without_path), 0, 0,
+                   flutter::DlPaint());
+  auto display_list = builder.Build();
+
+  FirstPassDispatcher collector(content_context, Matrix(),
+                                Rect::MakeLTRB(0, 0, 1000, 1000));
+  display_list->Dispatch(collector);
+
+  const std::shared_ptr<GlyphAtlas>& atlas =
+      content_context.GetLazyGlyphAtlas()->CreateOrGetGlyphAtlas(
+          *GetContext(), content_context.GetTransientsDataBuffer(),
+          GlyphAtlas::Type::kAlphaBitmap);
+  ASSERT_TRUE(atlas && atlas->IsValid());
+
+  EXPECT_EQ(atlas->GetGlyphCount(), 1u);
+  atlas->IterateGlyphs([](const ScaledFont& scaled_font,
+                          const SubpixelGlyph& glyph, const Rect& rect) {
+    EXPECT_EQ(scaled_font.font.GetMetrics().point_size, 10);
     return true;
   });
 }
