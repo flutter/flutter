@@ -635,13 +635,6 @@ public class FlutterActivity extends Activity
 
     super.onCreate(savedInstanceState);
 
-    if (savedInstanceState != null) {
-      boolean frameworkHandlesBack =
-          savedInstanceState.getBoolean(
-              FlutterActivityAndFragmentDelegate.ON_BACK_CALLBACK_ENABLED_KEY);
-      setFrameworkHandlesBack(frameworkHandlesBack);
-    }
-
     delegate = new FlutterActivityAndFragmentDelegate(this);
     delegate.onAttach(this);
     delegate.onRestoreInstanceState(savedInstanceState);
@@ -1533,7 +1526,7 @@ public class FlutterActivity extends Activity
     return true;
   }
 
-  @Override
+  /** Returns whether this activity's back callback is currently registered. */
   public boolean getBackCallbackState() {
     return hasRegisteredBackCallback;
   }

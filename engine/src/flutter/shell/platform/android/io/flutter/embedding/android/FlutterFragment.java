@@ -1122,12 +1122,6 @@ public class FlutterFragment extends Fragment
   @Override
   public void onCreate(@Nullable Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
-    if (savedInstanceState != null) {
-      boolean frameworkHandlesBack =
-          savedInstanceState.getBoolean(
-              FlutterActivityAndFragmentDelegate.ON_BACK_CALLBACK_ENABLED_KEY);
-      onBackPressedCallback.setEnabled(frameworkHandlesBack);
-    }
     delegate.onRestoreInstanceState(savedInstanceState);
   }
 
@@ -1783,7 +1777,7 @@ public class FlutterFragment extends Fragment
     return true;
   }
 
-  @Override
+  /** Returns whether this fragment's back callback is currently enabled. */
   public boolean getBackCallbackState() {
     return onBackPressedCallback.isEnabled();
   }
