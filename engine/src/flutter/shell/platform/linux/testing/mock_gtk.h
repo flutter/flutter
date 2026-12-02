@@ -59,6 +59,7 @@ class MockGtk {
                gint* dest_x,
                gint* dest_y));
   MOCK_METHOD(GtkWidget*, gtk_widget_get_toplevel, (GtkWidget * widget));
+  MOCK_METHOD(gint, gtk_widget_get_scale_factor, (GtkWidget * widget));
   MOCK_METHOD(GdkDisplay*, gtk_widget_get_display, (GtkWidget * widget));
   MOCK_METHOD(struct wl_display*,
               gdk_wayland_display_get_wl_display,
