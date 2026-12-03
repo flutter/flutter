@@ -20,12 +20,12 @@ commits.
 Forked `third_party/*` repositories serve as both upstream mirrors and homes for
 Flutter-specific patch branches:
 
-* **Upstream mirror branches (`main` or `upstream/*`):** Continuously mirror the
+* **Upstream mirror branches** (`main` or `upstream/*`): Continuously mirror the
   upstream repository. Do **not** land Flutter-only patches on these branches.
   Changes that belong upstream should be submitted to the upstream repository
   and then rolled into Flutter.
-* **Flutter patch branches (`flutter-<upstream-short-sha>`,
-  `flutter_<upstream-version>`, or `flutter`):** Branches cut from a specific
+* **Flutter patch branches** (`flutter-<upstream-short-sha>`,
+  `flutter_<upstream-version>`, or `flutter`): Branches cut from a specific
   upstream commit or release tag with Flutter-only patches on top.
 
 Whenever Flutter needs local patches, keep them as minimal as possible and
@@ -36,12 +36,11 @@ upstream them when feasible.
 Forked `third_party/*` repositories inherit their baseline Gerrit access
 controls from `Public-Projects`:
 
-* **Read (`refs/*`):** Anyone.
-* **Upload CLs for review (`push` to `refs/for/refs/heads/*`):** Any
-  `Registered User` signed into <https://flutter-review.googlesource.com>.
-* **Approve (`Code-Review+2`), submit/merge, and create branches
-  (`refs/heads/*`):** Restricted to members of the Flutter Git-on-Borg host
-  ACLs.
+* **Read:** Anyone.
+* **Upload CLs for review:** Anyone signed into
+  <https://flutter-review.googlesource.com> can push to `refs/for/refs/heads/*`.
+* **Approve, merge, and create branches:** Restricted to members of the Flutter
+  Git-on-Borg host ACLs.
 
 If you need review, submit, or branch-creation permissions on
 `flutter.googlesource.com`, ask in `#hackers-infra` on
@@ -53,10 +52,9 @@ for details on how Googlers grant GoB host ACL access via `gob-ctl`.
 
 ### Prefer upstreaming general fixes and features
 
-If your change is generally useful to the dependency, submit it to the upstream
-repository (see `upstream_<repo>` in [`DEPS`](../../DEPS)). Once merged
-upstream, it will mirror into `flutter.googlesource.com/third_party/<repo>`, and
-you can pick it up by [rolling the fork](#rolling-a-fork-to-a-newer-upstream-commit).
+Where possible, submit your change to the upstream repository. It will mirror
+into `flutter.googlesource.com/third_party/<repo>`, and you can pick it up by
+[rolling the fork](#rolling-a-fork-to-a-newer-upstream-commit).
 
 ### Pushing a Flutter-only patch to the active branch
 
