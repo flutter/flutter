@@ -242,6 +242,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
+      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
         extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
@@ -249,8 +250,9 @@ void main() {
           logger: logger,
         ),
         extensionManager: manager,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
       );
 
       final List<Device> devices = await discovery.devices();
@@ -270,6 +272,7 @@ void main() {
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
+        final fs = MemoryFileSystem.test();
         final testDeviceManager = TestDeviceManager(
           logger: logger,
           discoverers: <DeviceDiscovery>[
@@ -280,8 +283,13 @@ void main() {
                 logger: logger,
               ),
               extensionManager: manager,
-              fileSystem: MemoryFileSystem.test(),
+              fileSystem: fs,
               logger: logger,
+              projectFactory: FlutterProjectFactory(
+                config: FakeConfig(),
+                fileSystem: fs,
+                logger: logger,
+              ),
             ),
           ],
         );
@@ -370,6 +378,7 @@ flutter:
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
+      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
         extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
@@ -377,8 +386,9 @@ flutter:
           logger: logger,
         ),
         extensionManager: manager,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
       );
 
       final List<Device> devices = await discovery.devices();
@@ -410,6 +420,7 @@ flutter:
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
+        final fs = MemoryFileSystem.test();
         final testDeviceManager = TestDeviceManager(
           logger: logger,
           discoverers: <DeviceDiscovery>[
@@ -420,8 +431,13 @@ flutter:
                 logger: logger,
               ),
               extensionManager: manager,
-              fileSystem: MemoryFileSystem.test(),
+              fileSystem: fs,
               logger: logger,
+              projectFactory: FlutterProjectFactory(
+                config: FakeConfig(),
+                fileSystem: fs,
+                logger: logger,
+              ),
             ),
           ],
         );
@@ -456,6 +472,7 @@ flutter:
           hostPlatform: HostPlatform.linux_x64,
           logger: extensionLogger,
         );
+        final fs = MemoryFileSystem.test();
         final deviceManager = TestDeviceManager(
           logger: extensionLogger,
           discoverers: <DeviceDiscovery>[
@@ -466,8 +483,13 @@ flutter:
                 logger: extensionLogger,
               ),
               extensionManager: logsExtensionManager!,
-              fileSystem: MemoryFileSystem.test(),
+              fileSystem: fs,
               logger: extensionLogger,
+              projectFactory: FlutterProjectFactory(
+                config: FakeConfig(),
+                fileSystem: fs,
+                logger: extensionLogger,
+              ),
             ),
           ],
         );
@@ -528,6 +550,11 @@ flutter:
           extensionManager: manager,
           fileSystem: fileSystem,
           logger: logger,
+          projectFactory: FlutterProjectFactory(
+            config: FakeConfig(),
+            fileSystem: fileSystem,
+            logger: logger,
+          ),
         );
         final List<Device> devices = await discovery.devices();
         return (manager, logger, fileSystem, devices);

@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
+
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:test/test.dart';
 
@@ -149,6 +151,7 @@ void main() {
         },
         hostArtifacts: const <ExtensionHostArtifact>{BuiltInHostArtifacts.impellerc},
         outputDir: '{OUTPUT_DIR}/linux',
+        pluginPlatformKey: 'linux',
       );
 
       final Map<String, Object?> map = target.toMap();
@@ -158,12 +161,14 @@ void main() {
       expect(map[ExtensionBuildTarget.artifactsKey], equals(<String>['icuData', 'genSnapshot']));
       expect(map[ExtensionBuildTarget.hostArtifactsKey], equals(<String>['impellerc']));
       expect(map[ExtensionBuildTarget.outputDirKey], '{OUTPUT_DIR}/linux');
+      expect(map[ExtensionBuildTarget.pluginPlatformKeyKey], 'linux');
 
       final parsed = ExtensionBuildTarget.fromJson(map);
       expect(parsed, equals(target));
       expect(parsed.hashCode, equals(target.hashCode));
       expect(parsed.toString(), contains('custom-linux-build'));
       expect(parsed.toString(), contains('outputDir: {OUTPUT_DIR}/linux'));
+      expect(parsed.toString(), contains('pluginPlatformKey: linux'));
     });
 
     test('deserializes with defaults when optional fields are missing', () {
@@ -179,6 +184,7 @@ void main() {
       expect(parsed.artifacts, isEmpty);
       expect(parsed.hostArtifacts, isEmpty);
       expect(parsed.outputDir, '{OUTPUT_DIR}/linux');
+      expect(parsed.pluginPlatformKey, isNull);
     });
 
     test('supports platform-agnostic target with null targetPlatform', () {
@@ -270,6 +276,46 @@ void main() {
         }),
         throwsFormatException,
       );
+      expect(
+        () => ExtensionBuildTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'pluginPlatformKey': 123,
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'pluginPlatformKey': 'invalid-hyphen-key',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'pluginPlatformKey': 'InvalidUpper',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'pluginPlatformKey': '',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionBuildTarget(
+          description: 'desc',
+          name: 'custom-target',
+          outputDir: '{OUTPUT_DIR}/custom',
+          targetPlatform: 'custom-arm64',
+          pluginPlatformKey: 'invalid-hyphen-key',
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(ExtensionBuildTarget.isValidPluginPlatformKey('custom_os_2'), isTrue);
+      expect(ExtensionBuildTarget.isValidPluginPlatformKey('custom-os'), isFalse);
     });
 
     test('fromJson throws FormatException when fields have invalid types', () {
@@ -685,6 +731,304 @@ void main() {
       expect(
         () => ExtensionBuildResult.fromJson(const <String, Object?>{
           ExtensionBuildResult.errorMessageKey: 404,
+        }),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('ExtensionPlugin', () {
+    test('serializes, deserializes, and compares nested configuration across JSON round-trip', () {
+      final plugin = ExtensionPlugin(
+        name: 'url_launcher_linux',
+        path: Uri.parse('file:///pub-cache/url_launcher_linux/'),
+        configuration: const <String, Object?>{
+          'pluginClass': 'UrlLauncherPlugin',
+          'ffiPlugin': false,
+          'variants': <Object?>['gtk', 'wayland'],
+          'nested': <String, Object?>{
+            'flags': <Object?>['a', 'b'],
+          },
+        },
+      );
+
+      final Map<String, Object?> jsonMap = plugin.toMap();
+      expect(jsonMap[ExtensionPlugin.nameKey], 'url_launcher_linux');
+      expect(jsonMap[ExtensionPlugin.pathKey], 'file:///pub-cache/url_launcher_linux/');
+
+      final roundTripped = jsonDecode(jsonEncode(jsonMap)) as Map<String, Object?>;
+      final parsed = ExtensionPlugin.fromJson(roundTripped);
+      expect(parsed, equals(plugin));
+      expect(parsed.hashCode, equals(plugin.hashCode));
+      expect(parsed.toString(), contains('url_launcher_linux'));
+
+      final List<ExtensionPlugin> list = ExtensionPlugin.listFromJson(<Object?>[roundTripped]);
+      expect(list, equals(<ExtensionPlugin>[plugin]));
+      expect(() => ExtensionPlugin.listFromJson(null), throwsFormatException);
+      expect(() => ExtensionPlugin.listFromJson('invalid'), throwsFormatException);
+      expect(
+        () => ExtensionPlugin.listFromJson(<Object?>['secret-payload']),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            allOf(contains('got String'), isNot(contains('secret-payload'))),
+          ),
+        ),
+      );
+    });
+
+    test('fromJson and constructor validate required fields and directory URI', () {
+      expect(() => ExtensionPlugin.fromJson(const <String, Object?>{}), throwsFormatException);
+      expect(
+        () => ExtensionPlugin.fromJson(const <String, Object?>{
+          'name': '   ',
+          'path': 'file:///pub-cache/my_plugin/',
+          'configuration': <String, Object?>{},
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPlugin.fromJson(const <String, Object?>{
+          'name': 'my_plugin',
+          'path': 'file:///pub-cache/my_plugin',
+          'configuration': <String, Object?>{},
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPlugin.fromJson(const <String, Object?>{
+          'name': 'my_plugin',
+          'path': 'file:///pub-cache/my_plugin/',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPlugin.fromJson(const <String, Object?>{
+          'name': 'my_plugin',
+          'path': 'relative/my_plugin/',
+          'configuration': <String, Object?>{},
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPlugin.fromJson(const <String, Object?>{
+          'name': 'my_plugin',
+          'path': 'file:///pub-cache/my_plugin/',
+          'configuration': 'not-a-map',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPlugin(name: ' ', path: Uri.parse('file:///pub-cache/my_plugin/')),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionPlugin(name: 'my_plugin', path: Uri.parse('file:///pub-cache/my_plugin')),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+  });
+
+  group('ExtensionPluginPlatform', () {
+    test('isValidRunnerDirectory validates project-relative runner paths', () {
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('tizen'), isTrue);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('elinux'), isTrue);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('platforms/elinux'), isTrue);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory(''), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('/elinux'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('elinux/'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('a//b'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('.'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('..'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('./elinux'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('../escape'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('a/../b'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory(r'a\b'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('C:elinux'), isFalse);
+      expect(ExtensionPluginPlatform.isValidRunnerDirectory('C:/elinux'), isFalse);
+    });
+
+    test('serializes, deserializes, and compares with and without runnerDirectory', () {
+      final withRunner = ExtensionPluginPlatform(key: 'linux', runnerDirectory: 'elinux');
+      final Map<String, Object?> withRunnerMap = withRunner.toMap();
+      expect(withRunnerMap[ExtensionPluginPlatform.keyKey], 'linux');
+      expect(withRunnerMap[ExtensionPluginPlatform.runnerDirectoryKey], 'elinux');
+      final parsedWithRunner = ExtensionPluginPlatform.fromJson(
+        jsonDecode(jsonEncode(withRunnerMap)) as Map<String, Object?>,
+      );
+      expect(parsedWithRunner, equals(withRunner));
+      expect(parsedWithRunner.hashCode, equals(withRunner.hashCode));
+      expect(parsedWithRunner.toString(), contains('elinux'));
+
+      final withoutRunner = ExtensionPluginPlatform(key: 'custom_os');
+      final Map<String, Object?> withoutRunnerMap = withoutRunner.toMap();
+      expect(withoutRunnerMap[ExtensionPluginPlatform.keyKey], 'custom_os');
+      expect(withoutRunnerMap.containsKey(ExtensionPluginPlatform.runnerDirectoryKey), isFalse);
+      final parsedWithoutRunner = ExtensionPluginPlatform.fromJson(withoutRunnerMap);
+      expect(parsedWithoutRunner, equals(withoutRunner));
+      expect(parsedWithoutRunner.hashCode, equals(withoutRunner.hashCode));
+      expect(parsedWithoutRunner, isNot(equals(withRunner)));
+
+      expect(
+        ExtensionPluginPlatform.listFromJson(<Object?>[withRunnerMap, withoutRunnerMap]),
+        equals(<ExtensionPluginPlatform>[withRunner, withoutRunner]),
+      );
+      expect(() => ExtensionPluginPlatform.listFromJson(null), throwsFormatException);
+      expect(() => ExtensionPluginPlatform.listFromJson('invalid'), throwsFormatException);
+      expect(
+        () => ExtensionPluginPlatform.listFromJson(<Object?>['not-a-map']),
+        throwsFormatException,
+      );
+    });
+
+    test('constructor asserts and fromJson throws on invalid key or runnerDirectory', () {
+      expect(
+        () => ExtensionPluginPlatform(key: 'bad-key', runnerDirectory: 'elinux'),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionPluginPlatform(key: 'elinux', runnerDirectory: '../escape'),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionPluginPlatform.fromJson(const <String, Object?>{}),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPluginPlatform.fromJson(const <String, Object?>{'key': 'BadKey'}),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPluginPlatform.fromJson(const <String, Object?>{
+          'key': 'elinux',
+          'runnerDirectory': '../escape',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPluginPlatform.fromJson(const <String, Object?>{
+          'key': 'elinux',
+          'runnerDirectory': 123,
+        }),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('ExtensionPluginInjectionContext', () {
+    ExtensionFlutterProject createProject() => ExtensionFlutterProject(
+      appName: 'my_app',
+      buildDirectory: Uri.parse('file:///workspace/my_app/build/'),
+      directory: Uri.parse('file:///workspace/my_app/'),
+      dependencies: const <String>{'my_plugin'},
+    );
+
+    test('serializes, deserializes, and compares across JSON round-trip', () {
+      final context = ExtensionPluginInjectionContext(
+        pluginPlatformKey: 'custom_os',
+        plugins: <ExtensionPlugin>[
+          ExtensionPlugin(
+            name: 'my_plugin',
+            path: Uri.parse('file:///workspace/my_plugin/'),
+            configuration: const <String, Object?>{'pluginClass': 'MyPlugin'},
+          ),
+        ],
+        project: createProject(),
+        releaseMode: true,
+        runnerDirectory: Uri.parse('file:///workspace/my_app/custom_os/'),
+      );
+
+      final Map<String, Object?> jsonMap = context.toMap();
+      expect(jsonMap[ExtensionPluginInjectionContext.pluginPlatformKeyKey], 'custom_os');
+      expect(jsonMap[ExtensionPluginInjectionContext.releaseModeKey], isTrue);
+      expect(
+        jsonMap[ExtensionPluginInjectionContext.runnerDirectoryKey],
+        'file:///workspace/my_app/custom_os/',
+      );
+
+      final roundTripped = jsonDecode(jsonEncode(jsonMap)) as Map<String, Object?>;
+      final parsed = ExtensionPluginInjectionContext.fromJson(roundTripped);
+      expect(parsed, equals(context));
+      expect(parsed.hashCode, equals(context.hashCode));
+      expect(parsed.toString(), contains('custom_os'));
+
+      final different = ExtensionPluginInjectionContext(
+        pluginPlatformKey: 'custom_os',
+        plugins: context.plugins,
+        project: context.project,
+        releaseMode: false,
+        runnerDirectory: context.runnerDirectory,
+      );
+      expect(parsed, isNot(equals(different)));
+    });
+
+    test('constructor asserts and fromJson validates required fields', () {
+      final ExtensionFlutterProject project = createProject();
+      expect(
+        () => ExtensionPluginInjectionContext(
+          pluginPlatformKey: 'invalid-key',
+          plugins: const <ExtensionPlugin>[],
+          project: project,
+          releaseMode: false,
+          runnerDirectory: Uri.parse('file:///workspace/my_app/custom_os/'),
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionPluginInjectionContext(
+          pluginPlatformKey: 'custom_os',
+          plugins: const <ExtensionPlugin>[],
+          project: project,
+          releaseMode: false,
+          runnerDirectory: Uri.parse('file:///workspace/my_app/custom_os'),
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+
+      final valid = <String, Object?>{
+        'pluginPlatformKey': 'custom_os',
+        'plugins': const <Object?>[],
+        'project': project.toMap(),
+        'releaseMode': false,
+        'runnerDirectory': 'file:///workspace/my_app/custom_os/',
+      };
+      expect(
+        () => ExtensionPluginInjectionContext.fromJson(const <String, Object?>{}),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
+          ...valid,
+          'pluginPlatformKey': 'bad-key',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
+          ...valid,
+          'plugins': 'not-a-list',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
+          ...valid,
+          'project': 'not-a-map',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
+          ...valid,
+          'releaseMode': 'yes',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionPluginInjectionContext.fromJson(<String, Object?>{
+          ...valid,
+          'runnerDirectory': 'relative/custom_os/',
         }),
         throwsFormatException,
       );

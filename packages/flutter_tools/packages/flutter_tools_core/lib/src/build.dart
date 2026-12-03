@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 import 'build_system/constants.dart';
 import 'build_system/source.dart';
 import 'json_utils.dart';
+import 'project.dart';
 
 export 'build_system/constants.dart';
 export 'build_system/depfile.dart';
@@ -91,6 +92,326 @@ enum BuildMode {
   String toString() => cliName;
 }
 
+/// Representation of a Flutter plugin resolved for an extension target platform.
+@immutable
+class ExtensionPlugin {
+  ExtensionPlugin({
+    required this.name,
+    required this.path,
+    this.configuration = const <String, Object?>{},
+  }) : assert(name.trim().isNotEmpty, 'Plugin name cannot be empty.'),
+       assert(
+         path.isValidDirectoryUri,
+         'Plugin path must be an absolute file: directory URI ending with "/": $path',
+       );
+
+  /// Deserializes an [ExtensionPlugin] from a JSON-serializable map.
+  factory ExtensionPlugin.fromJson(Map<String, Object?> json) {
+    final String name = json.requiredField<String>(nameKey);
+    if (name.trim().isEmpty) {
+      throw const FormatException('Missing or invalid "$nameKey" for ExtensionPlugin.');
+    }
+    final Uri path = json.directoryUri(pathKey);
+    final Map<String, Object?> configuration = json.requiredField<Map<String, Object?>>(
+      configurationKey,
+    );
+    return ExtensionPlugin(name: name, path: path, configuration: configuration);
+  }
+
+  /// Map key for [configuration].
+  @visibleForTesting
+  static const String configurationKey = 'configuration';
+
+  /// Map key for [name].
+  @visibleForTesting
+  static const String nameKey = 'name';
+
+  /// Map key for [path].
+  @visibleForTesting
+  static const String pathKey = 'path';
+
+  /// Deserializes a list of [ExtensionPlugin] objects from RPC parameter data.
+  static List<ExtensionPlugin> listFromJson(Object? rpcResult) {
+    if (rpcResult case final List<Object?> list) {
+      return <ExtensionPlugin>[
+        for (final Object? item in list)
+          switch (item) {
+            final Map<String, Object?> map => ExtensionPlugin.fromJson(map),
+            final Object? invalid => throw FormatException(
+              'Invalid ExtensionPlugin list element: expected Map<String, Object?>, got ${invalid.runtimeType}.',
+            ),
+          },
+      ];
+    }
+    throw FormatException(
+      'Invalid ExtensionPlugin list: expected List<Object?>, got ${rpcResult.runtimeType}.',
+    );
+  }
+
+  /// The package name of the plugin.
+  final String name;
+
+  /// The absolute, trailing-slash terminated directory URI of the plugin root on disk.
+  final Uri path;
+
+  /// The raw platform-specific configuration map from `pubspec.yaml` under
+  /// `flutter.plugin.platforms.<platformKey>`.
+  final Map<String, Object?> configuration;
+
+  /// Serializes the plugin to a JSON-serializable map.
+  Map<String, Object?> toMap() => <String, Object?>{
+    nameKey: name,
+    pathKey: path.toString(),
+    configurationKey: configuration,
+  };
+
+  @override
+  String toString() => 'ExtensionPlugin(name: $name, path: $path, configuration: $configuration)';
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is ExtensionPlugin &&
+            other.name == name &&
+            other.path == path &&
+            const DeepCollectionEquality().equals(other.configuration, configuration));
+  }
+
+  @override
+  int get hashCode => Object.hash(name, path, const DeepCollectionEquality().hash(configuration));
+}
+
+/// Declaration of a plugin platform supported by a tool extension's build service.
+@immutable
+final class ExtensionPluginPlatform {
+  ExtensionPluginPlatform({required this.key, this.runnerDirectory})
+    : assert(
+        ExtensionBuildTarget.isValidPluginPlatformKey(key),
+        'Invalid plugin platform key "$key". '
+        '${ExtensionBuildTarget._invalidPluginPlatformKeyMessage}',
+      ),
+      assert(
+        runnerDirectory == null || isValidRunnerDirectory(runnerDirectory),
+        'Invalid runnerDirectory "$runnerDirectory". $_invalidRunnerDirectoryMessage',
+      );
+
+  /// Deserializes an [ExtensionPluginPlatform] from a JSON-serializable map.
+  factory ExtensionPluginPlatform.fromJson(Map<String, Object?> json) {
+    final String key = json.requiredField<String>(keyKey);
+    if (!ExtensionBuildTarget.isValidPluginPlatformKey(key)) {
+      throw FormatException(
+        'Invalid "$keyKey" field: "$key". '
+        '${ExtensionBuildTarget._invalidPluginPlatformKeyMessage}',
+      );
+    }
+    final String? runnerDirectory = json.nullableField<String>(runnerDirectoryKey);
+    if (runnerDirectory != null && !isValidRunnerDirectory(runnerDirectory)) {
+      throw FormatException(
+        'Invalid "$runnerDirectoryKey" field: "$runnerDirectory". $_invalidRunnerDirectoryMessage',
+      );
+    }
+    return ExtensionPluginPlatform(key: key, runnerDirectory: runnerDirectory);
+  }
+
+  static const String _invalidRunnerDirectoryMessage =
+      'Runner directory must be a non-empty relative path with forward slashes, '
+      'no empty, ".", or ".." segments, no backslashes, and no ":" drive prefix.';
+
+  /// Map key for [key].
+  @visibleForTesting
+  static const String keyKey = 'key';
+
+  /// Map key for [runnerDirectory].
+  @visibleForTesting
+  static const String runnerDirectoryKey = 'runnerDirectory';
+
+  /// Returns whether [path] is a valid project-relative plugin runner directory.
+  ///
+  /// A valid runner directory is a non-empty relative path using forward
+  /// slashes with no leading slash, no backslashes, no `:` drive prefix, and
+  /// no empty, `.`, or `..` segments.
+  static bool isValidRunnerDirectory(String path) {
+    if (path.isEmpty || path.startsWith('/') || path.contains(r'\') || path.contains(':')) {
+      return false;
+    }
+    for (final String segment in path.split('/')) {
+      if (segment.isEmpty || segment == '.' || segment == '..') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Deserializes a list of [ExtensionPluginPlatform] objects from RPC data.
+  static List<ExtensionPluginPlatform> listFromJson(Object? rpcResult) {
+    if (rpcResult case final List<Object?> list) {
+      return <ExtensionPluginPlatform>[
+        for (final Object? item in list)
+          switch (item) {
+            final Map<String, Object?> map => ExtensionPluginPlatform.fromJson(map),
+            final Object? invalid => throw FormatException(
+              'Invalid ExtensionPluginPlatform list element: expected Map<String, Object?>, got ${invalid.runtimeType}.',
+            ),
+          },
+      ];
+    }
+    throw FormatException(
+      'Invalid ExtensionPluginPlatform list: expected List<Object?>, got ${rpcResult.runtimeType}.',
+    );
+  }
+
+  /// The `flutter.plugin.platforms.<key>` identifier (for example, `'tizen'` or
+  /// `'linux'`).
+  final String key;
+
+  /// Optional project-relative runner directory path for pre-build native
+  /// plugin injection (for example, `'tizen'` or `'elinux'`), or `null` if
+  /// this platform does not use pre-build runner injection.
+  final String? runnerDirectory;
+
+  /// Serializes this platform declaration to a JSON-serializable map.
+  Map<String, Object?> toMap() => <String, Object?>{
+    keyKey: key,
+    runnerDirectoryKey: ?runnerDirectory,
+  };
+
+  @override
+  String toString() => 'ExtensionPluginPlatform(key: $key, runnerDirectory: $runnerDirectory)';
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is ExtensionPluginPlatform &&
+            other.key == key &&
+            other.runnerDirectory == runnerDirectory);
+  }
+
+  @override
+  int get hashCode => Object.hash(key, runnerDirectory);
+}
+
+/// Context passed to `BuildService.injectPlugins` when generating native
+/// plugin registrants and build inputs inside a platform runner directory.
+@immutable
+final class ExtensionPluginInjectionContext {
+  ExtensionPluginInjectionContext({
+    required this.pluginPlatformKey,
+    required this.plugins,
+    required this.project,
+    required this.releaseMode,
+    required this.runnerDirectory,
+  }) : assert(
+         ExtensionBuildTarget.isValidPluginPlatformKey(pluginPlatformKey),
+         'Invalid pluginPlatformKey "$pluginPlatformKey". '
+         '${ExtensionBuildTarget._invalidPluginPlatformKeyMessage}',
+       ),
+       assert(
+         runnerDirectory.isValidDirectoryUri,
+         'runnerDirectory must be an absolute file: directory URI ending with "/": '
+         '$runnerDirectory',
+       );
+
+  /// Deserializes an [ExtensionPluginInjectionContext] from a JSON-serializable map.
+  factory ExtensionPluginInjectionContext.fromJson(Map<String, Object?> json) {
+    final String pluginPlatformKey = json.requiredField<String>(pluginPlatformKeyKey);
+    if (!ExtensionBuildTarget.isValidPluginPlatformKey(pluginPlatformKey)) {
+      throw FormatException(
+        'Invalid "$pluginPlatformKeyKey" field: "$pluginPlatformKey". '
+        '${ExtensionBuildTarget._invalidPluginPlatformKeyMessage}',
+      );
+    }
+    final List<ExtensionPlugin> plugins = ExtensionPlugin.listFromJson(
+      json.requiredField<List<Object?>>(pluginsKey),
+    );
+    final project = ExtensionFlutterProject.fromJson(
+      json.requiredField<Map<String, Object?>>(projectKey),
+    );
+    final bool releaseMode = json.requiredField<bool>(releaseModeKey);
+    final Uri runnerDirectory = json.directoryUri(runnerDirectoryKey);
+    return ExtensionPluginInjectionContext(
+      pluginPlatformKey: pluginPlatformKey,
+      plugins: plugins,
+      project: project,
+      releaseMode: releaseMode,
+      runnerDirectory: runnerDirectory,
+    );
+  }
+
+  /// Map key for [pluginPlatformKey].
+  @visibleForTesting
+  static const String pluginPlatformKeyKey = 'pluginPlatformKey';
+
+  /// Map key for [plugins].
+  @visibleForTesting
+  static const String pluginsKey = 'plugins';
+
+  /// Map key for [project].
+  @visibleForTesting
+  static const String projectKey = 'project';
+
+  /// Map key for [releaseMode].
+  @visibleForTesting
+  static const String releaseModeKey = 'releaseMode';
+
+  /// Map key for [runnerDirectory].
+  @visibleForTesting
+  static const String runnerDirectoryKey = 'runnerDirectory';
+
+  /// The `flutter.plugin.platforms.<key>` identifier being injected (for
+  /// example, `'custom_os'`).
+  final String pluginPlatformKey;
+
+  /// Resolved plugins declaring [pluginPlatformKey] in `pubspec.yaml`.
+  final List<ExtensionPlugin> plugins;
+
+  /// The Flutter project receiving generated native plugin tooling.
+  final ExtensionFlutterProject project;
+
+  /// Whether plugin tooling is being generated for a release build.
+  final bool releaseMode;
+
+  /// Absolute directory URI of the existing platform runner directory on disk
+  /// (for example, `file:///workspace/app/custom_os/`).
+  final Uri runnerDirectory;
+
+  /// Serializes this context to a JSON-serializable map.
+  Map<String, Object?> toMap() => <String, Object?>{
+    pluginPlatformKeyKey: pluginPlatformKey,
+    pluginsKey: <Map<String, Object?>>[
+      for (final ExtensionPlugin plugin in plugins) plugin.toMap(),
+    ],
+    projectKey: project.toMap(),
+    releaseModeKey: releaseMode,
+    runnerDirectoryKey: runnerDirectory.toString(),
+  };
+
+  @override
+  String toString() =>
+      'ExtensionPluginInjectionContext(pluginPlatformKey: $pluginPlatformKey, '
+      'plugins: $plugins, project: $project, releaseMode: $releaseMode, '
+      'runnerDirectory: $runnerDirectory)';
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is ExtensionPluginInjectionContext &&
+            other.pluginPlatformKey == pluginPlatformKey &&
+            _listEquality.equals(other.plugins, plugins) &&
+            other.project == project &&
+            other.releaseMode == releaseMode &&
+            other.runnerDirectory == runnerDirectory);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    pluginPlatformKey,
+    Object.hashAll(plugins),
+    project,
+    releaseMode,
+    runnerDirectory,
+  );
+}
+
 /// Representation of a custom `flutter build` subcommand target provided by a tool extension.
 @immutable
 class ExtensionBuildTarget {
@@ -101,8 +422,13 @@ class ExtensionBuildTarget {
     this.targetPlatform,
     this.artifacts = const <ExtensionArtifact>{},
     this.hostArtifacts = const <ExtensionHostArtifact>{},
+    this.pluginPlatformKey,
   }) : assert(isValidName(name), 'Invalid build target name "$name". $_invalidNameMessage'),
-       assert(targetPlatform == null || targetPlatform != '');
+       assert(targetPlatform == null || targetPlatform != ''),
+       assert(
+         pluginPlatformKey == null || isValidPluginPlatformKey(pluginPlatformKey),
+         'Invalid pluginPlatformKey "$pluginPlatformKey". $_invalidPluginPlatformKeyMessage',
+       );
 
   /// Deserializes an [ExtensionBuildTarget] from a JSON-serializable map.
   factory ExtensionBuildTarget.fromJson(Map<String, Object?> json) {
@@ -114,6 +440,12 @@ class ExtensionBuildTarget {
     if (targetPlatform != null && targetPlatform.isEmpty) {
       throw const FormatException(
         'Invalid "$targetPlatformKey" in ExtensionBuildTarget: must not be empty.',
+      );
+    }
+    final String? pluginPlatformKey = json.nullableField<String>(pluginPlatformKeyKey);
+    if (pluginPlatformKey != null && !isValidPluginPlatformKey(pluginPlatformKey)) {
+      throw FormatException(
+        'Invalid "$pluginPlatformKeyKey" field: "$pluginPlatformKey". $_invalidPluginPlatformKeyMessage',
       );
     }
     return ExtensionBuildTarget(
@@ -128,6 +460,7 @@ class ExtensionBuildTarget {
         for (final String name in json.stringIterable(hostArtifactsKey))
           ExtensionHostArtifact(name),
       },
+      pluginPlatformKey: pluginPlatformKey,
     );
   }
 
@@ -136,12 +469,22 @@ class ExtensionBuildTarget {
       'Build target names must start with a lowercase ASCII letter and contain '
       'only lowercase ASCII letters, digits, underscores, and hyphens.';
 
+  // Plugin platform keys map to snake_case identifiers in pubspec.yaml and Dart
+  // code generation, so hyphens and uppercase characters are disallowed.
+  static final _validPluginPlatformKeyPattern = RegExp(r'^[a-z][a-z0-9_]*$');
+  static const String _invalidPluginPlatformKeyMessage =
+      'Plugin platform keys must start with a lowercase ASCII letter and contain '
+      'only lowercase ASCII letters, digits, and underscores.';
+
   /// Returns whether [name] is a valid build target name.
   ///
   /// A valid target name must start with a lowercase ASCII letter (`a-z`) and
   /// may contain only lowercase ASCII letters, digits (`0-9`), underscores
   /// (`_`), and hyphens (`-`).
   static bool isValidName(String name) => _validNamePattern.hasMatch(name);
+
+  /// Returns whether [key] is a valid plugin platform key (`^[a-z][a-z0-9_]*$`).
+  static bool isValidPluginPlatformKey(String key) => _validPluginPlatformKeyPattern.hasMatch(key);
 
   /// Map key for [artifacts].
   static const String artifactsKey = 'artifacts';
@@ -157,6 +500,10 @@ class ExtensionBuildTarget {
 
   /// Map key for [outputDir].
   static const String outputDirKey = 'outputDir';
+
+  /// Map key for [pluginPlatformKey].
+  @visibleForTesting
+  static const String pluginPlatformKeyKey = 'pluginPlatformKey';
 
   /// Map key for [targetPlatform].
   static const String targetPlatformKey = 'targetPlatform';
@@ -213,6 +560,10 @@ class ExtensionBuildTarget {
   /// (when [targetPlatform] is non-null).
   final String outputDir;
 
+  /// Optional platform key under `flutter.plugin.platforms.<key>` in `pubspec.yaml`
+  /// used to resolve plugins for this target (e.g. `'linux'`, `'custom_platform'`).
+  final String? pluginPlatformKey;
+
   /// Serializes the build target to a JSON-serializable map.
   Map<String, Object?> toMap() => <String, Object?>{
     descriptionKey: description,
@@ -221,13 +572,15 @@ class ExtensionBuildTarget {
     artifactsKey: artifacts.map((ExtensionArtifact a) => a.name).toList(),
     hostArtifactsKey: hostArtifacts.map((ExtensionHostArtifact a) => a.name).toList(),
     outputDirKey: outputDir,
+    pluginPlatformKeyKey: ?pluginPlatformKey,
   };
 
   @override
   String toString() =>
       'ExtensionBuildTarget(name: $name, targetPlatform: $targetPlatform, '
       'description: $description, artifacts: $artifacts, '
-      'hostArtifacts: $hostArtifacts, outputDir: $outputDir)';
+      'hostArtifacts: $hostArtifacts, outputDir: $outputDir, '
+      'pluginPlatformKey: $pluginPlatformKey)';
 
   @override
   bool operator ==(Object other) {
@@ -237,6 +590,7 @@ class ExtensionBuildTarget {
             other.name == name &&
             other.targetPlatform == targetPlatform &&
             other.outputDir == outputDir &&
+            other.pluginPlatformKey == pluginPlatformKey &&
             _setEquality.equals(other.artifacts, artifacts) &&
             _setEquality.equals(other.hostArtifacts, hostArtifacts));
   }
@@ -247,6 +601,7 @@ class ExtensionBuildTarget {
     name,
     targetPlatform,
     outputDir,
+    pluginPlatformKey,
     Object.hashAllUnordered(artifacts),
     Object.hashAllUnordered(hostArtifacts),
   );
