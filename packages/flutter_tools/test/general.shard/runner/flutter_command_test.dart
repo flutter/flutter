@@ -8,7 +8,6 @@ import 'dart:io' as io;
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/exit.dart';
@@ -22,8 +21,6 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
-import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/run.dart' show RunCommand;
 import 'package:flutter_tools/src/context/tool_context.dart';
@@ -47,7 +44,6 @@ import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 import 'utils.dart';
 
@@ -2088,17 +2084,9 @@ CommandRunner<void> _createValidationRunner(ToolContext toolContext) {
 }
 
 class _TestRunCommandThatOnlyValidates extends RunCommand {
-  _TestRunCommandThatOnlyValidates({required ToolContext toolContext, super.deviceManager})
+  _TestRunCommandThatOnlyValidates({required ToolContext toolContext, DeviceManager? deviceManager})
     : super(
-        context: TestTargetDevicesCommandContext(
-          deviceManager: deviceManager,
-          toolContext: toolContext,
-        ),
-        appleContext: FakeAppleContext(),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
+        context: TestRunCommandContext(deviceManager: deviceManager, toolContext: toolContext),
       );
 
   @override
@@ -2112,8 +2100,6 @@ class _TestRunCommandThatOnlyValidates extends RunCommand {
   @override
   bool get shouldRunPub => false;
 }
-
-class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {}
 
 class FakeFeature extends Feature {
   const FakeFeature({required super.name, super.runtimeId, required this.enabled});
