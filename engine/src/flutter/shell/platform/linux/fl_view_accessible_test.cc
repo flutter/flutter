@@ -6,6 +6,8 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include <vector>
+
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
 #include "flutter/shell/platform/linux/fl_view_accessible.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_engine.h"
@@ -161,6 +163,159 @@ TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
   }
 
   EXPECT_EQ(atk_object_get_n_accessible_children(root_object), 0);
+}
+
+// Checks children are re-ordered to match the traversal order, and new children
+// are inserted at their traversal position.
+TEST_F(FlViewAccessibleTest, ReorderChildren) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  FlutterSemanticsFlags flags = {};
+  int32_t children1[] = {111, 222, 333};
+  FlutterSemanticsNode2 root_node = {.id = 0,
+                                     .label = "root",
+                                     .child_count = 3,
+                                     .children_in_traversal_order = children1,
+                                     .flags2 = &flags};
+  FlutterSemanticsNode2 child1_node = {
+      .id = 111, .label = "child 1", .flags2 = &flags};
+  FlutterSemanticsNode2 child2_node = {
+      .id = 222, .label = "child 2", .flags2 = &flags};
+  FlutterSemanticsNode2 child3_node = {
+      .id = 333, .label = "child 3", .flags2 = &flags};
+  FlutterSemanticsNode2 child4_node = {
+      .id = 444, .label = "child 4", .flags2 = &flags};
+  FlutterSemanticsNode2* nodes1[4] = {&root_node, &child1_node, &child2_node,
+                                      &child3_node};
+  FlutterSemanticsUpdate2 update1 = {.node_count = 4, .nodes = nodes1};
+  fl_view_accessible_handle_update_semantics(accessible, &update1);
+
+  AtkObject* root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+
+  auto check_children = [root_object](std::vector<const char*> names) {
+    ASSERT_EQ(atk_object_get_n_accessible_children(root_object),
+              static_cast<gint>(names.size()));
+    for (size_t i = 0; i < names.size(); i++) {
+      g_autoptr(AtkObject) child =
+          atk_object_ref_accessible_child(root_object, i);
+      EXPECT_STREQ(atk_object_get_name(child), names[i]);
+      EXPECT_EQ(atk_object_get_index_in_parent(child), static_cast<gint>(i));
+    }
+  };
+  check_children({"child 1", "child 2", "child 3"});
+
+  // Reverse.
+  int32_t children2[] = {333, 222, 111};
+  root_node.children_in_traversal_order = children2;
+  FlutterSemanticsNode2* nodes2[1] = {&root_node};
+  FlutterSemanticsUpdate2 update2 = {.node_count = 1, .nodes = nodes2};
+  fl_view_accessible_handle_update_semantics(accessible, &update2);
+  check_children({"child 3", "child 2", "child 1"});
+
+  // Insert at the start.
+  int32_t children3[] = {444, 333, 222, 111};
+  root_node.child_count = 4;
+  root_node.children_in_traversal_order = children3;
+  {
+    flutter::testing::MockSignalHandler2<gint, AtkObject*> child4_added(
+        root_object, "children-changed::add");
+    EXPECT_SIGNAL2(child4_added, ::testing::Eq(0), ::testing::A<AtkObject*>());
+
+    FlutterSemanticsNode2* nodes3[2] = {&root_node, &child4_node};
+    FlutterSemanticsUpdate2 update3 = {.node_count = 2, .nodes = nodes3};
+    fl_view_accessible_handle_update_semantics(accessible, &update3);
+  }
+  check_children({"child 4", "child 3", "child 2", "child 1"});
+}
+
+TEST_F(FlViewAccessibleTest, RemovedNodesAreFreed) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  FlutterSemanticsFlags flags = {};
+  int32_t root_children[] = {111, 222};
+  int32_t child1_children[] = {333};
+  FlutterSemanticsNode2 root_node = {
+      .id = 0,
+      .child_count = 2,
+      .children_in_traversal_order = root_children,
+      .flags2 = &flags};
+  FlutterSemanticsNode2 child1_node = {
+      .id = 111,
+      .child_count = 1,
+      .children_in_traversal_order = child1_children,
+      .flags2 = &flags};
+  FlutterSemanticsNode2 child2_node = {.id = 222, .flags2 = &flags};
+  FlutterSemanticsNode2 grandchild_node = {.id = 333, .flags2 = &flags};
+  FlutterSemanticsNode2* nodes[4] = {&root_node, &child1_node, &child2_node,
+                                     &grandchild_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 4, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+
+  g_autoptr(AtkObject) root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  AtkObject* child1_object = atk_object_ref_accessible_child(root_object, 0);
+  AtkObject* grandchild_object =
+      atk_object_ref_accessible_child(child1_object, 0);
+  AtkObject* child2_object = atk_object_ref_accessible_child(root_object, 1);
+  g_object_unref(child1_object);
+  g_object_unref(grandchild_object);
+  g_object_unref(child2_object);
+  g_object_add_weak_pointer(G_OBJECT(child2_object),
+                            reinterpret_cast<gpointer*>(&child2_object));
+  g_object_add_weak_pointer(G_OBJECT(child1_object),
+                            reinterpret_cast<gpointer*>(&child1_object));
+  g_object_add_weak_pointer(G_OBJECT(grandchild_object),
+                            reinterpret_cast<gpointer*>(&grandchild_object));
+
+  // Remove child1 and move the grandchild under child2.
+  int32_t new_root_children[] = {222};
+  int32_t child2_children[] = {333};
+  root_node.child_count = 1;
+  root_node.children_in_traversal_order = new_root_children;
+  child2_node.child_count = 1;
+  child2_node.children_in_traversal_order = child2_children;
+  FlutterSemanticsNode2* nodes2[2] = {&root_node, &child2_node};
+  FlutterSemanticsUpdate2 update2 = {.node_count = 2, .nodes = nodes2};
+  fl_view_accessible_handle_update_semantics(accessible, &update2);
+
+  EXPECT_EQ(child1_object, nullptr);
+  ASSERT_NE(grandchild_object, nullptr);
+  EXPECT_EQ(atk_object_get_parent(grandchild_object), child2_object);
+
+  // Remove the grandchild.
+  child2_node.child_count = 0;
+  FlutterSemanticsNode2* nodes3[1] = {&child2_node};
+  FlutterSemanticsUpdate2 update3 = {.node_count = 1, .nodes = nodes3};
+  fl_view_accessible_handle_update_semantics(accessible, &update3);
+
+  EXPECT_EQ(grandchild_object, nullptr);
+
+  // Add another child to the root.
+  int32_t root_children2[] = {222, 444};
+  root_node.child_count = 2;
+  root_node.children_in_traversal_order = root_children2;
+  FlutterSemanticsNode2 child3_node = {.id = 444, .flags2 = &flags};
+  FlutterSemanticsNode2* nodes4[2] = {&root_node, &child3_node};
+  FlutterSemanticsUpdate2 update4 = {.node_count = 2, .nodes = nodes4};
+  fl_view_accessible_handle_update_semantics(accessible, &update4);
+
+  AtkObject* child3_object = atk_object_ref_accessible_child(root_object, 1);
+  g_object_unref(child3_object);
+  g_object_add_weak_pointer(G_OBJECT(child3_object),
+                            reinterpret_cast<gpointer*>(&child3_object));
+
+  // Move child3 under child2 while removing child2 from the tree.
+  int32_t child2_children2[] = {444};
+  root_node.child_count = 0;
+  child2_node.child_count = 1;
+  child2_node.children_in_traversal_order = child2_children2;
+  FlutterSemanticsNode2* nodes5[2] = {&root_node, &child2_node};
+  FlutterSemanticsUpdate2 update5 = {.node_count = 2, .nodes = nodes5};
+  fl_view_accessible_handle_update_semantics(accessible, &update5);
+
+  EXPECT_EQ(child2_object, nullptr);
+  EXPECT_EQ(child3_object, nullptr);
 }
 
 // Screen readers find content by its location on screen. When at-spi2-atk
