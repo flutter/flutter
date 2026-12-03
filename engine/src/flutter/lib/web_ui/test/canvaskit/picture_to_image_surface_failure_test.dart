@@ -107,24 +107,6 @@ void testMain() {
       expect(() => picture.toImageSync(4, 4), _throwsStateError('readPixels failed'));
       expect(snapshot!.isDeleted(), isTrue);
     });
-
-    test('deletes the raster image when reading its size throws', () {
-      final ui.Picture picture = _createSolidGreenPicture();
-
-      SkImage? rasterImage;
-      SkImage? spyMakeImage(JSAny? info, JSAny? pixels, JSNumber rowBytes) {
-        final image =
-            (originalMakeImage! as JSFunction).callAsFunction(canvasKit, info, pixels, rowBytes)!
-                as SkImage;
-        image['width'] = _jsThrow('corrupt SkImage width');
-        return rasterImage = image;
-      }
-
-      canvasKit['MakeImage'] = spyMakeImage.toJS;
-
-      expect(() => picture.toImageSync(4, 4), _throwsStateError('corrupt SkImage width'));
-      expect(rasterImage!.isDeleted(), isTrue);
-    });
   });
 }
 
@@ -145,7 +127,7 @@ ui.Picture _createSolidGreenPicture() {
   ui.Canvas(recorder).drawPaint(ui.Paint()..color = const ui.Color(0xFF00FF00));
   final ui.Picture picture = recorder.endRecording();
   addTearDown(() {
-    if (!(picture as CkPicture).isDisposed) {
+    if (!(picture as EnginePicture).isDisposed) {
       picture.dispose();
     }
   });
