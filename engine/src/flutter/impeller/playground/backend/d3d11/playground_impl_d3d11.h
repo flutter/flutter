@@ -16,7 +16,7 @@ namespace impeller {
 class ContextD3D11;
 
 /// A playground backed by the Direct3D 11 backend. The window is a GLFW window
-/// without a client API.
+/// without a client API; its HWND is used to present through a DXGI swapchain.
 class PlaygroundImplD3D11 final : public PlaygroundImpl {
  public:
   explicit PlaygroundImplD3D11(const PlaygroundSwitches& switches);
@@ -28,11 +28,14 @@ class PlaygroundImplD3D11 final : public PlaygroundImpl {
       const std::shared_ptr<Capabilities>& capabilities) override;
 
  private:
+  struct Swapchain;
+
   static void DestroyWindowHandle(WindowHandle handle);
   using UniqueHandle =
       std::unique_ptr<GLFWwindow, decltype(&DestroyWindowHandle)>;
   UniqueHandle handle_;
   std::shared_ptr<ContextD3D11> context_;
+  std::unique_ptr<Swapchain> swapchain_;
 
   // |PlaygroundImpl|
   std::shared_ptr<Context> GetContext() const override;

@@ -34,6 +34,8 @@ impeller_component("d3d11") {
     "shader_function_d3d11.h",
     "shader_library_d3d11.cc",
     "shader_library_d3d11.h",
+    "surface_d3d11.cc",
+    "surface_d3d11.h",
     "texture_d3d11.cc",
     "texture_d3d11.h",
   ]
