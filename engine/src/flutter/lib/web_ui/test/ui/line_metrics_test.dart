@@ -278,8 +278,7 @@ Future<void> testMain() async {
       final ui.LineMetrics? metrics = paragraph.getLineMetricsAt(0);
       expect(metrics, isNotNull);
 
-      // In Roboto, the width of 'O' is ~11 points (1409/2048 * 16 = 11.0078125).
-      // In the test font, it would be square (16 points).
+      // In Roboto, 'O' is ~11 points wide. In the square test font, it would be 16.
       expect(metrics!.width, closeTo(11, 0.05));
     });
   });

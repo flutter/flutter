@@ -9,9 +9,8 @@ import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
-// This URL points to Google Fonts' unsplit upright variable Roboto font
-// (Roboto-VariableFont_wdth,wght.ttf, supporting wght 100..900) from the
-// Google Fonts manifest/developer API.
+// This URL points to Google Fonts' variable Roboto font (weights 100-900),
+// found via the Google Fonts developer API.
 String get _robotoUrl =>
     Uri.parse(configuration.fontFallbackBaseUrl)
         .resolve('roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf')
