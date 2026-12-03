@@ -152,8 +152,7 @@ std::unique_ptr<ImageLayer> ImageLayerPool::CreateLayer(
 
   return std::make_unique<ImageLayer>(
       id, reader_id, size, reinterpret_cast<intptr_t>(gr_context), jni_facade,
-      std::move(metadata->window), std::move(android_surface),
-      std::move(gpu_surface));
+      metadata->window, std::move(android_surface), std::move(gpu_surface));
 }
 
 bool ImageLayerPool::EnsureLayerMatches(
