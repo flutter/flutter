@@ -6,14 +6,21 @@ import 'dart:async';
 
 import 'package:dds/dds_launcher.dart';
 import 'package:file/file.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/test/integration_test_device.dart';
@@ -143,10 +150,7 @@ void main() {
     final toolContext = FakeToolContext(artifacts: Artifacts.test());
     final missingPackageDevice = IntegrationTestTestDevice(
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
       ),
       artifacts: toolContext.artifacts,
       flutterVersion: toolContext.flutterVersion,
@@ -448,4 +452,42 @@ class HangingFakeDartDevelopmentServiceLauncher extends Fake
   }
 
   final _completer = Completer<void>();
+}
+
+class _TestFlutterApplicationPackageFactoryContext
+    implements FlutterApplicationPackageFactoryContext {
+  _TestFlutterApplicationPackageFactoryContext({required this.toolContext});
+
+  @override
+  AndroidSdk? get androidSdk => null;
+
+  @override
+  final PlistParser plistParser = FakePlistParser();
+
+  @override
+  final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
 }

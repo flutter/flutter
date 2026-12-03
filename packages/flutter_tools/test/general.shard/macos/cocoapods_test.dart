@@ -4,15 +4,19 @@
 
 import 'dart:ffi' show Abi;
 
-import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_plugins.dart';
@@ -20,6 +24,7 @@ import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -407,17 +412,17 @@ environement:
       );
       await injectPlugins(
         project,
-        analytics: fakeAnalytics,
-        cocoaPods: cocoaPodsUnderTest,
-        featureFlags: TestFeatureFlags(),
-        releaseMode: false,
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          config: Config.test(),
-          fs: fileSystem,
-          logger: logger,
-          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
+        context: _TestFlutterPluginsContext(
+          analytics: fakeAnalytics,
+          cocoaPods: cocoaPodsUnderTest,
+          toolContext: FakeToolContext(
+            config: Config.test(),
+            fs: fileSystem,
+            logger: logger,
+            processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
+          ),
         ),
+        releaseMode: false,
         iosPlatform: true,
       );
 
@@ -1732,6 +1737,50 @@ void createFakePlugins(
   ];
 
   graph.writeAsStringSync(jsonEncode(<String, Object>{'configVersion': 1, 'packages': packages}));
+}
+
+class _TestFlutterPluginsContext implements FlutterPluginsContext {
+  _TestFlutterPluginsContext({
+    required this.analytics,
+    required this.cocoaPods,
+    required this.toolContext,
+  });
+
+  @override
+  final Analytics analytics;
+
+  @override
+  final CocoaPods cocoaPods;
+
+  @override
+  final FeatureFlags featureFlags = TestFeatureFlags();
+
+  @override
+  final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
 }
 
 class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterpreter {

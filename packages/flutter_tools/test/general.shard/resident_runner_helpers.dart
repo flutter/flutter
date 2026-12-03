@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
@@ -29,6 +30,7 @@ import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -112,10 +114,10 @@ class TestResidentRunnerContext extends TestFlutterDeviceContext implements Resi
   late final ApplicationPackageFactory applicationPackageFactory =
       _applicationPackageFactory ??
       FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-        toolContext: _toolContext,
+        context: TestFlutterApplicationPackageFactoryContext(
+          templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
+          toolContext: _toolContext,
+        ),
       );
 
   @override
@@ -152,6 +154,51 @@ class TestResidentRunnerContext extends TestFlutterDeviceContext implements Resi
 
   @override
   final Xcode? xcode;
+}
+
+class TestFlutterApplicationPackageFactoryContext
+    implements FlutterApplicationPackageFactoryContext {
+  TestFlutterApplicationPackageFactoryContext({
+    ToolContext? toolContext,
+    this.androidSdk,
+    PlistParser? plistParser,
+    TemplatePathProvider? templatePathProvider,
+  }) : toolContext = toolContext ?? FakeToolContext(),
+       plistParser = plistParser ?? FakePlistParser(),
+       templatePathProvider = templatePathProvider ?? const TemplatePathProvider(flutterRoot: '');
+
+  @override
+  final AndroidSdk? androidSdk;
+
+  @override
+  final PlistParser plistParser;
+
+  @override
+  final TemplatePathProvider templatePathProvider;
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
 }
 
 class TestWebRunnerContext extends TestResidentRunnerContext implements WebRunnerContext {

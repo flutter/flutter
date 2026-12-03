@@ -10,6 +10,7 @@ import 'package:args/command_runner.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_engine_cli_flags.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
@@ -1217,7 +1218,7 @@ class FakeMacosDevice extends Fake implements Device {
 }
 
 class _TestDriveCommandContext extends TestPubAndTargetDevicesCommandContext
-    implements DriveCommandContext {
+    implements DriveCommandContext, FlutterApplicationPackageFactoryContext {
   _TestDriveCommandContext({
     this._applicationPackageFactory,
     required this.assetBundleFactory,
@@ -1232,14 +1233,11 @@ class _TestDriveCommandContext extends TestPubAndTargetDevicesCommandContext
   final ApplicationPackageFactory? _applicationPackageFactory;
 
   @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
   late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ??
-      FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidContext.androidSdk,
-        plistParserBuilder: () => plistParser,
-        templatePathProvider: templatePathProvider,
-        toolContext: toolContext,
-      );
+      _applicationPackageFactory ?? FlutterApplicationPackageFactory(context: this);
 
   @override
   Artifacts get artifacts => toolContext.artifacts;

@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -40,6 +41,7 @@ import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -2098,11 +2100,17 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   @override
   BotDetector get botDetector => toolContext.botDetector;
   @override
+  Cache get cache => toolContext.cache;
+  @override
   final CocoaPods cocoaPods;
   @override
   Config get config => toolContext.config;
   @override
   final FeatureFlags featureFlags;
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
   @override
   FileSystem get fs => toolContext.fs;
   @override
@@ -2121,6 +2129,8 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;
   @override
   ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
   @override
   final TemplateRenderer templateRenderer;
   @override

@@ -7,12 +7,17 @@ import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/android/android_device.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/application_package.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
@@ -137,10 +142,10 @@ void main() {
       '1234',
       androidBuilder: fakeAndroidBuilder,
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidSdk,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+        context: _TestFlutterApplicationPackageFactoryContext(
+          androidSdk: androidSdk,
+          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+        ),
       ),
       modelID: 'TestModel',
       fileSystem: fileSystem,
@@ -239,10 +244,10 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => androidSdk,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          context: _TestFlutterApplicationPackageFactoryContext(
+            androidSdk: androidSdk,
+            toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          ),
         ),
         modelID: 'TestModel',
         fileSystem: fileSystem,
@@ -341,10 +346,10 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => androidSdk,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          context: _TestFlutterApplicationPackageFactoryContext(
+            androidSdk: androidSdk,
+            toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          ),
         ),
         modelID: 'TestModel',
         fileSystem: fileSystem,
@@ -440,10 +445,10 @@ void main() {
       '1234',
       androidBuilder: fakeAndroidBuilder,
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidSdk,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+        context: _TestFlutterApplicationPackageFactoryContext(
+          androidSdk: androidSdk,
+          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+        ),
       ),
       modelID: 'TestModel',
       fileSystem: fileSystem,
@@ -830,10 +835,10 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => androidSdk,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          context: _TestFlutterApplicationPackageFactoryContext(
+            androidSdk: androidSdk,
+            toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          ),
         ),
         modelID: 'TestModel',
         fileSystem: fileSystem,
@@ -929,10 +934,10 @@ void main() {
         '1234',
         androidBuilder: fakeAndroidBuilder,
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => androidSdk,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          context: _TestFlutterApplicationPackageFactoryContext(
+            androidSdk: androidSdk,
+            toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          ),
         ),
         modelID: 'TestModel',
         fileSystem: fileSystem,
@@ -1208,4 +1213,45 @@ class FakeAndroidBuilder extends Fake implements AndroidBuilder {
   }) async {
     lastAndroidBuildInfo = androidBuildInfo;
   }
+}
+
+class _TestFlutterApplicationPackageFactoryContext
+    implements FlutterApplicationPackageFactoryContext {
+  _TestFlutterApplicationPackageFactoryContext({
+    required this.androidSdk,
+    required this.toolContext,
+  });
+
+  @override
+  final AndroidSdk? androidSdk;
+
+  @override
+  final PlistParser plistParser = FakePlistParser();
+
+  @override
+  final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
 }

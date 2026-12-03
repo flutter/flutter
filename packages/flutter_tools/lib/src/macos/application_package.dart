@@ -9,9 +9,17 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../ios/plist_parser.dart';
 import '../xcode_project.dart';
+
+/// Dependencies required by [MacOSApp.fromMacOSProject] and [BuildableMacOSApp].
+abstract interface class BuildableMacOSAppContext
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlistParserProvider {}
 
 /// Tests whether a [FileSystemEntity] is an macOS bundle directory.
 bool _isBundleDirectory(FileSystemEntity entity) =>
@@ -23,16 +31,10 @@ abstract class MacOSApp extends ApplicationPackage {
   /// Creates a new [MacOSApp] from a macOS project directory.
   factory MacOSApp.fromMacOSProject(
     MacOSProject project, {
-    required PlistParser plistParser,
-    required ToolContext toolContext,
+    required BuildableMacOSAppContext context,
   }) {
     // projectBundleId is unused for macOS apps. Use a placeholder bundle ID.
-    return BuildableMacOSApp(
-      project,
-      'com.example.placeholder',
-      plistParser: plistParser,
-      toolContext: toolContext,
-    );
+    return BuildableMacOSApp(project, 'com.example.placeholder', context: context);
   }
 
   /// Creates a new [MacOSApp] from an existing app bundle.
@@ -44,13 +46,17 @@ abstract class MacOSApp extends ApplicationPackage {
   /// port over stdout.
   static MacOSApp? fromPrebuiltApp(
     FileSystemEntity applicationBinary, {
+    required FileSystem fileSystem,
+    required Logger logger,
+    required OperatingSystemUtils operatingSystemUtils,
     required PlistParser plistParser,
-    required ToolContext toolContext,
   }) {
     final _BundleInfo? bundleInfo = _executableFromBundle(
       applicationBinary,
+      fileSystem: fileSystem,
+      logger: logger,
+      operatingSystemUtils: operatingSystemUtils,
       plistParser: plistParser,
-      toolContext: toolContext,
     );
     if (bundleInfo == null) {
       return null;
@@ -68,28 +74,29 @@ abstract class MacOSApp extends ApplicationPackage {
   /// Look up the executable name for a macOS application bundle.
   static _BundleInfo? _executableFromBundle(
     FileSystemEntity applicationBundle, {
+    required FileSystem fileSystem,
+    required Logger logger,
+    required OperatingSystemUtils operatingSystemUtils,
     required PlistParser plistParser,
-    required ToolContext toolContext,
   }) {
-    final ToolContext(:FileSystem fs, :Logger logger, :OperatingSystemUtils os) = toolContext;
-    final FileSystemEntityType entityType = fs.typeSync(applicationBundle.path);
+    final FileSystemEntityType entityType = fileSystem.typeSync(applicationBundle.path);
     if (entityType == FileSystemEntityType.notFound) {
       logger.printError('File "${applicationBundle.path}" does not exist.');
       return null;
     }
     Directory uncompressedBundle;
     if (entityType == FileSystemEntityType.directory) {
-      final Directory directory = fs.directory(applicationBundle);
+      final Directory directory = fileSystem.directory(applicationBundle);
       if (!_isBundleDirectory(directory)) {
         logger.printError('Folder "${applicationBundle.path}" is not an app bundle.');
         return null;
       }
-      uncompressedBundle = fs.directory(applicationBundle);
+      uncompressedBundle = fileSystem.directory(applicationBundle);
     } else {
       // Try to unpack as a zip.
-      final Directory tempDir = fs.systemTempDirectory.createTempSync('flutter_app.');
+      final Directory tempDir = fileSystem.systemTempDirectory.createTempSync('flutter_app.');
       try {
-        os.unzip(fs.file(applicationBundle), tempDir);
+        operatingSystemUtils.unzip(fileSystem.file(applicationBundle), tempDir);
       } on ProcessException {
         logger.printError('Invalid prebuilt macOS app. Unable to extract bundle from archive.');
         return null;
@@ -105,8 +112,12 @@ abstract class MacOSApp extends ApplicationPackage {
         return null;
       }
     }
-    final String plistPath = fs.path.join(uncompressedBundle.path, 'Contents', 'Info.plist');
-    if (!fs.file(plistPath).existsSync()) {
+    final String plistPath = fileSystem.path.join(
+      uncompressedBundle.path,
+      'Contents',
+      'Info.plist',
+    );
+    if (!fileSystem.file(plistPath).existsSync()) {
       logger.printError('Invalid prebuilt macOS app. Does not contain Info.plist.');
       return null;
     }
@@ -125,13 +136,13 @@ abstract class MacOSApp extends ApplicationPackage {
       );
       return null;
     }
-    final String executable = fs.path.join(
+    final String executable = fileSystem.path.join(
       uncompressedBundle.path,
       'Contents',
       'MacOS',
       executableName,
     );
-    if (!fs.file(executable).existsSync()) {
+    if (!fileSystem.file(executable).existsSync()) {
       logger.printError('Could not find macOS binary at $executable');
     }
     return _BundleInfo(executable, id, uncompressedBundle);
@@ -181,23 +192,18 @@ class PrebuiltMacOSApp extends MacOSApp implements PrebuiltApplicationPackage {
 }
 
 class BuildableMacOSApp extends MacOSApp {
-  BuildableMacOSApp(
-    this.project,
-    String projectBundleId, {
-    required this._plistParser,
-    required this._toolContext,
-  }) : super(projectBundleId: projectBundleId);
+  BuildableMacOSApp(this.project, String projectBundleId, {required this._context})
+    : super(projectBundleId: projectBundleId);
 
   final MacOSProject project;
-  final PlistParser _plistParser;
-  final ToolContext _toolContext;
+  final BuildableMacOSAppContext _context;
 
   @override
   String get name => 'macOS';
 
   @override
   String? applicationBundle(BuildInfo buildInfo) {
-    final ToolContext(:Config config, :FileSystem fs, :Logger logger) = _toolContext;
+    final BuildableMacOSAppContext(:Config config, :FileSystem fs, :Logger logger) = _context;
     final File appBundleNameFile = project.nameFile;
     if (!appBundleNameFile.existsSync()) {
       logger.printError('Unable to find app name. ${appBundleNameFile.path} does not exist');
@@ -225,9 +231,11 @@ class BuildableMacOSApp extends MacOSApp {
       return null;
     }
     final _BundleInfo? bundleInfo = MacOSApp._executableFromBundle(
-      _toolContext.fs.directory(directory),
-      plistParser: _plistParser,
-      toolContext: _toolContext,
+      _context.fs.directory(directory),
+      fileSystem: _context.fs,
+      logger: _context.logger,
+      operatingSystemUtils: _context.os,
+      plistParser: _context.plistParser,
     );
     return bundleInfo?.executable;
   }

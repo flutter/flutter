@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
@@ -23,6 +24,7 @@ import 'package:flutter_tools/src/drive/web_driver_service.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -66,19 +68,27 @@ void main() {
   );
 }
 
-class _TestWebDriverServiceContext implements WebDriverServiceContext {
+class _TestWebDriverServiceContext
+    implements FlutterApplicationPackageFactoryContext, WebDriverServiceContext {
+  @override
   final ToolContext toolContext = FakeToolContext();
 
   @override
   Analytics get analytics => const NoOpAnalytics();
 
   @override
+  AndroidSdk? get androidSdk => null;
+
+  @override
   late final ApplicationPackageFactory applicationPackageFactory = FlutterApplicationPackageFactory(
-    androidSdkBuilder: () => null,
-    plistParserBuilder: FakePlistParser.new,
-    templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-    toolContext: toolContext,
+    context: this,
   );
+
+  @override
+  final PlistParser plistParser = FakePlistParser();
+
+  @override
+  final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
 
   @override
   Artifacts get artifacts => toolContext.artifacts;

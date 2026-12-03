@@ -33,8 +33,6 @@ import '../features.dart';
 import '../flutter_manifest.dart';
 import '../flutter_project_metadata.dart';
 import '../ios/code_signing.dart';
-import '../ios/plist_parser.dart';
-import '../macos/cocoapods.dart';
 import '../macos/swift_packages.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
@@ -51,16 +49,12 @@ const kPlatformHelp =
 /// Dependencies required by [CreateCommand].
 abstract interface class CreateCommandContext
     implements
-        CocoaPodsProvider,
         FlutterCommandContext,
         JavaProvider,
-        PlistParserProvider,
         ProcessManagerProvider,
+        ProjectToolingContext,
         PubProvider,
-        TemplatePathProviderProvider,
-        TemplateRendererProvider,
-        TerminalProvider,
-        gradle.GradleUtilsProvider {}
+        TerminalProvider {}
 
 class CreateCommand extends FlutterCommand<CreateCommandContext>
     with CreateBase<CreateCommandContext>, ExtensionArgParserMixin<CreateCommandContext> {
@@ -811,19 +805,12 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
       // It won't be if they do `flutter build --no-pub`, though.
       const ignoreReleaseModeSinceItsNotABuildAndHopeItWorks = false;
       await project.ensureReadyForPlatformSpecificTooling(
-        toolContext: context.toolContext,
+        context: context,
         releaseMode: ignoreReleaseModeSinceItsNotABuildAndHopeItWorks,
-        analytics: analytics,
         androidPlatform: includeAndroid,
-        cocoaPods: context.cocoaPods,
-        featureFlags: featureFlags,
-        gradleUtils: context.gradleUtils,
         iosPlatform: includeIos || includeDarwin,
         linuxPlatform: includeLinux,
         macOSPlatform: includeMacos || includeDarwin,
-        plistParser: context.plistParser,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
         windowsPlatform: includeWindows,
         webPlatform: includeWeb,
       );

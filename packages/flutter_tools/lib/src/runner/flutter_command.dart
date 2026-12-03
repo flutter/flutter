@@ -8,7 +8,6 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import '../android/gradle_utils.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
@@ -18,7 +17,6 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/signals.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
@@ -34,14 +32,11 @@ import '../device.dart';
 import '../doctor.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
-import '../ios/plist_parser.dart';
-import '../macos/cocoapods.dart';
 import '../package_graph.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
 import '../reporting/analytics_provider.dart';
 import '../reporting/unified_analytics.dart';
-import '../template.dart';
 import '../version.dart';
 import '../web/web_options.dart';
 import 'flutter_command_runner.dart';
@@ -209,14 +204,7 @@ abstract interface class FlutterCommandContext
 
 /// Services required by commands using [PubAndToolingCommandMixin].
 abstract interface class PubAndToolingCommandContext
-    implements
-        CocoaPodsProvider,
-        FlutterCommandContext,
-        GradleUtilsProvider,
-        PlistParserProvider,
-        PubProvider,
-        TemplatePathProviderProvider,
-        TemplateRendererProvider {}
+    implements FlutterCommandContext, ProjectToolingContext, PubProvider {}
 
 /// Services required by commands using [DeviceBasedDevelopmentArtifacts].
 abstract interface class DeviceBasedDevelopmentArtifactsContext
@@ -1397,19 +1385,12 @@ mixin PubAndToolingCommandMixin<C extends PubAndToolingCommandContext> on Flutte
     PackageConfig? packageConfig,
   }) {
     return project.regeneratePlatformSpecificTooling(
-      toolContext: context.toolContext,
-      analytics: context.analytics,
-      cocoaPods: context.cocoaPods,
+      context: context,
       deprecationBehavior: deprecationBehavior,
-      featureFlags: context.featureFlags,
-      gradleUtils: context.gradleUtils,
-      plistParser: context.plistParser,
       releaseMode: releaseMode,
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
-      templatePathProvider: context.templatePathProvider,
-      templateRenderer: context.templateRenderer,
     );
   }
 }

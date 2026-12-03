@@ -21,7 +21,6 @@ import 'package:flutter_tools/src/isolated/devfs_web.dart';
 import 'package:flutter_tools/src/isolated/resident_web_runner.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
 
@@ -29,7 +28,8 @@ import '../src/common.dart';
 import '../src/fakes.dart';
 import '../src/package_config.dart';
 import '../src/test_build_system.dart';
-import 'resident_runner_helpers.dart' show TestWebRunnerContext;
+import 'resident_runner_helpers.dart'
+    show TestFlutterApplicationPackageFactoryContext, TestWebRunnerContext;
 
 void main() {
   late FakeFlutterDevice mockFlutterDevice;
@@ -58,10 +58,9 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: TestFlutterApplicationPackageFactoryContext(
+            toolContext: FakeToolContext(fs: fileSystem),
+          ),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -99,10 +98,9 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: TestFlutterApplicationPackageFactoryContext(
+            toolContext: FakeToolContext(fs: fileSystem),
+          ),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -137,10 +135,9 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: TestFlutterApplicationPackageFactoryContext(
+            toolContext: FakeToolContext(fs: fileSystem),
+          ),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -174,10 +171,9 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: TestFlutterApplicationPackageFactoryContext(
+            toolContext: FakeToolContext(fs: fileSystem),
+          ),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -214,10 +210,9 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: TestFlutterApplicationPackageFactoryContext(
+            toolContext: FakeToolContext(fs: fileSystem),
+          ),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,

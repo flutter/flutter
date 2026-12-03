@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -40,6 +41,7 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -171,8 +173,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _TestBuildableIOSAppContext(fs: fileSystem),
       );
 
       processManager.addCommand(const FakeCommand(command: kRunReleaseArgs));
@@ -218,8 +219,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _TestBuildableIOSAppContext(fs: fileSystem),
       );
 
       final LaunchResult launchResult = await iosDevice.startApp(
@@ -254,8 +254,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _TestBuildableIOSAppContext(fs: fileSystem),
       );
       fileSystem
           .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -347,8 +346,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _TestBuildableIOSAppContext(fs: fileSystem),
       );
       fileSystem
           .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -485,8 +483,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -584,8 +581,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
 
         fileSystem.directory('build/ios/iphoneos').deleteSync(recursive: true);
@@ -656,8 +652,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -764,8 +759,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(fs: fileSystem),
+        context: _TestBuildableIOSAppContext(fs: fileSystem),
       );
 
       // The first xcrun call should fail with a
@@ -895,8 +889,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -957,8 +950,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1016,8 +1008,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1059,8 +1050,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1133,8 +1123,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1205,8 +1194,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1295,8 +1283,7 @@ void main() {
             flutterProject.ios,
             'flutter',
             'My Super Awesome App',
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: _TestBuildableIOSAppContext(fs: fileSystem),
           );
           fileSystem
               .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1373,8 +1360,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1445,8 +1431,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1494,8 +1479,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1543,8 +1527,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(fs: fileSystem),
+          context: _TestBuildableIOSAppContext(fs: fileSystem),
         );
         fileSystem
             .directory('build/ios/Release-iphoneos/My Super Awesome App.app')
@@ -1703,11 +1686,17 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   @override
   BotDetector get botDetector => toolContext.botDetector;
   @override
+  Cache get cache => toolContext.cache;
+  @override
   final CocoaPods cocoaPods;
   @override
   Config get config => toolContext.config;
   @override
   final FeatureFlags featureFlags;
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
   @override
   FileSystem get fs => toolContext.fs;
   @override
@@ -1727,6 +1716,8 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   @override
   ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
   @override
+  SystemClock get systemClock => toolContext.systemClock;
+  @override
   final TemplateRenderer templateRenderer;
   @override
   final ToolContext toolContext;
@@ -1736,6 +1727,23 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   final Xcode xcode;
   @override
   final XcodeProjectInterpreter xcodeProjectInterpreter;
+}
+
+class _TestBuildableIOSAppContext implements BuildableIOSAppContext {
+  _TestBuildableIOSAppContext({required this.fs});
+
+  @override
+  late final Cache cache = FakeCache(fileSystem: fs);
+  @override
+  final Config config = Config.test();
+  @override
+  final FileSystem fs;
+  @override
+  final Logger logger = BufferLogger.test();
+  @override
+  final Platform platform = FakePlatform(operatingSystem: 'macos');
+  @override
+  final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
 }
 
 class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterpreter {

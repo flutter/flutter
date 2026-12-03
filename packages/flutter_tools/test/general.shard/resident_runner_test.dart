@@ -27,7 +27,6 @@ import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -2110,10 +2109,9 @@ flutter:
         <FlutterDevice>[flutterDevice],
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(config: localConfig, fs: localFs),
+            context: TestFlutterApplicationPackageFactoryContext(
+              toolContext: FakeToolContext(config: localConfig, fs: localFs),
+            ),
           ),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
             fileSystem: localFs,

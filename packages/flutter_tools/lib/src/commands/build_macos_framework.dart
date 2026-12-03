@@ -141,10 +141,7 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
           project.macos,
           getMacOSBuildDirectory(config: config, fileSystem: fs),
           buildInfo.mode,
-          cocoaPods: context.cocoaPods,
-          featureFlags: context.featureFlags,
-          templateRenderer: context.templateRenderer,
-          toolContext: context.toolContext,
+          context: context,
           forceCocoaPodsOnly: true,
         );
         if (hasPlugins(project)) {

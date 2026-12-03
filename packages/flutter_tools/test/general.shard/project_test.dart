@@ -13,6 +13,8 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -27,6 +29,7 @@ import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:meta/meta.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -2458,29 +2461,76 @@ Future<void> regeneratePlatformSpecificTooling(
   required ToolContext toolContext,
   FeatureFlags? featureFlagsOverride,
 }) {
-  const analytics = NoOpAnalytics();
-  final ToolContext(:Cache cache, :Logger logger, :OperatingSystemUtils os, :Platform platform) =
-      toolContext;
   return project.regeneratePlatformSpecificTooling(
-    toolContext: toolContext,
-    analytics: analytics,
-    cocoaPods: CocoaPods(
-      analytics: analytics,
+    context: _TestProjectToolingContext(
       toolContext: toolContext,
-      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      featureFlags: featureFlagsOverride ?? TestFeatureFlags(),
     ),
-    featureFlags: featureFlagsOverride ?? TestFeatureFlags(),
-    gradleUtils: gradle_utils.GradleUtils(
-      operatingSystemUtils: os,
-      logger: logger,
-      platform: platform,
-      cache: cache,
-    ),
-    plistParser: FakePlistParser(),
     releaseMode: releaseMode,
-    templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-    templateRenderer: const MustacheTemplateRenderer(),
   );
+}
+
+class _TestProjectToolingContext implements ProjectToolingContext {
+  _TestProjectToolingContext({required this.toolContext, required this.featureFlags});
+
+  @override
+  final Analytics analytics = const NoOpAnalytics();
+
+  @override
+  late final CocoaPods cocoaPods = CocoaPods(
+    analytics: analytics,
+    toolContext: toolContext,
+    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+  );
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  late final gradle_utils.GradleUtils gradleUtils = gradle_utils.GradleUtils(
+    operatingSystemUtils: os,
+    logger: logger,
+    platform: platform,
+    cache: cache,
+  );
+
+  @override
+  final PlistParser plistParser = FakePlistParser();
+
+  @override
+  late final TemplatePathProvider templatePathProvider = TemplatePathProvider(
+    flutterRoot: cache.flutterRoot,
+  );
+
+  @override
+  final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
 }
 
 Future<FlutterProject> someProject({

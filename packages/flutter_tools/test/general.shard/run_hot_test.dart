@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -25,7 +24,8 @@ import '../src/common.dart';
 import '../src/fakes.dart';
 import '../src/test_build_system.dart';
 import 'hot_shared.dart';
-import 'resident_runner_helpers.dart' show TestResidentRunnerContext;
+import 'resident_runner_helpers.dart'
+    show TestFlutterApplicationPackageFactoryContext, TestResidentRunnerContext;
 
 void main() {
   test('defaultReloadSourcesHelper() handles empty DeviceReloadReports)', () {
@@ -56,10 +56,9 @@ void main() {
         <FlutterDevice>[flutterDevice],
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: TestFlutterApplicationPackageFactoryContext(
+              toolContext: FakeToolContext(fs: fileSystem),
+            ),
           ),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -88,10 +87,9 @@ void main() {
         <FlutterDevice>[flutterDevice],
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: TestFlutterApplicationPackageFactoryContext(
+              toolContext: FakeToolContext(fs: fileSystem),
+            ),
           ),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -120,10 +118,9 @@ void main() {
         <FlutterDevice>[flutterDevice],
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: TestFlutterApplicationPackageFactoryContext(
+              toolContext: FakeToolContext(fs: fileSystem),
+            ),
           ),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -164,10 +161,9 @@ void main() {
         flutterDevices,
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
+            context: TestFlutterApplicationPackageFactoryContext(
+              toolContext: FakeToolContext(fs: fileSystem),
+            ),
           ),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           assetBundleFactory: AssetBundleFactory.defaultInstance(

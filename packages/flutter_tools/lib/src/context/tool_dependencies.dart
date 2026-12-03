@@ -134,6 +134,7 @@ class ToolDependencies
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterApplicationPackageFactoryContext,
         FlutterDeviceManagerContext,
         FlutterHookRunnerProvider,
         FlutterProjectFactoryProvider,
@@ -1043,13 +1044,7 @@ class ToolDependencies
       androidWorkflow: finalAndroidWorkflow,
       appleContext: finalAppleContext,
       applicationPackageFactoryBuilder: () =>
-          applicationPackageFactory ??
-          FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => toolDependencies.androidSdk,
-            plistParserBuilder: () => toolDependencies.plistParser,
-            templatePathProvider: finalTemplatePathProvider,
-            toolContext: finalToolContext,
-          ),
+          applicationPackageFactory ?? FlutterApplicationPackageFactory(context: toolDependencies),
       assetBundleFactory: finalAssetBundleFactory,
       buildSystem: finalBuildSystem,
       buildTargets: finalBuildTargets,

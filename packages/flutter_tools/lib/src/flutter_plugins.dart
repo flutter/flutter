@@ -34,7 +34,24 @@ import 'package_graph.dart';
 import 'platform_plugins.dart';
 import 'plugins.dart';
 import 'project.dart';
+import 'reporting/analytics_provider.dart';
 import 'version.dart';
+
+/// Dependencies required by [refreshPluginsList] and [injectPlugins].
+abstract interface class FlutterPluginsContext
+    implements
+        AnalyticsProvider,
+        CocoaPodsProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        SystemClockProvider,
+        TemplateRendererProvider,
+        ToolContextProvider {}
 
 /// Cache of parsed pubspec YAML content keyed by package root URI string.
 ///
@@ -359,14 +376,14 @@ bool _writeFlutterPluginsList(
   List<Plugin> plugins, {
   required bool swiftPackageManagerEnabledIos,
   required bool swiftPackageManagerEnabledMacos,
-  required ToolContext toolContext,
+  required FlutterPluginsContext context,
 }) {
-  final ToolContext(
+  final FlutterPluginsContext(
     :FileSystemUtils fileSystemUtils,
     :FlutterVersion flutterVersion,
     :Logger logger,
     :SystemClock systemClock,
-  ) = toolContext;
+  ) = context;
   final File pluginsFile = project.flutterPluginsDependenciesFile;
   if (plugins.isEmpty) {
     return ErrorHandlingFileSystem.deleteIfExists(pluginsFile);
@@ -1446,9 +1463,7 @@ void _createPlatformPluginSymlinks(
 /// depending on the platform, omitted from metadata or platform-specific artifacts.
 Future<void> refreshPluginsList(
   FlutterProject project, {
-  required CocoaPods? cocoaPods,
-  required FeatureFlags featureFlags,
-  required ToolContext toolContext,
+  required FlutterPluginsContext context,
   bool iosPlatform = false,
   bool macOSPlatform = false,
   bool forceCocoaPodsOnly = false,
@@ -1457,7 +1472,13 @@ Future<void> refreshPluginsList(
   PackageGraph? packageGraph,
   PackageConfig? packageConfig,
 }) async {
-  final ToolContext(:Logger logger, :OperatingSystemUtils os, :Platform platform) = toolContext;
+  final FlutterPluginsContext(
+    :CocoaPods cocoaPods,
+    :FeatureFlags featureFlags,
+    :Logger logger,
+    :OperatingSystemUtils os,
+    :Platform platform,
+  ) = context;
   final List<Plugin> plugins = await findPlugins(
     project,
     logger: logger,
@@ -1485,7 +1506,7 @@ Future<void> refreshPluginsList(
     plugins,
     swiftPackageManagerEnabledIos: swiftPackageManagerEnabledIos,
     swiftPackageManagerEnabledMacos: swiftPackageManagerEnabledMacos,
-    toolContext: toolContext,
+    context: context,
   );
   if (changed || forceCocoaPodsOnly) {
     createPluginSymlinks(
@@ -1496,10 +1517,10 @@ Future<void> refreshPluginsList(
       platform: platform,
     );
     if (iosPlatform) {
-      cocoaPods?.invalidatePodInstallOutput(project.ios);
+      cocoaPods.invalidatePodInstallOutput(project.ios);
     }
     if (macOSPlatform) {
-      cocoaPods?.invalidatePodInstallOutput(project.macos);
+      cocoaPods.invalidatePodInstallOutput(project.macos);
     }
   }
 }
@@ -1559,12 +1580,8 @@ Future<void> injectBuildTimePluginFilesForWebPlatform(
 /// such as not including dev-only dependencies.
 Future<void> injectPlugins(
   FlutterProject project, {
-  required Analytics analytics,
-  required CocoaPods? cocoaPods,
-  required FeatureFlags featureFlags,
+  required FlutterPluginsContext context,
   required bool releaseMode,
-  required TemplateRenderer templateRenderer,
-  required ToolContext toolContext,
   bool androidPlatform = false,
   bool iosPlatform = false,
   bool linuxPlatform = false,
@@ -1575,7 +1592,15 @@ Future<void> injectPlugins(
   PackageGraph? packageGraph,
   PackageConfig? packageConfig,
 }) async {
-  final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+  final FlutterPluginsContext(
+    :Analytics analytics,
+    :CocoaPods cocoaPods,
+    :FeatureFlags featureFlags,
+    :FileSystem fs,
+    :Logger logger,
+    :TemplateRenderer templateRenderer,
+    :ToolContext toolContext,
+  ) = context;
   final List<Plugin> plugins = await findPlugins(
     project,
     logger: logger,

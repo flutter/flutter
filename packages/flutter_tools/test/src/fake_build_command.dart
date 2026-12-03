@@ -282,8 +282,34 @@ class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackag
       project.ios,
       'com.example.test',
       'Runner',
-      templatePathProvider: templatePathProvider,
-      toolContext: toolContext,
+      context: _FakeBuildableIOSAppContext(
+        templatePathProvider: templatePathProvider,
+        toolContext: toolContext,
+      ),
     );
   }
+}
+
+class _FakeBuildableIOSAppContext implements BuildableIOSAppContext {
+  _FakeBuildableIOSAppContext({required this.templatePathProvider, required this.toolContext});
+
+  final ToolContext toolContext;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  final TemplatePathProvider templatePathProvider;
 }

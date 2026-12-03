@@ -18,8 +18,10 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/desktop_device.dart';
 import 'package:flutter_tools/src/devfs.dart';
@@ -32,6 +34,7 @@ import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/macos_device.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -772,6 +775,9 @@ class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOS
   Analytics get analytics => const NoOpAnalytics();
 
   @override
+  Cache get cache => toolContext.cache;
+
+  @override
   CocoaPods get cocoaPods => FakeCocoaPods();
 
   @override
@@ -782,6 +788,9 @@ class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOS
 
   @override
   FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
 
   @override
   Platform get platform => toolContext.platform;
@@ -795,6 +804,9 @@ class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOS
   @override
   FlutterProjectFactory get projectFactory =>
       FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
 
   @override
   TemplateRenderer get templateRenderer => FakeTemplateRenderer();

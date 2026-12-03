@@ -2306,7 +2306,7 @@ class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {
 class _FakeVisualStudio extends Fake implements VisualStudio {}
 
 class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
-    implements RunCommandContext {
+    implements FlutterApplicationPackageFactoryContext, RunCommandContext {
   _TestRunCommandContext({
     super.analytics,
     super.deviceManager,
@@ -2328,10 +2328,7 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory = FlutterApplicationPackageFactory(
-    androidSdkBuilder: () => androidSdk,
-    plistParserBuilder: () => plistParser,
-    templatePathProvider: templatePathProvider,
-    toolContext: toolContext,
+    context: this,
   );
 
   @override

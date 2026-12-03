@@ -14,9 +14,11 @@ import '../base/file_system.dart';
 import '../base/fingerprint.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
+import '../base/time.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
@@ -1583,10 +1585,7 @@ class CocoaPodPluginDependencies {
       xcodeProject,
       _targetPlatform.buildDirectory(config: config, fileSystem: fileSystem),
       buildInfo.mode,
-      cocoaPods: _utils.cocoaPods,
-      featureFlags: _utils.featureFlags,
-      templateRenderer: _utils.templateRenderer,
-      toolContext: _utils.toolContext,
+      context: _utils,
       // Normal module builds (like when running "flutter build ios" with a module), do not support
       // SwiftPM. Since "flutter build swift-package" builds Swift packages and CocoaPods
       // separately, we need to force SwiftPM to be enabled so that CocoaPods will skip processing
@@ -2168,7 +2167,7 @@ Future<void> _produceXCFramework({
 
 /// Helper class that bundles global context variables for easy passing with less boilerplate.
 @visibleForTesting
-class BuildSwiftPackageUtils {
+class BuildSwiftPackageUtils implements ProcessPodsContext {
   BuildSwiftPackageUtils({
     required this.analytics,
     required this.buildSystem,
@@ -2182,22 +2181,39 @@ class BuildSwiftPackageUtils {
     required this.xcode,
   });
 
+  @override
   final Analytics analytics;
   final BuildSystem buildSystem;
+  @override
   final CocoaPods cocoaPods;
+  @override
   final FeatureFlags featureFlags;
   final String flutterRoot;
   final FlutterProject project;
   final TemplatePathProvider templatePathProvider;
+  @override
   final TemplateRenderer templateRenderer;
+  @override
   final ToolContext toolContext;
   final Xcode xcode;
 
   Artifacts get artifacts => toolContext.artifacts;
+  @override
   Cache get cache => toolContext.cache;
   FileSystem get fileSystem => toolContext.fs;
+  @override
+  FileSystem get fs => toolContext.fs;
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  @override
   FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  @override
   Logger get logger => toolContext.logger;
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+  @override
   Platform get platform => toolContext.platform;
   ProcessManager get processManager => toolContext.processManager;
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
 }

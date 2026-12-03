@@ -10,7 +10,7 @@ import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../base/os.dart' show HostPlatform, OperatingSystemUtils, OperatingSystemUtilsProvider;
+import '../base/os.dart' show HostPlatform, OperatingSystemUtils;
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/project_migrator.dart';
@@ -22,7 +22,7 @@ import '../build_info.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
-import '../features.dart' show FeatureFlags, FeatureFlagsProvider;
+import '../features.dart' show FeatureFlags;
 import '../ios/migrations/metal_api_validation_migration.dart';
 import '../ios/plist_parser.dart';
 import '../ios/xcode_build_settings.dart';
@@ -33,7 +33,6 @@ import '../migrations/xcode_project_object_version_migration.dart';
 import '../migrations/xcode_script_build_phase_migration.dart';
 import '../migrations/xcode_thin_binary_build_phase_input_paths_migration.dart';
 import '../project.dart';
-import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import 'application_package.dart';
 import 'cocoapod_utils.dart';
@@ -89,21 +88,11 @@ final _filteredOutput = RegExp(
 /// Dependencies required by [buildMacOS].
 abstract interface class BuildMacOSContext
     implements
-        AnalyticsProvider,
         BotDetectorProvider,
-        CocoaPodsProvider,
-        ConfigProvider,
-        FeatureFlagsProvider,
-        FileSystemProvider,
-        FileSystemUtilsProvider,
-        LoggerProvider,
-        OperatingSystemUtilsProvider,
-        PlatformProvider,
-        PlistParserProvider,
+        BuildableMacOSAppContext,
+        ProcessPodsContext,
         ProcessUtilsProvider,
-        TemplateRendererProvider,
         TerminalProvider,
-        ToolContextProvider,
         UserMessagesProvider,
         XcodeProjectInterpreterProvider,
         XcodeProvider {}
@@ -262,10 +251,7 @@ Future<void> buildMacOS({
     flutterProject.macos,
     buildDirectoryPath,
     buildInfo.mode,
-    cocoaPods: cocoaPods,
-    featureFlags: featureFlags,
-    templateRenderer: templateRenderer,
-    toolContext: toolContext,
+    context: context,
   );
   // If the xcfilelists do not exist, create empty version.
   if (!flutterProject.macos.inputFileList.existsSync()) {
@@ -418,8 +404,7 @@ Future<void> buildMacOS({
   }
   final String? applicationBundle = MacOSApp.fromMacOSProject(
     flutterProject.macos,
-    plistParser: plistParser,
-    toolContext: toolContext,
+    context: context,
   ).applicationBundle(buildInfo);
   if (applicationBundle != null) {
     final Directory outputDirectory = fs.directory(applicationBundle);

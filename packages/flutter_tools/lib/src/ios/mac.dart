@@ -45,7 +45,6 @@ import '../migrations/xcode_script_build_phase_migration.dart';
 import '../migrations/xcode_thin_binary_build_phase_input_paths_migration.dart';
 import '../plugins.dart';
 import '../project.dart';
-import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import 'application_package.dart';
 import 'code_signing.dart';
@@ -75,17 +74,11 @@ abstract interface class RemoveExtendedAttributesContext
 /// Dependencies required by [buildXcodeProject].
 abstract interface class BuildXcodeProjectContext
     implements
-        AnalyticsProvider,
         ArtifactsProvider,
         BotDetectorProvider,
-        CocoaPodsProvider,
-        FeatureFlagsProvider,
-        OperatingSystemUtilsProvider,
-        PlatformProvider,
         PlistParserProvider,
+        ProcessPodsContext,
         RemoveExtendedAttributesContext,
-        TemplateRendererProvider,
-        ToolContextProvider,
         XcodeProvider {}
 
 const kConcurrentRunFailureMessage1 = 'database is locked';
@@ -425,15 +418,7 @@ Future<XcodeBuildResult> buildXcodeProject({
       );
     }
   }
-  await processPodsIfNeeded(
-    project.ios,
-    buildDirectoryPath,
-    buildInfo.mode,
-    cocoaPods: cocoaPods,
-    featureFlags: featureFlags,
-    templateRenderer: templateRenderer,
-    toolContext: toolContext,
-  );
+  await processPodsIfNeeded(project.ios, buildDirectoryPath, buildInfo.mode, context: context);
   if (configOnly) {
     return XcodeBuildResult(success: true);
   }

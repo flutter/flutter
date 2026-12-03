@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_aar.dart';
@@ -601,15 +602,19 @@ void main() {
           logger: logger,
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
-          toolContext: toolContext,
-          gradleUtils: GradleUtils(
+          context: _TestAndroidProjectToolingContext(
             cache: toolContext.cache,
+            fileSystemUtils: toolContext.fileSystemUtils,
+            fs: toolContext.fs,
+            gradleUtils: GradleUtils(
+              cache: toolContext.cache,
+              logger: logger,
+              operatingSystemUtils: os,
+              platform: localPlatform,
+            ),
             logger: logger,
-            operatingSystemUtils: os,
-            platform: localPlatform,
+            templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
           ),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-          templateRenderer: const MustacheTemplateRenderer(),
         );
 
         writeManifestMetadata(
@@ -652,15 +657,19 @@ void main() {
           logger: logger,
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
-          toolContext: toolContext,
-          gradleUtils: GradleUtils(
+          context: _TestAndroidProjectToolingContext(
             cache: toolContext.cache,
+            fileSystemUtils: toolContext.fileSystemUtils,
+            fs: toolContext.fs,
+            gradleUtils: GradleUtils(
+              cache: toolContext.cache,
+              logger: logger,
+              operatingSystemUtils: os,
+              platform: localPlatform,
+            ),
             logger: logger,
-            operatingSystemUtils: os,
-            platform: localPlatform,
+            templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
           ),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-          templateRenderer: const MustacheTemplateRenderer(),
         );
 
         writeManifestMetadata(
@@ -744,6 +753,38 @@ class FakePub extends Fake implements Pub {
     bool enforceLockfile = false,
     PubOutputMode outputMode = PubOutputMode.all,
   }) async {}
+}
+
+class _TestAndroidProjectToolingContext implements AndroidProjectToolingContext {
+  _TestAndroidProjectToolingContext({
+    required this.cache,
+    required this.fileSystemUtils,
+    required this.fs,
+    required this.gradleUtils,
+    required this.logger,
+    required this.templatePathProvider,
+  });
+
+  @override
+  final Cache cache;
+
+  @override
+  final FileSystemUtils fileSystemUtils;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final GradleUtils gradleUtils;
+
+  @override
+  final Logger logger;
+
+  @override
+  final TemplatePathProvider templatePathProvider;
+
+  @override
+  final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
 }
 
 class _TestBuildAarCommandContext extends TestPubAndToolingCommandContext

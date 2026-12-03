@@ -8,6 +8,7 @@ import 'dart:io' show PathExistsException;
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
@@ -1767,7 +1768,7 @@ resolution: workspace
 }
 
 class _TestTestCommandContext extends TestPubAndTargetDevicesCommandContext
-    implements TestCommandContext {
+    implements FlutterApplicationPackageFactoryContext, TestCommandContext {
   _TestTestCommandContext({
     super.deviceManager,
     this.nativeAssetsBuilder,
@@ -1775,11 +1776,11 @@ class _TestTestCommandContext extends TestPubAndTargetDevicesCommandContext
   });
 
   @override
+  AndroidSdk? get androidSdk => androidContext.androidSdk;
+
+  @override
   late final ApplicationPackageFactory applicationPackageFactory = FlutterApplicationPackageFactory(
-    androidSdkBuilder: () => androidContext.androidSdk,
-    plistParserBuilder: () => plistParser,
-    templatePathProvider: templatePathProvider,
-    toolContext: toolContext,
+    context: this,
   );
 
   @override

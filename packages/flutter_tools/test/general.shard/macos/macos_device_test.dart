@@ -15,8 +15,10 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -29,6 +31,7 @@ import 'package:flutter_tools/src/macos/macos_device.dart';
 import 'package:flutter_tools/src/macos/macos_workflow.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -618,6 +621,9 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
+  Cache get cache => toolContext.cache;
+
+  @override
   CocoaPods get cocoaPods => FakeCocoaPods();
 
   @override
@@ -628,6 +634,9 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
 
   @override
   FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
 
   @override
   final FileSystem fs;
@@ -646,6 +655,9 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
 
   @override
   PlistParser get plistParser => FakePlistParser();
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
 
   @override
   final ProcessManager processManager;

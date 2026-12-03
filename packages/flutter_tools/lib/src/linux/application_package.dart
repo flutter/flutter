@@ -3,18 +3,32 @@
 // found in the LICENSE file.
 
 import '../application_package.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
 import '../build_info.dart';
 import '../cmake.dart';
 import '../cmake_project.dart';
-import '../context/tool_context.dart';
 
 abstract class LinuxApp extends ApplicationPackage {
   LinuxApp({required String projectBundleId}) : super(id: projectBundleId);
 
   /// Creates a new [LinuxApp] from a linux sub project.
-  factory LinuxApp.fromLinuxProject(LinuxProject project, {required ToolContext toolContext}) {
-    return BuildableLinuxApp(project: project, toolContext: toolContext);
+  factory LinuxApp.fromLinuxProject(
+    LinuxProject project, {
+    required Config config,
+    required FileSystem fileSystem,
+    required OperatingSystemUtils operatingSystemUtils,
+    required Platform platform,
+  }) {
+    return BuildableLinuxApp(
+      project: project,
+      config: config,
+      fileSystem: fileSystem,
+      operatingSystemUtils: operatingSystemUtils,
+      platform: platform,
+    );
   }
 
   /// Creates a new [LinuxApp] from an existing executable.
@@ -45,11 +59,19 @@ class PrebuiltLinuxApp extends LinuxApp {
 }
 
 class BuildableLinuxApp extends LinuxApp {
-  BuildableLinuxApp({required this.project, required this._toolContext})
-    : super(projectBundleId: project.parent.manifest.appName);
+  BuildableLinuxApp({
+    required this.project,
+    required this._config,
+    required this._fileSystem,
+    required this._operatingSystemUtils,
+    required this._platform,
+  }) : super(projectBundleId: project.parent.manifest.appName);
 
   final LinuxProject project;
-  final ToolContext _toolContext;
+  final Config _config;
+  final FileSystem _fileSystem;
+  final OperatingSystemUtils _operatingSystemUtils;
+  final Platform _platform;
 
   @override
   String executable(BuildMode buildMode, [String? flavor]) {
@@ -58,10 +80,10 @@ class BuildableLinuxApp extends LinuxApp {
     return fileSystem.path.join(
       getLinuxBuildDirectory(
         null,
-        config: _toolContext.config,
-        fileSystem: _toolContext.fs,
-        operatingSystemUtils: _toolContext.os,
-        platform: _toolContext.platform,
+        config: _config,
+        fileSystem: _fileSystem,
+        operatingSystemUtils: _operatingSystemUtils,
+        platform: _platform,
         flavor: flavor,
       ),
       buildMode.cliName,

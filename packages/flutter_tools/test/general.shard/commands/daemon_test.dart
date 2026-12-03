@@ -5,19 +5,28 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
+import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
@@ -42,10 +51,7 @@ void main() {
     final server = DaemonServer(
       context: _TestAppDaemonContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(),
+          context: _TestFlutterApplicationPackageFactoryContext(toolContext: FakeToolContext()),
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -80,10 +86,7 @@ void main() {
     final server = DaemonServer(
       context: _TestAppDaemonContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(),
+          context: _TestFlutterApplicationPackageFactoryContext(toolContext: FakeToolContext()),
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -117,10 +120,7 @@ void main() {
     final server = DaemonServer(
       context: _TestAppDaemonContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: FakeToolContext(),
+          context: _TestFlutterApplicationPackageFactoryContext(toolContext: FakeToolContext()),
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -145,6 +145,44 @@ void main() {
     await runFuture;
     expect(completed, isTrue);
   });
+}
+
+class _TestFlutterApplicationPackageFactoryContext
+    implements FlutterApplicationPackageFactoryContext {
+  _TestFlutterApplicationPackageFactoryContext({required this.toolContext});
+
+  @override
+  AndroidSdk? get androidSdk => null;
+
+  @override
+  final PlistParser plistParser = FakePlistParser();
+
+  @override
+  final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
 }
 
 class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaemonContext {

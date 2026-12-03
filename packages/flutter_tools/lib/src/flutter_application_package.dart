@@ -9,35 +9,30 @@ import 'base/file_system.dart';
 import 'build_info.dart';
 import 'context/tool_context.dart';
 import 'ios/application_package.dart';
-import 'ios/plist_parser.dart';
 import 'linux/application_package.dart';
 import 'macos/application_package.dart';
 import 'project.dart';
-import 'template.dart';
 import 'tester/flutter_tester.dart';
 import 'web/web_device.dart';
 import 'windows/application_package.dart';
 
+/// Dependencies required by [FlutterApplicationPackageFactory].
+abstract interface class FlutterApplicationPackageFactoryContext
+    implements
+        AndroidSdkProvider,
+        BuildableIOSAppContext,
+        BuildableMacOSAppContext,
+        FlutterProjectFactoryProvider,
+        ToolContextProvider {}
+
 /// A package factory that supports all Flutter target platforms.
 class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
-  FlutterApplicationPackageFactory({
-    required this._androidSdkBuilder,
-    required this._plistParserBuilder,
-    required this._templatePathProvider,
-    required this._toolContext,
-  });
+  FlutterApplicationPackageFactory({required this._context});
 
-  final AndroidSdk? Function() _androidSdkBuilder;
-  final PlistParser Function() _plistParserBuilder;
-  final TemplatePathProvider _templatePathProvider;
-  final ToolContext _toolContext;
-
-  late final AndroidSdk? _androidSdk = _androidSdkBuilder();
-  late final PlistParser _plistParser = _plistParserBuilder();
+  final FlutterApplicationPackageFactoryContext _context;
 
   FlutterProject _currentProject() {
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = _toolContext;
-    return projectFactory.fromDirectory(fs.currentDirectory);
+    return _context.projectFactory.fromDirectory(_context.fs.currentDirectory);
   }
 
   @override
@@ -51,42 +46,37 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
         if (applicationBinary == null) {
           return AndroidApk.fromAndroidProject(
             _currentProject().android,
-            androidSdk: _androidSdk,
+            androidSdk: _context.androidSdk,
             buildInfo: buildInfo,
-            toolContext: _toolContext,
+            toolContext: _context.toolContext,
           );
         }
         return AndroidApk.fromApk(
           applicationBinary,
-          androidSdk: _androidSdk!,
-          toolContext: _toolContext,
+          androidSdk: _context.androidSdk!,
+          toolContext: _context.toolContext,
         );
       case .ios:
         return applicationBinary == null
-            ? await IOSApp.fromIosProject(
-                _currentProject().ios,
-                buildInfo,
-                templatePathProvider: _templatePathProvider,
-                toolContext: _toolContext,
-              )
+            ? await IOSApp.fromIosProject(_currentProject().ios, buildInfo, context: _context)
             : IOSApp.fromPrebuiltApp(
                 applicationBinary,
-                plistParser: _plistParser,
-                toolContext: _toolContext,
+                fileSystem: _context.fs,
+                logger: _context.logger,
+                operatingSystemUtils: _context.os,
+                plistParser: _context.plistParser,
               );
       case .tester:
-        return FlutterTesterApp.fromCurrentDirectory(_toolContext.fs);
+        return FlutterTesterApp.fromCurrentDirectory(_context.fs);
       case .macos:
         return applicationBinary == null
-            ? MacOSApp.fromMacOSProject(
-                _currentProject().macos,
-                plistParser: _plistParser,
-                toolContext: _toolContext,
-              )
+            ? MacOSApp.fromMacOSProject(_currentProject().macos, context: _context)
             : MacOSApp.fromPrebuiltApp(
                 applicationBinary,
-                plistParser: _plistParser,
-                toolContext: _toolContext,
+                fileSystem: _context.fs,
+                logger: _context.logger,
+                operatingSystemUtils: _context.os,
+                plistParser: _context.plistParser,
               );
       case .web:
         final FlutterProject currentProject = _currentProject();
@@ -96,12 +86,27 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
         return WebApplicationPackage(currentProject);
       case .linux:
         return applicationBinary == null
-            ? LinuxApp.fromLinuxProject(_currentProject().linux, toolContext: _toolContext)
+            ? LinuxApp.fromLinuxProject(
+                _currentProject().linux,
+                config: _context.config,
+                fileSystem: _context.fs,
+                operatingSystemUtils: _context.os,
+                platform: _context.platform,
+              )
             : LinuxApp.fromPrebuiltApp(applicationBinary);
       case .windows:
         return applicationBinary == null
-            ? WindowsApp.fromWindowsProject(_currentProject().windows, toolContext: _toolContext)
-            : WindowsApp.fromPrebuiltApp(applicationBinary, toolContext: _toolContext);
+            ? WindowsApp.fromWindowsProject(
+                _currentProject().windows,
+                config: _context.config,
+                fileSystem: _context.fs,
+              )
+            : WindowsApp.fromPrebuiltApp(
+                applicationBinary,
+                fileSystem: _context.fs,
+                logger: _context.logger,
+                operatingSystemUtils: _context.os,
+              );
       case .fuchsia || .unsupported:
         TargetPlatform.throwUnsupportedTarget();
     }

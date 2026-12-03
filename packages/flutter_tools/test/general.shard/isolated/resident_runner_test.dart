@@ -12,7 +12,6 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
-import 'package:flutter_tools/src/template.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_vm_services.dart';
@@ -51,10 +50,7 @@ void main() {
     final ResidentRunner residentRunner = createHotRunner(
       <FlutterDevice>[flutterDevice],
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+        context: TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
         fileSystem: fileSystem,
