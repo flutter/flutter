@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
@@ -99,14 +100,14 @@ void main() {
     final server = AnalysisServer(
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
         processManager: processManager,
         terminal: terminal,
       ),
+      suppressAnalytics: true,
     );
 
     var errorCount = 0;
@@ -149,14 +150,14 @@ void main() {
       final server = AnalysisServer(
         'Artifact.engineDartSdkPath',
         <String>[tempDir.path],
-        suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalysisServerContext(
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(),
           processManager: processManager,
           terminal: terminal,
         ),
+        suppressAnalytics: true,
       );
 
       await server.start();
@@ -221,14 +222,14 @@ void main() {
       final server = AnalysisServer(
         'Artifact.engineDartSdkPath',
         <String>[tempDir.path],
-        suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: _TestAnalysisServerContext(
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(),
           processManager: processManager,
           terminal: terminal,
         ),
+        suppressAnalytics: true,
       );
 
       final analyzingEvents = <bool>[];
@@ -273,14 +274,14 @@ void main() {
     final server = AnalysisServer(
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
         processManager: processManager,
         terminal: terminal,
       ),
+      suppressAnalytics: true,
     );
 
     var errorCount = 0;
@@ -321,14 +322,14 @@ void main() {
     final server = AnalysisServer(
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
         processManager: processManager,
         terminal: terminal,
       ),
+      suppressAnalytics: true,
     );
 
     var errorCount = 0;
@@ -369,14 +370,14 @@ void main() {
     final server = AnalysisServer(
       'Artifact.engineDartSdkPath',
       <String>[tempDir.path],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
         processManager: processManager,
         terminal: terminal,
       ),
+      suppressAnalytics: true,
     );
 
     var errorCount = 0;
@@ -804,5 +805,33 @@ class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
   late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 
   @override
+  final ShutdownHooks shutdownHooks = ShutdownHooks();
+
+  @override
   late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
+}
+
+class _TestAnalysisServerContext implements AnalysisServerContext {
+  const _TestAnalysisServerContext({
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+    required this.terminal,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final AnsiTerminal terminal;
 }

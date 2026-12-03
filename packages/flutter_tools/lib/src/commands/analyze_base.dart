@@ -12,21 +12,31 @@ import 'package:meta/meta.dart';
 import 'package:yaml/yaml.dart' as yaml;
 
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
+
+/// Dependencies required by [AnalyzeBase].
+abstract interface class AnalyzeBaseContext
+    implements
+        ArtifactsProvider,
+        BotDetectorProvider,
+        CacheProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        TerminalProvider {}
 
 /// Common behavior for `flutter analyze` and `flutter analyze --watch`
-abstract class AnalyzeBase {
+abstract class AnalyzeBase<C extends AnalyzeBaseContext> {
   AnalyzeBase(
     this.argResults, {
+    required this.context,
     required this.repoPackages,
     required this.suppressAnalytics,
-    required this.toolContext,
   });
 
   /// The parsed argument results for execution.
@@ -36,17 +46,17 @@ abstract class AnalyzeBase {
   @protected
   final bool suppressAnalytics;
   @protected
-  final ToolContext toolContext;
+  final C context;
   @protected
-  Artifacts get artifacts => toolContext.artifacts;
+  Artifacts get artifacts => context.artifacts;
   @protected
-  Cache get cache => toolContext.cache;
+  Cache get cache => context.cache;
   @protected
-  FileSystem get fileSystem => toolContext.fs;
+  FileSystem get fileSystem => context.fs;
   @protected
-  Logger get logger => toolContext.logger;
+  Logger get logger => context.logger;
   @protected
-  Terminal get terminal => toolContext.terminal;
+  Terminal get terminal => context.terminal;
 
   @protected
   String get flutterRoot => fileSystem.path.absolute(cache.flutterRoot);
@@ -110,7 +120,7 @@ abstract class AnalyzeBase {
     if (isBenchmarking) {
       return false;
     }
-    if (!neverTrustPlugins && toolContext.botDetector.isRunningOnBot) {
+    if (!neverTrustPlugins && context.botDetector.isRunningOnBot) {
       return true;
     }
     return null;

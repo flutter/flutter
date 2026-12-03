@@ -284,7 +284,6 @@ void main() {
 class _TestFuchsiaTesterContext implements fuchsia_tester.FuchsiaTesterContext {
   _TestFuchsiaTesterContext({required this.toolContext});
 
-  @override
   final ToolContext toolContext;
 
   @override

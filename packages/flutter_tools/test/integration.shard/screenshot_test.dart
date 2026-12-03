@@ -9,12 +9,14 @@ import 'package:file/file.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/runner/local_engine.dart';
+import 'package:process/process.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
 import '../src/package_config.dart';
 import 'test_utils.dart';
 
@@ -87,10 +89,9 @@ void main() {
     artifacts = switch (engineBuildPaths) {
       final EngineBuildPaths paths => Artifacts.getLocalEngine(
         paths,
-        toolContext: FakeToolContext(
+        context: _TestLocalEngineArtifactsContext(
           cache: cache,
           fs: fileSystem,
-          logger: logger,
           os: cache.osUtils,
           platform: platform,
           processManager: processManager,
@@ -288,4 +289,29 @@ void main() {
       expect(outputFile.lengthSync(), greaterThan(0));
     },
   );
+}
+
+class _TestLocalEngineArtifactsContext implements LocalEngineArtifactsContext {
+  const _TestLocalEngineArtifactsContext({
+    required this.cache,
+    required this.fs,
+    required this.os,
+    required this.platform,
+    required this.processManager,
+  });
+
+  @override
+  final Cache cache;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final OperatingSystemUtils os;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
 }

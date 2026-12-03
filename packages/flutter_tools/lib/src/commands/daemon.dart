@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:async/async.dart';
 import 'package:meta/meta.dart';
+import 'package:process/process.dart';
 import 'package:uuid/uuid.dart';
 
 import '../android/android_sdk.dart';
@@ -18,11 +19,10 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../daemon.dart';
 import '../device.dart';
@@ -48,17 +48,11 @@ const protocolVersion = '0.6.1';
 /// Lean dependencies required by [Daemon] for app lifecycle (`AppDomain`) and
 /// shared daemon domains used by `flutter attach` and `flutter run`.
 abstract interface class AppDaemonContext
-    implements
-        DevtoolsLauncherProvider,
-        FlutterDeviceContext,
-        StdioProvider,
-        ToolContextProvider,
-        WebRunnerContext {}
+    implements DevtoolsLauncherProvider, FlutterDeviceContext, StdioProvider, WebRunnerContext {}
 
 /// Dependencies required by [DaemonCommand].
 abstract interface class DaemonCommandContext
     implements
-        AndroidContextProvider,
         AndroidSdkProvider,
         AndroidWorkflowProvider,
         AppDaemonContext,
@@ -413,9 +407,6 @@ abstract class Domain {
   @protected
   AppDaemonContext get context => daemon._context;
 
-  @protected
-  ToolContext get toolContext => daemon._context.toolContext;
-
   final _handlers = <String, CommandHandler>{};
   final _handlersWithBinary = <String, CommandHandlerWithBinary>{};
 
@@ -519,7 +510,7 @@ class DaemonDomain extends Domain {
           // ignore: avoid_print
           print(message.message);
         } else if (message.level == 'error' || message.level == 'warning') {
-          final Stdio stdio = toolContext.stdio;
+          final Stdio stdio = context.stdio;
           stdio.stderrWrite('${message.message}\n');
           if (message.stackTrace != null) {
             stdio.stderrWrite('${message.stackTrace.toString().trimRight()}\n');
@@ -544,7 +535,7 @@ class DaemonDomain extends Domain {
 
   final FeatureFlags _featureFlags;
 
-  Logger get _logger => daemon.notifyingLogger ?? toolContext.logger;
+  Logger get _logger => daemon.notifyingLogger ?? context.logger;
 
   StreamSubscription<LogMessage>? _subscription;
 
@@ -591,7 +582,7 @@ class DaemonDomain extends Domain {
     final platformTypes = <String>[];
     final platformTypesMap = <String, Object>{};
     try {
-      final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+      final AppDaemonContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = context;
       final FlutterProject flutterProject = projectFactory.fromDirectory(fs.directory(projectRoot));
       final Set<SupportedPlatform> supportedPlatforms = flutterProject
           .getSupportedPlatforms()
@@ -966,7 +957,7 @@ class AppDomain extends Domain {
       } finally {
         // If the full directory is used instead of the path then this causes
         // a TypeError with the ErrorHandlingFileSystem.
-        toolContext.fs.currentDirectory = cwd.path;
+        context.fs.currentDirectory = cwd.path;
         _apps.remove(app);
       }
     });
@@ -1190,7 +1181,7 @@ class DeviceDomain extends Domain {
   final ApplicationPackageFactory _applicationPackageFactory;
   final DeviceManager? _deviceManager;
 
-  Logger get _logger => daemon.notifyingLogger ?? toolContext.logger;
+  Logger get _logger => daemon.notifyingLogger ?? context.logger;
 
   /// An incrementing number used to generate unique ids.
   var _id = 0;
@@ -1442,8 +1433,11 @@ class DeviceDomain extends Domain {
       devToolsServerAddress = Uri.parse(devToolsServerAddressStr);
     }
 
-    final ToolContext(:Artifacts artifacts, :FileSystem fs, :FlutterProjectFactory projectFactory) =
-        toolContext;
+    final AppDaemonContext(
+      :Artifacts artifacts,
+      :FileSystem fs,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
     FlutterProject? project;
     try {
       project = projectFactory.fromDirectory(fs.currentDirectory);
@@ -1804,12 +1798,14 @@ class EmulatorDomain extends Domain {
     emulators =
         emulatorManager ??
         EmulatorManager(
-          androidWorkflow: androidWorkflow,
-          iosWorkflow: iosWorkflow,
-          javaBuilder: () => java,
-          toolContext: toolContext,
-          xcode: xcode,
-          androidSdkBuilder: () => androidSdk,
+          context: _EmulatorDomainContext(
+            context,
+            androidSdk: androidSdk,
+            androidWorkflow: androidWorkflow,
+            iosWorkflow: iosWorkflow,
+            java: java,
+            xcode: xcode,
+          ),
         );
     registerHandler('getEmulators', getEmulators);
     registerHandler('launch', launch);
@@ -1859,7 +1855,7 @@ class ProxyDomain extends Domain {
 
   final FileTransfer _fileTransfer;
 
-  Logger get _logger => daemon.notifyingLogger ?? toolContext.logger;
+  Logger get _logger => daemon.notifyingLogger ?? context.logger;
 
   final _forwardedConnections = <String, Socket>{};
   var _id = 0;
@@ -1997,8 +1993,54 @@ class ProxyDomain extends Domain {
 
   Directory? _tempDirectory;
   Directory get tempDirectory =>
-      _tempDirectory ??= toolContext.fs.systemTempDirectory.childDirectory('flutter_tool_daemon')
+      _tempDirectory ??= context.fs.systemTempDirectory.childDirectory('flutter_tool_daemon')
         ..createSync();
+}
+
+class _EmulatorDomainContext implements EmulatorManagerContext {
+  _EmulatorDomainContext(
+    this._context, {
+    required this.androidSdk,
+    required this.androidWorkflow,
+    required this.iosWorkflow,
+    required this.java,
+    required this.xcode,
+  });
+
+  final AppDaemonContext _context;
+
+  @override
+  final AndroidSdk? androidSdk;
+
+  @override
+  final AndroidWorkflow androidWorkflow;
+
+  @override
+  FileSystem get fs => _context.fs;
+
+  @override
+  final IOSWorkflow? iosWorkflow;
+
+  @override
+  final Java? java;
+
+  @override
+  Logger get logger => _context.logger;
+
+  @override
+  Platform get platform => _context.platform;
+
+  @override
+  ProcessManager get processManager => _context.processManager;
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    logger: _context.logger,
+    processManager: _context.processManager,
+  );
+
+  @override
+  final Xcode? xcode;
 }
 
 /// A [Logger] which omits log messages to avoid breaking `--machine` formatting.

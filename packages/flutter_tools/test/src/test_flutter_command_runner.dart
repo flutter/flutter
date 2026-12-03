@@ -7,7 +7,10 @@ import 'dart:async';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/create.dart';
@@ -84,7 +87,12 @@ Future<String> createProject(
   final String projectPath = temp.fileSystem.path.join(temp.path, name);
   final ToolContext resolvedToolContext = toolContext ?? FakeToolContext(fs: temp.fileSystem);
   final FeatureFlags resolvedFeatureFlags = TestFeatureFlags();
-  final resolvedPub = Pub(featureFlags: resolvedFeatureFlags, toolContext: resolvedToolContext);
+  final resolvedPub = Pub(
+    context: _ToolContextPubServiceContext(
+      featureFlags: resolvedFeatureFlags,
+      toolContext: resolvedToolContext,
+    ),
+  );
   final command = CreateCommand(
     context: _CreateProjectContext(
       featureFlags: resolvedFeatureFlags,
@@ -159,4 +167,31 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
   void printUsage() {
     _context.logger.printStatus(usage);
   }
+}
+
+class _ToolContextPubServiceContext implements PubServiceContext {
+  const _ToolContextPubServiceContext({required this.featureFlags, required this._toolContext});
+
+  @override
+  final FeatureFlags featureFlags;
+
+  final ToolContext _toolContext;
+
+  @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
 }

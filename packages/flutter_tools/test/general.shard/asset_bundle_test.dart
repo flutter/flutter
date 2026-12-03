@@ -22,7 +22,6 @@ import 'package:standard_message_codec/standard_message_codec.dart';
 
 import '../src/common.dart';
 import '../src/fake_process_manager.dart';
-import '../src/fakes.dart';
 import '../src/package_config.dart';
 
 void main() {
@@ -738,10 +737,16 @@ flutter:
       directory,
       const <String, AssetBundleEntry>{},
       buildMode: BuildMode.debug,
+      context: _TestWriteBundleContext(
+        artifacts: Artifacts.test(),
+        fs: fileSystem,
+        logger: logger,
+        platform: FakePlatform(),
+        processManager: FakeProcessManager.empty(),
+      ),
       impellerStatus: ImpellerStatus.disabled,
       projectDir: fileSystem.currentDirectory,
       targetPlatform: TargetPlatform.android,
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger),
     );
 
     expect(logger.warningText, contains('Expected Error Text'));
@@ -922,7 +927,7 @@ flutter:
         impellerStatus: ImpellerStatus.disabled,
         projectDir: fileSystem.currentDirectory,
         targetPlatform: TargetPlatform.android,
-        toolContext: FakeToolContext(
+        context: _TestWriteBundleContext(
           artifacts: artifacts,
           fs: fileSystem,
           logger: BufferLogger.test(),
@@ -985,7 +990,7 @@ flutter:
         impellerStatus: ImpellerStatus.disabled,
         projectDir: fileSystem.currentDirectory,
         targetPlatform: TargetPlatform.web_javascript,
-        toolContext: FakeToolContext(
+        context: _TestWriteBundleContext(
           artifacts: artifacts,
           fs: fileSystem,
           logger: BufferLogger.test(),
@@ -1126,7 +1131,7 @@ flutter:
         impellerStatus: ImpellerStatus.disabled,
         projectDir: fileSystem.currentDirectory,
         targetPlatform: TargetPlatform.web_javascript,
-        toolContext: FakeToolContext(
+        context: _TestWriteBundleContext(
           artifacts: artifacts,
           fs: fileSystem,
           logger: BufferLogger.test(),
@@ -1545,4 +1550,29 @@ flutter:
       });
     }
   });
+}
+
+class _TestWriteBundleContext implements WriteBundleContext {
+  const _TestWriteBundleContext({
+    required this.artifacts,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+  });
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
 }

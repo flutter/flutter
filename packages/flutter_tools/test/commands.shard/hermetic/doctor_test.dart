@@ -10,11 +10,15 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/doctor.dart';
@@ -24,7 +28,14 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/doctor_validator.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
+import 'package:flutter_tools/src/ios/simulators.dart';
+import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/workflow.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide Category;
 import 'package:test/fake.dart';
@@ -561,17 +572,13 @@ void main() {
     final featureFlags = TestFeatureFlags(isWebEnabled: true);
     final platform = FakePlatform();
     final List<Workflow> workflows = DoctorValidatorsProvider.create(
-      androidContext: FakeAndroidContext(),
-      androidWorkflow: AndroidWorkflow(androidSdkBuilder: () => null, featureFlags: featureFlags),
-      appleContext: FakeAppleContext(),
-      featureFlags: featureFlags,
-      toolContext: FakeToolContext(
+      context: _TestDoctorValidatorsContext(
         cache: Cache.test(processManager: fakeProcessManager),
+        featureFlags: featureFlags,
         fs: fs,
         platform: platform,
         processManager: fakeProcessManager,
       ),
-      windowsWorkflow: WindowsWorkflow(featureFlags: featureFlags, platform: platform),
     ).workflows;
     expect(workflows, contains(isA<WebWorkflow>()));
   });
@@ -580,17 +587,13 @@ void main() {
     final featureFlags = TestFeatureFlags(areCustomDevicesEnabled: true);
     final platform = FakePlatform();
     final List<Workflow> workflows = DoctorValidatorsProvider.create(
-      androidContext: FakeAndroidContext(),
-      androidWorkflow: AndroidWorkflow(androidSdkBuilder: () => null, featureFlags: featureFlags),
-      appleContext: FakeAppleContext(),
-      featureFlags: featureFlags,
-      toolContext: FakeToolContext(
+      context: _TestDoctorValidatorsContext(
         cache: Cache.test(processManager: fakeProcessManager),
+        featureFlags: featureFlags,
         fs: fs,
         platform: platform,
         processManager: fakeProcessManager,
       ),
-      windowsWorkflow: WindowsWorkflow(featureFlags: featureFlags, platform: platform),
     ).workflows;
     expect(workflows, contains(isA<CustomDeviceWorkflow>()));
   });
@@ -617,22 +620,18 @@ void main() {
       devtoolsDir.childFile('version.json').writeAsStringSync('{"version": "123"}');
       final platform = FakePlatform();
       final List<DoctorValidator> validators = DoctorValidatorsProvider.create(
-        androidContext: FakeAndroidContext(),
-        androidWorkflow: AndroidWorkflow(androidSdkBuilder: () => null, featureFlags: featureFlags),
-        appleContext: FakeAppleContext(),
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
+        context: _TestDoctorValidatorsContext(
           cache: Cache.test(
             rootOverride: fs.directory('/path/to/flutter'),
             fileSystem: fs,
             processManager: fakeProcessManager,
           ),
+          featureFlags: featureFlags,
           flutterVersion: initialVersion,
           fs: fs,
           platform: platform,
           processManager: fakeProcessManager,
         ),
-        windowsWorkflow: WindowsWorkflow(featureFlags: featureFlags, platform: platform),
       ).validators;
       final FlutterValidator flutterValidator = validators.whereType<FlutterValidator>().first;
       final ValidationResult result = await flutterValidator.validate();
@@ -1644,4 +1643,94 @@ class _TestDoctorCommandContext extends TestFlutterCommandContext implements Doc
 
   @override
   ProcessManager get processManager => toolContext.processManager;
+}
+
+class _TestDoctorValidatorsContext implements DoctorValidatorsContext {
+  _TestDoctorValidatorsContext({
+    required this.cache,
+    required this.featureFlags,
+    required this.fs,
+    required this.platform,
+    required this.processManager,
+    FlutterVersion? flutterVersion,
+  }) : flutterVersion = flutterVersion ?? FakeFlutterVersion();
+
+  @override
+  AndroidSdk? get androidSdk => null;
+
+  @override
+  late final AndroidWorkflow androidWorkflow = AndroidWorkflow(
+    androidSdkBuilder: () => androidSdk,
+    featureFlags: featureFlags,
+  );
+
+  @override
+  late final Artifacts artifacts = Artifacts.test(fileSystem: fs);
+
+  @override
+  final Cache cache;
+
+  @override
+  final CocoaPodsValidator cocoapodsValidator = FakeCocoaPodsValidator();
+
+  @override
+  final DeviceManager deviceManager = _NoDevicesDeviceManager();
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final FlutterVersion flutterVersion;
+
+  @override
+  final IOSSimulatorUtils iosSimulatorUtils = FakeIOSSimulatorUtils();
+
+  @override
+  final IOSWorkflow iosWorkflow = FakeIOSWorkflow();
+
+  @override
+  Java? get java => null;
+
+  @override
+  final Logger logger = BufferLogger.test();
+
+  @override
+  final OperatingSystemUtils os = FakeOperatingSystemUtils();
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final Stdio stdio = FakeStdio();
+
+  @override
+  final SystemClock systemClock = const SystemClock();
+
+  @override
+  final UserMessages userMessages = UserMessages();
+
+  @override
+  VisualStudio get visualStudio => _FakeVisualStudio();
+
+  @override
+  late final WindowsWorkflow windowsWorkflow = WindowsWorkflow(
+    featureFlags: featureFlags,
+    platform: platform,
+  );
+
+  @override
+  final Xcode xcode = FakeXcode();
+}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}
+
+class _NoDevicesDeviceManager extends Fake implements DeviceManager {
+  @override
+  bool get canListAnything => false;
 }

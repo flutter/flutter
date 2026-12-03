@@ -12,7 +12,6 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/depfile.dart';
 import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/bundle_builder.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/dart/package_map.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -32,8 +31,7 @@ const _kRequiredOptions = <String>[
 ];
 
 /// Dependencies required by the Fuchsia asset builder.
-abstract interface class FuchsiaAssetBuilderContext
-    implements libfs.FileSystemProvider, LoggerProvider, ToolContextProvider {}
+abstract interface class FuchsiaAssetBuilderContext implements BuildAssetsContext {}
 
 /// Entry-point dependency wrapper exposing [ToolDependencies] as a
 /// [FuchsiaAssetBuilderContext].
@@ -72,12 +70,12 @@ Future<void> run(List<String> args, {required FuchsiaAssetBuilderContext context
   }
   final assetDir = argResults[_kOptionAsset] as String;
   final AssetBundle? assets = await buildAssets(
+    context: context,
     manifestPath: argResults[_kOptionManifest] as String? ?? defaultManifestPath,
     packageConfigPath:
         argResults[_kOptionPackages] as String? ??
         findPackageConfigFileOrDefault(fs.currentDirectory).path,
     targetPlatform: TargetPlatform.fuchsia_arm64, // This is not arch specific.
-    toolContext: context.toolContext,
   );
 
   if (assets == null) {

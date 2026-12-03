@@ -5,30 +5,20 @@
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_sdk.dart';
-import '../artifacts.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
-import '../base/process.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../bundle_builder.dart';
 import '../features.dart';
-import '../isolated/build_targets.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
-import '../windows/visual_studio.dart';
 import 'build.dart';
 
 /// Dependencies required by [BuildBundleCommand].
 abstract interface class BuildBundleCommandContext
-    implements
-        AndroidSdkProvider,
-        ArtifactsProvider,
-        BuildSystemProvider,
-        ProcessManagerProvider,
-        PubAndToolingCommandContext,
-        VisualStudioProvider {}
+    implements AndroidSdkProvider, BundleBuilderContext, PubAndToolingCommandContext {}
 
 class BuildBundleCommand extends BuildSubCommand<BuildBundleCommandContext> {
   BuildBundleCommand({required super.context, required super.verboseHelp, this._bundleBuilder}) {
@@ -154,14 +144,7 @@ class BuildBundleCommand extends BuildSubCommand<BuildBundleCommandContext> {
     final BuildInfo buildInfo = await getBuildInfo();
     final BundleBuilder bundleBuilder =
         _bundleBuilder ??
-        BundleBuilder(
-          analytics: analytics,
-          androidSdkBuilder: () => context.androidSdk,
-          buildSystem: buildSystem,
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: featureFlags,
-          toolContext: context.toolContext,
-        );
+        BundleBuilder(androidSdkBuilder: () => context.androidSdk, context: context);
 
     await bundleBuilder.build(
       buildInfo: buildInfo,

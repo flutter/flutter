@@ -5062,7 +5062,13 @@ CreateCommand createCreateCommand({
   final TemplateRenderer resolvedTemplateRenderer =
       templateRenderer ?? const MustacheTemplateRenderer();
   final Pub resolvedPub =
-      pub ?? Pub(featureFlags: resolvedFeatureFlags, toolContext: resolvedToolContext);
+      pub ??
+      Pub(
+        context: _CreateTestPubContext(
+          featureFlags: resolvedFeatureFlags,
+          toolContext: resolvedToolContext,
+        ),
+      );
   return CreateCommand(
     context: _TestCreateCommandContext(
       cocoaPods: resolvedCocoaPods,
@@ -5079,4 +5085,31 @@ CreateCommand createCreateCommand({
     net: net ?? Net(httpClientFactory: httpClientFactory, logger: logger, platform: platform),
     verboseHelp: verboseHelp,
   );
+}
+
+class _CreateTestPubContext implements PubServiceContext {
+  const _CreateTestPubContext({required this.featureFlags, required this._toolContext});
+
+  @override
+  final FeatureFlags featureFlags;
+
+  final ToolContext _toolContext;
+
+  @override
+  BotDetector get botDetector => _toolContext.botDetector;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
 }

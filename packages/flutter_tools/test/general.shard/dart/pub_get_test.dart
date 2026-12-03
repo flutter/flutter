@@ -4,6 +4,7 @@
 
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' show ProcessException;
@@ -12,6 +13,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
 
 import '../../src/common.dart';
@@ -792,10 +794,10 @@ exit code: 66
     // Intentionally not using pub.test to simulate a real environment, but
     // we are using non-inherited I/O to avoid printing to the console.
     final pub = Pub(
-      featureFlags: TestFeatureFlags(),
-      toolContext: FakeToolContext(
+      context: _TestPubServiceContext(
         botDetector: const FakeBotDetector(false),
         cache: Cache.test(flutterRoot: '', processManager: processManager),
+        featureFlags: TestFeatureFlags(),
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(),
@@ -1409,4 +1411,37 @@ String _generateFlutterVersionJson(String version) {
     'devToolsVersion': '2.48.0',
     'flutterVersion': version,
   });
+}
+
+class _TestPubServiceContext implements PubServiceContext {
+  const _TestPubServiceContext({
+    required this.botDetector,
+    required this.cache,
+    required this.featureFlags,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+  });
+
+  @override
+  final BotDetector botDetector;
+
+  @override
+  final Cache cache;
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
 }

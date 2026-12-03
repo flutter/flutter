@@ -11,6 +11,7 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
@@ -28,6 +29,7 @@ import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/linux/application_package.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:meta/meta.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -770,6 +772,14 @@ class _TestCustomDevicesContext implements CustomDevicesContext {
   BuildTargets get buildTargets => const NoOpBuildTargets();
 
   @override
+  late final Cache cache = Cache.test(
+    fileSystem: fs,
+    logger: logger,
+    platform: platform,
+    processManager: processManager,
+  );
+
+  @override
   final Config config = FakeConfig();
 
   @override
@@ -789,6 +799,9 @@ class _TestCustomDevicesContext implements CustomDevicesContext {
   final Logger logger;
 
   @override
+  final Platform platform = FakePlatform();
+
+  @override
   final ProcessManager processManager;
 
   @override
@@ -798,6 +811,19 @@ class _TestCustomDevicesContext implements CustomDevicesContext {
   );
 
   @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    config: config,
+    featureFlags: featureFlags,
+    fileSystem: fs,
+    logger: logger,
+    plistParser: FakePlistParser(),
+    xcode: FakeXcode(),
+    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+  );
+
+  @override
+  VisualStudio get visualStudio => _FakeVisualStudio();
+
   late final ToolContext toolContext = FakeToolContext(
     artifacts: artifacts,
     config: config,
@@ -808,6 +834,8 @@ class _TestCustomDevicesContext implements CustomDevicesContext {
     processManager: processManager,
   );
 }
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}
 
 class MyFakeStreamSubscription<T> extends Fake implements StreamSubscription<T> {
   MyFakeStreamSubscription(this.parent);

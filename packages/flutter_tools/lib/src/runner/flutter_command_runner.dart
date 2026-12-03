@@ -21,7 +21,6 @@ import '../base/time.dart';
 import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../experimental/extension_manager.dart';
@@ -40,23 +39,18 @@ abstract interface class FlutterCommandRunnerContext
         AnalyticsProvider,
         ArtifactsProvider,
         BotDetectorProvider,
-        CacheProvider,
         DeviceManagerProvider,
         DevtoolsLauncherProvider,
         ExtensionManagerProvider,
         FeatureFlagsProvider,
-        FileSystemProvider,
         FlutterVersionProvider,
+        LocalEngineArtifactsContext,
         LocalEngineLocatorProvider,
         LoggerProvider,
-        OperatingSystemUtilsProvider,
         OutputPreferencesProvider,
-        PlatformProvider,
-        ProcessManagerProvider,
         ShutdownHooksProvider,
         StdioProvider,
         SystemClockProvider,
-        ToolContextProvider,
         UserMessagesProvider {}
 
 /// Common flutter command line options.
@@ -615,7 +609,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
     if (engineBuildPaths != null) {
       final Artifacts localArtifacts = Artifacts.getLocalEngine(
         engineBuildPaths,
-        toolContext: _context.toolContext,
+        context: _context,
       );
       // Update the artifacts the commands were created with.
       if (artifacts is DeferredArtifacts) {

@@ -6,6 +6,7 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:process/process.dart';
 
 import 'runner.dart' as runner;
+import 'src/android/java.dart';
 import 'src/base/file_system.dart';
 import 'src/base/io.dart';
 import 'src/base/logger.dart';
@@ -47,7 +48,6 @@ import 'src/commands/test.dart';
 import 'src/commands/update_packages.dart';
 import 'src/commands/upgrade.dart';
 import 'src/commands/widget_preview.dart';
-import 'src/context/tool_context.dart';
 import 'src/context/tool_dependencies.dart';
 import 'src/experimental/extension_discovery.dart';
 import 'src/experimental/extension_manager.dart';
@@ -82,8 +82,10 @@ abstract interface class GenerateCommandsContext
         EmulatorsCommandContext,
         GenerateLocalizationsCommandContext,
         InstallCommandContext,
+        JavaProvider,
         LogsCommandContext,
         PackagesCommandContext,
+        ProjectValidatorContext,
         RunCommandContext,
         TestCommandContext,
         UpdatePackagesCommandContext,
@@ -213,21 +215,16 @@ List<FlutterCommand> generateCommands({
   required bool verboseHelp,
   ExtensionTemplateManager? extensionTemplateManager,
 }) {
-  final GenerateCommandsContext(
-    :FeatureFlags featureFlags,
-    :Logger logger,
-    :ProcessManager processManager,
-    :ToolContext toolContext,
-  ) = context;
+  final GenerateCommandsContext(:Logger logger, :ProcessManager processManager) = context;
   return <FlutterCommand>[
     AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[
         GeneralInfoProjectValidator(
-          androidContext: context.androidContext,
+          javaProvider: context,
           logger: logger,
           processManager: processManager,
         ),
-        VariableDumpMachineProjectValidator(featureFlags: featureFlags, toolContext: toolContext),
+        VariableDumpMachineProjectValidator(context: context),
       ],
       context: context,
       suppressAnalytics: !context.analytics.okToSend,

@@ -23,6 +23,7 @@ import 'package:flutter_tools/src/custom_devices/custom_device.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_config.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart';
@@ -276,6 +277,9 @@ class _TestCustomDevicesCommandContext extends TestFlutterCommandContext
 
   @override
   AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
 }
 
 /// May take platform, logger, processManager and fileSystem from context if

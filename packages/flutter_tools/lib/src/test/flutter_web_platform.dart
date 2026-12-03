@@ -27,7 +27,6 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/time.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/package_map.dart';
 import '../project.dart';
@@ -43,7 +42,7 @@ import 'test_time_recorder.dart';
 
 /// Dependencies required by [FlutterWebPlatform].
 abstract interface class FlutterWebPlatformContext
-    implements BotDetectorProvider, SystemClockProvider, TestCompilerContext, ToolContextProvider {}
+    implements BotDetectorProvider, SystemClockProvider, TestCompilerContext {}
 
 /// Cache-Control header applied to test server assets that remain immutable
 /// for the lifetime of a single `flutter test` invocation.
@@ -219,7 +218,9 @@ class FlutterWebPlatform extends PlatformPlugin {
     final FileSystem fs = context.fs;
     if (testPackageUri == null) {
       final PackageConfig packageConfig = await currentPackageConfig(
-        toolContext: context.toolContext,
+        fs: fs,
+        logger: context.logger,
+        platform: context.platform,
       );
       testPackageUri = packageConfig['test']!.packageUriRoot;
     }

@@ -11,6 +11,7 @@ import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
@@ -486,6 +487,9 @@ class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
 
   @override
   late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
+
+  @override
+  final ShutdownHooks shutdownHooks = ShutdownHooks();
 
   @override
   late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);

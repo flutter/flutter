@@ -4,7 +4,6 @@
 
 import 'package:pool/pool.dart';
 import 'package:process/process.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import 'android/android_sdk.dart';
 import 'artifacts.dart';
@@ -14,6 +13,7 @@ import 'base/config.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/platform.dart';
+import 'base/process.dart';
 import 'build_info.dart';
 import 'build_system/build_system.dart';
 import 'build_system/build_targets.dart';
@@ -22,31 +22,56 @@ import 'build_system/tools/asset_transformer.dart';
 import 'build_system/tools/shader_compiler.dart';
 import 'bundle.dart';
 import 'cache.dart';
-import 'context/tool_context.dart';
 import 'devfs.dart';
 import 'device.dart';
-import 'features.dart' show FeatureFlags;
+import 'features.dart';
 import 'project.dart';
+import 'reporting/analytics_provider.dart';
 import 'version.dart';
 import 'windows/visual_studio.dart';
 
+/// Dependencies required by [BundleBuilder].
+abstract interface class BundleBuilderContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        VisualStudioProvider {}
+
+/// Dependencies required by [buildAssets].
+abstract interface class BuildAssetsContext
+    implements
+        CacheProvider,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        LoggerProvider,
+        PlatformProvider {}
+
+/// Dependencies required by [writeBundle].
+abstract interface class WriteBundleContext
+    implements
+        ArtifactsProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider {}
+
 /// Provides a `build` method that builds the bundle.
 class BundleBuilder {
-  BundleBuilder({
-    required this._analytics,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._featureFlags,
-    required this._toolContext,
-    this._androidSdkBuilder,
-  });
+  BundleBuilder({required this._context, this._androidSdkBuilder});
 
-  final Analytics _analytics;
+  final BundleBuilderContext _context;
   final AndroidSdk? Function()? _androidSdkBuilder;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
-  final ToolContext _toolContext;
 
   /// Builds the bundle for the given target platform.
   ///
@@ -63,7 +88,7 @@ class BundleBuilder {
     String? assetDirPath,
     BuildSystem? buildSystem,
   }) async {
-    final ToolContext(
+    final BundleBuilderContext(
       :Artifacts artifacts,
       :Cache cache,
       :Config config,
@@ -73,12 +98,12 @@ class BundleBuilder {
       :Logger logger,
       platform: Platform hostPlatform,
       :ProcessManager processManager,
-    ) = _toolContext;
+    ) = _context;
     project ??= projectFactory.fromDirectory(fs.currentDirectory);
     mainPath ??= defaultMainPath(fs);
     depfilePath ??= defaultDepfilePath(config: config, fileSystem: fs);
     assetDirPath ??= getAssetBuildDirectory(config, fs);
-    buildSystem ??= _buildSystem;
+    buildSystem ??= _context.buildSystem;
 
     // If the precompiled flag was not passed, force us into debug mode.
     final environment = Environment(
@@ -100,18 +125,18 @@ class BundleBuilder {
       fileSystem: fs,
       logger: logger,
       processManager: processManager,
-      analytics: _analytics,
+      analytics: _context.analytics,
       androidSdkBuilder: _androidSdkBuilder,
-      featureFlags: _featureFlags,
+      featureFlags: _context.featureFlags,
       platform: hostPlatform,
       projectFactory: projectFactory,
-      visualStudio: VisualStudio(toolContext: _toolContext),
+      visualStudio: _context.visualStudio,
       xcode: null,
       generateDartPluginRegistry: true,
     );
     final Target target = buildInfo.mode == BuildMode.debug
-        ? _buildTargets.copyFlutterBundle
-        : _buildTargets.releaseCopyFlutterBundle;
+        ? _context.buildTargets.copyFlutterBundle
+        : _context.buildTargets.releaseCopyFlutterBundle;
     final BuildResult result = await buildSystem.build(target, environment);
 
     if (!result.success) {
@@ -144,19 +169,19 @@ class BundleBuilder {
 }
 
 Future<AssetBundle?> buildAssets({
+  required BuildAssetsContext context,
   required String manifestPath,
   required String packageConfigPath,
   required TargetPlatform targetPlatform,
-  required ToolContext toolContext,
   String? flavor,
 }) async {
-  final ToolContext(
+  final BuildAssetsContext(
     :Cache cache,
     :FileSystem fs,
     :Logger logger,
     :Platform platform,
     :FlutterProjectFactory projectFactory,
-  ) = toolContext;
+  ) = context;
   final FlutterProject flutterProject;
   try {
     flutterProject = projectFactory.fromDirectory(fs.file(manifestPath).parent);
@@ -191,18 +216,18 @@ Future<void> writeBundle(
   Directory bundleDir,
   Map<String, AssetBundleEntry> assetEntries, {
   required BuildMode buildMode,
+  required WriteBundleContext context,
   required ImpellerStatus impellerStatus,
   required Directory projectDir,
   required TargetPlatform targetPlatform,
-  required ToolContext toolContext,
 }) async {
-  final ToolContext(
+  final WriteBundleContext(
     :Artifacts artifacts,
     fs: FileSystem fileSystem,
     :Logger logger,
     :Platform platform,
     :ProcessManager processManager,
-  ) = toolContext;
+  ) = context;
   if (bundleDir.existsSync()) {
     try {
       bundleDir.deleteSync(recursive: true);

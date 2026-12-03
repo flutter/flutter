@@ -5,13 +5,9 @@
 import 'package:meta/meta.dart';
 
 import '../android/android_builder.dart';
-import '../artifacts.dart';
-import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../base/process.dart';
-import '../base/terminal.dart';
 import '../project.dart';
 import '../project_validator.dart';
 import '../runner/flutter_command.dart';
@@ -25,12 +21,10 @@ import 'validate_project.dart';
 /// Dependencies required by [AnalyzeCommand].
 abstract interface class AnalyzeCommandContext
     implements
+        AnalyzeContinuouslyContext,
+        AnalyzeOnceContext,
         AndroidBuilderProvider,
-        ArtifactsProvider,
-        BotDetectorProvider,
-        ProcessManagerProvider,
-        PubAndToolingCommandContext,
-        TerminalProvider {}
+        PubAndToolingCommandContext {}
 
 class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext>
     with PubAndToolingCommandMixin<AnalyzeCommandContext> {
@@ -398,7 +392,9 @@ class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext>
       }
       return ValidateProject(
         allProjectValidators: _allProjectValidators,
-        toolContext: context.toolContext,
+        fs: fs,
+        logger: logger,
+        projectFactory: projectFactory,
         userPath: directoryPath,
         machine: outputMachineFormat,
       ).run();
@@ -406,16 +402,15 @@ class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext>
       await AnalyzeContinuously(
         argResults!,
         runner!.getRepoPackages(),
-        analytics: analytics,
+        context: context,
         suppressAnalytics: _suppressAnalytics,
-        toolContext: context.toolContext,
       ).analyze();
     } else {
       await AnalyzeOnce(
         argResults!,
         runner!.getRepoPackages(),
+        context: context,
         suppressAnalytics: _suppressAnalytics,
-        toolContext: context.toolContext,
         workingDirectory: workingDirectory,
       ).analyze();
     }

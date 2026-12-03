@@ -6,13 +6,17 @@ import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/config.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -21,16 +25,24 @@ import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_features.dart';
 import 'package:flutter_tools/src/flutter_features_config.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
+import 'package:flutter_tools/src/ios/simulators.dart';
+import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
-import 'package:process/process.dart';
+import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -103,21 +115,13 @@ void main() {
           clock: const SystemClock(),
           logger: logger,
           validatorsProviderBuilder: ({ExtensionManager? extensionManager}) {
-            final toolContext = FakeToolContext(cache: cache, logger: logger);
             return DoctorValidatorsProvider.create(
-              androidContext: FakeAndroidContext(),
-              androidWorkflow: AndroidWorkflow(
-                androidSdkBuilder: () => null,
+              context: _TestDoctorValidatorsContext(
+                cache: cache,
                 featureFlags: featureFlags,
+                logger: logger,
               ),
-              appleContext: FakeAppleContext(),
               extensionManager: extensionManager,
-              featureFlags: featureFlags,
-              toolContext: toolContext,
-              windowsWorkflow: WindowsWorkflow(
-                featureFlags: featureFlags,
-                platform: toolContext.platform,
-              ),
             );
           },
         );
@@ -195,21 +199,13 @@ void main() {
         clock: const SystemClock(),
         logger: logger,
         validatorsProviderBuilder: ({ExtensionManager? extensionManager}) {
-          final toolContext = FakeToolContext(cache: cache, logger: logger);
           return DoctorValidatorsProvider.create(
-            androidContext: FakeAndroidContext(),
-            androidWorkflow: AndroidWorkflow(
-              androidSdkBuilder: () => null,
+            context: _TestDoctorValidatorsContext(
+              cache: cache,
               featureFlags: featureFlags,
+              logger: logger,
             ),
-            appleContext: FakeAppleContext(),
             extensionManager: extensionManager,
-            featureFlags: featureFlags,
-            toolContext: toolContext,
-            windowsWorkflow: WindowsWorkflow(
-              featureFlags: featureFlags,
-              platform: toolContext.platform,
-            ),
           );
         },
       );
@@ -388,3 +384,85 @@ final class _ExtensionDevicesProbeCommand extends FlutterCommand<FlutterCommandC
     return FlutterCommandResult.success();
   }
 }
+
+class _TestDoctorValidatorsContext implements DoctorValidatorsContext {
+  _TestDoctorValidatorsContext({
+    required this.cache,
+    required this.featureFlags,
+    required this.logger,
+  });
+
+  @override
+  AndroidSdk? get androidSdk => null;
+
+  @override
+  late final AndroidWorkflow androidWorkflow = AndroidWorkflow(
+    androidSdkBuilder: () => androidSdk,
+    featureFlags: featureFlags,
+  );
+
+  @override
+  late final Artifacts artifacts = Artifacts.test(fileSystem: fs);
+
+  @override
+  final Cache cache;
+
+  @override
+  final CocoaPodsValidator cocoapodsValidator = FakeCocoaPodsValidator();
+
+  @override
+  final DeviceManager deviceManager = FakeDeviceManager();
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  final FileSystem fs = FakeToolContext().fs;
+
+  @override
+  final FlutterVersion flutterVersion = FakeFlutterVersion();
+
+  @override
+  final IOSSimulatorUtils iosSimulatorUtils = FakeIOSSimulatorUtils();
+
+  @override
+  final IOSWorkflow iosWorkflow = FakeIOSWorkflow();
+
+  @override
+  Java? get java => null;
+
+  @override
+  final Logger logger;
+
+  @override
+  final OperatingSystemUtils os = FakeOperatingSystemUtils();
+
+  @override
+  final Platform platform = FakePlatform();
+
+  @override
+  final ProcessManager processManager = FakeProcessManager.empty();
+
+  @override
+  final Stdio stdio = FakeStdio();
+
+  @override
+  final SystemClock systemClock = const SystemClock();
+
+  @override
+  final UserMessages userMessages = UserMessages();
+
+  @override
+  VisualStudio get visualStudio => _FakeVisualStudio();
+
+  @override
+  late final WindowsWorkflow windowsWorkflow = WindowsWorkflow(
+    featureFlags: featureFlags,
+    platform: platform,
+  );
+
+  @override
+  final Xcode xcode = FakeXcode();
+}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}

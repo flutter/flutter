@@ -6,12 +6,22 @@ import 'package:meta/meta.dart';
 
 import '../base/common.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/terminal.dart';
 import '../base/user_messages.dart';
-import '../context/tool_context.dart';
 import '../device.dart';
 import '../doctor.dart';
 import '../ios/devices.dart';
+
+/// Dependencies required by [TargetDevices].
+abstract interface class TargetDevicesContext
+    implements
+        DeviceManagerProvider,
+        DoctorProvider,
+        LoggerProvider,
+        PlatformProvider,
+        TerminalProvider,
+        UserMessagesProvider {}
 
 const _checkingForWirelessDevicesMessage = 'Checking for wireless devices...';
 const _chooseOneMessage = 'Please choose one (or "q" to quit)';
@@ -49,42 +59,31 @@ String flutterSpecifiedDeviceUnpaired(String deviceName) =>
 /// a flutter application on.
 class TargetDevices {
   factory TargetDevices({
-    required DeviceManager deviceManager,
-    required Doctor doctor,
-    required ToolContext toolContext,
+    required TargetDevicesContext context,
     DeviceConnectionInterface? deviceConnectionInterface,
   }) {
-    if (toolContext.platform.isMacOS) {
+    if (context.platform.isMacOS) {
       return TargetDevicesWithExtendedWirelessDeviceDiscovery(
-        deviceManager: deviceManager,
-        doctor: doctor,
-        toolContext: toolContext,
+        context: context,
         deviceConnectionInterface: deviceConnectionInterface,
       );
     }
     return TargetDevices._private(
-      deviceManager: deviceManager,
-      doctor: doctor,
-      toolContext: toolContext,
+      context: context,
       deviceConnectionInterface: deviceConnectionInterface,
     );
   }
 
-  TargetDevices._private({
-    required this._deviceManager,
-    required this._doctor,
-    required this._toolContext,
-    this.deviceConnectionInterface,
-  });
+  TargetDevices._private({required this._context, this.deviceConnectionInterface});
 
-  final DeviceManager _deviceManager;
-  final Doctor _doctor;
-  final ToolContext _toolContext;
+  final TargetDevicesContext _context;
   final DeviceConnectionInterface? deviceConnectionInterface;
 
-  Logger get _logger => _toolContext.logger;
-  AnsiTerminal get _terminal => _toolContext.terminal;
-  UserMessages get _userMessages => _toolContext.userMessages;
+  DeviceManager get _deviceManager => _context.deviceManager;
+  Doctor get _doctor => _context.doctor;
+  Logger get _logger => _context.logger;
+  AnsiTerminal get _terminal => _context.terminal;
+  UserMessages get _userMessages => _context.userMessages;
 
   bool get _includeAttachedDevices =>
       deviceConnectionInterface == null ||
@@ -387,9 +386,7 @@ $platformMessage
 @visibleForTesting
 class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
   TargetDevicesWithExtendedWirelessDeviceDiscovery({
-    required super.deviceManager,
-    required super.doctor,
-    required super.toolContext,
+    required super.context,
     super.deviceConnectionInterface,
   }) : super._private();
 

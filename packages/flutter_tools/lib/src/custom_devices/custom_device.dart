@@ -17,17 +17,12 @@ import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../bundle_builder.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
-import '../features.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
-import '../reporting/analytics_provider.dart';
 import '../version.dart';
 import '../vmservice.dart';
 import 'custom_device_config.dart';
@@ -36,19 +31,7 @@ import 'custom_devices_config.dart';
 
 /// Dependencies required by [CustomDevice].
 abstract interface class CustomDeviceContext
-    implements
-        AnalyticsProvider,
-        ArtifactsProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
-        ConfigProvider,
-        FeatureFlagsProvider,
-        FileSystemProvider,
-        FlutterVersionProvider,
-        LoggerProvider,
-        ProcessManagerProvider,
-        ProcessUtilsProvider,
-        ToolContextProvider {}
+    implements BundleBuilderContext, ProcessUtilsProvider {}
 
 /// Dependencies required by [CustomDevices].
 abstract interface class CustomDevicesContext
@@ -765,13 +748,7 @@ class CustomDevice extends Device {
     if (!prebuiltApplication) {
       final String assetBundleDir = getAssetBuildDirectory(config, fs);
 
-      bundleBuilder ??= BundleBuilder(
-        analytics: _context.analytics,
-        buildSystem: _context.buildSystem,
-        buildTargets: _context.buildTargets,
-        featureFlags: _context.featureFlags,
-        toolContext: _context.toolContext,
-      );
+      bundleBuilder ??= BundleBuilder(context: _context);
 
       // this just builds the asset bundle, it's the same as `flutter build bundle`
       await bundleBuilder.build(
@@ -843,11 +820,11 @@ class CustomDevice extends Device {
 }
 
 /// A [PollingDeviceDiscovery] that'll try to ping all enabled devices in the
-/// [ToolContext.customDevicesConfig] and report the ones that were actually
+/// [CustomDevicesContext.customDevicesConfig] and report the ones that were actually
 /// reachable.
 class CustomDevices extends PollingDeviceDiscovery {
   /// Create a custom device discovery that pings all enabled devices in the
-  /// given [ToolContext.customDevicesConfig].
+  /// given [CustomDevicesContext.customDevicesConfig].
   CustomDevices({required CustomDevicesContext context})
     : _context = context,
       _customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: context.featureFlags),

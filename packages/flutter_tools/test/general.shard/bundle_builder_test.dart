@@ -16,16 +16,19 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/bundle.dart' hide defaultManifestPath;
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -44,26 +47,38 @@ BundleBuilder createBundleBuilder({
   final processManager = FakeProcessManager.any();
   final logger = BufferLogger.test();
   final platform = FakePlatform();
+  final config = Config.test();
+  final featureFlags = TestFeatureFlags();
   return BundleBuilder(
-    analytics: const NoOpAnalytics(),
     androidSdkBuilder: androidSdkBuilder,
-    buildSystem: buildSystem,
-    buildTargets: const BuildTargetsImpl(),
-    featureFlags: TestFeatureFlags(),
-    toolContext: FakeToolContext(
+    context: _TestBundleBuilderContext(
+      analytics: const NoOpAnalytics(),
       artifacts: artifacts ?? Artifacts.test(fileSystem: fileSystem),
+      buildSystem: buildSystem,
+      buildTargets: const BuildTargetsImpl(),
       cache: Cache.test(
         fileSystem: fileSystem,
         logger: logger,
         platform: platform,
         processManager: processManager,
       ),
-      config: Config.test(),
+      config: config,
+      featureFlags: featureFlags,
       flutterVersion: FakeFlutterVersion(),
       fs: fileSystem,
       logger: logger,
       platform: platform,
       processManager: processManager,
+      projectFactory: FlutterProjectFactory(
+        config: config,
+        featureFlags: featureFlags,
+        fileSystem: fileSystem,
+        logger: logger,
+        plistParser: FakePlistParser(),
+        xcode: FakeXcode(),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      ),
+      visualStudio: _FakeVisualStudio(),
     ),
   );
 }
@@ -192,16 +207,16 @@ void main() {
       bundleDir,
       bundle.entries,
       buildMode: BuildMode.debug,
-      impellerStatus: ImpellerStatus.platformDefault,
-      projectDir: fileSystem.currentDirectory,
-      targetPlatform: TargetPlatform.tester,
-      toolContext: FakeToolContext(
+      context: _TestWriteBundleContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: BufferLogger.test(),
         platform: FakePlatform(),
         processManager: processManager,
       ),
+      impellerStatus: ImpellerStatus.platformDefault,
+      projectDir: fileSystem.currentDirectory,
+      targetPlatform: TargetPlatform.tester,
     );
 
     final File outputAssetFile = fileSystem.file('build/flutter_assets/my-asset.txt');
@@ -412,10 +427,16 @@ flutter:
         );
 
       final logger = BufferLogger.test();
-      final toolContext = FakeToolContext(
-        fs: fileSystem,
+      final platform = FakePlatform();
+      final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.empty());
+      final projectFactory = FlutterProjectFactory(
+        config: Config.test(),
+        featureFlags: TestFeatureFlags(),
+        fileSystem: fileSystem,
         logger: logger,
-        cache: Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.empty()),
+        plistParser: FakePlistParser(),
+        xcode: FakeXcode(),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
 
       await fuchsia_asset_builder.run(
@@ -428,9 +449,11 @@ flutter:
           '--depfile=out/assets.d',
         ],
         context: _TestFuchsiaAssetBuilderContext(
+          cache: cache,
           fs: fileSystem,
           logger: logger,
-          toolContext: toolContext,
+          platform: platform,
+          projectFactory: projectFactory,
         ),
       );
 
@@ -485,12 +508,47 @@ flutter:
   });
 }
 
-class _TestFuchsiaAssetBuilderContext implements fuchsia_asset_builder.FuchsiaAssetBuilderContext {
-  const _TestFuchsiaAssetBuilderContext({
+class _TestBundleBuilderContext implements BundleBuilderContext {
+  const _TestBundleBuilderContext({
+    required this.analytics,
+    required this.artifacts,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.cache,
+    required this.config,
+    required this.featureFlags,
+    required this.flutterVersion,
     required this.fs,
     required this.logger,
-    required this.toolContext,
+    required this.platform,
+    required this.processManager,
+    required this.projectFactory,
+    required this.visualStudio,
   });
+
+  @override
+  final Analytics analytics;
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final BuildTargets buildTargets;
+
+  @override
+  final Cache cache;
+
+  @override
+  final Config config;
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  final FlutterVersion flutterVersion;
 
   @override
   final FileSystem fs;
@@ -499,7 +557,68 @@ class _TestFuchsiaAssetBuilderContext implements fuchsia_asset_builder.FuchsiaAs
   final Logger logger;
 
   @override
-  final ToolContext toolContext;
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final FlutterProjectFactory projectFactory;
+
+  @override
+  final VisualStudio visualStudio;
+}
+
+class _TestWriteBundleContext implements WriteBundleContext {
+  const _TestWriteBundleContext({
+    required this.artifacts,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+  });
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}
+
+class _TestFuchsiaAssetBuilderContext implements fuchsia_asset_builder.FuchsiaAssetBuilderContext {
+  const _TestFuchsiaAssetBuilderContext({
+    required this.cache,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.projectFactory,
+  });
+
+  @override
+  final Cache cache;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final FlutterProjectFactory projectFactory;
 }
 
 class FakeAssetBundle extends Fake implements AssetBundle {

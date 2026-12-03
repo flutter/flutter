@@ -698,7 +698,6 @@ void main() {
 class _TestFlutterWebPlatformContext implements FlutterWebPlatformContext {
   const _TestFlutterWebPlatformContext({required this.toolContext});
 
-  @override
   final ToolContext toolContext;
 
   @override

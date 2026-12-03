@@ -198,7 +198,10 @@ class ChannelCommand extends FlutterCommand<ChannelCommandContext> {
     );
     if (boolArg('cache-artifacts')) {
       await precacheArtifacts(
-        toolContext: context.toolContext,
+        fs: context.fs,
+        logger: logger,
+        platform: context.platform,
+        processUtils: context.processUtils,
         workingDirectory: cache.flutterRoot,
       );
     }

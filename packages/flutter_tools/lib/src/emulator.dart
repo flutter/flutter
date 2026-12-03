@@ -5,7 +5,6 @@
 import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 
 import 'android/android_emulator.dart';
 import 'android/android_sdk.dart';
@@ -15,58 +14,53 @@ import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/platform.dart';
 import 'base/process.dart';
-import 'context/tool_context.dart';
 import 'device.dart';
 import 'ios/ios_emulators.dart';
 import 'ios/ios_workflow.dart';
 import 'macos/xcode.dart';
 
+/// Dependencies required by [EmulatorManager].
+abstract interface class EmulatorManagerContext
+    implements
+        AndroidSdkProvider,
+        AndroidWorkflowProvider,
+        FileSystemProvider,
+        JavaProvider,
+        LoggerProvider,
+        OptionalXcodeProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider {
+  IOSWorkflow? get iosWorkflow;
+}
+
 /// A class to get all available emulators.
 class EmulatorManager {
-  EmulatorManager({
-    required AndroidWorkflow androidWorkflow,
-    required IOSWorkflow? iosWorkflow,
-    required this._javaBuilder,
-    required this._toolContext,
-    required Xcode? xcode,
-    this._androidSdkBuilder,
-  }) {
-    final ToolContext(
-      :FileSystem fs,
-      :Logger logger,
-      :Platform platform,
-      :ProcessManager processManager,
-      :ProcessUtils processUtils,
-    ) = _toolContext;
-    _androidEmulators = AndroidEmulators(
-      androidSdkBuilder: _androidSdkBuilder,
-      androidWorkflow: androidWorkflow,
-      fileSystem: fs,
-      logger: logger,
-      processManager: processManager,
-    );
-    _emulatorDiscoverers.add(
-      IOSEmulators(
-        iosWorkflow: iosWorkflow,
-        logger: logger,
-        platform: platform,
-        processUtils: processUtils,
-        xcode: xcode,
-      ),
-    );
-    _emulatorDiscoverers.add(_androidEmulators);
-  }
+  EmulatorManager({required this._context});
 
-  final AndroidSdk? Function()? _androidSdkBuilder;
-  late final AndroidSdk? _androidSdk = _androidSdkBuilder?.call();
-  final Java? Function() _javaBuilder;
-  late final Java? _java = _javaBuilder();
-  late final AndroidEmulators _androidEmulators;
-  final ToolContext _toolContext;
+  final EmulatorManagerContext _context;
+  late final AndroidSdk? _androidSdk = _context.androidSdk;
+  late final Java? _java = _context.java;
+  late final AndroidEmulators _androidEmulators = AndroidEmulators(
+    androidSdkBuilder: () => _context.androidSdk,
+    androidWorkflow: _context.androidWorkflow,
+    fileSystem: _context.fs,
+    logger: _context.logger,
+    processManager: _context.processManager,
+  );
 
   // Constructing EmulatorManager is cheap; they only do expensive work if some
   // of their methods are called.
-  final _emulatorDiscoverers = <EmulatorDiscovery>[];
+  late final _emulatorDiscoverers = <EmulatorDiscovery>[
+    IOSEmulators(
+      iosWorkflow: _context.iosWorkflow,
+      logger: _context.logger,
+      platform: _context.platform,
+      processUtils: _context.processUtils,
+      xcode: _context.xcode,
+    ),
+    _androidEmulators,
+  ];
 
   Future<List<Emulator>> getEmulatorsMatching(String searchText) async {
     final List<Emulator> emulators = await getAllAvailableEmulators();
@@ -174,7 +168,7 @@ class EmulatorManager {
           .trim();
     }
 
-    final RunResult runResult = await _toolContext.processUtils.run(<String>[
+    final RunResult runResult = await _context.processUtils.run(<String>[
       avdManagerPath,
       'create',
       'avd',
@@ -197,7 +191,7 @@ class EmulatorManager {
 
   Future<String?> _getPreferredAvailableDevice(String avdManagerPath) async {
     final args = <String>[avdManagerPath, 'list', 'device', '-c'];
-    final RunResult runResult = await _toolContext.processUtils.run(
+    final RunResult runResult = await _context.processUtils.run(
       args,
       environment: _java?.environment,
     );
@@ -224,7 +218,7 @@ class EmulatorManager {
     // It seems that to get the available list of images, we need to send a
     // request to create without the image and it'll provide us a list :-(
     final args = <String>[avdManagerPath, 'create', 'avd', '-n', 'temp'];
-    final RunResult runResult = await _toolContext.processUtils.run(
+    final RunResult runResult = await _context.processUtils.run(
       args,
       environment: _java?.environment,
     );

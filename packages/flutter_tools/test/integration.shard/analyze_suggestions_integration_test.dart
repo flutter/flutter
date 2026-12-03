@@ -72,7 +72,7 @@ void main() {
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[
           GeneralInfoProjectValidator(
-            androidContext: FakeAndroidContext(java: java),
+            javaProvider: _FixedJavaProvider(java),
             logger: loggerTest,
             processManager: processManager,
           ),
@@ -214,5 +214,15 @@ class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
   final ProcessManager processManager;
 
   @override
+  late final shutdownHooks = toolContext.shutdownHooks;
+
+  @override
   final AnsiTerminal terminal;
+}
+
+class _FixedJavaProvider implements JavaProvider {
+  const _FixedJavaProvider(this.java);
+
+  @override
+  final Java? java;
 }

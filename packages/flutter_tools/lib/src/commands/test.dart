@@ -39,7 +39,8 @@ abstract interface class TestCommandContext
         FlutterTestRunnerContext,
         PubAndToolingCommandContext,
         TargetDevicesCommandContext,
-        TestCompilerNativeAssetsContext {}
+        TestCompilerNativeAssetsContext,
+        WriteBundleContext {}
 
 /// The name of the directory where Integration Tests are placed.
 ///
@@ -860,10 +861,10 @@ class TestCommand extends FlutterCommand<TestCommandContext>
         fs.directory(fs.path.join(getBuildDirectory(config, fs), 'unit_test_assets')),
         assetBundle.entries,
         buildMode: buildMode,
+        context: context,
         impellerStatus: impellerStatus,
         projectDir: fs.currentDirectory,
         targetPlatform: TargetPlatform.tester,
-        toolContext: context.toolContext,
       );
 
       final File cachedFlavorFile = fs.file(

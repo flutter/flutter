@@ -10,12 +10,15 @@ import '../base/logger.dart';
 import '../dart/analysis.dart';
 import 'analyze_base.dart';
 
-class AnalyzeOnce extends AnalyzeBase {
+/// Dependencies required by [AnalyzeOnce].
+abstract interface class AnalyzeOnceContext implements AnalysisServerContext, AnalyzeBaseContext {}
+
+class AnalyzeOnce extends AnalyzeBase<AnalyzeOnceContext> {
   AnalyzeOnce(
     super.argResults,
     List<Directory> repoPackages, {
+    required super.context,
     required super.suppressAnalytics,
-    required super.toolContext,
     this.workingDirectory,
   }) : super(repoPackages: repoPackages);
 
@@ -54,8 +57,8 @@ class AnalyzeOnce extends AnalyzeBase {
     final server = AnalysisServer(
       sdkPath,
       items.toList(),
+      context: context,
       suppressAnalytics: suppressAnalytics,
-      toolContext: toolContext,
       protocolTrafficLog: protocolTrafficLog,
       usePlugins: usePlugins,
       trustPlugins: trustPlugins,

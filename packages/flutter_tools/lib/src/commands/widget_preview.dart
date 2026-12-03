@@ -53,6 +53,7 @@ abstract interface class WidgetPreviewCommandContext
         DeviceManagerProvider,
         FlutterCommandContext,
         FlutterDeviceContext,
+        LspPreviewDetectorContext,
         PubProvider,
         TemplatePathProviderProvider,
         TemplateRendererProvider,
@@ -285,13 +286,13 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase
   );
 
   late final _lspPreviewDetector = LspPreviewDetector(
+    context: context,
     dtd: _dtdService,
     onChangeDetected: onChangeDetected,
     onPubspecChangeDetected: _onPubspecChangeDetected,
     previewAnalytics: previewAnalytics,
     project: rootProject,
     suppressAnalytics: !context.analytics.okToSend,
-    toolContext: context.toolContext,
     analysisServerFactory: _analysisServerFactoryOverride,
     onNonDartFileChangeDetected: _onNonDartFileChangeDetected,
   );

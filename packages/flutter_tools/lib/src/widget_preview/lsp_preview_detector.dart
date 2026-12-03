@@ -12,7 +12,6 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../context/tool_context.dart';
 import '../dart/analysis.dart';
 import '../project.dart';
 import 'analytics.dart';
@@ -20,6 +19,10 @@ import 'dependency_graph.dart';
 import 'dtd_services.dart';
 import 'dtd_types.dart';
 import 'utils.dart';
+
+/// Dependencies required by [LspPreviewDetector].
+abstract interface class LspPreviewDetectorContext
+    implements AnalysisServerContext, ArtifactsProvider, ShutdownHooksProvider {}
 
 typedef WatcherBuilder = Watcher Function(String path);
 
@@ -29,20 +32,20 @@ Watcher _defaultWatcherBuilder(String path) {
 
 class LspPreviewDetector {
   LspPreviewDetector({
+    required this._context,
     required this.dtd,
     required this.onChangeDetected,
     required this.onPubspecChangeDetected,
     required this.previewAnalytics,
     required this.project,
     required this.suppressAnalytics,
-    required this.toolContext,
     this.analysisServerFactory,
     this.onNonDartFileChangeDetected,
     @visibleForTesting this.onPackageConfigChangeDetected,
     @visibleForTesting this.watcherBuilder = _defaultWatcherBuilder,
   }) : projectRoot = project.directory;
 
-  final ToolContext toolContext;
+  final LspPreviewDetectorContext _context;
   final WidgetPreviewAnalytics previewAnalytics;
   final FlutterProject project;
   final Directory projectRoot;
@@ -56,11 +59,11 @@ class LspPreviewDetector {
   final bool suppressAnalytics;
   final Future<AnalysisServer> Function()? analysisServerFactory;
 
-  Artifacts get artifacts => toolContext.artifacts;
-  FileSystem get fs => toolContext.fs;
-  Logger get logger => toolContext.logger;
-  Platform get platform => toolContext.platform;
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  Artifacts get artifacts => _context.artifacts;
+  FileSystem get fs => _context.fs;
+  Logger get logger => _context.logger;
+  Platform get platform => _context.platform;
+  ShutdownHooks get shutdownHooks => _context.shutdownHooks;
 
   AnalysisServer? get analysisServer => _analysisServer;
   AnalysisServer? _analysisServer;
@@ -133,8 +136,8 @@ class LspPreviewDetector {
     final analysisServer = AnalysisServer(
       artifacts.getArtifactPath(Artifact.engineDartSdkPath),
       [projectRoot.path],
+      context: _context,
       suppressAnalytics: suppressAnalytics,
-      toolContext: toolContext,
       protocolTrafficLog: protocolTrafficLog,
     );
     return analysisServer;

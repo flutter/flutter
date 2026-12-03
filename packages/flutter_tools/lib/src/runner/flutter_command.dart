@@ -1403,9 +1403,7 @@ mixin TargetDevicesCommandMixin<C extends TargetDevicesCommandContext> on Flutte
   bool get refreshWirelessDevices => false;
 
   late final _targetDevices = TargetDevices(
-    deviceManager: context.deviceManager,
-    doctor: context.doctor,
-    toolContext: context.toolContext,
+    context: _TargetDevicesCommandAdapter(context),
     deviceConnectionInterface: deviceConnectionInterface,
   );
 
@@ -1534,3 +1532,33 @@ DevelopmentArtifact? artifactFromTargetPlatform(
 
 /// Returns true if s is either null, empty or is solely made of whitespace characters (as defined by String.trim).
 bool _isBlank(String s) => s.trim().isEmpty;
+
+// Temporary adapter bridging TargetDevicesCommandContext to TargetDevicesContext
+// until TerminalProvider is added to TargetDevicesCommandContext and
+// TestTargetDevicesCommandContext in PR 6.0.
+class _TargetDevicesCommandAdapter implements TargetDevicesContext {
+  _TargetDevicesCommandAdapter(this._context);
+
+  final TargetDevicesCommandContext _context;
+
+  @override
+  DeviceManager get deviceManager => _context.deviceManager;
+
+  @override
+  Doctor get doctor => _context.doctor;
+
+  @override
+  Logger get logger => _context.logger;
+
+  @override
+  Platform get platform => _context.platform;
+
+  @override
+  AnsiTerminal get terminal => switch (_context) {
+    final TerminalProvider provider => provider.terminal,
+    _ => _context.toolContext.terminal,
+  };
+
+  @override
+  UserMessages get userMessages => _context.userMessages;
+}

@@ -13,41 +13,20 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../bundle.dart';
 import '../bundle_builder.dart';
-import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../devfs.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
-import '../features.dart';
 import '../native_assets.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
-import '../reporting/analytics_provider.dart';
-import '../version.dart';
 
 /// Dependencies required by [FlutterTesterDevice] and [FlutterTesterDevices].
 abstract interface class FlutterTesterDeviceContext
-    implements
-        AnalyticsProvider,
-        ArtifactsProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
-        ConfigProvider,
-        FeatureFlagsProvider,
-        FileSystemProvider,
-        FlutterProjectFactoryProvider,
-        FlutterVersionProvider,
-        LoggerProvider,
-        NativeAssetsBuilderProvider,
-        PlatformProvider,
-        ProcessManagerProvider,
-        ToolContextProvider {}
+    implements BundleBuilderContext, NativeAssetsBuilderProvider {}
 
 class FlutterTesterApp extends ApplicationPackage {
   factory FlutterTesterApp.fromCurrentDirectory(FileSystem fileSystem) {
@@ -161,13 +140,7 @@ class FlutterTesterDevice extends Device {
 
     // Build assets and perform initial compilation.
     final FlutterProject project = projectFactory.fromDirectory(fs.currentDirectory);
-    await BundleBuilder(
-      analytics: _context.analytics,
-      buildSystem: _context.buildSystem,
-      buildTargets: _context.buildTargets,
-      featureFlags: _context.featureFlags,
-      toolContext: _context.toolContext,
-    ).build(
+    await BundleBuilder(context: _context).build(
       project: project,
       buildInfo: buildInfo,
       mainPath: mainPath,

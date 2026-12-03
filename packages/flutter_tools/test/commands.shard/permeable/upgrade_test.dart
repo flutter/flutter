@@ -688,7 +688,12 @@ void main() {
           },
         ),
       );
-      await precacheArtifacts(toolContext: createToolContext());
+      await precacheArtifacts(
+        fs: localFs,
+        logger: logger,
+        platform: fakePlatform,
+        processUtils: ProcessUtils(processManager: processManager, logger: logger),
+      );
       expect(processManager, hasNoRemainingExpectations);
     });
 

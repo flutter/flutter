@@ -4,7 +4,6 @@
 
 import 'package:meta/meta.dart';
 
-import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -16,7 +15,6 @@ import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/utils.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../dart/pub.dart';
 import '../features.dart';
 import '../git.dart';
@@ -32,13 +30,12 @@ const _flutterInstallDocs = 'https://flutter.dev/setup';
 /// Dependencies required by [UpgradeCommand] and [UpgradeCommandRunner].
 abstract interface class UpgradeCommandContext
     implements
-        BotDetectorProvider,
         FlutterCommandContext,
         GitProvider,
         PersistentToolStateProvider,
-        ProcessManagerProvider,
         ProcessUtilsProvider,
         PubProvider,
+        PubServiceContext,
         TerminalProvider {}
 
 class UpgradeCommand extends FlutterCommand<UpgradeCommandContext> {
@@ -330,7 +327,13 @@ class UpgradeCommandRunner {
         _context;
     // Make sure the welcome message re-display is delayed until the end.
     persistentToolState.setShouldRedisplayWelcomeMessage(false);
-    await precacheArtifacts(toolContext: _context.toolContext, workingDirectory: workingDirectory);
+    await precacheArtifacts(
+      fs: _context.fs,
+      logger: logger,
+      platform: _context.platform,
+      processUtils: _context.processUtils,
+      workingDirectory: workingDirectory,
+    );
     await updatePackages(flutterVersion);
     await runDoctor();
     // Force the welcome message to re-display following the upgrade.
@@ -490,7 +493,6 @@ class UpgradeCommandRunner {
   @protected
   Future<void> updatePackages(FlutterVersion flutterVersion) async {
     final UpgradeCommandContext(
-      :FeatureFlags featureFlags,
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
@@ -501,7 +503,7 @@ class UpgradeCommandRunner {
     final String? projectRoot = findProjectRoot(fs);
     if (projectRoot != null) {
       logger.printStatus('');
-      await Pub(featureFlags: featureFlags, toolContext: _context.toolContext, stdio: stdio).get(
+      await Pub(context: _context, stdio: stdio).get(
         context: PubContext.pubUpgrade,
         project: projectFactory.fromDirectory(fs.directory(projectRoot)),
         upgrade: true,
@@ -529,13 +531,13 @@ class UpgradeCommandRunner {
 /// Check for and download any engine and pkg/ updates. We run the 'flutter'
 /// shell script reentrantly here so that it will download the updated
 /// Dart and so forth if necessary.
-Future<void> precacheArtifacts({required ToolContext toolContext, String? workingDirectory}) async {
-  final ToolContext(
-    :FileSystem fs,
-    :Logger logger,
-    :Platform platform,
-    :ProcessUtils processUtils,
-  ) = toolContext;
+Future<void> precacheArtifacts({
+  required FileSystem fs,
+  required Logger logger,
+  required Platform platform,
+  required ProcessUtils processUtils,
+  String? workingDirectory,
+}) async {
   logger.printStatus('');
   logger.printStatus('Upgrading engine...');
   final int code = await processUtils.stream(

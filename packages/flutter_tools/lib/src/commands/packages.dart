@@ -11,21 +11,18 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
-import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/targets/localizations.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../dart/package_map.dart';
 import '../dart/pub.dart';
 import '../features.dart';
@@ -40,10 +37,9 @@ import '../version.dart';
 abstract interface class PackagesCommandContext
     implements
         ArtifactsProvider,
-        BotDetectorProvider,
         BuildSystemProvider,
-        ProcessManagerProvider,
         PubAndToolingCommandContext,
+        PubServiceContext,
         TerminalProvider {}
 
 class PackagesCommand extends FlutterCommand<PackagesCommandContext> {
@@ -163,7 +159,7 @@ class PackagesTestCommand extends FlutterCommand<PackagesCommandContext> {
     requiresPubspecYaml();
   }
 
-  late final Pub _pub = _createPub(context.featureFlags, context.toolContext);
+  late final Pub _pub = Pub(context: context, stdio: context.stdio);
 
   @override
   String get name => 'test';
@@ -202,7 +198,7 @@ class PackagesForwardCommand extends FlutterCommand<PackagesCommandContext> {
     }
   }
 
-  late final Pub _pub = _createPub(context.featureFlags, context.toolContext);
+  late final Pub _pub = Pub(context: context, stdio: context.stdio);
 
   PubContext pubContext = PubContext.pubForward;
 
@@ -245,7 +241,7 @@ class PackagesPassthroughCommand extends FlutterCommand<PackagesCommandContext> 
   @override
   ArgParser argParser = ArgParser.allowAnything();
 
-  late final Pub _pub = _createPub(context.featureFlags, context.toolContext);
+  late final Pub _pub = Pub(context: context, stdio: context.stdio);
 
   @override
   String get name => 'pub';
@@ -302,7 +298,7 @@ class PackagesGetCommand extends FlutterCommand<PackagesCommandContext>
     return '${runner!.executableName} pub $_commandName [<arguments...>]';
   }
 
-  late final Pub _pub = _createPub(context.featureFlags, context.toolContext);
+  late final Pub _pub = Pub(context: context, stdio: context.stdio);
 
   /// An [ArgParser] that accepts all options and flags that the
   ///
@@ -600,8 +596,4 @@ class PackagesGetCommand extends FlutterCommand<PackagesCommandContext>
       packagesAndroidEmbeddingVersion: _androidEmbeddingVersion,
     );
   }
-}
-
-Pub _createPub(FeatureFlags featureFlags, ToolContext toolContext) {
-  return Pub(featureFlags: featureFlags, toolContext: toolContext, stdio: toolContext.stdio);
 }

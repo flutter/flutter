@@ -11,19 +11,28 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../vmservice.dart';
+
+/// Dependencies required by [AnalysisServer].
+abstract interface class AnalysisServerContext
+    implements
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        TerminalProvider {}
 
 /// An interface to the Dart analysis server.
 class AnalysisServer {
   AnalysisServer(
     this.sdkPath,
     this.directories, {
+    required this._context,
     required this.suppressAnalytics,
-    required this._toolContext,
     this._protocolTrafficLog,
     this.usePlugins,
     this.trustPlugins = false,
@@ -52,11 +61,11 @@ class AnalysisServer {
   final bool neverTrustPlugins;
   final String sdkPath;
   final List<String> directories;
-  final ToolContext _toolContext;
+  final AnalysisServerContext _context;
   final String? _protocolTrafficLog;
   final bool suppressAnalytics;
 
-  Logger get _logger => _toolContext.logger;
+  Logger get _logger => _context.logger;
 
   Process? _process;
   StreamSubscription<String>? _errorStreamSubscription;
@@ -83,8 +92,8 @@ class AnalysisServer {
   final _outstandingRequests = <int, Completer<Map<String, Object?>?>>{};
 
   Future<void> start() async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessManager processManager) =
-        _toolContext;
+    final AnalysisServerContext(:FileSystem fs, :Logger logger, :ProcessManager processManager) =
+        _context;
     final command = <String>[
       fs.path.join(sdkPath, 'bin', 'dart'),
       'language-server',
@@ -361,7 +370,7 @@ class AnalysisServer {
     }
     final diagnosticsList = params['diagnostics']! as List<Object?>;
 
-    final ToolContext(:FileSystem fs, :Platform platform, :Terminal terminal) = _toolContext;
+    final AnalysisServerContext(:FileSystem fs, :Platform platform, :Terminal terminal) = _context;
     final List<AnalysisError> errors = diagnosticsList
         .map<Map<String, Object?>>((Object? e) => castStringKeyedMap(e) ?? <String, Object?>{})
         .map<AnalysisError>((Map<String, Object?> json) {

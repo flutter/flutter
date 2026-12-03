@@ -10,6 +10,7 @@ import 'package:file/file.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
@@ -19,7 +20,6 @@ import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:process/process.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
 import 'test_utils.dart';
 
 final RegExp launchingOnDeviceRegExp = RegExp(
@@ -83,14 +83,14 @@ Future<Stream<String>> startWidgetPreview({
     final analysisServer = AnalysisServer(
       artifacts.getArtifactPath(Artifact.engineDartSdkPath),
       <String>[tempDir.path],
-      suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: _TestAnalysisServerContext(
         fs: fileSystem,
         logger: logger,
         platform: platform,
         processManager: processManager,
         terminal: AnsiTerminal(stdio: Stdio(), platform: platform),
       ),
+      suppressAnalytics: true,
     );
     addTearDown(() async {
       await analysisServer.dispose();
@@ -288,4 +288,29 @@ Future<FlutterWidgetPreviews> waitForPreviews(
   throw StateError(
     'Timed out waiting for previews condition. Last value had ${previews.previews.length} previews.',
   );
+}
+
+class _TestAnalysisServerContext implements AnalysisServerContext {
+  const _TestAnalysisServerContext({
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+    required this.terminal,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final AnsiTerminal terminal;
 }
