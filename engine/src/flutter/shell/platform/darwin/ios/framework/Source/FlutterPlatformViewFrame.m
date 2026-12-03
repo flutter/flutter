@@ -10,10 +10,9 @@ FLUTTER_ASSERT_ARC
 
 @implementation FlutterPlatformViewOverlay
 
-- (instancetype)initWithView:(UIView*)view clippingView:(UIView*)clippingView rect:(CGRect)rect {
+- (instancetype)initWithLayer:(CALayer*)layer rect:(CGRect)rect {
   if (self = [super init]) {
-    _view = view;
-    _clippingView = clippingView;
+    _layer = layer;
     _rect = rect;
   }
   return self;
@@ -25,13 +24,13 @@ FLUTTER_ASSERT_ARC
 
 - (instancetype)initWithLayers:(NSArray<FlutterPlatformViewLayer*>*)layers
                       overlays:(NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>*)overlays
-            unusedOverlayViews:(NSArray<UIView*>*)unusedOverlayViews
+           unusedOverlayLayers:(NSArray<CALayer*>*)unusedOverlayLayers
               devicePixelRatio:(CGFloat)devicePixelRatio
                        present:(void (^)(void))present {
   if (self = [super init]) {
     _layers = [layers copy];
     _overlays = [overlays copy];
-    _unusedOverlayViews = [unusedOverlayViews copy];
+    _unusedOverlayLayers = [unusedOverlayLayers copy];
     _devicePixelRatio = devicePixelRatio;
     _present = [present copy];
   }
