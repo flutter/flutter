@@ -5,6 +5,8 @@
 #ifndef FLUTTER_SHELL_PLATFORM_ANDROID_JNI_PLATFORM_VIEW_ANDROID_JNI_H_
 #define FLUTTER_SHELL_PLATFORM_ANDROID_JNI_PLATFORM_VIEW_ANDROID_JNI_H_
 
+#include <atomic>
+#include <cstdint>
 #include <functional>
 #include <utility>
 
@@ -27,6 +29,21 @@ using JavaLocalRef = fml::jni::ScopedJavaLocalRef<jobject>;
 #else
 using JavaLocalRef = std::nullptr_t;
 #endif
+
+// Flags shared by PlatformViewsController (platform thread) with
+// DeferredRootSurface and AndroidFramePacketViewEmbedder (raster thread).
+struct HybridCompositionState {
+  std::atomic<bool> hc_views_alive{false};
+  std::atomic<bool> synchronize_to_native_view_hierarchy{true};
+  std::atomic<bool> root_surface_transparent{false};
+  std::atomic<bool> hc_session_active{false};
+  std::atomic<uint64_t> hc_epoch{0};
+
+  bool ShouldDeferRootSurface() const noexcept {
+    return hc_views_alive.load(std::memory_order_acquire) ||
+           hc_session_active.load(std::memory_order_acquire);
+  }
+};
 
 //------------------------------------------------------------------------------
 /// Allows to call Java code running in the JVM from any thread. However, most
@@ -228,6 +245,38 @@ class PlatformViewAndroidJNI {
   /// @note       Must be called from the platform thread.
   ///
   virtual void FlutterViewDestroyOverlaySurfaces() = 0;
+
+  // Hybrid Composition with Frame Packets.
+  //
+  // The raster thread renders into ImageReader backed surfaces and acquires
+  // their images with the first four methods, which may be called from any
+  // thread. The FlutterView methods present one frame and must be called from
+  // the platform thread.
+  virtual std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
+  CreateHybridSurface(int32_t width, int32_t height) = 0;
+  virtual int64_t AcquireHybridImage(int32_t reader_id) = 0;
+  virtual void ReleaseHybridImage(int64_t image_id) = 0;
+  virtual void RetireHybridSurface(int32_t reader_id) = 0;
+  virtual void FlutterViewBeginHybridFrame(int64_t background_image_id) = 0;
+  virtual void FlutterViewOnDisplayHybridPlatformView(
+      int32_t view_id,
+      int32_t x,
+      int32_t y,
+      int32_t width,
+      int32_t height,
+      int32_t viewWidth,
+      int32_t viewHeight,
+      MutatorsStack mutators_stack) = 0;
+  virtual void FlutterViewDisplayHybridOverlaySurface(int32_t surface_id,
+                                                      int32_t x,
+                                                      int32_t y,
+                                                      int32_t width,
+                                                      int32_t height,
+                                                      int64_t image_id) = 0;
+  virtual void FlutterViewEndHybridFrame(
+      bool is_exit_frame,
+      bool remove_background_after_traversal) = 0;
+  virtual void FlutterViewTeardownHybridComposition() = 0;
 
   // New Platform View Support.
 

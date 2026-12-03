@@ -104,6 +104,19 @@ static jfieldID g_jni_shell_holder_field = nullptr;
     "()Lio/flutter/embedding/engine/FlutterOverlaySurface;")                  \
   V(g_destroy_overlay_surfaces_method, destroyOverlaySurfaces, "()V")         \
   V(g_maybe_resize_surface_view, maybeResizeSurfaceView, "(II)V")             \
+  V(g_create_hybrid_surface_method, createHybridSurface,                      \
+    "(II)Lio/flutter/embedding/engine/FlutterOverlaySurface;")                \
+  V(g_acquire_hybrid_image_method, acquireHybridImage, "(I)J")                \
+  V(g_release_hybrid_image_method, releaseHybridImage, "(J)V")                \
+  V(g_retire_hybrid_surface_method, retireHybridSurface, "(I)V")              \
+  V(g_on_begin_hybrid_frame_method, onBeginHybridFrame, "(J)V")               \
+  V(g_on_display_hybrid_platform_view_method, onDisplayHybridPlatformView,    \
+    "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                     \
+    "FlutterMutatorsStack;)V")                                                \
+  V(g_display_hybrid_overlay_surface_method, onDisplayHybridOverlaySurface,   \
+    "(IIIIIJ)V")                                                              \
+  V(g_on_end_hybrid_frame_method, onEndHybridFrame, "(ZZ)V")                  \
+  V(g_teardown_hybrid_composition_method, teardownHybridComposition, "()V")   \
   //
 
 #define FLUTTER_DECLARE_JNI(global_field, jni_name, jni_arg) \
@@ -444,6 +457,19 @@ static bool IsSurfaceControlEnabled(JNIEnv* env,
                                     jobject jcaller,
                                     jlong shell_holder) {
   return ANDROID_SHELL_HOLDER->IsSurfaceControlEnabled();
+}
+
+static void UpdateHybridCompositionState(
+    JNIEnv* env,
+    jobject jcaller,
+    jlong shell_holder,
+    jboolean hc_views_alive,
+    jboolean synchronize_to_native_view_hierarchy,
+    jboolean root_surface_transparent) {
+  ANDROID_SHELL_HOLDER->GetPlatformView()->UpdateHybridCompositionState(
+      static_cast<bool>(hc_views_alive),
+      static_cast<bool>(synchronize_to_native_view_hierarchy),
+      static_cast<bool>(root_surface_transparent));
 }
 
 static jobject GetBitmap(JNIEnv* env, jobject jcaller, jlong shell_holder) {
@@ -956,6 +982,11 @@ bool RegisterApi(JNIEnv* env) {
           .name = "nativeIsSurfaceControlEnabled",
           .signature = "(J)Z",
           .fnPtr = reinterpret_cast<void*>(&IsSurfaceControlEnabled),
+      },
+      {
+          .name = "nativeUpdateHybridCompositionState",
+          .signature = "(JZZZ)V",
+          .fnPtr = reinterpret_cast<void*>(&UpdateHybridCompositionState),
       }};
 
   if (env->RegisterNatives(g_flutter_jni_class->obj(), flutter_jni_methods,
@@ -1749,7 +1780,13 @@ void PlatformViewAndroidJNIImpl::HardwareBufferClose(
   FML_CHECK(fml::jni::CheckException(env));
 }
 
-void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
+namespace {
+
+// Passes the geometry and the mutators of a Hybrid Composition platform view
+// to `display_method`.
+void DisplayPlatformView(
+    const fml::jni::JavaObjectWeakGlobalRef& weak_java_object,
+    jmethodID display_method,
     int view_id,
     int x,
     int y,
@@ -1757,9 +1794,9 @@ void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
     int height,
     int viewWidth,
     int viewHeight,
-    MutatorsStack mutators_stack) {
+    const MutatorsStack& mutators_stack) {
   JNIEnv* env = fml::jni::AttachCurrentThread();
-  auto java_object = java_object_.get(env);
+  auto java_object = weak_java_object.get(env);
   if (java_object.is_null()) {
     return;
   }
@@ -1856,11 +1893,26 @@ void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
     ++iter;
   }
 
-  env->CallVoidMethod(java_object.obj(), g_on_display_platform_view_method,
-                      view_id, x, y, width, height, viewWidth, viewHeight,
-                      mutatorsStack.obj());
+  env->CallVoidMethod(java_object.obj(), display_method, view_id, x, y, width,
+                      height, viewWidth, viewHeight, mutatorsStack.obj());
 
   FML_CHECK(fml::jni::CheckException(env));
+}
+
+}  // namespace
+
+void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
+    int view_id,
+    int x,
+    int y,
+    int width,
+    int height,
+    int viewWidth,
+    int viewHeight,
+    MutatorsStack mutators_stack) {
+  DisplayPlatformView(java_object_, g_on_display_platform_view_method, view_id,
+                      x, y, width, height, viewWidth, viewHeight,
+                      mutators_stack);
 }
 
 void PlatformViewAndroidJNIImpl::FlutterViewDisplayOverlaySurface(
@@ -1910,19 +1962,22 @@ void PlatformViewAndroidJNIImpl::FlutterViewEndFrame() {
 
 namespace {
 
+template <typename... Args>
 std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
     JNIEnv* env,
     const fml::jni::JavaObjectWeakGlobalRef& weak_java_object,
     jmethodID create_overlay_method,
     const PlatformViewAndroidJNIImpl::NativeWindowFromSurfaceFn&
-        native_window_from_surface) {
+        native_window_from_surface,
+    Args... create_overlay_args) {
   auto java_object = weak_java_object.get(env);
   if (java_object.is_null()) {
     return nullptr;
   }
 
   fml::jni::ScopedJavaLocalRef<jobject> overlay(
-      env, env->CallObjectMethod(java_object.obj(), create_overlay_method));
+      env, env->CallObjectMethod(java_object.obj(), create_overlay_method,
+                                 create_overlay_args...));
   FML_CHECK(fml::jni::CheckException(env));
 
   if (overlay.is_null()) {
@@ -1973,6 +2028,144 @@ void PlatformViewAndroidJNIImpl::FlutterViewDestroyOverlaySurfaces() {
   }
 
   env->CallVoidMethod(java_object.obj(), g_destroy_overlay_surfaces_method);
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
+PlatformViewAndroidJNIImpl::CreateHybridSurface(int32_t width, int32_t height) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  return CreateOverlaySurface(env, java_object_, g_create_hybrid_surface_method,
+                              native_window_from_surface_,
+                              static_cast<jint>(width),
+                              static_cast<jint>(height));
+}
+
+int64_t PlatformViewAndroidJNIImpl::AcquireHybridImage(int32_t reader_id) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return 0;
+  }
+
+  jlong image_id = env->CallLongMethod(
+      java_object.obj(), g_acquire_hybrid_image_method, reader_id);
+
+  FML_CHECK(fml::jni::CheckException(env));
+  return image_id;
+}
+
+void PlatformViewAndroidJNIImpl::ReleaseHybridImage(int64_t image_id) {
+  if (image_id == 0) {
+    return;
+  }
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(), g_release_hybrid_image_method,
+                      static_cast<jlong>(image_id));
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+void PlatformViewAndroidJNIImpl::RetireHybridSurface(int32_t reader_id) {
+  if (reader_id <= 0) {
+    return;
+  }
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(), g_retire_hybrid_surface_method,
+                      reader_id);
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewBeginHybridFrame(
+    int64_t background_image_id) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(), g_on_begin_hybrid_frame_method,
+                      static_cast<jlong>(background_image_id));
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayHybridPlatformView(
+    int32_t view_id,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t viewWidth,
+    int32_t viewHeight,
+    MutatorsStack mutators_stack) {
+  DisplayPlatformView(java_object_, g_on_display_hybrid_platform_view_method,
+                      view_id, x, y, width, height, viewWidth, viewHeight,
+                      mutators_stack);
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewDisplayHybridOverlaySurface(
+    int32_t surface_id,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int64_t image_id) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(),
+                      g_display_hybrid_overlay_surface_method, surface_id, x, y,
+                      width, height, static_cast<jlong>(image_id));
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewEndHybridFrame(
+    bool is_exit_frame,
+    bool remove_background_after_traversal) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(), g_on_end_hybrid_frame_method,
+                      static_cast<jboolean>(is_exit_frame),
+                      static_cast<jboolean>(remove_background_after_traversal));
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewTeardownHybridComposition() {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(), g_teardown_hybrid_composition_method);
 
   FML_CHECK(fml::jni::CheckException(env));
 }
