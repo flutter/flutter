@@ -67,8 +67,7 @@ std::shared_ptr<Texture> Allocator::CreateTexture(const TextureDescriptor& desc,
     if (desc.usage & TextureUsage::kRenderTarget ||
         desc.usage & TextureUsage::kShaderWrite ||
         desc.storage_mode == StorageMode::kDeviceTransient) {
-      VALIDATION_LOG << "Texture format "
-                     << PixelFormatToString(desc.format)
+      VALIDATION_LOG << "Texture format " << PixelFormatToString(desc.format)
                      << " can only be used as a sample-only texture.";
       return nullptr;
     }
