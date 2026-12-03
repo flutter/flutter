@@ -344,7 +344,7 @@ TEST(FlutterPlatformNodeDelegateTest,
       std::make_shared<TestAccessibilityBridge>();
   FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
 
-  FlutterSemanticsNode2 root;
+  FlutterSemanticsNode2 root{};
   root.id = 0;
   root.label = "root";
   root.hint = "";
@@ -363,7 +363,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   bridge->AddFlutterSemanticsNodeUpdate(root);
 
   // Group has rect starting at (0, 50) and is translated by (0, 100).
-  FlutterSemanticsNode2 group;
+  FlutterSemanticsNode2 group{};
   group.id = 1;
   group.label = "group";
   group.hint = "";
@@ -382,7 +382,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   bridge->AddFlutterSemanticsNodeUpdate(group);
 
   // Child is at (0, 100) in group's coordinate space.
-  FlutterSemanticsNode2 child;
+  FlutterSemanticsNode2 child{};
   child.id = 2;
   child.label = "child";
   child.hint = "";
@@ -429,7 +429,7 @@ TEST(FlutterPlatformNodeDelegateTest,
       std::make_shared<TestAccessibilityBridge>();
   FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
 
-  FlutterSemanticsNode2 root;
+  FlutterSemanticsNode2 root{};
   root.id = 0;
   root.label = "root";
   root.hint = "";
@@ -448,7 +448,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   bridge->AddFlutterSemanticsNodeUpdate(root);
 
   // Parent rect is (10, 100) to (110, 200), translated by (20, 30).
-  FlutterSemanticsNode2 parent;
+  FlutterSemanticsNode2 parent{};
   parent.id = 1;
   parent.label = "parent";
   parent.hint = "";
@@ -467,7 +467,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   bridge->AddFlutterSemanticsNodeUpdate(parent);
 
   // Child 2 is inside parent: (10, 100) to (60, 150) in parent space.
-  FlutterSemanticsNode2 child_onscreen;
+  FlutterSemanticsNode2 child_onscreen{};
   child_onscreen.id = 2;
   child_onscreen.label = "onscreen";
   child_onscreen.hint = "";
@@ -484,7 +484,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   bridge->AddFlutterSemanticsNodeUpdate(child_onscreen);
 
   // Child 3 is outside parent to the right: (150, 100) to (200, 150).
-  FlutterSemanticsNode2 child_offscreen;
+  FlutterSemanticsNode2 child_offscreen{};
   child_offscreen.id = 3;
   child_offscreen.label = "offscreen";
   child_offscreen.hint = "";
@@ -541,7 +541,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
 
   // Root: (0, 0) to (800, 600).
-  FlutterSemanticsNode2 root;
+  FlutterSemanticsNode2 root{};
   root.id = 0;
   root.label = "root";
   root.hint = "";
@@ -561,7 +561,7 @@ TEST(FlutterPlatformNodeDelegateTest,
 
   // Grandparent: rect (10, 20) to (210, 220), translated by (5, 10).
   // In root: (15, 30) to (215, 230).
-  FlutterSemanticsNode2 grandparent;
+  FlutterSemanticsNode2 grandparent{};
   grandparent.id = 1;
   grandparent.label = "grandparent";
   grandparent.hint = "";
@@ -582,7 +582,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   // Parent: rect (30, 40) to (130, 140), translated by (0, 0).
   // In grandparent: (30, 40) to (130, 140).
   // In root: (35, 50) to (135, 150).
-  FlutterSemanticsNode2 parent;
+  FlutterSemanticsNode2 parent{};
   parent.id = 2;
   parent.label = "parent";
   parent.hint = "";
@@ -603,7 +603,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   // Child 3: partially overlaps parent on the left/top: (10, 20) to (60, 70)
   // in parent space. Clipped to parent: (30, 40) to (60, 70) -> in root:
   // (35, 50, 30, 30), onscreen.
-  FlutterSemanticsNode2 child_partial;
+  FlutterSemanticsNode2 child_partial{};
   child_partial.id = 3;
   child_partial.label = "partial";
   child_partial.hint = "";
@@ -622,7 +622,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   // Child 4: completely offscreen to top-left (negative coordinates):
   // (-50, -30) to (-10, 10) in parent space. Clipped to (30, 40, 1, 1) ->
   // in root: (35, 50, 1, 1), offscreen.
-  FlutterSemanticsNode2 child_left_top;
+  FlutterSemanticsNode2 child_left_top{};
   child_left_top.id = 4;
   child_left_top.label = "left_top";
   child_left_top.hint = "";
@@ -670,7 +670,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
 
   // Root: (0, 0) to (800, 600).
-  FlutterSemanticsNode2 root;
+  FlutterSemanticsNode2 root{};
   root.id = 0;
   root.label = "root";
   root.hint = "";
@@ -691,7 +691,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   // Empty parent (0x0) with one empty child (id 2) and one sized child (id 3).
   // Computing parent's bounds from children must not let child 2 fall back
   // to root's 800x600 bounds.
-  FlutterSemanticsNode2 empty_parent;
+  FlutterSemanticsNode2 empty_parent{};
   empty_parent.id = 1;
   empty_parent.label = "empty_parent";
   empty_parent.hint = "";
@@ -709,7 +709,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   empty_parent.transform = {1, 0, 0, 0, 1, 0, 0, 0, 1};
   bridge->AddFlutterSemanticsNodeUpdate(empty_parent);
 
-  FlutterSemanticsNode2 empty_child;
+  FlutterSemanticsNode2 empty_child{};
   empty_child.id = 2;
   empty_child.label = "empty_child";
   empty_child.hint = "";
@@ -725,7 +725,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   empty_child.transform = {1, 0, 0, 0, 1, 0, 0, 0, 1};
   bridge->AddFlutterSemanticsNodeUpdate(empty_child);
 
-  FlutterSemanticsNode2 sized_child;
+  FlutterSemanticsNode2 sized_child{};
   sized_child.id = 3;
   sized_child.label = "sized_child";
   sized_child.hint = "";
@@ -786,7 +786,7 @@ TEST(FlutterPlatformNodeDelegateTest,
       std::make_shared<TestAccessibilityBridge>();
   FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
 
-  FlutterSemanticsNode2 root;
+  FlutterSemanticsNode2 root{};
   root.id = 0;
   root.label = "root";
   root.hint = "";
@@ -805,7 +805,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   bridge->AddFlutterSemanticsNodeUpdate(root);
 
   // Parent: (10, 100) to (110, 200).
-  FlutterSemanticsNode2 parent;
+  FlutterSemanticsNode2 parent{};
   parent.id = 1;
   parent.label = "parent";
   parent.hint = "";
@@ -826,7 +826,7 @@ TEST(FlutterPlatformNodeDelegateTest,
   // Child: (-10, 200) to (30, 250) in parent space.
   // Overlaps X in [10, 30], completely offscreen below Y [200, 250].
   // Clipped to (10, 199, 20, 1).
-  FlutterSemanticsNode2 child;
+  FlutterSemanticsNode2 child{};
   child.id = 2;
   child.label = "child";
   child.hint = "";
@@ -963,9 +963,9 @@ TEST(FlutterPlatformNodeDelegateTest, offscreenClampedToSubPixelContainer) {
   check_bounds(6, 10.25f, 20.5f, 0.5f, 0.25f);
   check_bounds(11, 10.25f, 29.0f, 0.5f, 1.0f);
   check_bounds(21, -10.75f, -20.75f, 0.5f, 0.25f);
-  // ClipToContainerBounds keeps y=99 and height=1 instead of collapsing the
-  // whole rect to (0, 0, 0, 0) and falling back to the parent's full bounds.
-  // Width still rounds to 0 when the parent's TransformRect computes
+  // RelativeToTreeBoundsInternal keeps y=99 and height=1 instead of collapsing
+  // the whole rect to (0, 0, 0, 0) and falling back to the parent's full
+  // bounds. Width still rounds to 0 when the parent's TransformRect computes
   // top_right.x() - origin.x() in float32.
   check_bounds(31, 1000.0f, 99.0f, 0.0f, 1.0f);
   check_bounds(41, 16777316.0f, 99.0f, 0.0f, 1.0f);

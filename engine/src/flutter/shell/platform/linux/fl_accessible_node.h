@@ -103,8 +103,8 @@ void fl_accessible_node_set_name(FlAccessibleNode* node, const gchar* name);
 /**
  * fl_accessible_node_set_extents:
  * @node: an #FlAccessibleNode.
- * @x: x co-ordinate of this node relative to its parent.
- * @y: y co-ordinate of this node relative to its parent.
+ * @x: x co-ordinate of this node in its local coordinate space.
+ * @y: y co-ordinate of this node in its local coordinate space.
  * @width: width of this node in pixels.
  * @height: height of this node in pixels.
  *

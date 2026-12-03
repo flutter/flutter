@@ -188,15 +188,28 @@ TEST_F(FlViewTest, SemanticsUpdateScaled) {
   g_signal_emit_by_name(engine, "update-semantics", &update);
 
   FlViewAccessible* accessible = fl_view_get_accessible(view);
+  EXPECT_EQ(fl_view_accessible_get_scale_factor(accessible), 2);
+  ASSERT_EQ(atk_object_get_n_accessible_children(ATK_OBJECT(accessible)), 1);
   AtkObject* root_object =
       atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  ASSERT_NE(root_object, nullptr);
   AtkObject* button_object = atk_object_ref_accessible_child(root_object, 0);
+  ASSERT_NE(button_object, nullptr);
 
   gint x = 0, y = 0, width = 0, height = 0;
   atk_component_get_extents(ATK_COMPONENT(button_object), &x, &y, &width,
-                            &height, ATK_XY_WINDOW);
+                            &height, ATK_XY_PARENT);
   EXPECT_EQ(x, 0);
   EXPECT_EQ(y, 200);
+  EXPECT_EQ(width, 400);
+  EXPECT_EQ(height, 80);
+
+  // The unparented view is not drawable, so GTK reports G_MININT window
+  // coordinates; verify that sentinel is preserved while size remains scaled.
+  atk_component_get_extents(ATK_COMPONENT(button_object), &x, &y, &width,
+                            &height, ATK_XY_WINDOW);
+  EXPECT_EQ(x, G_MININT);
+  EXPECT_EQ(y, G_MININT);
   EXPECT_EQ(width, 400);
   EXPECT_EQ(height, 80);
 
