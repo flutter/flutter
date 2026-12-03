@@ -72,7 +72,7 @@ abstract base class TemplateService extends ToolExtensionService {
       'templateName': final String templateName,
       'toolParameters': final Map<Object?, Object?> toolParams,
     }) {
-      final Map<String, Object?> toolParameters = toolParams.cast<String, Object?>();
+      final toolParameters = Map<String, Object?>.from(toolParams);
       for (final ProjectTemplate template in projectTemplates) {
         if (template.name == templateName) {
           return template.generateTemplateParameters(toolParameters);
