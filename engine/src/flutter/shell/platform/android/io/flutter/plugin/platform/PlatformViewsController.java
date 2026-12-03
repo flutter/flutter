@@ -39,7 +39,6 @@ import io.flutter.embedding.engine.systemchannels.PlatformViewCreationRequest;
 import io.flutter.embedding.engine.systemchannels.PlatformViewTouch;
 import io.flutter.embedding.engine.systemchannels.PlatformViewsChannel;
 import io.flutter.plugin.editing.TextInputPlugin;
-import io.flutter.util.TraceSection;
 import io.flutter.util.ViewUtils;
 import io.flutter.view.AccessibilityBridge;
 import io.flutter.view.TextureRegistry;
@@ -1180,18 +1179,6 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     }
     for (VirtualDisplayController vdc : vdControllers.values()) {
       vdc.clearSurface();
-    }
-    // A Hybrid Composition frame that outlived its root surface is kept only to cover the first
-    // draw on the next surface, so give it back while nobody can see it. Once the view is visible
-    // again the frame has to stay until a packet replaces it: Android runs a trim after it has
-    // drawn a frame, and nothing would redraw this one until the app's next frame.
-    if (flutterView != null
-        && !flutterView.hasRenderedFirstFrame()
-        && (flutterView.getWindowVisibility() != View.VISIBLE || !flutterView.isShown())) {
-      try (TraceSection e =
-          TraceSection.scoped("PlatformViewsController#releaseKeptHybridCompositionFrame")) {
-        teardownHybridCompositionViews(true);
-      }
     }
   }
 
