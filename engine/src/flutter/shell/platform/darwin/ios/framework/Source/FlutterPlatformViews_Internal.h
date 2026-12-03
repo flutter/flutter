@@ -193,6 +193,22 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+// Returns the result of `-[FlutterPlatformViewFactory createWithFrame:viewIdentifier:arguments:]`.
+// It's declared nonnull, but some plugins return nil.
+NS_INLINE NSObject<FlutterPlatformView>* _Nullable FlutterPlatformViewFactoryCreate(
+    NSObject<FlutterPlatformViewFactory>* factory,
+    int64_t viewId,
+    id _Nullable arguments) {
+  return [factory createWithFrame:CGRectZero viewIdentifier:viewId arguments:arguments];
+}
+
+// Returns the result of `-[FlutterPlatformView view]`. It's declared nonnull, but some plugins
+// return nil.
+NS_INLINE UIView* _Nullable FlutterPlatformViewGetView(
+    NSObject<FlutterPlatformView>* platformView) {
+  return [platformView view];
+}
+
 @interface UIView (FirstResponder)
 // Returns YES if a view or any of its descendant view is the first responder. Returns NO otherwise.
 @property(nonatomic, readonly) BOOL flt_hasFirstResponderInViewHierarchySubtree;
