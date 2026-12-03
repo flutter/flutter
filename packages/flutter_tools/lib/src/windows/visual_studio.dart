@@ -8,18 +8,32 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/os.dart' show HostPlatform, OperatingSystemUtils;
+import '../base/os.dart' show HostPlatform, OperatingSystemUtils, OperatingSystemUtilsProvider;
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/version.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 
+/// Dependencies required by [VisualStudio].
+abstract interface class VisualStudioContext
+    implements
+        FileSystemProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessUtilsProvider {}
+
 /// Encapsulates information about the installed copy of Visual Studio, if any.
 class VisualStudio {
-  VisualStudio({required this._toolContext});
+  VisualStudio({VisualStudioContext? context, ToolContext? toolContext})
+    : assert(
+        (context != null) ^ (toolContext != null),
+        'Provide exactly one of context or toolContext.',
+      ),
+      _context = context ?? _LegacyVisualStudioContext(toolContext!);
 
-  final ToolContext _toolContext;
+  final VisualStudioContext _context;
 
   /// Matches the description property from the vswhere.exe JSON output.
   final _vswhereDescriptionProperty = RegExp(r'\s*"description"\s*:\s*".*"\s*,?');
@@ -102,7 +116,7 @@ class VisualStudio {
     if (sdkLocation == null) {
       return null;
     }
-    final Directory sdkIncludeDirectory = _toolContext.fs
+    final Directory sdkIncludeDirectory = _context.fs
         .directory(sdkLocation)
         .childDirectory('Include');
     if (!sdkIncludeDirectory.existsSync()) {
@@ -150,7 +164,7 @@ class VisualStudio {
       return null;
     }
 
-    return _toolContext.fs.path.joinAll(<String>[
+    return _context.fs.path.joinAll(<String>[
       details.installationPath!,
       'Common7',
       'IDE',
@@ -201,7 +215,7 @@ class VisualStudio {
       return null;
     }
 
-    final ToolContext(:FileSystem fs, :OperatingSystemUtils os) = _toolContext;
+    final VisualStudioContext(:FileSystem fs, :OperatingSystemUtils os) = _context;
     final arch = os.hostPlatform == HostPlatform.windows_arm64 ? 'arm64' : 'x64';
 
     return fs.path.joinAll(<String>[
@@ -225,7 +239,7 @@ class VisualStudio {
       return null;
     }
 
-    final ToolContext(:FileSystem fs, :OperatingSystemUtils os) = _toolContext;
+    final VisualStudioContext(:FileSystem fs, :OperatingSystemUtils os) = _context;
     final arch = os.hostPlatform == HostPlatform.windows_arm64 ? 'arm64' : '64';
 
     return fs.path.joinAll(<String>[
@@ -248,7 +262,7 @@ class VisualStudio {
   /// itself.
   String get _vswherePath {
     const programFilesEnv = 'PROGRAMFILES(X86)';
-    final ToolContext(:FileSystem fs, :Platform platform) = _toolContext;
+    final VisualStudioContext(:FileSystem fs, :Platform platform) = _context;
     if (!platform.environment.containsKey(programFilesEnv)) {
       throwToolExit('%$programFilesEnv% environment variable not found.');
     }
@@ -340,7 +354,7 @@ class VisualStudio {
       // Ignore replacement characters as vswhere.exe is known to output them.
       // See: https://github.com/flutter/flutter/issues/102451
       const Encoding encoding = Utf8Codec(reportErrors: false);
-      final RunResult whereResult = _toolContext.processUtils.runSync(<String>[
+      final RunResult whereResult = _context.processUtils.runSync(<String>[
         _vswherePath,
         ...defaultArguments,
         ...?additionalArguments,
@@ -365,7 +379,7 @@ class VisualStudio {
     final installationPath = installations[0]['installationPath'] as String?;
     String? msvcVersion;
     if (installationPath != null) {
-      final Directory installationDir = _toolContext.fs.directory(installationPath);
+      final Directory installationDir = _context.fs.directory(installationPath);
       final Directory msvcDir = installationDir
           .childDirectory('VC')
           .childDirectory('Tools')
@@ -384,7 +398,7 @@ class VisualStudio {
   List<Map<String, dynamic>>? _tryDecodeVswhereJson(String vswhereJson) {
     List<dynamic>? result;
     FormatException? originalError;
-    final Logger logger = _toolContext.logger;
+    final Logger logger = _context.logger;
     try {
       // Some versions of vswhere.exe are known to encode their output incorrectly,
       // resulting in invalid JSON in the 'description' property when interpreted
@@ -455,7 +469,7 @@ class VisualStudio {
   /// registry doesn't contain that information.
   String? _getWindows10SdkLocation() {
     try {
-      final RunResult result = _toolContext.processUtils.runSync(<String>[
+      final RunResult result = _context.processUtils.runSync(<String>[
         'reg',
         'query',
         _windows10SdkRegistryPath,
@@ -622,4 +636,25 @@ class VswhereDetails {
 /// Provides access to [VisualStudio].
 abstract interface class VisualStudioProvider {
   VisualStudio get visualStudio;
+}
+
+class _LegacyVisualStudioContext implements VisualStudioContext {
+  const _LegacyVisualStudioContext(this._toolContext);
+
+  final ToolContext _toolContext;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
 }

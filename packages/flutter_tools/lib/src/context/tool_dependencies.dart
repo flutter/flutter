@@ -176,6 +176,7 @@ class ToolDependencies
         TerminalProvider,
         ToolContextProvider,
         UserMessagesProvider,
+        VisualStudioContext,
         VisualStudioProvider,
         WebRunnerFactoryProvider,
         WindowsWorkflowProvider,
@@ -565,8 +566,7 @@ class ToolDependencies
   /// Returns a fresh [VisualStudio] instance per call (unless explicitly
   /// overridden via a builder).
   @override
-  VisualStudio get visualStudio =>
-      _visualStudioBuilder?.call() ?? VisualStudio(toolContext: toolContext);
+  VisualStudio get visualStudio => _visualStudioBuilder?.call() ?? VisualStudio(context: this);
 
   /// Factory for creating web resident runners when supported by the embedder.
   @override

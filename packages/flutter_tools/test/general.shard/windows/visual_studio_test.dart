@@ -6,7 +6,9 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' show ProcessException;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
 
@@ -343,7 +345,7 @@ VisualStudioFixture setUpVisualStudio() {
   final FileSystem fileSystem = MemoryFileSystem.test(style: FileSystemStyle.windows);
   final logger = BufferLogger.test();
   final visualStudio = VisualStudio(
-    toolContext: FakeToolContext(
+    context: _TestVisualStudioContext(
       fs: fileSystem,
       platform: windowsPlatform,
       logger: logger,
@@ -374,7 +376,7 @@ void main() {
   group('Visual Studio', () {
     test('isInstalled throws when PROGRAMFILES(X86) env not set', () {
       final visualStudio = VisualStudio(
-        toolContext: FakeToolContext(
+        context: _TestVisualStudioContext(
           logger: BufferLogger.test(),
           fs: MemoryFileSystem.test(style: FileSystemStyle.windows),
           platform: FakePlatform(operatingSystem: 'windows'),
@@ -425,7 +427,7 @@ void main() {
       setMockAnyVisualStudioInstallation(null, fileSystem, fakeProcessManager, null, exception);
 
       final visualStudio = VisualStudio(
-        toolContext: FakeToolContext(
+        context: _TestVisualStudioContext(
           logger: BufferLogger.test(),
           fs: fileSystem,
           platform: windowsPlatform,
@@ -449,7 +451,7 @@ void main() {
       setMockAnyVisualStudioInstallation(null, fileSystem, fakeProcessManager, 1);
 
       final visualStudio = VisualStudio(
-        toolContext: FakeToolContext(
+        context: _TestVisualStudioContext(
           logger: BufferLogger.test(),
           fs: fileSystem,
           platform: windowsPlatform,
@@ -1138,4 +1140,29 @@ class VisualStudioFixture {
   final FileSystem fileSystem;
   final FakeProcessManager processManager;
   final BufferLogger logger;
+}
+
+class _TestVisualStudioContext implements VisualStudioContext {
+  _TestVisualStudioContext({
+    required this.fs,
+    required this.logger,
+    required this.os,
+    required this.platform,
+    required ProcessManager processManager,
+  }) : processUtils = ProcessUtils(processManager: processManager, logger: logger);
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final OperatingSystemUtils os;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessUtils processUtils;
 }

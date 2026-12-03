@@ -251,7 +251,7 @@ void main() {
     await msvcBinDir.create(recursive: true);
 
     final visualStudio = VisualStudio(
-      toolContext: FakeToolContext(
+      context: _TestVisualStudioContext(
         fs: fileSystem,
         logger: logger,
         os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.windows_x64),
@@ -293,7 +293,7 @@ void main() {
       final CCompilerConfig? result = await cCompilerConfigWindows(
         throwIfNotFound: false,
         visualStudio: VisualStudio(
-          toolContext: FakeToolContext(
+          context: _TestVisualStudioContext(
             fs: fileSystem,
             logger: logger,
             os: FakeOperatingSystemUtils(),
@@ -310,7 +310,7 @@ void main() {
         cCompilerConfigWindows(
           throwIfNotFound: true,
           visualStudio: VisualStudio(
-            toolContext: FakeToolContext(
+            context: _TestVisualStudioContext(
               fs: fileSystem,
               logger: logger,
               os: FakeOperatingSystemUtils(),
@@ -365,4 +365,29 @@ void main() {
       expect(buildResult.codeAssets, isEmpty);
     });
   });
+}
+
+class _TestVisualStudioContext implements VisualStudioContext {
+  _TestVisualStudioContext({
+    required this.fs,
+    required this.logger,
+    required this.os,
+    required this.platform,
+    required ProcessManager processManager,
+  }) : processUtils = ProcessUtils(processManager: processManager, logger: logger);
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final OperatingSystemUtils os;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessUtils processUtils;
 }
