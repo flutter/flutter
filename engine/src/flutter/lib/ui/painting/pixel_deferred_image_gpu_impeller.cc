@@ -28,10 +28,12 @@ PixelDeferredImageGPUImpeller::~PixelDeferredImageGPUImpeller() = default;
 std::shared_ptr<impeller::Texture>
 PixelDeferredImageGPUImpeller::GetImpellerTexture(
     impeller::ContentContext& renderer) const {
-  if (!wrapper_) {
-    return nullptr;
-  }
-  return wrapper_->texture();
+  return GetExistingImpellerTexture();
+}
+
+std::shared_ptr<impeller::Texture>
+PixelDeferredImageGPUImpeller::GetExistingImpellerTexture() const {
+  return wrapper_ ? wrapper_->texture() : nullptr;
 }
 
 bool PixelDeferredImageGPUImpeller::isOpaque() const {

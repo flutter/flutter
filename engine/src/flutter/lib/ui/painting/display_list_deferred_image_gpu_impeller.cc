@@ -46,14 +46,17 @@ DlDeferredImageGPUImpeller::DlDeferredImageGPUImpeller(
 // |DlImage|
 DlDeferredImageGPUImpeller::~DlDeferredImageGPUImpeller() = default;
 
-// |DlImage|
+// |DlImageImpeller|
 std::shared_ptr<impeller::Texture>
 DlDeferredImageGPUImpeller::GetImpellerTexture(
     impeller::ContentContext& renderer) const {
-  if (!wrapper_) {
-    return nullptr;
-  }
-  return wrapper_->texture();
+  return GetExistingImpellerTexture();
+}
+
+// |DlImageImpeller|
+std::shared_ptr<impeller::Texture>
+DlDeferredImageGPUImpeller::GetExistingImpellerTexture() const {
+  return wrapper_ ? wrapper_->texture() : nullptr;
 }
 
 // |DlImage|

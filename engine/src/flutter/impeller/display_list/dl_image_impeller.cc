@@ -69,10 +69,16 @@ DlImageImpellerTexture::DlImageImpellerTexture(std::shared_ptr<Texture> texture,
 // |DlImage|
 DlImageImpellerTexture::~DlImageImpellerTexture() = default;
 
-// |DlImage|
+// |DlImageImpeller|
+std::shared_ptr<Texture> DlImageImpellerTexture::GetExistingImpellerTexture()
+    const {
+  return texture_;
+}
+
+// |DlImageImpeller|
 std::shared_ptr<impeller::Texture> DlImageImpellerTexture::GetImpellerTexture(
     ContentContext& renderer) const {
-  return texture_;
+  return GetExistingImpellerTexture();
 }
 
 // |DlImage|

@@ -153,16 +153,23 @@ void ImageEncodingImpeller::ConvertDlImageToSkImage(
     return;
   }
 
-  std::shared_ptr<impeller::AiksContext> aiks_context =
-      snapshot_delegate ? snapshot_delegate->GetAiksContext() : nullptr;
-  std::unique_ptr<impeller::AiksContext> fallback_aiks_context;
-  if (!aiks_context) {
-    fallback_aiks_context =
-        std::make_unique<impeller::AiksContext>(impeller_context, nullptr);
-    aiks_context = {fallback_aiks_context.get(), [](auto*) {}};
+  std::shared_ptr<impeller::AiksContext> aiks_context;
+  auto texture = impeller_image->GetExistingImpellerTexture();
+  // On headless OpenGL ES, getting the delegate's AiksContext makes an
+  // offscreen context current for the readback.
+  if (snapshot_delegate &&
+      (!texture || impeller_context->GetBackendType() ==
+                       impeller::Context::BackendType::kOpenGLES)) {
+    aiks_context = snapshot_delegate->GetAiksContext();
   }
-  auto texture =
-      impeller_image->GetImpellerTexture(aiks_context->GetContentContext());
+  if (!texture) {
+    if (!aiks_context) {
+      aiks_context =
+          std::make_shared<impeller::AiksContext>(impeller_context, nullptr);
+    }
+    texture =
+        impeller_image->GetImpellerTexture(aiks_context->GetContentContext());
+  }
 
   if (texture == nullptr) {
     encode_task(

@@ -25,6 +25,11 @@ class DlImageImpeller : public flutter::DlImage {
   // |DlImage|
   bool isTextureBacked() const override { return true; }
 
+  /// Returns the backing texture if it is already available without a renderer.
+  virtual std::shared_ptr<Texture> GetExistingImpellerTexture() const {
+    return nullptr;
+  }
+
   virtual std::shared_ptr<Texture> GetImpellerTexture(
       ContentContext& renderer) const = 0;
 
@@ -47,6 +52,9 @@ class DlImageImpellerTexture final : public DlImageImpeller {
                          OwningContext owning_context);
 
   ~DlImageImpellerTexture() override;
+
+  // |DlImageImpeller|
+  std::shared_ptr<Texture> GetExistingImpellerTexture() const override;
 
   // |DlImageImpeller|
   std::shared_ptr<Texture> GetImpellerTexture(
