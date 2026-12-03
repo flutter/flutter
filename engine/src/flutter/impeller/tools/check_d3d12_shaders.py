@@ -29,8 +29,10 @@ STAGE_PROFILES = {
 
 # SPIRV-Cross emits the entry point as the last function definition in the
 # file, named after the renamed SPIR-V entry point.
-FUNCTION_RE = re.compile(r'^(?:\[numthreads\([^)]*\)\]\s*)?[A-Za-z_][\w:<>]*\s+'
-                         r'([A-Za-z_]\w*)\s*\([^;]*$', re.MULTILINE)
+FUNCTION_RE = re.compile(
+    r'^(?:\[numthreads\([^)]*\)\]\s*)?[A-Za-z_][\w:<>]*\s+'
+    r'([A-Za-z_]\w*)\s*\([^;]*$', re.MULTILINE
+)
 
 
 def find_sdk_tool(name):
@@ -68,11 +70,9 @@ def stage_of(path):
 
 def compile_one(tool, is_dxc, path, profile, entry):
   if is_dxc:
-    cmd = [tool, '-T', profile.replace('5_1', '6_0'), '-E', entry, '-Fo',
-           os.devnull, path]
+    cmd = [tool, '-T', profile.replace('5_1', '6_0'), '-E', entry, '-Fo', os.devnull, path]
   else:
-    cmd = [tool, '/nologo', '/T', profile, '/E', entry, '/Fo', os.devnull,
-           path]
+    cmd = [tool, '/nologo', '/T', profile, '/E', entry, '/Fo', os.devnull, path]
   result = subprocess.run(cmd, capture_output=True, text=True)
   return result.returncode, (result.stdout + result.stderr).strip()
 
@@ -81,8 +81,7 @@ def main():
   parser = argparse.ArgumentParser()
   parser.add_argument('--build-dir', required=True)
   parser.add_argument('--fxc', default=None)
-  parser.add_argument('--dxc', default=None,
-                      help='Also compile with DXC at shader model 6.0.')
+  parser.add_argument('--dxc', default=None, help='Also compile with DXC at shader model 6.0.')
   parser.add_argument('--verbose', action='store_true')
   args = parser.parse_args()
 
@@ -97,8 +96,7 @@ def main():
 
   # impellerc writes each archive's HLSL under a d3d12/ intermediates
   # directory; hand-written .hlsl fixtures elsewhere are inputs, not outputs.
-  pattern = os.path.join(args.build_dir, 'gen', 'flutter', 'impeller', '**',
-                         'd3d12', '*.hlsl')
+  pattern = os.path.join(args.build_dir, 'gen', 'flutter', 'impeller', '**', 'd3d12', '*.hlsl')
   files = sorted(glob.glob(pattern, recursive=True))
   # Written to exceed the thread group limit; the backend rejects it before it
   # reaches the shader compiler, so fxc never sees it either.

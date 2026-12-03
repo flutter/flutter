@@ -1,6 +1,7 @@
 # Copyright 2013 The Flutter Authors. All rights reserved.
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
+
 """Compares the golden PNGs two backends rendered for the same tests.
 
 Both directories come from impeller_golden_tests runs with different
@@ -32,13 +33,20 @@ def main():
   parser.add_argument('suffix_a')
   parser.add_argument('dir_b')
   parser.add_argument('suffix_b')
-  parser.add_argument('--diff-dir', default=None,
-                      help='Write an amplified per pixel difference image '
-                      'for every pair above 0.5%% differing pixels.')
+  parser.add_argument(
+      '--diff-dir',
+      default=None,
+      help='Write an amplified per pixel difference image '
+      'for every pair above 0.5%% differing pixels.'
+  )
   parser.add_argument('--top', type=int, default=25)
-  parser.add_argument('--threshold', type=int, default=8,
-                      help='Per channel delta, out of 255, below which a '
-                      'pixel counts as matching.')
+  parser.add_argument(
+      '--threshold',
+      type=int,
+      default=8,
+      help='Per channel delta, out of 255, below which a '
+      'pixel counts as matching.'
+  )
   args = parser.parse_args()
   if args.diff_dir:
     os.makedirs(args.diff_dir, exist_ok=True)
@@ -68,12 +76,13 @@ def main():
       Image.fromarray(amplified).save(os.path.join(args.diff_dir, name))
 
   rows.sort(reverse=True)
-  print('compared %d images, %d missing in %s, %d size mismatches' %
-        (len(rows), len(missing), args.dir_b, len(size_mismatch)))
+  print(
+      'compared %d images, %d missing in %s, %d size mismatches' %
+      (len(rows), len(missing), args.dir_b, len(size_mismatch))
+  )
   identical = sum(1 for r in rows if r[0] == 0.0)
   close = sum(1 for r in rows if r[0] <= 0.5)
-  print('within threshold everywhere: %d, under 0.5%% of pixels differing: %d'
-        % (identical, close))
+  print('within threshold everywhere: %d, under 0.5%% of pixels differing: %d' % (identical, close))
   print('%8s %8s %5s  %s' % ('diff%', 'meanabs', 'max', 'image'))
   for differing, mean_abs, max_delta, name in rows[:args.top]:
     print('%8.3f %8.3f %5d  %s' % (differing, mean_abs, max_delta, name))
