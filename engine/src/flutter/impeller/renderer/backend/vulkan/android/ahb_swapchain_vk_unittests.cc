@@ -48,9 +48,9 @@ class ScopedFakeSurfaceTransactions {
         set_on_complete_(table_.ASurfaceTransaction_setOnComplete.proc),
         apply_(table_.ASurfaceTransaction_apply.proc),
         get_fence_(
-            table_.ASurfaceTransactionStats_getPreviousReleaseFenceFd.proc) {
-    complete_on_apply_ = complete_on_apply;
-    pending_.clear();
+            table_.ASurfaceTransactionStats_getPreviousReleaseFenceFd.proc),
+        complete_on_apply_(complete_on_apply) {
+    instance_ = this;
 
     table_.ASurfaceTransaction_create.proc = []() -> ASurfaceTransaction* {
       return reinterpret_cast<ASurfaceTransaction*>(0x1);
@@ -60,11 +60,11 @@ class ScopedFakeSurfaceTransactions {
     };
     table_.ASurfaceTransaction_setOnComplete.proc =
         [](ASurfaceTransaction*, void* ctx, ASurfaceTransaction_OnComplete fn) {
-          pending_.push_back({ctx, fn});
+          instance_->pending_.push_back({ctx, fn});
         };
     table_.ASurfaceTransaction_apply.proc = [](ASurfaceTransaction*) {
-      if (complete_on_apply_) {
-        CompletePendingTransactions();
+      if (instance_->complete_on_apply_) {
+        instance_->CompletePendingTransactions();
       }
     };
     table_.ASurfaceTransactionStats_getPreviousReleaseFenceFd.proc =
@@ -80,6 +80,7 @@ class ScopedFakeSurfaceTransactions {
     table_.ASurfaceTransaction_setOnComplete.proc = set_on_complete_;
     table_.ASurfaceTransaction_apply.proc = apply_;
     table_.ASurfaceTransactionStats_getPreviousReleaseFenceFd.proc = get_fence_;
+    instance_ = nullptr;
   }
 
   ScopedFakeSurfaceTransactions(const ScopedFakeSurfaceTransactions&) = delete;
@@ -87,7 +88,7 @@ class ScopedFakeSurfaceTransactions {
   ScopedFakeSurfaceTransactions& operator=(
       const ScopedFakeSurfaceTransactions&) = delete;
 
-  static void CompletePendingTransactions() {
+  void CompletePendingTransactions() {
     std::vector<TransactionCallback> pending;
     pending.swap(pending_);
     for (const TransactionCallback& callback : pending) {
@@ -97,8 +98,9 @@ class ScopedFakeSurfaceTransactions {
   }
 
  private:
-  static inline bool complete_on_apply_ = true;
-  static inline std::vector<TransactionCallback> pending_;
+  // The fake procs are plain function pointers, so they reach the active
+  // instance through this pointer.
+  static inline ScopedFakeSurfaceTransactions* instance_ = nullptr;
 
   ProcTable& table_;
   decltype(&ASurfaceTransaction_create) create_;
@@ -107,6 +109,8 @@ class ScopedFakeSurfaceTransactions {
   decltype(&ASurfaceTransaction_setOnComplete) set_on_complete_;
   decltype(&ASurfaceTransaction_apply) apply_;
   decltype(&ASurfaceTransactionStats_getPreviousReleaseFenceFd) get_fence_;
+  const bool complete_on_apply_;
+  std::vector<TransactionCallback> pending_;
 };
 
 TEST(AndroidAHBSwapchainTest,
@@ -252,7 +256,7 @@ TEST(AndroidAHBSwapchainTest, StopsAcquiringAtMaxOutstandingPresents) {
   EXPECT_EQ(swapchain->AcquireNextDrawable(), nullptr);
 
   // Once the transactions complete, drawables are handed out again.
-  ScopedFakeSurfaceTransactions::CompletePendingTransactions();
+  transactions.CompletePendingTransactions();
   EXPECT_TRUE(RenderAndPresentFrame(context, *swapchain));
 }
 

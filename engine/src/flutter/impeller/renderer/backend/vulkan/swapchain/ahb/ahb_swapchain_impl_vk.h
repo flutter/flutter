@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_SWAPCHAIN_AHB_AHB_SWAPCHAIN_IMPL_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_SWAPCHAIN_AHB_AHB_SWAPCHAIN_IMPL_VK_H_
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
@@ -137,8 +138,10 @@ class AHBSwapchainImplVK final
   Mutex currently_displayed_texture_mutex_;
   std::shared_ptr<AHBTextureSourceVK> currently_displayed_texture_
       IPLR_GUARDED_BY(currently_displayed_texture_mutex_);
-  uint64_t last_completed_present_id_
-      IPLR_GUARDED_BY(currently_displayed_texture_mutex_) = 0;
+  // Only written while holding currently_displayed_texture_mutex_ (so it stays
+  // consistent with currently_displayed_texture_). Atomic so the raster thread
+  // can read it in AcquireNextDrawable without the lock.
+  std::atomic<uint64_t> last_completed_present_id_ = 0;
 
   std::vector<std::unique_ptr<AHBFrameSynchronizerVK>> frame_data_;
   size_t frame_index_ = 0;
