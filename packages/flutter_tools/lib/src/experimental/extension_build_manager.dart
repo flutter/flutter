@@ -8,7 +8,15 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
+import '../base/common.dart';
 import '../base/logger.dart';
+import '../build_info.dart' show kTargetPlatform;
+import '../build_system/targets/extension.dart'
+    show
+        encodeExtensionNativeAssetsConfigs,
+        kExtensionBuildTarget,
+        kExtensionNativeAssetsConfigs,
+        kExtensionPluginPlatformKey;
 import '../features.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
@@ -52,6 +60,148 @@ base class ExtensionBuildManager {
   String extensionNameForAssembleTarget(String targetName) =>
       _assembleTargetToConnection[targetName]?.extensionName ??
       ExtensionConnection.defaultExtensionName;
+
+  /// Resolves extension `flutter assemble` environment defines for an explicit
+  /// [kExtensionBuildTarget] without overwriting explicit CLI [defines].
+  ///
+  /// When [resolveNativeAssets] is `true` and [kExtensionNativeAssetsConfigs]
+  /// is not already specified in [defines], queries
+  /// [BuildService.resolveNativeAssetsConfigMethod] for the matched build
+  /// target and encodes any returned configs into
+  /// [kExtensionNativeAssetsConfigs].
+  Future<Map<String, String>> resolveAssembleEnvironmentDefines(
+    Map<String, String> defines, {
+    required BuildMode buildMode,
+    required Uri flutterRoot,
+    required String mainPath,
+    required Uri outputDir,
+    required Uri projectRoot,
+    required Map<String, String> Function(ExtensionBuildTarget target) resolveArtifacts,
+    required bool resolveNativeAssets,
+  }) async {
+    final String? buildTargetName = defines[kExtensionBuildTarget]?.trim();
+    if (buildTargetName == null || buildTargetName.isEmpty) {
+      return const <String, String>{};
+    }
+
+    final List<ExtensionBuildTarget> buildTargets = await getBuildTargets();
+    final ExtensionBuildTarget? matchedTarget = buildTargets
+        .where((ExtensionBuildTarget target) => target.name == buildTargetName)
+        .firstOrNull;
+    if (matchedTarget == null) {
+      throwToolExit(
+        'Unknown extension build target "$buildTargetName" specified in "$kExtensionBuildTarget".',
+      );
+    }
+
+    var nativeAssetsConfigs = const <ExtensionNativeAssetsConfig>[];
+    if (resolveNativeAssets && !defines.containsKey(kExtensionNativeAssetsConfigs)) {
+      nativeAssetsConfigs = await resolveNativeAssetsConfig(
+        buildMode: buildMode,
+        flutterRoot: flutterRoot,
+        mainPath: mainPath,
+        outputDir: outputDir,
+        projectRoot: projectRoot,
+        resolvedArtifacts: resolveArtifacts(matchedTarget),
+        targetName: matchedTarget.name,
+      );
+    }
+
+    final ExtensionBuildTarget(:String? pluginPlatformKey, :String? targetPlatform) = matchedTarget;
+    return <String, String>{
+      if (targetPlatform != null && !defines.containsKey(kTargetPlatform))
+        kTargetPlatform: targetPlatform,
+      if (pluginPlatformKey != null &&
+          pluginPlatformKey.isNotEmpty &&
+          !defines.containsKey(kExtensionPluginPlatformKey))
+        kExtensionPluginPlatformKey: pluginPlatformKey,
+      if (nativeAssetsConfigs.isNotEmpty)
+        kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(nativeAssetsConfigs),
+    };
+  }
+
+  /// Queries the active extension for Dart build and link hook configurations
+  /// for [targetName] given the current build context.
+  ///
+  /// Returns an empty list if tool extensions are disabled or no extension
+  /// handles [targetName]. Throws a [ToolExit] if the extension fails to
+  /// resolve the configuration or returns a malformed payload.
+  Future<List<ExtensionNativeAssetsConfig>> resolveNativeAssetsConfig({
+    required BuildMode buildMode,
+    required Uri flutterRoot,
+    required String mainPath,
+    required Uri outputDir,
+    required Uri projectRoot,
+    required Map<String, String> resolvedArtifacts,
+    required String targetName,
+  }) async {
+    if (!projectRoot.hasAbsolutePath) {
+      throw ArgumentError.value(projectRoot, 'projectRoot', 'Must be an absolute path.');
+    }
+    if (!outputDir.hasAbsolutePath) {
+      throw ArgumentError.value(outputDir, 'outputDir', 'Must be an absolute path.');
+    }
+    if (!flutterRoot.hasAbsolutePath) {
+      throw ArgumentError.value(flutterRoot, 'flutterRoot', 'Must be an absolute path.');
+    }
+    if (!_featureFlags.isToolExtensionsEnabled) {
+      return const <ExtensionNativeAssetsConfig>[];
+    }
+
+    try {
+      await _extensionManager.ensureInitialized();
+    } on Object catch (e) {
+      throwToolExit('Failed to initialize extension manager: $e');
+    }
+
+    if (_cachedBuildTargets == null) {
+      await getBuildTargets();
+    }
+
+    final ExtensionConnection? connection = _buildTargetToConnection[targetName];
+    if (connection == null) {
+      return const <ExtensionNativeAssetsConfig>[];
+    }
+
+    final Object? result;
+    try {
+      result = await connection.sendRequest(
+        BuildService.resolveNativeAssetsConfigMethod,
+        params: <String, Object?>{
+          BuildService.buildModeParam: buildMode.cliName,
+          BuildService.flutterRootParam: flutterRoot.toString(),
+          BuildService.mainPathParam: mainPath,
+          BuildService.outputDirParam: outputDir.toString(),
+          BuildService.projectRootParam: projectRoot.toString(),
+          BuildService.resolvedArtifactsParam: resolvedArtifacts,
+          BuildService.targetNameParam: targetName,
+        },
+        timeout: null,
+      );
+    } on ToolExtensionException catch (e) {
+      throwToolExit(
+        'Failed to resolve native assets config from extension "${connection.extensionName}" '
+        'for target "$targetName": ${e.message}',
+      );
+    } on Object catch (e) {
+      throwToolExit(
+        'Failed to resolve native assets config from extension "${connection.extensionName}" '
+        'for target "$targetName": $e',
+      );
+    }
+
+    if (result == null) {
+      return const <ExtensionNativeAssetsConfig>[];
+    }
+    try {
+      return ExtensionNativeAssetsConfig.listFromJson(result);
+    } on FormatException catch (e) {
+      throwToolExit(
+        'Invalid native assets config response from extension "${connection.extensionName}" '
+        'for target "$targetName": ${e.message}',
+      );
+    }
+  }
 
   /// Retrieve `flutter build` targets by routing `build.getBuildTargets` to active tool extensions.
   Future<List<ExtensionBuildTarget>> getBuildTargets() async {
@@ -167,6 +317,7 @@ base class ExtensionBuildManager {
     required Uri projectRoot,
     required Map<String, String> resolvedArtifacts,
     required String targetName,
+    List<ExtensionPlugin> plugins = const <ExtensionPlugin>[],
   }) {
     return _executeBuildRpc(
       buildMode: buildMode,
@@ -179,6 +330,7 @@ base class ExtensionBuildManager {
       flutterRoot: flutterRoot,
       mainPath: mainPath,
       outputDir: outputDir,
+      plugins: plugins,
       projectRoot: projectRoot,
       resolvedArtifacts: resolvedArtifacts,
       rpcMethod: BuildService.buildMethod,
@@ -231,6 +383,7 @@ base class ExtensionBuildManager {
     required String targetKind,
     required String targetName,
     Uri? buildDir,
+    List<ExtensionPlugin> plugins = const <ExtensionPlugin>[],
   }) async {
     if (!projectRoot.hasAbsolutePath) {
       throw ArgumentError.value(projectRoot, 'projectRoot', 'Must be an absolute path.');
@@ -280,6 +433,10 @@ base class ExtensionBuildManager {
           BuildService.flutterRootParam: flutterRoot.toString(),
           BuildService.mainPathParam: mainPath,
           BuildService.outputDirParam: outputDir.toString(),
+          if (plugins.isNotEmpty)
+            BuildService.pluginsParam: <Map<String, Object?>>[
+              for (final ExtensionPlugin plugin in plugins) plugin.toMap(),
+            ],
           BuildService.projectRootParam: projectRoot.toString(),
           BuildService.resolvedArtifactsParam: resolvedArtifacts,
           BuildService.targetNameParam: targetName,
