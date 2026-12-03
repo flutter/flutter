@@ -360,10 +360,10 @@ class CherryPickHelper {
 
   /// Requests reviews on [cpPr] from the original PR's author and approvers.
   ///
-  /// Skips the current `gh` user, the [cpPr] author, and bot accounts. If a
-  /// batched request fails (for example because an external PR author is not a
-  /// repository collaborator), retries each reviewer individually so team
-  /// approvers are still requested and warns only about the failed logins.
+  /// Skips the current `gh` user, the [cpPr] author, and bot accounts. Sends
+  /// one request per reviewer so failures (for example because an external PR
+  /// author is not a repository collaborator) stay isolated and log their own
+  /// warning.
   Future<void> requestReviewers(int cpPr) async {
     final ProcessResult userResult = await runCmd([
       'gh',
@@ -422,26 +422,12 @@ class CherryPickHelper {
       return;
     }
     _info('Requesting reviews on PR #$cpPr from ${reviewers.join(', ')}...');
-    final ProcessResult batchResult = await _postReviewers(cpPr, reviewers);
-    if (batchResult.exitCode == 0) {
-      return;
-    }
-    if (reviewers.length == 1) {
-      _warnFailedReviewers(cpPr, reviewers, batchResult.stderr);
-      return;
-    }
-
-    final failed = <String>[];
-    Object? lastError = batchResult.stderr;
+    // One request each so failures stay isolated.
     for (final reviewer in reviewers) {
-      final ProcessResult singleResult = await _postReviewers(cpPr, <String>[reviewer]);
-      if (singleResult.exitCode != 0) {
-        failed.add(reviewer);
-        lastError = singleResult.stderr;
+      final ProcessResult result = await _postReviewers(cpPr, <String>[reviewer]);
+      if (result.exitCode != 0) {
+        _warnFailedReviewers(cpPr, <String>[reviewer], result.stderr);
       }
-    }
-    if (failed.isNotEmpty) {
-      _warnFailedReviewers(cpPr, failed, lastError);
     }
   }
 
@@ -459,24 +445,34 @@ class CherryPickHelper {
   void _warnFailedReviewers(int cpPr, List<String> failed, Object? stderrText) {
     _error(
       'WARNING: Could not request reviews from ${failed.join(', ')} on PR #$cpPr: '
-      '$stderrText. Mention them on the PR instead.',
+      '${stderrText.toString().trim()}. Mention them on the PR instead.',
     );
   }
 
   /// Initial pull request body for a manual cherry-pick of [pr] to [channel].
   ///
-  /// Pre-fills `.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md` so automation
-  /// does not close the PR for an empty description before Phase 4 fills it in.
-  String initialPrBody() {
-    final template = File('$repoPath/.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md');
-    if (!template.existsSync()) {
-      _error('Warning: Cherry-pick template not found at ${template.path}.');
+  /// Pre-fills `.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md` from `master`
+  /// so automation does not close the PR for an empty description before
+  /// Phase 4 fills it in.
+  Future<String> initialPrBody() async {
+    // Release branches can have an outdated template.
+    final ProcessResult result = await runCmd([
+      'gh',
+      'api',
+      'repos/flutter/flutter/contents/.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md',
+      '-H',
+      'Accept: application/vnd.github.raw',
+    ], allowFailure: true);
+    if (result.exitCode != 0) {
+      _error(
+        'Warning: Could not fetch the cherry-pick template: ${result.stderr.toString().trim()}',
+      );
       return 'Cherry-pick of #$pr to $channel.';
     }
     // The template's "created by automatic cherry pick workflow" line is false
     // for a manual cherry-pick.
-    return template
-        .readAsLinesSync()
+    return const LineSplitter()
+        .convert(result.stdout as String)
         .where((String line) => !line.contains('automatic cherry pick workflow'))
         .join('\n')
         .replaceAll('<ORIGINAL_PR_NUMBER>', '$pr');
@@ -495,7 +491,7 @@ class CherryPickHelper {
 
     final String originalTitle = originalPrData?['title'] as String? ?? '';
     final title = '[$channel] $originalTitle';
-    final String body = initialPrBody();
+    final String body = await initialPrBody();
     _info('Creating pull request: $title...');
 
     final createCmd = <String>[

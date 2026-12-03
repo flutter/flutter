@@ -70,7 +70,10 @@ Trigger this skill by providing a merged PR number or URL and optionally the tar
 
 ### Phase 4: Fill Template and Apply
 1. **Retrieve Template:**
-   - Read the local cherry-pick template (located at `[PULL_REQUEST_CP_TEMPLATE](../../../.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md)` relative to this skill).
+   - Fetch the latest cherry-pick template from `master` (release branches can have an outdated copy without `<ORIGINAL_PR_NUMBER>`):
+     ```bash
+     gh api repos/flutter/flutter/contents/.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md -H "Accept: application/vnd.github.raw"
+     ```
 2. **Gather Context:**
    - Parse the original PR description for linked issues (e.g., "Fixes #187322", "Closes #123").
    - If found, fetch the issue details: `gh issue view <ISSUE_NUMBER> --json title,body`.
