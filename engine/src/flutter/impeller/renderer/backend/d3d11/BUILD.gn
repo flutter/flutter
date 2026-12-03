@@ -20,6 +20,8 @@ impeller_component("d3d11") {
     "device_buffer_d3d11.cc",
     "device_buffer_d3d11.h",
     "formats_d3d11.h",
+    "pipeline_d3d11.cc",
+    "pipeline_d3d11.h",
     "pipeline_library_d3d11.cc",
     "pipeline_library_d3d11.h",
     "render_pass_d3d11.cc",
