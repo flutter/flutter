@@ -9,34 +9,44 @@ import 'dart:typed_data';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
+/// A referrer on [EngineImage.box] (either an [EngineImage] handle or another
+/// holder such as a static codec) that supplies the [ui.Image] to pass to
+/// [ui.Image.onDispose] if it is the last reference dropped.
+abstract interface class EngineImageReferrer implements StackTraceDebugger {
+  /// The [ui.Image] handle reported to [ui.Image.onCreate] for this box.
+  ui.Image? get trackedImage;
+}
+
 /// An engine-specific implementation of the [ui.Image] interface.
 ///
 /// This class acts as a frontend representation of an image, delegating its
 /// underlying graphics resources to a [BackendImage] while managing lifecycle
 /// state, reference counting, and interactions with the browser's DOM elements
 /// via an optional [ImageSource].
-class EngineImage implements ui.Image, StackTraceDebugger {
+class EngineImage implements ui.Image, EngineImageReferrer {
   /// Creates an [EngineImage] wrapping a [BackendImage].
   ///
-  /// Increments the reference count of the optional [imageSource] and any
-  /// sources in [imageTracker] to prevent them from being eagerly closed until
-  /// [box] is disposed or collected.
+  /// Increments the reference count of the optional [imageSource] to prevent
+  /// it from being eagerly closed until [box] is disposed or collected.
+  ///
+  /// Takes ownership of [retainedTracker], which is released together with
+  /// [backendImage] once every handle sharing [box] is disposed or collected.
   EngineImage(
     BackendImage backendImage,
     this.width,
     this.height, {
     this.imageSource,
-    PictureImageTracker? imageTracker,
-  }) : imageTracker = _retainTracker(imageTracker) {
+    this.retainedTracker,
+  }) {
     // Retain the image source for the lifetime of the shared reference box so
     // both explicit disposal and GC finalization release it deterministically.
     imageSource?.retain();
     // Wrap the backend image in a reference-counted box.
-    box = CountedRef<EngineImage, BackendImage>(
+    box = CountedRef<EngineImageReferrer, BackendImage>(
       backendImage,
       this,
       'BackendImage',
-      onDispose: _createDisposer(imageSource, this.imageTracker),
+      onDispose: _createDisposer(imageSource, retainedTracker),
       onDisposed: _notifyDisposed,
     );
     // Initialize the debug stack trace.
@@ -48,19 +58,13 @@ class EngineImage implements ui.Image, StackTraceDebugger {
   /// Creates a clone of an existing [EngineImage] sharing the same [box].
   ///
   /// Increments the reference count of [box], which retains [imageSource] and
-  /// [imageTracker] until all clones sharing [box] are disposed or collected.
-  EngineImage.cloneOf(this.box, this.width, this.height, {this.imageSource, this.imageTracker}) {
+  /// [retainedTracker] until all clones sharing [box] are disposed or
+  /// collected.
+  EngineImage.cloneOf(this.box, this.width, this.height, {this.imageSource, this.retainedTracker}) {
     // Initialize the debug stack trace.
     _init();
     // Reference the shared box.
     box.ref(this);
-  }
-
-  static PictureImageTracker? _retainTracker(PictureImageTracker? tracker) {
-    if (tracker == null || tracker.isEmpty) {
-      return null;
-    }
-    return PictureImageTracker()..recordFrom(tracker);
   }
 
   static void _disposeBackendImage(BackendImage backendImage) {
@@ -98,8 +102,10 @@ class EngineImage implements ui.Image, StackTraceDebugger {
   }
 
   /// Notifies [ui.Image.onDispose] listeners when the last handle is disposed.
-  static void _notifyDisposed(EngineImage image) {
-    ui.Image.onDispose?.call(image);
+  static void _notifyDisposed(EngineImageReferrer referrer) {
+    if (referrer.trackedImage case final ui.Image image) {
+      ui.Image.onDispose?.call(image);
+    }
   }
 
   // Initialize debug fields, such as capturing the stack trace when the image is created.
@@ -111,11 +117,14 @@ class EngineImage implements ui.Image, StackTraceDebugger {
   }
 
   @override
+  ui.Image? get trackedImage => this;
+
+  @override
   StackTrace get debugStackTrace => _debugStackTrace;
   late StackTrace _debugStackTrace;
 
   /// The reference-counted box containing the [BackendImage].
-  late final CountedRef<EngineImage, BackendImage> box;
+  late final CountedRef<EngineImageReferrer, BackendImage> box;
 
   /// The underlying [BackendImage] managed by this [EngineImage].
   BackendImage get backendImage => box.nativeObject;
@@ -129,9 +138,13 @@ class EngineImage implements ui.Image, StackTraceDebugger {
   /// An optional [ImageSource] from which this image was loaded.
   final ImageSource? imageSource;
 
-  /// Retained [ImageSource]s from a recorded picture when this image is backed
-  /// by a deferred picture (such as `SkwasmPicture.toImageSync`).
-  final PictureImageTracker? imageTracker;
+  /// The [ImageSource]s recorded into the picture this image was rendered
+  /// from, when the image renders that picture lazily (see
+  /// [BackendPicture.toImageSyncIsDeferred]).
+  ///
+  /// They stay open until every handle sharing [box] is disposed, and pictures
+  /// that draw this image retain them as well.
+  final PictureImageTracker? retainedTracker;
 
   // Track whether this image has been disposed to prevent double disposal and use-after-free bugs.
   bool _disposed = false;
@@ -175,7 +188,7 @@ class EngineImage implements ui.Image, StackTraceDebugger {
       width,
       height,
       imageSource: imageSource,
-      imageTracker: imageTracker,
+      retainedTracker: retainedTracker,
     );
   }
 

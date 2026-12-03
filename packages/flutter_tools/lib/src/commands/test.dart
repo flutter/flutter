@@ -98,6 +98,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       CommonOptions.machine,
       DebuggingOptionDescriptors.enableFlutterGpu,
       DebuggingOptionDescriptors.enableHcpp,
+      DebuggingOptionDescriptors.enableEmbedderApi,
       WebOptions.deprecatedJsInterop,
       CommonOptions.fatalWarnings,
       _experimentalFasterTesting,
@@ -146,6 +147,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
 
   static const _name = MultiOptionDescriptor(
     name: 'name',
+    abbr: 'n',
     help: 'A regular expression matching substrings of the names of tests to run.',
     valueHelp: 'regexp',
     splitCommas: false,
@@ -153,6 +155,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
 
   static const _plainName = MultiOptionDescriptor(
     name: 'plain-name',
+    abbr: 'N',
     help: 'A plain-text substring of the names of tests to run.',
     valueHelp: 'substring',
     splitCommas: false,
@@ -558,6 +561,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       usingCISystem: usingCISystem,
       enableImpeller: ImpellerStatus.fromBool(getValue(DebuggingOptionDescriptors.enableImpeller)),
       enableFlutterGpu: getValue(DebuggingOptionDescriptors.enableFlutterGpu) ?? false,
+      enableEmbedderApi: getValue(DebuggingOptionDescriptors.enableEmbedderApi),
       debugLogsDirectoryPath: debugLogsDirectoryPath,
       platformOptions: <PlatformDebuggingOptions>[
         WebDebugConfig(
