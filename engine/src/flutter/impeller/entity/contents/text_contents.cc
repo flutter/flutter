@@ -12,6 +12,7 @@
 #include "impeller/core/buffer_view.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/sampler_descriptor.h"
+#include "impeller/entity/contents/text_quad_cache.h"
 #include "impeller/entity/entity.h"
 #include "impeller/geometry/color.h"
 #include "impeller/geometry/point.h"
@@ -120,6 +121,22 @@ Scalar AttractToOne(Scalar x) {
 constexpr std::array<Point, 4> kUnitPoints = {Point{0, 0}, Point{1, 0},
                                               Point{0, 1}, Point{1, 1}};
 
+void WritePreparedGlyphQuad(VS::PerVertexData* output,
+                            const PreparedGlyphQuad& quad,
+                            Point screen_offset) {
+  const Point origin =
+      (screen_offset + quad.unrounded_origin + quad.subpixel_adjustment)
+          .Floor();
+  const Scalar x1 = std::round(origin.x + quad.size.x);
+  const Scalar y1 = std::round(origin.y + quad.size.y);
+  output[0] = {.uv = quad.uv_origin, .position = origin};
+  output[1] = {.uv = {quad.uv_max.x, quad.uv_origin.y},
+               .position = {x1, origin.y}};
+  output[2] = {.uv = {quad.uv_origin.x, quad.uv_max.y},
+               .position = {origin.x, y1}};
+  output[3] = {.uv = quad.uv_max, .position = {x1, y1}};
+}
+
 }  // namespace
 
 void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
@@ -128,7 +145,8 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
                                      Point position,
                                      const Matrix& screen_transform,
                                      GlyphProperties glyph_properties,
-                                     const std::shared_ptr<GlyphAtlas>& atlas) {
+                                     const std::shared_ptr<GlyphAtlas>& atlas,
+                                     TextQuadCache* quad_cache) {
   // Common vertex information for all glyphs.
   // All glyphs are given the same vertex information in the form of a
   // unit-sized quad. The size of the glyph is specified in per instance data
@@ -136,7 +154,6 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
   // interpolated vertex information is also used in the fragment shader to
   // sample from the glyph atlas.
 
-  ISize atlas_size = atlas->GetTexture()->GetSize();
   bool is_translation_scale = entity_offset_transform.IsTranslationScaleOnly();
   Matrix basis_transform = entity_offset_transform.Basis();
 
@@ -145,6 +162,30 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
 
   const Matrix frame_transform =
       screen_transform * Matrix::MakeTranslation(position);
+  const Point screen_offset = entity_offset_transform * Point(0, 0);
+  size_t glyph_count = 0;
+  std::unique_ptr<PreparedGlyphQuad[]> prepared;
+  if (quad_cache && is_translation_scale) {
+    for (const auto& run : frame->GetRuns()) {
+      glyph_count += run.GetGlyphPositions().size();
+    }
+    const auto lookup =
+        quad_cache->Lookup(frame, atlas, frame_transform, basis_transform,
+                           glyph_properties, glyph_count);
+    if (!lookup.quads.empty()) {
+      for (const auto& quad : lookup.quads) {
+        WritePreparedGlyphQuad(vtx_contents, quad, screen_offset);
+        vtx_contents += kUnitPoints.size();
+      }
+      return;
+    }
+    if (lookup.should_prepare) {
+      prepared =
+          std::make_unique_for_overwrite<PreparedGlyphQuad[]>(glyph_count);
+    }
+  }
+
+  const ISize atlas_size = atlas->GetTexture()->GetSize();
   Rational rounded_scale =
       TextFrame::RoundScaledFontSize(frame_transform.GetMaxBasisLengthXY());
   Scalar inverted_rounded_scale = static_cast<Scalar>(rounded_scale.Invert());
@@ -156,9 +197,6 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
   // those to avoid inaccuracies.
   unscaled_basis.m[0] = AttractToOne(unscaled_basis.m[0]);
   unscaled_basis.m[5] = AttractToOne(unscaled_basis.m[5]);
-
-  // Compute the device origin of the entire frame.
-  Point screen_offset = (entity_offset_transform * Point(0, 0));
 
   for (const TextRun& run : frame->GetRuns()) {
     const Font& font = run.GetFont();
@@ -243,6 +281,11 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
         vtx_contents[i++] = {.uv = {uv_origin.x, uv_max.y},
                              .position = {origin.x, y1}};
         vtx_contents[i++] = {.uv = uv_max, .position = {x1, y1}};
+        if (prepared) {
+          prepared[i / kUnitPoints.size() - 1] = {unrounded_glyph_position,
+                                                  subpixel_adjustment, size,
+                                                  uv_origin, uv_max};
+        }
       } else {
         const Rect scaled_bounds =
             frame_bounds.glyph_bounds.Scale(inverted_rounded_scale);
@@ -255,6 +298,10 @@ void TextContents::ComputeVertexData(VS::PerVertexData* vtx_contents,
         }
       }
     }
+  }
+  if (prepared && i == glyph_count * kUnitPoints.size()) {
+    quad_cache->Store(frame, atlas, frame_transform, basis_transform,
+                      glyph_properties, std::move(prepared), glyph_count);
   }
 }
 
@@ -375,7 +422,7 @@ bool TextContents::Render(const ContentContext& renderer,
                           /*position=*/position_,
                           /*screen_transform=*/screen_transform_,
                           /*glyph_properties=*/properties_,
-                          /*atlas=*/atlas);
+                          /*atlas=*/atlas, &renderer.GetTextQuadCache());
       });
   BufferView index_buffer_view = indexes_host_buffer.Emplace(
       index_count * sizeof(uint16_t), alignof(uint16_t), [&](uint8_t* data) {

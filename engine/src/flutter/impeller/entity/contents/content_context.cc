@@ -870,6 +870,7 @@ ContentContext::ContentContext(
           context_->GetIdleWaiter(),
           context_->GetCapabilities()->GetMinimumUniformAlignment(),
           context_->GetSubmissionTracker())),
+      text_quad_cache_(std::make_unique<TextQuadCache>()),
       text_shadow_cache_(std::make_unique<TextShadowCache>()) {
   if (!context_ || !context_->IsValid()) {
     return;

@@ -19,6 +19,7 @@ namespace impeller {
 
 class LazyGlyphAtlas;
 class Context;
+class TextQuadCache;
 
 class TextContents final : public Contents {
  public:
@@ -96,7 +97,8 @@ class TextContents final : public Contents {
       Point position,
       const Matrix& screen_transform,
       GlyphProperties glyph_properties,
-      const std::shared_ptr<GlyphAtlas>& atlas);
+      const std::shared_ptr<GlyphAtlas>& atlas,
+      TextQuadCache* quad_cache = nullptr);
 
  private:
   std::shared_ptr<TextFrame> frame_;

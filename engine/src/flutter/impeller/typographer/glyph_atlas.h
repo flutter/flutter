@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_TYPOGRAPHER_GLYPH_ATLAS_H_
 #define FLUTTER_IMPELLER_TYPOGRAPHER_GLYPH_ATLAS_H_
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -166,6 +167,8 @@ class GlyphAtlas {
   ///             in the atlas.
   size_t GetAtlasGeneration() const;
 
+  uint64_t GetRevision() const { return revision_; }
+
   //----------------------------------------------------------------------------
   /// @brief      Update the atlas generation.
   void SetAtlasGeneration(size_t value);
@@ -174,6 +177,7 @@ class GlyphAtlas {
   const Type type_;
   std::shared_ptr<Texture> texture_;
   size_t generation_ = 0;
+  uint64_t revision_ = 0;
 
   using FontAtlasMap = absl::flat_hash_map<ScaledFont,
                                            FontGlyphAtlas,
@@ -243,7 +247,8 @@ class GlyphAtlasContext {
 ///
 class FontGlyphAtlas {
  public:
-  FontGlyphAtlas() = default;
+  explicit FontGlyphAtlas(uint64_t* atlas_revision = nullptr)
+      : atlas_revision_(atlas_revision) {}
   FontGlyphAtlas(FontGlyphAtlas&&) = default;
 
   //----------------------------------------------------------------------------
@@ -272,6 +277,7 @@ class FontGlyphAtlas {
                                            SubpixelGlyph::Equal>;
 
   PositionsMap positions_;
+  uint64_t* atlas_revision_;
   FontGlyphAtlas(const FontGlyphAtlas&) = delete;
 };
 

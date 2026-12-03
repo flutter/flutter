@@ -16,6 +16,7 @@
 #include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/host_buffer.h"
+#include "impeller/entity/contents/text_quad_cache.h"
 #include "impeller/entity/contents/text_shadow_cache.h"
 #include "impeller/geometry/color.h"
 #include "impeller/renderer/capabilities.h"
@@ -328,6 +329,8 @@ class ContentContext {
   /// @brief Resets the transients buffers held onto by the content context.
   void ResetTransientsBuffers();
 
+  TextQuadCache& GetTextQuadCache() const { return *text_quad_cache_; }
+
   TextShadowCache& GetTextShadowCache() const { return *text_shadow_cache_; }
 
  protected:
@@ -396,6 +399,7 @@ class ContentContext {
   std::shared_ptr<HostBuffer> data_host_buffer_;
   std::shared_ptr<HostBuffer> indexes_host_buffer_;
   std::shared_ptr<Texture> empty_texture_;
+  std::unique_ptr<TextQuadCache> text_quad_cache_;
   std::unique_ptr<TextShadowCache> text_shadow_cache_;
 
   bool is_texture_caching_enabled_ = false;

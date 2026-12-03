@@ -65,6 +65,7 @@ const std::shared_ptr<Texture>& GlyphAtlas::GetTexture() const {
 
 void GlyphAtlas::SetTexture(std::shared_ptr<Texture> texture) {
   texture_ = std::move(texture);
+  ++revision_;
 }
 
 size_t GlyphAtlas::GetAtlasGeneration() const {
@@ -72,7 +73,10 @@ size_t GlyphAtlas::GetAtlasGeneration() const {
 }
 
 void GlyphAtlas::SetAtlasGeneration(size_t generation) {
-  generation_ = generation;
+  if (generation_ != generation) {
+    generation_ = generation;
+    ++revision_;
+  }
 }
 
 void GlyphAtlas::AddTypefaceGlyphPositionAndBounds(const FontGlyphPair& pair,
@@ -80,8 +84,7 @@ void GlyphAtlas::AddTypefaceGlyphPositionAndBounds(const FontGlyphPair& pair,
                                                    Rect bounds) {
   FontAtlasMap::iterator it = font_atlas_map_.find(pair.scaled_font);
   FML_DCHECK(it != font_atlas_map_.end());
-  it->second.positions_[pair.glyph] =
-      FrameBounds{position, bounds, /*is_placeholder=*/false};
+  it->second.AppendGlyph(pair.glyph, {position, bounds, false});
 }
 
 std::optional<FrameBounds> GlyphAtlas::FindFontGlyphBounds(
@@ -95,8 +98,7 @@ std::optional<FrameBounds> GlyphAtlas::FindFontGlyphBounds(
 
 FontGlyphAtlas* GlyphAtlas::GetOrCreateFontGlyphAtlas(
     const ScaledFont& scaled_font) {
-  auto [iter, inserted] =
-      font_atlas_map_.try_emplace(scaled_font, FontGlyphAtlas());
+  auto [iter, inserted] = font_atlas_map_.try_emplace(scaled_font, &revision_);
   return &iter->second;
 }
 
@@ -148,7 +150,17 @@ std::optional<FrameBounds> FontGlyphAtlas::FindGlyphBounds(
 
 void FontGlyphAtlas::AppendGlyph(const SubpixelGlyph& glyph,
                                  const FrameBounds& frame_bounds) {
-  positions_[glyph] = frame_bounds;
+  auto [it, inserted] = positions_.try_emplace(glyph, frame_bounds);
+  if (!inserted) {
+    const FrameBounds& old = it->second;
+    if (atlas_revision_ && !old.is_placeholder &&
+        (frame_bounds.is_placeholder ||
+         old.atlas_bounds != frame_bounds.atlas_bounds ||
+         old.glyph_bounds != frame_bounds.glyph_bounds)) {
+      ++*atlas_revision_;
+    }
+    it->second = frame_bounds;
+  }
 }
 
 }  // namespace impeller

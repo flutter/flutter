@@ -1358,6 +1358,7 @@ std::shared_ptr<Texture> DisplayListToTexture(
   context.GetTextShadowCache().MarkFrameStart();
   fml::ScopedCleanupClosure cleanup([&] {
     if (reset_host_buffer) {
+      context.GetTextQuadCache().MarkFrameEnd();
       context.ResetTransientsBuffers();
     }
     context.GetTextShadowCache().MarkFrameEnd();
@@ -1405,6 +1406,7 @@ bool RenderToTarget(ContentContext& context,
   context.GetTextShadowCache().MarkFrameStart();
   fml::ScopedCleanupClosure cleanup([&] {
     if (reset_host_buffer) {
+      context.GetTextQuadCache().MarkFrameEnd();
       context.ResetTransientsBuffers();
     }
     context.GetTextShadowCache().MarkFrameEnd();

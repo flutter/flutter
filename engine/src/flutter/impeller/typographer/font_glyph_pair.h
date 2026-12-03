@@ -57,7 +57,15 @@ struct GlyphProperties {
   struct Equal {
     inline bool operator()(const impeller::GlyphProperties& lhs,
                            const impeller::GlyphProperties& rhs) const {
-      return lhs.tone_or_color == rhs.tone_or_color && lhs.stroke == rhs.stroke;
+      if (lhs.tone_or_color.index() != rhs.tone_or_color.index() ||
+          lhs.stroke != rhs.stroke) {
+        return false;
+      }
+      if (const auto* tone = std::get_if<Tone>(&lhs.tone_or_color)) {
+        return *tone == std::get<Tone>(rhs.tone_or_color);
+      }
+      return std::get<Color>(lhs.tone_or_color).ToARGB() ==
+             std::get<Color>(rhs.tone_or_color).ToARGB();
     }
   };
 };

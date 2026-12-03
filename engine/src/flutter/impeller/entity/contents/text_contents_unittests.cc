@@ -8,7 +8,9 @@
 #include "flutter/impeller/geometry/geometry_asserts.h"
 #include "flutter/impeller/renderer/testing/mocks.h"
 #include "flutter/testing/testing.h"
+#include "impeller/base/validation.h"
 #include "impeller/entity/contents/text_contents.h"
+#include "impeller/entity/contents/text_quad_cache.h"
 #include "impeller/playground/playground_test.h"
 #include "impeller/typographer/backends/skia/text_frame_skia.h"
 #include "impeller/typographer/backends/skia/typographer_context_skia.h"
@@ -174,6 +176,65 @@ TEST(TextContentsVertexDataTest, TranslationScaleSnapsAndRoundsEdges) {
   ExpectQuad(vertices.data(), {0, 0}, {-0.0f, 4}, {0.125f, 0.25f},
              {0.1875f, 0.375f});
   EXPECT_EQ(std::bit_cast<uint32_t>(vertices[1].position.x), 0x80000000u);
+}
+
+TEST(TextContentsVertexDataTest, PreparedQuadReusesScrolledAndRejectsStale) {
+  const Font font(nullptr, {}, AxisAlignment::kX);
+  std::vector<TextRun> runs = {TextRun(font)};
+  runs[0].AddGlyph(Glyph(1, Glyph::Type::kPath), {1.5f, 2.0f});
+  auto frame = std::make_shared<TextFrame>(runs, Rect(), false);
+  auto atlas = MakeVertexTestAtlas();
+  TextQuadCache cache;
+
+  const GlyphProperties red127{.tone_or_color = Color(0.4999f, 0, 0, 1)};
+  const GlyphProperties red128{.tone_or_color = Color(0.5001f, 0, 0, 1)};
+  const Matrix screen = Matrix::MakeTranslation({0.25f, 0.0f, 0.0f});
+  const auto subpixel = TextFrame::ComputeSubpixelPosition(
+      frame->GetRuns()[0].GetGlyphPositions()[0], AxisAlignment::kX, screen);
+  auto* font_atlas = atlas->GetOrCreateFontGlyphAtlas(
+      {font, TextFrame::RoundScaledFontSize(1.0f)});
+  font_atlas->AppendGlyph(SubpixelGlyph(Glyph(1, Glyph::Type::kPath), subpixel,
+                                        red127),
+                          {Rect::MakeXYWH(16, 32, 8, 16),
+                           Rect::MakeLTRB(0.0f, -4.0f, 3.5f, 0.0f), false});
+  font_atlas->AppendGlyph(SubpixelGlyph(Glyph(1, Glyph::Type::kPath), subpixel,
+                                        red128),
+                          {Rect::MakeXYWH(48, 32, 8, 16),
+                           Rect::MakeLTRB(0.0f, -4.0f, 3.5f, 0.0f), false});
+
+  // Frame 1 records, frame 2 stores, frame 3 hits with scrolled translation.
+  std::vector<Vertex> uncached(4), cached(4);
+  for (Scalar y : {0.0f, -0.25f, 12.75f}) {
+    const Matrix scrolled = Matrix::MakeTranslation({0.25f, y, 0.0f});
+    TextContents::ComputeVertexData(uncached.data(), scrolled, frame, {},
+                                    scrolled, red127, atlas);
+    TextContents::ComputeVertexData(cached.data(), scrolled, frame, {},
+                                    scrolled, red127, atlas, &cache);
+    ExpectQuad(cached.data(), uncached[0].position, uncached[3].position,
+               uncached[0].uv, uncached[3].uv);
+    cache.MarkFrameEnd();
+  }
+  EXPECT_EQ(cache.Lookup(frame, atlas, screen, Matrix(), red127, 1).quads.size(),
+            1u);
+
+  // Crossing the ARGB8 boundary misses and emits the new atlas UV.
+  TextContents::ComputeVertexData(cached.data(), screen, frame, {}, screen,
+                                  red128, atlas, &cache);
+  ExpectQuad(cached.data(), {1, -2}, {5, 2}, {0.375f, 0.25f},
+             {0.4375f, 0.375f});
+
+  // Incomplete draws (missing glyph) never populate the cache.
+  ScopedValidationDisable disable;
+  std::vector<TextRun> missing_runs = {TextRun(font)};
+  missing_runs[0].AddGlyph(Glyph(99, Glyph::Type::kPath), {});
+  auto missing = std::make_shared<TextFrame>(missing_runs, Rect(), false);
+  for (int i = 0; i < 3; ++i) {
+    TextContents::ComputeVertexData(cached.data(), screen, missing, {}, screen,
+                                    red127, atlas, &cache);
+    EXPECT_TRUE(
+        cache.Lookup(missing, atlas, screen, Matrix(), red127, 1).quads.empty());
+    cache.MarkFrameEnd();
+  }
 }
 
 TEST_P(TextContentsTest, SimpleComputeVertexData) {
