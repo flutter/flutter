@@ -185,15 +185,14 @@ class PluginHandler(
             // library variants still read it (for example, to set BuildConfig.DEBUG). Today AGP
             // backs both library and application build types with the same runtime class, so
             // libraryBuildType implements ApplicationBuildType.
-            //
-            // This is not an app-plugin fallback; plugins are always Android libraries. The
-            // else-if guards against a future AGP release splitting those runtime classes:
-            // android_plugin_example_app_build_test.dart catches that on the template AGP version,
-            // and this warning alerts users on newer AGP versions instead of silently building the
-            // plugin as non-debuggable.
             if (libraryBuildType is ApplicationBuildType && appBuildType is ApplicationBuildType) {
                 libraryBuildType.isDebuggable = appBuildType.isDebuggable
             } else if (appBuildType is ApplicationBuildType && appBuildType.isDebuggable) {
+                // Not an app-plugin fallback; plugins are always Android libraries. This guards
+                // against a future AGP release splitting LibraryBuildType's runtime class away
+                // from ApplicationBuildType: android_plugin_example_app_build_test.dart catches
+                // that on the template AGP version, and this warning alerts users on newer AGP
+                // versions instead of silently building the plugin as non-debuggable.
                 project.logger.quiet(
                     "Warning: The plugin ${pluginProject.name} cannot be made debuggable for the " +
                         "${libraryBuildType.name} build type with this Android Gradle Plugin version. " +
