@@ -44,11 +44,22 @@ Future<void> testMain() async {
   setUpUnitTests(setUpTestViewDimensions: false);
 
   test('bootstrapper selects correct builds', () {
-    expect(isWasm, isTrue);
-    expect(isSkwasm, isTrue);
-    final bool shouldBeMultiThreaded =
-        crossOriginIsolated && !configuration.forceSingleThreadedSkwasm;
-    expect(isMultiThreaded, shouldBeMultiThreaded);
+    final String jsBrowserEngine = switch (ui_web.browser.browserEngine) {
+      ui_web.BrowserEngine.blink => 'blink',
+      ui_web.BrowserEngine.firefox => 'gecko',
+      ui_web.BrowserEngine.webkit => 'webkit',
+    };
+    final wasmDisabled = configuration.wasmAllowList?[jsBrowserEngine] == false;
+    if (wasmDisabled) {
+      expect(isWasm, isFalse);
+      expect(isCanvasKit, isTrue);
+    } else {
+      expect(isWasm, isTrue);
+      expect(isSkwasm, isTrue);
+      final bool shouldBeMultiThreaded =
+          crossOriginIsolated && !configuration.forceSingleThreadedSkwasm;
+      expect(isMultiThreaded, shouldBeMultiThreaded);
+    }
   });
 
   test('loader rejects dart2wasm on Firefox < 147 before checking Wasm capabilities', () async {

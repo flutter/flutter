@@ -124,6 +124,12 @@ run-configs:
     browser: firefox
     canvaskit-variant: full
 
+  - name: firefox-no-wasm
+    browser: firefox
+    canvaskit-variant: full
+    wasm-allow-list:
+      gecko: false
+
   - name: firefox-coi
     browser: firefox
     canvaskit-variant: full
@@ -342,6 +348,11 @@ test-suites:
   - name: firefox-fallbacks
     test-bundle: fallbacks
     run-config: firefox
+    artifact-deps: [ canvaskit, skwasm ]
+
+  - name: firefox-no-wasm-fallbacks
+    test-bundle: fallbacks
+    run-config: firefox-no-wasm
     artifact-deps: [ canvaskit, skwasm ]
 
   - name: safari-fallbacks
