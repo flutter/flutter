@@ -19,11 +19,23 @@ import '../build_info.dart';
 import '../bundle.dart';
 import '../cache.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
 import '../dart/language_version.dart';
 import '../flutter_plugins.dart';
 import '../project.dart';
 import 'test_time_recorder.dart';
+
+/// Dependencies required by [TestCompiler].
+abstract interface class TestCompilerContext
+    implements
+        ArtifactsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ShutdownHooksProvider,
+        TemplateRendererProvider {}
 
 /// A request to the [TestCompiler] for recompilation.
 final class _CompilationRequest {
@@ -114,16 +126,15 @@ class TestCompiler {
   TestCompiler(
     BuildInfo buildInfo,
     this.flutterProject, {
-    required this.templateRenderer,
-    required ToolContext toolContext,
+    required TestCompilerContext context,
     String? precompiledDillPath,
     this.testTimeRecorder,
-  }) : _toolContext = toolContext,
+  }) : _context = context,
        testFilePath =
-           precompiledDillPath ?? _computeTestFilePath(toolContext, flutterProject, buildInfo),
+           precompiledDillPath ?? _computeTestFilePath(context, flutterProject, buildInfo),
        shouldCopyDillFile = precompiledDillPath == null {
     this.buildInfo = buildInfo.copyWith(initializeFromDill: testFilePath);
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
+    final TestCompilerContext(:FileSystem fs, :Logger logger) = _context;
     // Compiler maintains and updates single incremental dill file.
     // Incremental compilation requests done for each test copy that file away
     // for independent execution.
@@ -145,11 +156,11 @@ class TestCompiler {
   }
 
   static String _computeTestFilePath(
-    ToolContext toolContext,
+    TestCompilerContext context,
     FlutterProject? flutterProject,
     BuildInfo buildInfo,
   ) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+    final TestCompilerContext(:Config config, :FileSystem fs) = context;
     return fs.path.join(
       flutterProject!.directory.path,
       getBuildDirectory(config, fs),
@@ -174,8 +185,7 @@ class TestCompiler {
   final TestTimeRecorder? testTimeRecorder;
   final ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory();
 
-  final TemplateRenderer templateRenderer;
-  final ToolContext _toolContext;
+  final TestCompilerContext _context;
 
   ResidentCompiler? compiler;
   late File outputDill;
@@ -214,7 +224,7 @@ class TestCompiler {
   /// Create the resident compiler used to compile the test.
   @visibleForTesting
   Future<ResidentCompiler?> createCompiler() async {
-    final ToolContext(
+    final TestCompilerContext(
       :Artifacts artifacts,
       :Config config,
       :FileSystem fs,
@@ -222,7 +232,7 @@ class TestCompiler {
       :Platform platform,
       :ProcessManager processManager,
       :ShutdownHooks shutdownHooks,
-    ) = _toolContext;
+    ) = _context;
     final ResidentCompiler residentCompiler = residentCompilerFactory.create(
       artifacts: artifacts,
       logger: logger,
@@ -248,8 +258,13 @@ class TestCompiler {
     if (!isEmpty) {
       return;
     }
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger, :Platform platform) =
-        _toolContext;
+    final TestCompilerContext(
+      :Cache cache,
+      :FileSystem fs,
+      :Logger logger,
+      :Platform platform,
+      :TemplateRenderer templateRenderer,
+    ) = _context;
     while (compilationQueue.isNotEmpty) {
       final _CompilationRequest request = compilationQueue.first;
       logger.printTrace('Compiling ${request.mainUri}');

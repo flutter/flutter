@@ -5,18 +5,13 @@
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 
-import '../application_package.dart';
-import '../artifacts.dart';
 import '../asset.dart';
-import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
-import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../bundle_builder.dart';
@@ -40,18 +35,11 @@ import '../windows/visual_studio.dart';
 /// Dependencies required by [TestCommand].
 abstract interface class TestCommandContext
     implements
-        ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
         AssetBundleFactoryProvider,
-        BotDetectorProvider,
-        DeviceBasedDevelopmentArtifactsContext,
-        NativeAssetsBuilderProvider,
-        ProcessManagerProvider,
-        ProcessUtilsProvider,
+        CoverageCollectorContext,
+        FlutterTestRunnerContext,
         PubAndToolingCommandContext,
-        ShutdownHooksProvider,
         TargetDevicesCommandContext,
-        TerminalProvider,
         VisualStudioProvider {}
 
 /// The name of the directory where Integration Tests are placed.
@@ -412,13 +400,7 @@ class TestCommand extends FlutterCommand<TestCommandContext>
 
   /// Interface for running the tester process.
   late final FlutterTestRunner _testRunner =
-      _customTestRunner ??
-      FlutterTestRunner(
-        analytics: context.analytics,
-        applicationPackageFactory: context.applicationPackageFactory,
-        templateRenderer: context.templateRenderer,
-        toolContext: context.toolContext,
-      );
+      _customTestRunner ?? FlutterTestRunner(context: context);
 
   TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => context.nativeAssetsBuilder;
 
@@ -680,11 +662,11 @@ class TestCommand extends FlutterCommand<TestCommandContext>
       );
       collector = CoverageCollector(
         branchCoverage: getValue(_branchCoverage),
+        context: context,
         libraryNames: packagesToInclude,
         packagesPath: buildInfo.packageConfigPath,
         resolver: await CoverageCollector.getResolver(buildInfo.packageConfigPath),
         testTimeRecorder: testTimeRecorder,
-        toolContext: context.toolContext,
         verbose: !outputMachineFormat,
       );
     }
@@ -771,7 +753,6 @@ class TestCommand extends FlutterCommand<TestCommandContext>
       integrationTestDevice: integrationTestDevice,
       integrationTestUserIdentifier: getValue(CommonOptions.deviceUser),
       testTimeRecorder: testTimeRecorder,
-      nativeAssetsBuilder: nativeAssetsBuilder,
     );
 
     final Stopwatch? testRunnerTimeRecorderStopwatch = testTimeRecorder?.start(

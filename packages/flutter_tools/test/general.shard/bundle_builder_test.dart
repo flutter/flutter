@@ -20,6 +20,7 @@ import 'package:flutter_tools/src/bundle.dart' hide defaultManifestPath;
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
@@ -417,14 +418,21 @@ flutter:
         cache: Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.empty()),
       );
 
-      await fuchsia_asset_builder.run(<String>[
-        '--packages=.dart_tool/package_config.json',
-        '--asset-dir=out/assets',
-        '--manifest=pubspec.yaml',
-        '--asset-manifest-out=out/fuchsia.manifest',
-        '--component-name=my_component',
-        '--depfile=out/assets.d',
-      ], toolContext: toolContext);
+      await fuchsia_asset_builder.run(
+        <String>[
+          '--packages=.dart_tool/package_config.json',
+          '--asset-dir=out/assets',
+          '--manifest=pubspec.yaml',
+          '--asset-manifest-out=out/fuchsia.manifest',
+          '--component-name=my_component',
+          '--depfile=out/assets.d',
+        ],
+        context: _TestFuchsiaAssetBuilderContext(
+          fs: fileSystem,
+          logger: logger,
+          toolContext: toolContext,
+        ),
+      );
 
       expect(logger.errorText, isEmpty);
       expect(fileSystem.file('out/assets/assets/foo.txt'), exists);
@@ -475,6 +483,23 @@ flutter:
     expect(sdkEvaluations, 1);
     expect(capturedAndroidSdk, same(fakeAndroidSdk));
   });
+}
+
+class _TestFuchsiaAssetBuilderContext implements fuchsia_asset_builder.FuchsiaAssetBuilderContext {
+  const _TestFuchsiaAssetBuilderContext({
+    required this.fs,
+    required this.logger,
+    required this.toolContext,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final ToolContext toolContext;
 }
 
 class FakeAssetBundle extends Fake implements AssetBundle {

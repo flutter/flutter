@@ -10,9 +10,10 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/test_compiler.dart';
@@ -314,6 +315,54 @@ environment:
   });
 }
 
+class _TestCompilerContext implements TestCompilerContext {
+  _TestCompilerContext({
+    Artifacts? artifacts,
+    Cache? cache,
+    Config? config,
+    required this.fs,
+    Logger? logger,
+    Platform? platform,
+    ProcessManager? processManager,
+    ShutdownHooks? shutdownHooks,
+    TemplateRenderer? templateRenderer,
+  }) : artifacts = artifacts ?? FakeArtifacts(),
+       cache = cache ?? Cache.test(processManager: FakeProcessManager.any()),
+       config = config ?? Config.test(),
+       logger = logger ?? BufferLogger.test(),
+       platform = platform ?? FakePlatform(),
+       processManager = processManager ?? FakeProcessManager.any(),
+       shutdownHooks = shutdownHooks ?? FakeShutdownHooks(),
+       templateRenderer = templateRenderer ?? const MustacheTemplateRenderer();
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final Cache cache;
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final ShutdownHooks shutdownHooks;
+
+  @override
+  final TemplateRenderer templateRenderer;
+}
+
 class FakeTestCompiler extends TestCompiler {
   FakeTestCompiler(
     super.buildInfo,
@@ -327,21 +376,19 @@ class FakeTestCompiler extends TestCompiler {
     super.precompiledDillPath,
     ProcessManager? processManager,
     ShutdownHooks? shutdownHooks,
-    super.templateRenderer = const MustacheTemplateRenderer(),
+    TemplateRenderer templateRenderer = const MustacheTemplateRenderer(),
     super.testTimeRecorder,
-    ToolContext? toolContext,
   }) : super(
-         toolContext:
-             toolContext ??
-             FakeToolContext(
-               artifacts: artifacts ?? FakeArtifacts(),
-               config: config ?? Config.test(),
-               fs: fileSystem ?? (flutterProject?.directory.fileSystem ?? MemoryFileSystem.test()),
-               logger: logger ?? BufferLogger.test(),
-               platform: platform ?? FakePlatform(),
-               processManager: processManager ?? FakeProcessManager.any(),
-               shutdownHooks: shutdownHooks ?? FakeShutdownHooks(),
-             ),
+         context: _TestCompilerContext(
+           artifacts: artifacts,
+           config: config,
+           fs: fileSystem ?? (flutterProject?.directory.fileSystem ?? MemoryFileSystem.test()),
+           logger: logger,
+           platform: platform,
+           processManager: processManager,
+           shutdownHooks: shutdownHooks,
+           templateRenderer: templateRenderer,
+         ),
        );
 
   final FakeResidentCompiler? residentCompiler;

@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -21,7 +22,6 @@ import 'package:flutter_tools/src/test/test_golden_comparator.dart';
 import 'package:process/process.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
 import 'test_data/integration_tests_project.dart';
 import 'test_utils.dart';
 
@@ -88,7 +88,8 @@ void main() {
       platform: platform,
       operatingSystemUtils: cache.osUtils,
     );
-    final toolContext = FakeToolContext(
+    final shutdownHooks = ShutdownHooks();
+    final compilerContext = _TestCompilerContext(
       artifacts: artifacts,
       cache: cache,
       config: Config.test(logger: logger),
@@ -96,7 +97,8 @@ void main() {
       logger: logger,
       platform: platform,
       processManager: testProcessManager,
-      shutdownHooks: ShutdownHooks(),
+      shutdownHooks: shutdownHooks,
+      templateRenderer: const MustacheTemplateRenderer(),
     );
     final compiler = TestCompiler(
       BuildInfo(
@@ -106,16 +108,17 @@ void main() {
         packageConfigPath: packageConfig.path,
       ),
       project,
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: compilerContext,
     );
     final comparator = TestGoldenComparator(
       compilerFactory: () => compiler,
       flutterTesterBinPath: artifacts.getArtifactPath(.flutterTester),
-      toolContext: toolContext,
+      fs: fs,
+      logger: logger,
+      processManager: testProcessManager,
     );
     addTearDown(() async {
-      await toolContext.shutdownHooks.runShutdownHooks(logger);
+      await shutdownHooks.runShutdownHooks(logger);
       await compiler.dispose();
       for (final Process process in testProcessManager.startedProcesses) {
         process.kill();
@@ -153,6 +156,47 @@ void main() {
       ),
     );
   });
+}
+
+class _TestCompilerContext implements TestCompilerContext {
+  const _TestCompilerContext({
+    required this.artifacts,
+    required this.cache,
+    required this.config,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+    required this.shutdownHooks,
+    required this.templateRenderer,
+  });
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final Cache cache;
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final ShutdownHooks shutdownHooks;
+
+  @override
+  final TemplateRenderer templateRenderer;
 }
 
 class _TestProcessManager extends LocalProcessManager {

@@ -5,10 +5,13 @@
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/bundle.dart' show getDefaultCachedKernelPath;
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart'
     show TargetModel, ddcFrontEndOptions, kDdcLibraryBundleFlags;
 import 'package:flutter_tools/src/test/web_test_compiler.dart';
@@ -91,8 +94,8 @@ void main() {
       ),
     ]);
     final compiler = WebTestCompiler(
-      analytics: fakeAnalytics,
-      toolContext: FakeToolContext(
+      context: _TestWebTestCompilerContext(
+        analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         config: config,
         fs: fileSystem,
@@ -197,8 +200,8 @@ void main() {
           ),
         ]);
         final compiler = WebTestCompiler(
-          analytics: fakeAnalytics,
-          toolContext: FakeToolContext(
+          context: _TestWebTestCompilerContext(
+            analytics: fakeAnalytics,
             artifacts: Artifacts.test(),
             config: config,
             fs: fileSystem,
@@ -279,8 +282,8 @@ void main() {
       ),
     ]);
     final compiler = WebTestCompiler(
-      analytics: fakeAnalytics,
-      toolContext: FakeToolContext(
+      context: _TestWebTestCompilerContext(
+        analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         config: config,
         fs: fileSystem,
@@ -309,4 +312,44 @@ void main() {
 
     expect(processManager.hasRemainingExpectations, isFalse);
   });
+}
+
+class _TestWebTestCompilerContext implements WebTestCompilerContext {
+  _TestWebTestCompilerContext({
+    required this.analytics,
+    required this.artifacts,
+    required this.config,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+    required this.shutdownHooks,
+  }) : cache = Cache.test(processManager: FakeProcessManager.any());
+
+  @override
+  final Analytics analytics;
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final Cache cache;
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final ShutdownHooks shutdownHooks;
 }
