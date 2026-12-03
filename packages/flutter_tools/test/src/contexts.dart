@@ -6,10 +6,12 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
+import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
@@ -31,10 +33,12 @@ import 'package:flutter_tools/src/commands/assemble.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/commands/config.dart';
 import 'package:flutter_tools/src/commands/create.dart';
+import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
 import 'package:flutter_tools/src/commands/install.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
+import 'package:flutter_tools/src/commands/run.dart';
 import 'package:flutter_tools/src/commands/upgrade.dart';
 import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
@@ -43,11 +47,13 @@ import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
+import 'package:flutter_tools/src/emulator.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/git.dart';
+import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
@@ -69,12 +75,14 @@ import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 import 'package:flutter_tools/src/runner/local_engine.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import 'android_common.dart';
 import 'fake_process_manager.dart';
 import 'fakes.dart';
+import 'test_build_system.dart';
 import 'throwing_pub.dart';
 
 T? _fromProvider<P extends Object, T>(Object source, T Function(P) read) =>
@@ -1663,4 +1671,282 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
       _xcodeProjectInterpreter ??
       _appleContext?.xcodeProjectInterpreter ??
       FakeXcodeProjectInterpreter();
+}
+
+/// Shared strict test context for [Daemon] and [AppDaemonContext] consumers.
+class TestAppDaemonContext extends TestFlutterCommandContext implements AppDaemonContext {
+  TestAppDaemonContext({
+    this._applicationPackageFactory,
+    this._artifacts,
+    this._assetBundleFactory,
+    this._buildSystem,
+    this._buildTargets,
+    this._devtoolsLauncher,
+    this.flutterHookRunner,
+    this._processManager,
+    this._shutdownHooks,
+    this._terminal,
+    this._visualStudio,
+    this._xcode,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.toolContext,
+    super.userMessages,
+  });
+
+  final ApplicationPackageFactory? _applicationPackageFactory;
+  final Artifacts? _artifacts;
+  final AssetBundleFactory? _assetBundleFactory;
+  final BuildSystem? _buildSystem;
+  final BuildTargets? _buildTargets;
+  final DevtoolsLauncher? _devtoolsLauncher;
+  final ProcessManager? _processManager;
+  final ShutdownHooks? _shutdownHooks;
+  final AnsiTerminal? _terminal;
+  final VisualStudio? _visualStudio;
+  final Xcode? _xcode;
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactory ??
+      FlutterApplicationPackageFactory(
+        androidSdkBuilder: () => androidContext.androidSdk,
+        plistParserBuilder: () => appleContext.plistParser,
+        templateLocator: TemplateLocator(flutterRoot: cache.flutterRoot),
+        toolContext: toolContext,
+      );
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  late final AssetBundleFactory assetBundleFactory =
+      _assetBundleFactory ??
+      AssetBundleFactory.defaultInstance(
+        fileSystem: fs,
+        flutterRoot: cache.flutterRoot,
+        logger: logger,
+        platform: platform,
+      );
+
+  @override
+  late final BuildSystem buildSystem =
+      _buildSystem ?? TestBuildSystem.all(BuildResult(success: true));
+
+  @override
+  late final BuildTargets buildTargets = _buildTargets ?? const BuildTargetsImpl();
+
+  @override
+  late final DevtoolsLauncher devtoolsLauncher = _devtoolsLauncher ?? FakeDevtoolsLauncher();
+
+  @override
+  final FlutterHookRunner? flutterHookRunner;
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final ShutdownHooks shutdownHooks =
+      _shutdownHooks ?? _toolContext?.shutdownHooks ?? ShutdownHooks();
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+
+  @override
+  late final VisualStudio visualStudio = _visualStudio ?? VisualStudio(toolContext: toolContext);
+
+  @override
+  late final Xcode xcode = _xcode ?? _appleContext?.xcode ?? FakeXcode();
+}
+
+/// Shared strict test context for [RunCommand] and [RunCommandBase] consumers.
+class TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
+    implements RunCommandContext {
+  TestRunCommandContext({
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
+    this._androidWorkflow,
+    this._applicationPackageFactory,
+    this._artifacts,
+    this._assetBundleFactory,
+    this._buildSystem,
+    this._buildTargets,
+    this._devtoolsLauncher,
+    this._emulatorManager,
+    this.flutterHookRunner,
+    this._iosWorkflow,
+    Java? java,
+    JavaLocator? javaLocator,
+    this._processManager,
+    this._shutdownHooks,
+    this._terminal,
+    this._visualStudio,
+    this.webRunnerFactory,
+    this._xcode,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.cocoaPods,
+    super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.plistParser,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.pub,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.templateLocator,
+    super.templateRenderer,
+    super.toolContext,
+    super.userMessages,
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       assert(java == null || javaLocator == null, 'Cannot provide both java and javaLocator.'),
+       _androidSdk = androidSdk,
+       _androidSdkLocator = androidSdkLocator,
+       _java = java,
+       _javaLocator = javaLocator;
+
+  final AndroidSdk? _androidSdk;
+  final AndroidSdkLocator? _androidSdkLocator;
+  final AndroidWorkflow? _androidWorkflow;
+  final ApplicationPackageFactory? _applicationPackageFactory;
+  final Artifacts? _artifacts;
+  final AssetBundleFactory? _assetBundleFactory;
+  final BuildSystem? _buildSystem;
+  final BuildTargets? _buildTargets;
+  final DevtoolsLauncher? _devtoolsLauncher;
+  final EmulatorManager? _emulatorManager;
+  final IOSWorkflow? _iosWorkflow;
+  final Java? _java;
+  final JavaLocator? _javaLocator;
+  final ProcessManager? _processManager;
+  final ShutdownHooks? _shutdownHooks;
+  final AnsiTerminal? _terminal;
+  final VisualStudio? _visualStudio;
+  final Xcode? _xcode;
+
+  @override
+  late final AndroidSdkLocator androidSdkLocator =
+      _androidSdkLocator ??
+      (_androidSdk != null
+          ? AndroidSdkLocator.fixed(_androidSdk)
+          : _androidContext != null
+          ? AndroidSdkLocator(() => _androidContext.androidSdk)
+          : const AndroidSdkLocator.fixed(null));
+
+  @override
+  late final AndroidWorkflow androidWorkflow =
+      _androidWorkflow ??
+      AndroidWorkflow(
+        androidSdkBuilder: () => androidSdkLocator.androidSdk,
+        featureFlags: featureFlags,
+      );
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactory ??
+      FlutterApplicationPackageFactory(
+        androidSdkBuilder: () => androidSdkLocator.androidSdk,
+        plistParserBuilder: () => plistParser,
+        templateLocator: templateLocator,
+        toolContext: toolContext,
+      );
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  late final AssetBundleFactory assetBundleFactory =
+      _assetBundleFactory ??
+      AssetBundleFactory.defaultInstance(
+        fileSystem: fs,
+        flutterRoot: cache.flutterRoot,
+        logger: logger,
+        platform: platform,
+      );
+
+  @override
+  late final BuildSystem buildSystem =
+      _buildSystem ?? TestBuildSystem.all(BuildResult(success: true));
+
+  @override
+  late final BuildTargets buildTargets = _buildTargets ?? const BuildTargetsImpl();
+
+  @override
+  late final DevtoolsLauncher devtoolsLauncher = _devtoolsLauncher ?? FakeDevtoolsLauncher();
+
+  @override
+  late final EmulatorManager emulatorManager = _emulatorManager ?? FakeEmulatorManager();
+
+  @override
+  final FlutterHookRunner? flutterHookRunner;
+
+  @override
+  late final IOSWorkflow iosWorkflow =
+      _iosWorkflow ?? _appleContext?.iosWorkflow ?? FakeIOSWorkflow();
+
+  @override
+  late final JavaLocator javaLocator =
+      _javaLocator ??
+      (_java != null
+          ? JavaLocator.fixed(_java)
+          : _androidContext != null
+          ? JavaLocator(() => _androidContext.java)
+          : const JavaLocator.fixed(null));
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final ShutdownHooks shutdownHooks =
+      _shutdownHooks ?? _toolContext?.shutdownHooks ?? ShutdownHooks();
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+
+  @override
+  late final VisualStudio visualStudio = _visualStudio ?? VisualStudio(toolContext: toolContext);
+
+  @override
+  final WebRunnerFactory? webRunnerFactory;
+
+  @override
+  late final Xcode xcode = _xcode ?? _appleContext?.xcode ?? FakeXcode();
 }

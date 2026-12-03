@@ -10,9 +10,11 @@ import 'package:fake_async/fake_async.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_device.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
+import 'package:flutter_tools/src/android/android_workflow.dart';
+import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
-import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -23,12 +25,13 @@ import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/daemon.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/emulator.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/vmservice.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:test/fake.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart';
@@ -101,16 +104,12 @@ void main() {
     test('daemon.version command should succeed', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       daemonStreams.inputs.add(
         DaemonMessage(<String, Object?>{'id': 0, 'method': 'daemon.version'}),
@@ -125,22 +124,20 @@ void main() {
       final fs = LocalFileSystemBlockingSetCurrentDirectory();
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(fs: fs),
-        xcode: null,
-        notifyingLogger: notifyingLogger,
-        // Disable Android/iOS and enable macOS to make sure result is consistent and defaults are tested off.
-        featureFlags: TestFeatureFlags(
-          isAndroidEnabled: false,
-          isIOSEnabled: false,
-          isMacOSEnabled: true,
-          isWindowsEnabled: true,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(fs: fs),
+          // Disable Android/iOS and enable macOS to make sure result is consistent and defaults are tested off.
+          featureFlags: TestFeatureFlags(
+            isAndroidEnabled: false,
+            isIOSEnabled: false,
+            isMacOSEnabled: true,
+            isWindowsEnabled: true,
+          ),
         ),
+        notifyingLogger: notifyingLogger,
       );
       // Use the flutter_gallery project which has a known set of supported platforms.
       final String projectPath = fs.path.join(
@@ -239,16 +236,12 @@ void main() {
     test('printError should send daemon.logMessage event', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       notifyingLogger.printError('daemon.logMessage test');
       final DaemonMessage response = await daemonStreams.outputs.stream.firstWhere((
@@ -268,16 +261,12 @@ void main() {
     test('printWarning should send daemon.logMessage event', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       notifyingLogger.printWarning('daemon.logMessage test');
       final DaemonMessage response = await daemonStreams.outputs.stream.firstWhere((
@@ -298,17 +287,13 @@ void main() {
       final StringBuffer buffer = await capturedConsolePrint(() {
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
           logToStdout: true,
-          featureFlags: TestFeatureFlags(),
         );
         notifyingLogger.printStatus('daemon.logMessage test');
         return Future<void>.value();
@@ -321,17 +306,13 @@ void main() {
       final StringBuffer buffer = await capturedConsolePrint(() {
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
           logToStdout: true,
-          featureFlags: TestFeatureFlags(),
         );
         notifyingLogger.printBox('This is the box message', title: 'Sample title');
         return Future<void>.value();
@@ -343,16 +324,12 @@ void main() {
     test('printTrace should send daemon.logMessage event when notifyVerbose is enabled', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       notifyingLogger.notifyVerbose = false;
       notifyingLogger.printTrace('daemon.logMessage test 1');
@@ -377,16 +354,12 @@ void main() {
       () async {
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
-          featureFlags: TestFeatureFlags(),
         );
         expect(notifyingLogger.notifyVerbose, false);
 
@@ -407,16 +380,12 @@ void main() {
       () async {
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
-          featureFlags: TestFeatureFlags(),
         );
         notifyingLogger.notifyVerbose = false;
 
@@ -435,16 +404,12 @@ void main() {
     test('daemon.shutdown command should stop daemon', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       daemonStreams.inputs.add(
         DaemonMessage(<String, Object?>{'id': 0, 'method': 'daemon.shutdown'}),
@@ -458,16 +423,12 @@ void main() {
     test('app.restart without an appId should report an error', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
 
       daemonStreams.inputs.add(DaemonMessage(<String, Object?>{'id': 0, 'method': 'app.restart'}));
@@ -481,16 +442,12 @@ void main() {
       () async {
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
-          featureFlags: TestFeatureFlags(),
         );
 
         daemonStreams.inputs.add(
@@ -509,16 +466,12 @@ void main() {
     test('app.stop without appId should report an error', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
 
       daemonStreams.inputs.add(DaemonMessage(<String, Object?>{'id': 0, 'method': 'app.stop'}));
@@ -530,16 +483,12 @@ void main() {
     test('device.getDevices should respond with list', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       daemonStreams.inputs.add(
         DaemonMessage(<String, Object?>{'id': 0, 'method': 'device.getDevices'}),
@@ -552,16 +501,12 @@ void main() {
     test('device.getDevices reports available devices', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final discoverer = FakePollingDeviceDiscovery();
       daemon.deviceDomain.addDeviceDiscoverer(discoverer);
@@ -579,16 +524,12 @@ void main() {
     test('should send device.added event when device is discovered', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
 
       final discoverer = FakePollingDeviceDiscovery();
@@ -639,16 +580,12 @@ void main() {
     test('device.discoverDevices should respond with list', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       daemonStreams.inputs.add(
         DaemonMessage(<String, Object?>{'id': 0, 'method': 'device.discoverDevices'}),
@@ -661,16 +598,12 @@ void main() {
     test('device.discoverDevices reports available devices', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final discoverer = FakePollingDeviceDiscovery();
       daemon.deviceDomain.addDeviceDiscoverer(discoverer);
@@ -689,16 +622,12 @@ void main() {
     test('device.supportsRuntimeMode returns correct value', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final discoverer = FakePollingDeviceDiscovery();
       daemon.deviceDomain.addDeviceDiscoverer(discoverer);
@@ -721,16 +650,12 @@ void main() {
     test('device.logReader.start and .stop starts and stops log reader', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final discoverer = FakePollingDeviceDiscovery();
       daemon.deviceDomain.addDeviceDiscoverer(discoverer);
@@ -778,16 +703,12 @@ void main() {
       test('device.startApp and .stopApp starts and stops an app', () async {
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
-          featureFlags: TestFeatureFlags(),
         );
         final discoverer = FakePollingDeviceDiscovery();
         daemon.deviceDomain.addDeviceDiscoverer(discoverer);
@@ -862,16 +783,12 @@ void main() {
       () async {
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
-          featureFlags: TestFeatureFlags(),
         );
         final discoverer = FakePollingDeviceDiscovery();
         daemon.deviceDomain.addDeviceDiscoverer(discoverer);
@@ -940,16 +857,12 @@ void main() {
     test('device.getDiagnostics returns correct value', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final discoverer1 = FakePollingDeviceDiscovery();
       discoverer1.diagnostics = <String>['fake diagnostic 1', 'fake diagnostic 2'];
@@ -973,16 +886,12 @@ void main() {
     test('emulator.launch without an emulatorId should report an error', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
 
       daemonStreams.inputs.add(
@@ -996,16 +905,12 @@ void main() {
     test('emulator.launch coldboot parameter must be boolean', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final params = <String, Object?>{'emulatorId': 'device', 'coldBoot': 1};
       daemonStreams.inputs.add(
@@ -1019,16 +924,12 @@ void main() {
     test('emulator.getEmulators should respond with list', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       daemonStreams.inputs.add(
         DaemonMessage(<String, Object?>{'id': 0, 'method': 'emulator.getEmulators'}),
@@ -1044,16 +945,12 @@ void main() {
 
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
 
       // Respond to any requests from the daemon to expose a URL.
@@ -1078,18 +975,15 @@ void main() {
     test('devtools.serve command should return host and port on success', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(
-          serverAddress: DevToolsServerAddress('127.0.0.1', 1234),
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          devtoolsLauncher: FakeDevtoolsLauncher(
+            serverAddress: DevToolsServerAddress('127.0.0.1', 1234),
+          ),
         ),
-        toolContext: FakeToolContext(),
-        xcode: null,
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
 
       daemonStreams.inputs.add(
@@ -1107,16 +1001,12 @@ void main() {
     test('devtools.serve command should return null fields if null returned', () async {
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
 
       daemonStreams.inputs.add(
@@ -1150,16 +1040,12 @@ void main() {
 
           daemon = Daemon(
             daemonConnection,
-            analytics: const NoOpAnalytics(),
-            applicationPackageFactory: applicationPackageFactory,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildSystem: buildSystem,
-            buildTargets: buildTargets,
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            toolContext: FakeToolContext(),
-            xcode: null,
+            context: TestAppDaemonContext(
+              applicationPackageFactory: applicationPackageFactory,
+              buildSystem: buildSystem,
+              buildTargets: buildTargets,
+            ),
             notifyingLogger: notifyingLogger,
-            featureFlags: TestFeatureFlags(),
           );
           daemonStreams.inputs.add(
             DaemonMessage(<String, Object?>{
@@ -1241,16 +1127,12 @@ void main() {
 
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
-          featureFlags: TestFeatureFlags(),
         );
         daemonStreams.inputs.add(
           DaemonMessage(<String, Object?>{
@@ -1278,16 +1160,12 @@ void main() {
 
         daemon = Daemon(
           daemonConnection,
-          analytics: const NoOpAnalytics(),
-          applicationPackageFactory: applicationPackageFactory,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: FakeToolContext(),
-          xcode: null,
+          context: TestAppDaemonContext(
+            applicationPackageFactory: applicationPackageFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+          ),
           notifyingLogger: notifyingLogger,
-          featureFlags: TestFeatureFlags(),
         );
         daemonStreams.inputs.add(
           DaemonMessage(<String, Object?>{
@@ -1310,16 +1188,13 @@ void main() {
       final fs = MemoryFileSystem.test();
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(fs: fs),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(fs: fs),
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final ResidentRunner runner = FakeResidentRunner();
       final Device device = FakeAndroidDevice();
@@ -1355,16 +1230,13 @@ void main() {
       final fs = MemoryFileSystem.test();
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(fs: fs),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(fs: fs),
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final runner = FakeRestartableResidentRunner();
       final startApp = Completer<void>();
@@ -1416,16 +1288,13 @@ void main() {
       final fs = MemoryFileSystem.test();
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(fs: fs),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(fs: fs),
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final runner = FakeRestartableResidentRunner();
       final exitApp = Completer<void>();
@@ -1475,16 +1344,13 @@ void main() {
       final fs = MemoryFileSystem.test();
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(fs: fs),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(fs: fs),
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final runner = FakeRestartableResidentRunner();
       final failStartup = Completer<void>();
@@ -1530,16 +1396,13 @@ void main() {
       final fs = MemoryFileSystem.test();
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(fs: fs),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(fs: fs),
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       final exitApp = Completer<void>();
       var listenerFired = false;
@@ -1607,17 +1470,14 @@ void main() {
 
       daemon = Daemon(
         daemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         emulatorManager: emulatorManager,
-        featureFlags: TestFeatureFlags(),
         notifyingLogger: notifyingLogger,
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
-        xcode: null,
       );
 
       final Stream<DaemonMessage> responses = daemonStreams.outputs.stream
@@ -1814,13 +1674,12 @@ void main() {
   group('DaemonCommand', () {
     test('has correct properties', () {
       final command = DaemonCommand(
-        androidContext: FakeAndroidContext(),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        context: TestFlutterCommandContext(toolContext: FakeToolContext()),
-        xcode: null,
+        context: _TestDaemonCommandContext(
+          androidContext: FakeAndroidContext(),
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(),
+        ),
       );
 
       expect(command.name, 'daemon');
@@ -1828,13 +1687,12 @@ void main() {
       expect(command.hidden, false);
 
       final hiddenCommand = DaemonCommand(
-        androidContext: FakeAndroidContext(),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        context: TestFlutterCommandContext(toolContext: FakeToolContext()),
-        xcode: null,
+        context: _TestDaemonCommandContext(
+          androidContext: FakeAndroidContext(),
+          buildSystem: buildSystem,
+          buildTargets: buildTargets,
+          toolContext: FakeToolContext(),
+        ),
         hidden: true,
       );
       expect(hiddenCommand.hidden, true);
@@ -2136,4 +1994,35 @@ class FakeRestartableResidentRunner extends FakeResidentRunner {
   }
 }
 
-class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {}
+class _TestDaemonCommandContext extends TestAppDaemonContext implements DaemonCommandContext {
+  _TestDaemonCommandContext({
+    super.androidContext,
+    super.buildSystem,
+    super.buildTargets,
+    super.toolContext,
+  });
+
+  @override
+  final AndroidSdkLocator androidSdkLocator = const AndroidSdkLocator.fixed(null);
+
+  @override
+  late final AndroidWorkflow androidWorkflow = AndroidWorkflow(
+    androidSdkBuilder: () => androidSdkLocator.androidSdk,
+    featureFlags: featureFlags,
+  );
+
+  @override
+  late final DeviceManager deviceManager = FakeDeviceManager();
+
+  @override
+  late final EmulatorManager emulatorManager = FakeEmulatorManager();
+
+  @override
+  late final IOSWorkflow iosWorkflow = FakeIOSWorkflow();
+
+  @override
+  final JavaLocator javaLocator = const JavaLocator.fixed(null);
+
+  @override
+  WebRunnerFactory? get webRunnerFactory => null;
+}
