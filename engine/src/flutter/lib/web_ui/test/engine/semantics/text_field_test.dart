@@ -741,6 +741,46 @@ void testMain() {
       }
     });
 
+    test('Keeps the composing range across a semantics update of the same field', () {
+      testTextEditing.acceptCommand(
+        TextInputSetClient(clientId: 123, configuration: singlelineConfig),
+        () {},
+      );
+      testTextEditing.acceptCommand(const TextInputShow(), () {});
+      try {
+        createTextFieldSemantics(value: '', isFocused: true);
+        final input = strategy.domElement! as DomHTMLInputElement;
+        input.dispatchEvent(createDomCompositionEvent('compositionstart'));
+        input.dispatchEvent(
+          createDomCompositionEvent('compositionupdate', <Object?, Object?>{'data': 'にほ'}),
+        );
+        input.value = 'にほ';
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        // The framework sends the edit back as a semantics update of the same
+        // focused field, which activates it again.
+        createTextFieldSemantics(
+          value: 'にほ',
+          isFocused: true,
+          textSelectionBase: 2,
+          textSelectionExtent: 2,
+        );
+
+        // The IME moves the caret inside the composition.
+        input.dispatchEvent(
+          createDomCompositionEvent('compositionupdate', <Object?, Object?>{'data': 'にほ'}),
+        );
+        input.setSelectionRange(1, 1);
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        expect(strategy.lastEditingState?.extentOffset, 1);
+        expect(strategy.lastEditingState?.composingBaseOffset, 0);
+        expect(strategy.lastEditingState?.composingExtentOffset, 2);
+      } finally {
+        testTextEditing.acceptCommand(const TextInputClearClient(), () {});
+      }
+    });
+
     test('Tracks composition only on the element being edited', () {
       strategy.enable(singlelineConfig, onChange: (_, _) {}, onAction: (_) {});
       try {
