@@ -1052,6 +1052,62 @@ void main() {
   );
 
   testWidgets(
+    'Image ignores old TickerMode updates during same-frame reparenting',
+    experimentalLeakTesting: LeakTesting.settings
+        .withIgnoredAll(), // The test leaks by design, see [_TestImageStreamCompleter].
+    (WidgetTester tester) async {
+      final imageStreamCompleter = _TestImageStreamCompleter();
+      final GlobalKey imageKey = GlobalKey();
+      int? lastFrame;
+      final image = Image(
+        key: imageKey,
+        excludeFromSemantics: true,
+        image: _TestImageProvider(streamCompleter: imageStreamCompleter),
+        frameBuilder: (BuildContext context, Widget child, int? frame, bool wasSync) {
+          lastFrame = frame;
+          return child;
+        },
+      );
+
+      Widget build({required bool enabledA, required bool enabledB, required bool inA}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[
+              TickerMode(enabled: enabledB, child: inA ? const SizedBox() : image),
+              Builder(
+                builder: (BuildContext context) =>
+                    TickerMode(enabled: enabledA, child: inA ? image : const SizedBox()),
+              ),
+            ],
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(enabledA: false, enabledB: false, inA: true));
+      final ui.Image frame0 = (await tester.runAsync(() => createTestImage()))!;
+      imageStreamCompleter.setData(imageInfo: ImageInfo(image: frame0));
+      await tester.pump();
+      expect(lastFrame, 0);
+      expect(imageStreamCompleter.listeners.length, 0);
+      final State<Image> state = tester.state(find.byKey(imageKey));
+
+      // Advance the stream while the image is paused (e.g. a shared stream).
+      final ui.Image frame1 = (await tester.runAsync(() => createTestImage(cache: false)))!;
+      imageStreamCompleter.setData(imageInfo: ImageInfo(image: frame1));
+
+      // Move the image from disabled A to disabled B while A becomes enabled in
+      // the same frame. B builds first and retakes the GlobalKey before A
+      // updates its TickerMode.
+      await tester.pumpWidget(build(enabledA: true, enabledB: false, inA: false));
+      expect(tester.takeException(), isNull);
+      expect(tester.state(find.byKey(imageKey)), same(state));
+      expect(lastFrame, 0);
+      expect(imageStreamCompleter.listeners.length, 0);
+    },
+  );
+
+  testWidgets(
     'TickerMode controls stream registration',
     experimentalLeakTesting: LeakTesting.settings
         .withIgnoredAll(), // The test leaks by design, see [_TestImageStreamCompleter].

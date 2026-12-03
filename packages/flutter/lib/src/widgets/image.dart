@@ -1180,6 +1180,13 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   }
 
   @override
+  void deactivate() {
+    _tickerModeNotifier?.removeListener(_updatePaused);
+    _tickerModeNotifier = null;
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     assert(_imageStream != null);
     WidgetsBinding.instance.removeObserver(this);
