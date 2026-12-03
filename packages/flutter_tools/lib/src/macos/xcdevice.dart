@@ -5,35 +5,32 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import '../artifacts.dart';
-import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
-import '../base/template.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
-import '../features.dart';
 import '../ios/core_devices.dart';
 import '../ios/devices.dart';
 import '../ios/ios_deploy.dart';
 import '../ios/iproxy.dart';
 import '../ios/mac.dart';
-import '../ios/plist_parser.dart';
 import '../ios/xcode_debug.dart';
-import '../ios/xcodeproj.dart';
-import '../mdns_discovery.dart';
 import '../template.dart';
-import 'cocoapods.dart';
-import 'xcode.dart';
+
+/// Dependencies required by [XCDevice].
+abstract interface class XCDeviceContext
+    implements
+        CacheProvider,
+        IOSDeviceContext,
+        ProcessManagerProvider,
+        TemplatePathProviderProvider {}
 
 class XCDeviceEventNotification {
   XCDeviceEventNotification(this.eventType, this.eventInterface, this.deviceIdentifier);
@@ -57,47 +54,36 @@ enum XCDeviceEventInterface {
 /// A utility class for interacting with Xcode xcdevice command line tools.
 class XCDevice {
   XCDevice({
-    required this._analytics,
-    required this._cocoaPods,
-    required this._featureFlags,
+    required this._context,
     required IProxy iproxy,
-    required this._mdnsVmServiceDiscovery,
-    required this._plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required this._templateRenderer,
-    required this._toolContext,
-    required this._xcode,
-    required this._xcodeProjectInterpreter,
     @visibleForTesting IOSCoreDeviceControl? coreDeviceControl,
     XcodeDebug? xcodeDebug,
   }) : _iProxy = iproxy {
-    final ToolContext(
-      :Artifacts artifacts,
-      :Cache cache,
-      :FileSystem fs,
-      :Logger logger,
-      :ProcessManager processManager,
-      :ShutdownHooks shutdownHooks,
-    ) = _toolContext;
     _iMobileDevice = IMobileDevice(
-      artifacts: artifacts,
-      cache: cache,
-      logger: logger,
-      processManager: processManager,
+      artifacts: _context.artifacts,
+      cache: _context.cache,
+      logger: _context.logger,
+      processManager: _context.processManager,
     );
-    _iosDeploy = IOSDeploy(toolContext: _toolContext);
+    _iosDeploy = IOSDeploy(toolContext: _context.toolContext);
     _coreDeviceControl =
-        coreDeviceControl ?? IOSCoreDeviceControl(toolContext: _toolContext, xcode: _xcode);
+        coreDeviceControl ??
+        IOSCoreDeviceControl(
+          fileSystem: _context.fs,
+          logger: _context.logger,
+          processUtils: _context.processUtils,
+          xcode: _context.xcode,
+        );
     _xcodeDebug =
         xcodeDebug ??
         XcodeDebug(
-          fileSystem: fs,
-          logger: logger,
-          processManager: processManager,
-          templatePathProvider: templatePathProvider,
-          xcode: _xcode,
+          fileSystem: _context.fs,
+          logger: _context.logger,
+          processManager: _context.processManager,
+          templatePathProvider: _context.templatePathProvider,
+          xcode: _context.xcode,
         );
-    shutdownHooks.addShutdownHook(dispose);
+    _context.shutdownHooks.addShutdownHook(dispose);
 
     _setupDeviceIdentifierByEventStream();
   }
@@ -117,20 +103,12 @@ class XCDevice {
     }
   }
 
+  final XCDeviceContext _context;
   late final IMobileDevice _iMobileDevice;
   late final IOSDeploy _iosDeploy;
-  final Xcode _xcode;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
   final IProxy _iProxy;
   late final IOSCoreDeviceControl _coreDeviceControl;
-  final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
   late final XcodeDebug _xcodeDebug;
-  final Analytics _analytics;
-  final CocoaPods _cocoaPods;
-  final FeatureFlags _featureFlags;
-  final PlistParser _plistParser;
-  final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
 
   List<Object>? _cachedListResults;
 
@@ -153,10 +131,10 @@ class XCDevice {
     );
   }
 
-  bool get isInstalled => _xcode.isInstalledAndMeetsVersionCheck;
+  bool get isInstalled => _context.xcode.isInstalledAndMeetsVersionCheck;
 
   Future<List<Object>?> _getAllDevices({bool useCache = false, required Duration timeout}) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
+    final XCDeviceContext(:Logger logger, :ProcessUtils processUtils) = _context;
     if (!isInstalled) {
       logger.printTrace("Xcode not found. Run 'flutter doctor' for more information.");
       return null;
@@ -167,7 +145,7 @@ class XCDevice {
     try {
       // USB-tethered devices should be found quickly. 1 second timeout is faster than the default.
       final RunResult result = await processUtils.run(<String>[
-        ..._xcode.xcrunCommand(),
+        ..._context.xcode.xcrunCommand(),
         'xcdevice',
         'list',
         '--timeout',
@@ -203,7 +181,7 @@ class XCDevice {
   /// the event interface, and the device identifier.
   Stream<XCDeviceEventNotification>? observedDeviceEvents() {
     if (!isInstalled) {
-      _toolContext.logger.printTrace("Xcode not found. Run 'flutter doctor' for more information.");
+      _context.logger.printTrace("Xcode not found. Run 'flutter doctor' for more information.");
       return null;
     }
     return _observeStreamController?.stream;
@@ -215,7 +193,7 @@ class XCDevice {
   final _observationIdentifierPattern = RegExp(r'^(\w*): ([\w-]*)$');
 
   Future<void> _startObservingTetheredIOSDevices() async {
-    final Logger logger = _toolContext.logger;
+    final Logger logger = _context.logger;
     try {
       if (_usbDeviceObserveProcess != null || _wifiDeviceObserveProcess != null) {
         throw Exception('xcdevice observe restart failed');
@@ -266,7 +244,7 @@ class XCDevice {
         '-t',
         '0',
         '/dev/null',
-        ..._xcode.xcrunCommand(),
+        ..._context.xcode.xcrunCommand(),
         'xcdevice',
         'observe',
         '--${eventInterface.name}',
@@ -292,7 +270,7 @@ class XCDevice {
     String prefix = '',
     StringConverter? mapFunction,
   }) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
+    final XCDeviceContext(:Logger logger, :ProcessUtils processUtils) = _context;
     final Process process = await processUtils.start(cmd);
 
     final StreamSubscription<String> stdoutSubscription = process.stdout
@@ -369,7 +347,7 @@ class XCDevice {
   ///
   /// To cancel this process, call [cancelWaitForDeviceToConnect].
   Future<XCDeviceEventNotification?> waitForDeviceToConnect(String deviceId) async {
-    final Logger logger = _toolContext.logger;
+    final Logger logger = _context.logger;
     try {
       if (_usbDeviceWaitProcess != null || _wifiDeviceWaitProcess != null) {
         throw Exception('xcdevice wait restart failed');
@@ -426,7 +404,7 @@ class XCDevice {
         '-t',
         '0',
         '/dev/null',
-        ..._xcode.xcrunCommand(),
+        ..._context.xcode.xcrunCommand(),
         'xcdevice',
         'wait',
         '--${eventInterface.name}',
@@ -467,7 +445,7 @@ class XCDevice {
     }
 
     var coreDevices = <IOSCoreDevice>[];
-    if (_xcode.isDevicectlInstalled) {
+    if (_context.xcode.isDevicectlInstalled) {
       coreDevices = await _coreDeviceControl.getCoreDevices();
     }
 
@@ -486,7 +464,7 @@ class XCDevice {
     }
 
     var coreDevices = <IOSCoreDevice>[];
-    if (_xcode.isDevicectlInstalled) {
+    if (_context.xcode.isDevicectlInstalled) {
       coreDevices = await _coreDeviceControl.getCoreDevices(cancelCompleter: cancelCompleter);
     }
     if (cancelCompleter.isCompleted) {
@@ -567,11 +545,11 @@ class XCDevice {
           final String? errorMessage = _parseErrorMessage(errorProperties);
           if (errorMessage != null) {
             if (errorMessage.contains('not paired')) {
-              _analytics.send(
+              _context.analytics.send(
                 Event.appleUsageEvent(workflow: 'device', parameter: 'ios-trust-failure'),
               );
             }
-            _toolContext.logger.printTrace(errorMessage);
+            _context.logger.printTrace(errorMessage);
           }
 
           final int? code = _errorCode(errorProperties);
@@ -651,30 +629,21 @@ class XCDevice {
           sdkVersion: sdkVersionString,
           modelCode: modelCode,
           operatingSystemVersion: operatingSystemVersion,
+          context: _context,
           iProxy: _iProxy,
-          toolContext: _toolContext,
-          analytics: _analytics,
-          cocoaPods: _cocoaPods,
-          featureFlags: _featureFlags,
-          mdnsVmServiceDiscovery: _mdnsVmServiceDiscovery,
-          plistParser: _plistParser,
           iosDeploy: _iosDeploy,
           iMobileDevice: _iMobileDevice,
           coreDeviceControl: _coreDeviceControl,
           coreDeviceLauncher: IOSCoreDeviceLauncher(
+            context: _context,
             coreDeviceControl: _coreDeviceControl,
             xcodeDebug: _xcodeDebug,
-            toolContext: _toolContext,
-            xcode: _xcode,
             deviceVersion: Version.parse(sdkVersionString),
           ),
           xcodeDebug: _xcodeDebug,
-          xcode: _xcode,
-          xcodeProjectInterpreter: _xcodeProjectInterpreter,
           devModeEnabled: devModeEnabled,
           isPaired: isPaired,
           isCoreDevice: coreDevice != null,
-          templateRenderer: _templateRenderer,
         );
       }
     }
@@ -759,7 +728,7 @@ class XCDevice {
         } else {
           cpuArchitecture = CpuArch.arm64;
         }
-        _toolContext.logger.printWarning(
+        _context.logger.printWarning(
           'Unknown architecture $architecture, defaulting to '
           '${cpuArchitecture.name}',
         );

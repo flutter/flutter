@@ -12,7 +12,6 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/analyze_size.dart';
-import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
@@ -33,8 +32,6 @@ import '../ios/application_package.dart';
 import '../ios/code_signing.dart';
 import '../ios/mac.dart';
 import '../ios/plist_parser.dart';
-import '../ios/xcodeproj.dart';
-import '../macos/cocoapods.dart';
 import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
@@ -45,15 +42,11 @@ abstract interface class BuildIOSCommandContext
     implements
         AppleContextProvider,
         ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
-        BotDetectorProvider,
         BuildSystemProvider,
+        BuildXcodeProjectContext,
         ProcessManagerProvider,
-        ProcessUtilsProvider,
         PubAndToolingCommandContext,
-        TerminalProvider,
-        XcodeProjectInterpreterProvider,
-        XcodeProvider {}
+        TerminalProvider {}
 
 /// Builds an .app for an iOS app to be used for local testing on an iOS device
 /// or simulator. Can only be run on a macOS host.
@@ -965,7 +958,6 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand<BuildIOSCommandContex
   Future<FlutterCommandResult> runCommand() async {
     final BuildIOSCommandContext(
       :Artifacts artifacts,
-      :CocoaPods cocoaPods,
       fileSystemUtils: FileSystemUtils fsUtils,
       :FileSystem fs,
       :Logger logger,
@@ -975,7 +967,6 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand<BuildIOSCommandContex
       :ProcessUtils processUtils,
       :Terminal terminal,
       :Xcode xcode,
-      :XcodeProjectInterpreter xcodeProjectInterpreter,
     ) = context;
 
     defaultBuildMode = environmentType == EnvironmentType.simulator
@@ -1011,14 +1002,9 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand<BuildIOSCommandContex
         globalResults?[FlutterGlobalOptions.kDeviceIdOption] as String? ??
         platform.environment['FLUTTER_DEVICE_ID'];
     final XcodeBuildResult result = await buildXcodeProject(
-      analytics: analytics,
       app: app,
       buildInfo: buildInfo,
-      featureFlags: context.featureFlags,
-      plistParser: plistParser,
-      templateRenderer: context.templateRenderer,
-      toolContext: context.toolContext,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
+      context: context,
       targetOverride: targetFile,
       environmentType: environmentType,
       codesign: shouldCodesign,
@@ -1031,8 +1017,6 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand<BuildIOSCommandContex
           await disablePortPublication,
       verboseLogging:
           logger.isVerbose || (globalResults?[FlutterGlobalOptions.kVerboseFlag] == true),
-      cocoaPods: cocoaPods,
-      xcode: xcode,
     );
     xcodeBuildResult = result;
 

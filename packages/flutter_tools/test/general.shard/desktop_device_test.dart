@@ -9,20 +9,28 @@ import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/desktop_device.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/macos_device.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 
 import 'package:test/fake.dart';
@@ -764,10 +772,25 @@ class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOS
   Analytics get analytics => const NoOpAnalytics();
 
   @override
-  AppleContext get appleContext => FakeAppleContext();
+  CocoaPods get cocoaPods => FakeCocoaPods();
+
+  @override
+  Config get config => toolContext.config;
 
   @override
   FeatureFlags get featureFlags => TestFeatureFlags();
+
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  PlistParser get plistParser => FakePlistParser();
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   FlutterProjectFactory get projectFactory =>
@@ -777,13 +800,25 @@ class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOS
   TemplateRenderer get templateRenderer => FakeTemplateRenderer();
 
   @override
-  ToolContext get toolContext => FakeToolContext(
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  late final ToolContext toolContext = FakeToolContext(
     botDetector: botDetector,
     fs: fs,
     logger: logger,
     os: os,
     processManager: processManager,
   );
+
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
+
+  @override
+  Xcode get xcode => FakeXcode();
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 /// A trivial subclass of DesktopDevice for testing the shared functionality.

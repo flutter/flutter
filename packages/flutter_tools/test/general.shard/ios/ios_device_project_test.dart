@@ -4,17 +4,29 @@
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/core_devices.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/ios/ios_deploy.dart';
 import 'package:flutter_tools/src/ios/iproxy.dart';
 import 'package:flutter_tools/src/ios/mac.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
@@ -83,18 +95,26 @@ IOSDevice setUpIOSDevice(FileSystem fileSystem) {
   );
   return IOSDevice(
     'test',
-    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-    toolContext: toolContext,
-    xcode: FakeXcode(),
+    context: _TestIOSDeviceContext(
+      analytics: FakeAnalytics(),
+      cocoaPods: FakeCocoaPods(),
+      featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+      mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        analytics: const NoOpAnalytics(),
+        logger: logger,
+        platform: platform,
+      ),
+      plistParser: FakePlistParser(),
+      templateRenderer: FakeTemplateRenderer(),
+      toolContext: toolContext,
+      xcode: FakeXcode(),
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+    ),
     iosDeploy: IOSDeploy(toolContext: toolContext),
-    analytics: FakeAnalytics(),
-    cocoaPods: FakeCocoaPods(),
     iMobileDevice: IMobileDevice.test(processManager: processManager),
     coreDeviceControl: FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: FakeIOSCoreDeviceLauncher(),
-    plistParser: FakePlistParser(),
     xcodeDebug: FakeXcodeDebug(),
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     name: 'iPhone 1',
     sdkVersion: '13.3',
     cpuArch: .arm64,
@@ -104,13 +124,62 @@ IOSDevice setUpIOSDevice(FileSystem fileSystem) {
     isPaired: true,
     devModeEnabled: true,
     isCoreDevice: false,
-    mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-      analytics: const NoOpAnalytics(),
-      logger: logger,
-      platform: platform,
-    ),
-    templateRenderer: FakeTemplateRenderer(),
   );
+}
+
+class _TestIOSDeviceContext implements IOSDeviceContext {
+  _TestIOSDeviceContext({
+    required this.analytics,
+    required this.cocoaPods,
+    required this.featureFlags,
+    required this.mdnsVmServiceDiscovery,
+    required this.plistParser,
+    required this.templateRenderer,
+    required this.toolContext,
+    required this.xcode,
+    required this.xcodeProjectInterpreter,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+  @override
+  final CocoaPods cocoaPods;
+  @override
+  Config get config => toolContext.config;
+  @override
+  final FeatureFlags featureFlags;
+  @override
+  FileSystem get fs => toolContext.fs;
+  @override
+  Logger get logger => toolContext.logger;
+  @override
+  final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+  @override
+  Platform get platform => toolContext.platform;
+  @override
+  final PlistParser plistParser;
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  @override
+  final TemplateRenderer templateRenderer;
+  @override
+  final ToolContext toolContext;
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
+  @override
+  final Xcode xcode;
+  @override
+  final XcodeProjectInterpreter xcodeProjectInterpreter;
 }
 
 class FakeXcodeDebug extends Fake implements XcodeDebug {}

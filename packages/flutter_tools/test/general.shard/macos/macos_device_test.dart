@@ -6,21 +6,28 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/application_package.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/macos_device.dart';
 import 'package:flutter_tools/src/macos/macos_workflow.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -608,13 +615,19 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   final Analytics analytics;
 
   @override
-  final AppleContext appleContext = FakeAppleContext();
-
-  @override
   BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
+  CocoaPods get cocoaPods => FakeCocoaPods();
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
   final FeatureFlags featureFlags;
+
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
 
   @override
   final FileSystem fs;
@@ -632,7 +645,13 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   final Platform platform;
 
   @override
+  PlistParser get plistParser => FakePlistParser();
+
+  @override
   final ProcessManager processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   FlutterProjectFactory get projectFactory =>
@@ -642,6 +661,9 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   final TemplateRenderer templateRenderer = FakeTemplateRenderer();
 
   @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
   late final ToolContext toolContext = FakeToolContext(
     fs: fs,
     logger: logger,
@@ -649,6 +671,15 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
     platform: platform,
     processManager: processManager,
   );
+
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
+
+  @override
+  Xcode get xcode => FakeXcode();
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 FlutterProject setUpFlutterProject(Directory directory) {

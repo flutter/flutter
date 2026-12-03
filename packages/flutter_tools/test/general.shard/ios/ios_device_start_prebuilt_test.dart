@@ -8,9 +8,12 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
@@ -18,8 +21,10 @@ import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/core_devices.dart';
 import 'package:flutter_tools/src/ios/device_support.dart';
@@ -28,9 +33,13 @@ import 'package:flutter_tools/src/ios/ios_deploy.dart';
 import 'package:flutter_tools/src/ios/iproxy.dart';
 import 'package:flutter_tools/src/ios/lldb.dart';
 import 'package:flutter_tools/src/ios/mac.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
+import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -2032,13 +2041,25 @@ IOSDevice setUpIOSDevice({
     '123',
     name: 'iPhone 1',
     sdkVersion: sdkVersion,
-    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-    toolContext: toolContext,
-    xcode: xcode ?? FakeXcode(),
+    context: _TestIOSDeviceContext(
+      analytics: analytics ?? FakeAnalytics(),
+      cocoaPods: FakeCocoaPods(),
+      featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+      mdnsVmServiceDiscovery:
+          mdnsVmServiceDiscovery ??
+          MDnsVmServiceDiscovery(
+            analytics: analytics ?? FakeAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+      plistParser: FakePlistParser(),
+      templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
+      toolContext: toolContext,
+      xcode: xcode ?? FakeXcode(),
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+    ),
     iProxy: IProxy.test(logger: logger, processManager: processManager ?? FakeProcessManager.any()),
     iosDeploy: iosDeploy ?? IOSDeploy(toolContext: toolContext),
-    analytics: analytics ?? FakeAnalytics(),
-    cocoaPods: FakeCocoaPods(),
     iMobileDevice: IMobileDevice(
       logger: logger,
       processManager: processManager ?? FakeProcessManager.any(),
@@ -2047,24 +2068,69 @@ IOSDevice setUpIOSDevice({
     ),
     coreDeviceControl: coreDeviceControl ?? FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: coreDeviceLauncher ?? FakeIOSCoreDeviceLauncher(),
-    plistParser: FakePlistParser(),
     xcodeDebug: xcodeDebug ?? FakeXcodeDebug(),
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     cpuArch: .arm64,
     connectionInterface: interfaceType,
     isConnected: true,
     isPaired: true,
     devModeEnabled: true,
     isCoreDevice: isCoreDevice,
-    mdnsVmServiceDiscovery:
-        mdnsVmServiceDiscovery ??
-        MDnsVmServiceDiscovery(
-          analytics: analytics ?? FakeAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
   );
+}
+
+class _TestIOSDeviceContext implements IOSDeviceContext {
+  _TestIOSDeviceContext({
+    required this.analytics,
+    required this.cocoaPods,
+    required this.featureFlags,
+    required this.mdnsVmServiceDiscovery,
+    required this.plistParser,
+    required this.templateRenderer,
+    required this.toolContext,
+    required this.xcode,
+    required this.xcodeProjectInterpreter,
+  });
+
+  @override
+  final Analytics analytics;
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+  @override
+  final CocoaPods cocoaPods;
+  @override
+  Config get config => toolContext.config;
+  @override
+  final FeatureFlags featureFlags;
+  @override
+  FileSystem get fs => toolContext.fs;
+  @override
+  Logger get logger => toolContext.logger;
+  @override
+  final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+  @override
+  Platform get platform => toolContext.platform;
+  @override
+  final PlistParser plistParser;
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  @override
+  final TemplateRenderer templateRenderer;
+  @override
+  final ToolContext toolContext;
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
+  @override
+  final Xcode xcode;
+  @override
+  final XcodeProjectInterpreter xcodeProjectInterpreter;
 }
 
 class FakeDevicePortForwarder extends Fake implements DevicePortForwarder {

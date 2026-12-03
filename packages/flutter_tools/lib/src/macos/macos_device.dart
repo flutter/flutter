@@ -12,30 +12,18 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
-import '../base/template.dart';
 import '../build_info.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../desktop_device.dart';
 import '../device.dart';
-import '../features.dart';
 import '../project.dart';
-import '../reporting/analytics_provider.dart';
 import 'application_package.dart';
 import 'build_macos.dart';
 import 'macos_workflow.dart';
 
 /// Dependencies required by [MacOSDevice].
 abstract interface class MacOSDeviceContext
-    implements
-        AnalyticsProvider,
-        AppleContextProvider,
-        DesktopDeviceContext,
-        FeatureFlagsProvider,
-        FlutterProjectFactoryProvider,
-        TemplateRendererProvider,
-        ToolContextProvider {}
+    implements BuildMacOSContext, DesktopDeviceContext, FlutterProjectFactoryProvider {}
 
 /// Dependencies required by [MacOSDevices].
 abstract interface class MacOSDevicesContext
@@ -113,14 +101,10 @@ class MacOSDevice extends DesktopDevice<MacOSDeviceContext> {
       :FlutterProjectFactory projectFactory,
     ) = context;
     await buildMacOS(
-      analytics: context.analytics,
-      appleContext: context.appleContext,
       buildInfo: buildInfo,
-      featureFlags: context.featureFlags,
+      context: context,
       flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       targetOverride: mainPath,
-      templateRenderer: context.templateRenderer,
-      toolContext: context.toolContext,
       usingCISystem: usingCISystem,
       verboseLogging: logger.isVerbose,
     );

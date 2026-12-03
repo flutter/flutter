@@ -10,7 +10,7 @@ import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../base/os.dart' show HostPlatform, OperatingSystemUtils;
+import '../base/os.dart' show HostPlatform, OperatingSystemUtils, OperatingSystemUtilsProvider;
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/project_migrator.dart';
@@ -19,11 +19,10 @@ import '../base/terminal.dart';
 import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../context/apple_context.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
-import '../features.dart' show FeatureFlags;
+import '../features.dart' show FeatureFlags, FeatureFlagsProvider;
 import '../ios/migrations/metal_api_validation_migration.dart';
 import '../ios/plist_parser.dart';
 import '../ios/xcode_build_settings.dart';
@@ -34,6 +33,7 @@ import '../migrations/xcode_project_object_version_migration.dart';
 import '../migrations/xcode_script_build_phase_migration.dart';
 import '../migrations/xcode_thin_binary_build_phase_input_paths_migration.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import 'application_package.dart';
 import 'cocoapod_utils.dart';
@@ -86,16 +86,34 @@ final _filteredOutput = RegExp(
   r').)*$',
 );
 
+/// Dependencies required by [buildMacOS].
+abstract interface class BuildMacOSContext
+    implements
+        AnalyticsProvider,
+        BotDetectorProvider,
+        CocoaPodsProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        ProcessUtilsProvider,
+        TemplateRendererProvider,
+        TerminalProvider,
+        ToolContextProvider,
+        UserMessagesProvider,
+        XcodeProjectInterpreterProvider,
+        XcodeProvider {}
+
 /// Builds the macOS project through xcodebuild.
 // TODO(zanderso): refactor to share code with the existing iOS code.
 Future<void> buildMacOS({
-  required Analytics analytics,
-  required AppleContext appleContext,
   required BuildInfo buildInfo,
-  required FeatureFlags featureFlags,
+  required BuildMacOSContext context,
   required FlutterProject flutterProject,
-  required TemplateRenderer templateRenderer,
-  required ToolContext toolContext,
   required bool verboseLogging,
   bool configOnly = false,
   SizeAnalyzer? sizeAnalyzer,
@@ -111,24 +129,25 @@ Future<void> buildMacOS({
     );
   }
 
-  final AppleContext(
-    :CocoaPods cocoaPods,
-    :PlistParser plistParser,
-    :Xcode xcode,
-    :XcodeProjectInterpreter xcodeProjectInterpreter,
-  ) = appleContext;
-  final ToolContext(
+  final BuildMacOSContext(
+    :Analytics analytics,
     :BotDetector botDetector,
+    :CocoaPods cocoaPods,
     :Config config,
+    :FeatureFlags featureFlags,
     :FileSystem fs,
-    :FileSystemUtils fileSystemUtils,
     :Logger logger,
     :OperatingSystemUtils os,
     :Platform platform,
+    :PlistParser plistParser,
     :ProcessUtils processUtils,
-    :AnsiTerminal terminal,
+    :TemplateRenderer templateRenderer,
+    :Terminal terminal,
+    :ToolContext toolContext,
     :UserMessages userMessages,
-  ) = toolContext;
+    :Xcode xcode,
+    :XcodeProjectInterpreter xcodeProjectInterpreter,
+  ) = context;
   if (!xcodeProjectInterpreter.isInstalled) {
     throwToolExit(userMessages.xcodeMissing);
   }
@@ -431,7 +450,7 @@ Future<void> buildMacOS({
         : 'plist-impeller-enabled';
     analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'macos'));
   }
-  await _writeCodeSizeAnalysis(buildInfo, sizeAnalyzer, toolContext: toolContext);
+  await _writeCodeSizeAnalysis(buildInfo, sizeAnalyzer, context: context);
   final Duration elapsedDuration = sw.elapsed;
   analytics.send(
     Event.timing(
@@ -450,18 +469,18 @@ Future<void> buildMacOS({
 Future<void> _writeCodeSizeAnalysis(
   BuildInfo buildInfo,
   SizeAnalyzer? sizeAnalyzer, {
-  required ToolContext toolContext,
+  required BuildMacOSContext context,
 }) async {
   // Bail out if the size analysis option was not specified.
   if (buildInfo.codeSizeDirectory == null || sizeAnalyzer == null) {
     return;
   }
-  final ToolContext(
+  final BuildMacOSContext(
     :Config config,
     fs: FileSystem fileSystem,
     :FileSystemUtils fileSystemUtils,
     :Logger logger,
-  ) = toolContext;
+  ) = context;
   final File? aotSnapshot = const <CpuArch>[CpuArch.armv7, CpuArch.arm64, CpuArch.x64]
       .map<File?>((CpuArch arch) {
         return fileSystem
