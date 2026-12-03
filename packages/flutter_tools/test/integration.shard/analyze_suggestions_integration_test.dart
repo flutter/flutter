@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
+import 'package:flutter_tools/src/git.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 import 'package:process/process.dart';
@@ -68,26 +69,24 @@ void main() {
         platform: platform,
         processManager: processManager,
       );
+      final analyzeContext = _TestAnalyzeCommandContext(
+        artifacts: artifacts,
+        cache: cache,
+        config: config,
+        fs: fileSystem,
+        java: java,
+        logger: loggerTest,
+        os: cache.osUtils,
+        platform: platform,
+        processManager: processManager,
+        terminal: terminal,
+      );
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[
-          GeneralInfoProjectValidator(
-            javaProvider: _FixedJavaProvider(java),
-            logger: loggerTest,
-            processManager: processManager,
-          ),
+          GeneralInfoProjectValidator(context: analyzeContext),
         ],
         suppressAnalytics: true,
-        context: _TestAnalyzeCommandContext(
-          artifacts: artifacts,
-          cache: cache,
-          config: config,
-          fs: fileSystem,
-          logger: loggerTest,
-          os: cache.osUtils,
-          platform: platform,
-          processManager: processManager,
-          terminal: terminal,
-        ),
+        context: analyzeContext,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -197,12 +196,13 @@ void main() {
 }
 
 class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
-    implements AnalyzeCommandContext {
+    implements AnalyzeCommandContext, ProjectValidatorContext {
   _TestAnalyzeCommandContext({
     required super.artifacts,
     super.cache,
     super.config,
     super.fs,
+    required this.java,
     super.logger,
     super.os,
     super.platform,
@@ -217,15 +217,17 @@ class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
   final BotDetector botDetector = const FakeBotDetector(false);
 
   @override
+  late final Git git = Git(
+    currentPlatform: platform,
+    runProcessWith: ProcessUtils(logger: logger, processManager: processManager),
+  );
+
+  @override
+  final Java? java;
+
+  @override
   final ProcessManager processManager;
 
   @override
   final ShutdownHooks shutdownHooks = ShutdownHooks();
-}
-
-class _FixedJavaProvider implements JavaProvider {
-  const _FixedJavaProvider(this.java);
-
-  @override
-  final Java? java;
 }

@@ -3,10 +3,7 @@
 // found in the LICENSE file.
 
 import '../application_package.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
-import '../base/os.dart';
-import '../base/platform.dart';
 import '../build_info.dart';
 import '../cmake.dart';
 import '../cmake_project.dart';
@@ -17,18 +14,9 @@ abstract class LinuxApp extends ApplicationPackage {
   /// Creates a new [LinuxApp] from a linux sub project.
   factory LinuxApp.fromLinuxProject(
     LinuxProject project, {
-    required Config config,
-    required FileSystem fileSystem,
-    required OperatingSystemUtils operatingSystemUtils,
-    required Platform platform,
+    required BuildDirectoryContext context,
   }) {
-    return BuildableLinuxApp(
-      project: project,
-      config: config,
-      fileSystem: fileSystem,
-      operatingSystemUtils: operatingSystemUtils,
-      platform: platform,
-    );
+    return BuildableLinuxApp(project: project, context: context);
   }
 
   /// Creates a new [LinuxApp] from an existing executable.
@@ -59,33 +47,18 @@ class PrebuiltLinuxApp extends LinuxApp {
 }
 
 class BuildableLinuxApp extends LinuxApp {
-  BuildableLinuxApp({
-    required this.project,
-    required this._config,
-    required this._fileSystem,
-    required this._operatingSystemUtils,
-    required this._platform,
-  }) : super(projectBundleId: project.parent.manifest.appName);
+  BuildableLinuxApp({required this.project, required this._context})
+    : super(projectBundleId: project.parent.manifest.appName);
 
   final LinuxProject project;
-  final Config _config;
-  final FileSystem _fileSystem;
-  final OperatingSystemUtils _operatingSystemUtils;
-  final Platform _platform;
+  final BuildDirectoryContext _context;
 
   @override
   String executable(BuildMode buildMode, [String? flavor]) {
     final String? binaryName = getCmakeExecutableName(project);
     final FileSystem fileSystem = project.cmakeFile.fileSystem;
     return fileSystem.path.join(
-      getLinuxBuildDirectory(
-        null,
-        config: _config,
-        fileSystem: _fileSystem,
-        operatingSystemUtils: _operatingSystemUtils,
-        platform: _platform,
-        flavor: flavor,
-      ),
+      getLinuxBuildDirectory(null, flavor: flavor, context: _context),
       buildMode.cliName,
       'bundle',
       binaryName,

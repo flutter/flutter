@@ -6,15 +6,19 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/process.dart';
 import '../base/utils.dart';
 import '../convert.dart';
 import 'test_compiler.dart';
 import 'test_config.dart';
+
+/// Dependencies required by [TestGoldenComparator].
+abstract interface class TestGoldenComparatorContext
+    implements FileSystemProvider, LoggerProvider, ProcessManagerProvider {}
 
 /// Runs a [`GoldenFileComparator`](https://api.flutter.dev/flutter/flutter_test/GoldenFileComparator-class.html)
 /// (that might depend on `dart:ui`) in a `flutter_tester`.
@@ -32,10 +36,8 @@ import 'test_config.dart';
 /// ```dart
 /// final comparator = TestGoldenComparator(
 ///   compilerFactory: ...,
+///   context: ...,
 ///   flutterTesterBinPath: '/path/to/flutter_tester',
-///   fs: ...,
-///   logger: ...,
-///   processManager: ...,
 /// );
 ///
 /// final result = await comparator.compare(testUri, bytes, goldenKey);
@@ -44,20 +46,16 @@ final class TestGoldenComparator {
   /// Creates a [TestGoldenComparator] instance.
   TestGoldenComparator({
     required this._compilerFactory,
+    required this._context,
     required this._flutterTesterBinPath,
-    required this._fs,
-    required this._logger,
-    required this._processManager,
     this._environment = const <String, String>{},
   }) {
-    _tempDir = _fs.systemTempDirectory.createTempSync('flutter_web_platform.');
+    _tempDir = _context.fs.systemTempDirectory.createTempSync('flutter_web_platform.');
   }
 
+  final TestGoldenComparatorContext _context;
   final String _flutterTesterBinPath;
   late final Directory _tempDir;
-  final FileSystem _fs;
-  final Logger _logger;
-  final ProcessManager _processManager;
   final Map<String, String> _environment;
   final TestCompiler Function() _compilerFactory;
   late final TestCompiler _compiler = _compilerFactory();
@@ -82,16 +80,16 @@ final class TestGoldenComparator {
     }
 
     final String bootstrap = TestGoldenComparatorProcess.generateBootstrap(
-      _fs.file(testUri),
+      _context.fs.file(testUri),
       testUri,
-      logger: _logger,
+      logger: _context.logger,
     );
     final Process? process = await _startProcess(bootstrap);
     if (process == null) {
       return null;
     }
     unawaited(_previousComparator?.close());
-    _previousComparator = TestGoldenComparatorProcess(process, logger: _logger);
+    _previousComparator = TestGoldenComparatorProcess(process, logger: _context.logger);
     _previousTestUri = testUri;
 
     return _previousComparator!;
@@ -105,7 +103,7 @@ final class TestGoldenComparator {
     final TestCompilerResult result = await _compiler.compile(listenerFile.uri);
     switch (result) {
       case TestCompilerFailure(:final String error):
-        _logger.printWarning('An error occurred compiling ${listenerFile.uri}: $error.');
+        _context.logger.printWarning('An error occurred compiling ${listenerFile.uri}: $error.');
         return null;
       case TestCompilerComplete(:final String outputPath):
         final command = <String>[
@@ -115,7 +113,7 @@ final class TestGoldenComparator {
           outputPath,
         ];
 
-        return _processManager.start(command, environment: _environment);
+        return _context.processManager.start(command, environment: _environment);
     }
   }
 

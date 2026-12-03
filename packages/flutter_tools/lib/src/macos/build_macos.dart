@@ -88,7 +88,7 @@ final _filteredOutput = RegExp(
 abstract interface class BuildMacOSContext
     implements
         BotDetectorProvider,
-        BuildableMacOSAppContext,
+        MacOSAppContext,
         ProcessPodsContext,
         ProcessUtilsProvider,
         SwiftPackageManagerIntegrationMigrationContext,

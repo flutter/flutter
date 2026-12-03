@@ -29,7 +29,7 @@ import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
-    show FakeDevtoolsLauncher, FakePlistParser, FakeTerminal, TestFeatureFlags;
+    show FakeDevtoolsLauncher, FakePlistParser, FakeTerminal, FakeXcode, TestFeatureFlags;
 import '../../src/test_build_system.dart';
 
 void main() {
@@ -202,7 +202,7 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
   VisualStudio get visualStudio => _FakeVisualStudio();
 
   @override
-  Xcode? get xcode => null;
+  Xcode get xcode => FakeXcode();
 }
 
 class _FakeVisualStudio extends Fake implements VisualStudio {}

@@ -8,7 +8,6 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
@@ -34,14 +33,11 @@ abstract interface class BuildLinuxContext
     implements
         AnalyticsProvider,
         ArtifactsProvider,
+        BuildDirectoryContext,
         CacheProvider,
-        ConfigProvider,
         FeatureFlagsProvider,
-        FileSystemProvider,
         FileSystemUtilsProvider,
         LoggerProvider,
-        OperatingSystemUtilsProvider,
-        PlatformProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
         TerminalProvider,
@@ -72,7 +68,6 @@ Future<void> buildLinux(
   final BuildLinuxContext(
     :Artifacts artifacts,
     :Cache cache,
-    :Config config,
     :FeatureFlags featureFlags,
     :FileSystem fs,
     :FileSystemUtils fileSystemUtils,
@@ -119,14 +114,7 @@ Future<void> buildLinux(
   final Directory platformBuildDirectory = fs
       .directory(linuxProject.parent.directory.path)
       .childDirectory(
-        getLinuxBuildDirectory(
-          targetPlatform,
-          config: config,
-          fileSystem: fs,
-          operatingSystemUtils: os,
-          platform: platform,
-          flavor: buildInfo.flavor,
-        ),
+        getLinuxBuildDirectory(targetPlatform, flavor: buildInfo.flavor, context: context),
       );
   final Directory buildDirectory = platformBuildDirectory.childDirectory(buildModeName);
   try {
@@ -175,14 +163,7 @@ Future<void> buildLinux(
       // This analysis is only supported for release builds.
       outputDirectory: fs.directory(
         fs.path.join(
-          getLinuxBuildDirectory(
-            targetPlatform,
-            config: config,
-            fileSystem: fs,
-            operatingSystemUtils: os,
-            platform: platform,
-            flavor: buildInfo.flavor,
-          ),
+          getLinuxBuildDirectory(targetPlatform, flavor: buildInfo.flavor, context: context),
           'release',
           'bundle',
         ),

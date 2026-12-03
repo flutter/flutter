@@ -6,6 +6,7 @@ import 'package:file/memory.dart';
 
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -694,10 +695,12 @@ void main() {
       expect(
         getLinuxBuildDirectory(
           TargetPlatform.linux_arm64,
-          config: config,
-          fileSystem: fileSystem,
-          operatingSystemUtils: FakeOperatingSystemUtils(),
-          platform: FakePlatform(),
+          context: _TestBuildDirectoryContext(
+            config: config,
+            fs: fileSystem,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
           flavor: 'prod',
         ),
         fileSystem.path.join('custom_build_out', 'linux', 'arm64', 'prod'),
@@ -705,20 +708,24 @@ void main() {
       expect(
         getLinuxBuildDirectory(
           TargetPlatform.linux_riscv64,
-          config: config,
-          fileSystem: fileSystem,
-          operatingSystemUtils: FakeOperatingSystemUtils(),
-          platform: FakePlatform(),
+          context: _TestBuildDirectoryContext(
+            config: config,
+            fs: fileSystem,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
         ),
         fileSystem.path.join('custom_build_out', 'linux', 'riscv64'),
       );
       expect(
         getLinuxBuildDirectory(
           null,
-          config: config,
-          fileSystem: fileSystem,
-          operatingSystemUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.linux_arm64),
-          platform: FakePlatform(),
+          context: _TestBuildDirectoryContext(
+            config: config,
+            fs: fileSystem,
+            os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.linux_arm64),
+            platform: FakePlatform(),
+          ),
         ),
         fileSystem.path.join('custom_build_out', 'linux', 'arm64'),
       );
@@ -742,10 +749,12 @@ void main() {
       expect(
         () => getLinuxBuildDirectory(
           TargetPlatform.darwin,
-          config: config,
-          fileSystem: fileSystem,
-          operatingSystemUtils: FakeOperatingSystemUtils(),
-          platform: FakePlatform(),
+          context: _TestBuildDirectoryContext(
+            config: config,
+            fs: fileSystem,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
         ),
         throwsUnsupportedError,
       );
@@ -780,4 +789,25 @@ void main() {
       expect(buildInfo.copyWith(dartDefines: <String>['foo=bar']).deprecatedJsInterop, isFalse);
     });
   });
+}
+
+class _TestBuildDirectoryContext implements BuildDirectoryContext {
+  const _TestBuildDirectoryContext({
+    required this.config,
+    required this.fs,
+    required this.os,
+    required this.platform,
+  });
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final OperatingSystemUtils os;
+
+  @override
+  final Platform platform;
 }

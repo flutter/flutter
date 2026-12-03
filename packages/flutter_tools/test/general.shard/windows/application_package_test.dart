@@ -5,6 +5,7 @@
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -19,19 +20,19 @@ void main() {
     late FakeOperatingSystemUtils os;
     late FileSystem fileSystem;
     late BufferLogger logger;
+    late _TestWindowsAppContext context;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
       os = FakeOperatingSystemUtils();
       logger = BufferLogger.test();
+      context = _TestWindowsAppContext(fs: fileSystem, logger: logger, os: os);
     });
 
     test('Error on non-existing exe file', () {
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('not_existing.exe'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -41,12 +42,7 @@ void main() {
     test('Success on exe file', () {
       fileSystem.file('file.exe').createSync();
       final windowsApp =
-          WindowsApp.fromPrebuiltApp(
-                fileSystem.file('file.exe'),
-                fileSystem: fileSystem,
-                logger: logger,
-                operatingSystemUtils: os,
-              )!
+          WindowsApp.fromPrebuiltApp(fileSystem.file('file.exe'), context: context)!
               as PrebuiltWindowsApp;
 
       expect(windowsApp.name, 'file.exe');
@@ -55,9 +51,7 @@ void main() {
     test('Error on non-existing zip file', () {
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('not_existing.zip'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -68,9 +62,7 @@ void main() {
       fileSystem.file('app.zip').createSync();
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -84,9 +76,7 @@ void main() {
       };
       final WindowsApp? windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
+        context: context,
       );
 
       expect(windowsApp, isNull);
@@ -103,12 +93,7 @@ void main() {
       };
 
       expect(
-        () => WindowsApp.fromPrebuiltApp(
-          fileSystem.file('app.zip'),
-          fileSystem: fileSystem,
-          logger: logger,
-          operatingSystemUtils: os,
-        ),
+        () => WindowsApp.fromPrebuiltApp(fileSystem.file('app.zip'), context: context),
         throwsToolExit(
           message: r'Unable to find "C:\Windows\System32\tar.exe". Unable to extract app.zip.',
         ),
@@ -128,9 +113,7 @@ void main() {
       };
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
@@ -148,12 +131,7 @@ void main() {
         fileSystem.directory(exePath).createSync(recursive: true);
       };
       final windowsApp =
-          WindowsApp.fromPrebuiltApp(
-                fileSystem.file('app.zip'),
-                fileSystem: fileSystem,
-                logger: logger,
-                operatingSystemUtils: os,
-              )!
+          WindowsApp.fromPrebuiltApp(fileSystem.file('app.zip'), context: context)!
               as PrebuiltWindowsApp;
 
       expect(logger.errorText, isEmpty);
@@ -165,15 +143,29 @@ void main() {
       fileSystem.file('not_existing.app').createSync();
       final windowsApp = WindowsApp.fromPrebuiltApp(
         fileSystem.file('not_existing.app'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
+        context: context,
       ) as PrebuiltWindowsApp?;
 
       expect(windowsApp, isNull);
       expect(logger.errorText, contains('Unknown windows application type.'));
     });
   });
+}
+
+class _TestWindowsAppContext implements WindowsAppContext {
+  _TestWindowsAppContext({required this.fs, required this.logger, required this.os});
+
+  @override
+  final Config config = Config.test();
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final OperatingSystemUtils os;
 }
 
 class FakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {

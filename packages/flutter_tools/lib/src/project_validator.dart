@@ -2,12 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:process/process.dart';
-
 import 'android/java.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/platform.dart';
+import 'base/process.dart';
 import 'cache.dart';
 import 'features.dart';
 import 'flutter_manifest.dart';
@@ -16,15 +15,18 @@ import 'project.dart';
 import 'project_validator_result.dart';
 import 'version.dart';
 
-/// Dependencies required by [VariableDumpMachineProjectValidator].
+/// Dependencies required by [VariableDumpMachineProjectValidator] and
+/// [GeneralInfoProjectValidator].
 abstract interface class ProjectValidatorContext
     implements
         CacheProvider,
         FeatureFlagsProvider,
         FileSystemProvider,
         GitProvider,
+        JavaProvider,
         LoggerProvider,
-        PlatformProvider {}
+        PlatformProvider,
+        ProcessManagerProvider {}
 
 abstract class ProjectValidator {
   const ProjectValidator();
@@ -138,15 +140,9 @@ class VariableDumpMachineProjectValidator extends MachineProjectValidator {
 ///
 /// Specific info from different platforms should be written in their own ProjectValidator.
 class GeneralInfoProjectValidator extends ProjectValidator {
-  const GeneralInfoProjectValidator({
-    required this.javaProvider,
-    required this.logger,
-    required this.processManager,
-  });
+  const GeneralInfoProjectValidator({required this._context});
 
-  final JavaProvider javaProvider;
-  final Logger logger;
-  final ProcessManager processManager;
+  final ProjectValidatorContext _context;
 
   @override
   Future<List<ProjectValidatorResult>> start(FlutterProject project) async {
@@ -173,9 +169,9 @@ class GeneralInfoProjectValidator extends ProjectValidator {
     }
     result.add(
       await project.android.validateJavaAndGradleAgpVersions(
-        java: javaProvider.java,
-        logger: logger,
-        processManager: processManager,
+        java: _context.java,
+        logger: _context.logger,
+        processManager: _context.processManager,
       ),
     );
     return result;

@@ -12,6 +12,10 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 
+/// Dependencies required by [currentPackageConfig].
+abstract interface class PackageConfigContext
+    implements FileSystemProvider, LoggerProvider, PlatformProvider {}
+
 /// Whether to ignore [Isolate.packageConfigSync] and force the fallback
 /// path in [currentPackageConfig].
 @visibleForTesting
@@ -20,15 +24,13 @@ bool debugIgnorePackageConfigSync = false;
 const String _fileScheme = 'file';
 
 /// Loads the package configuration of the current isolate.
-Future<PackageConfig> currentPackageConfig({
-  required FileSystem fs,
-  required Logger logger,
-  required Platform platform,
-}) async {
+Future<PackageConfig> currentPackageConfig({required PackageConfigContext context}) async {
   final Uri? packageConfigUri = debugIgnorePackageConfigSync ? null : Isolate.packageConfigSync;
   if (packageConfigUri != null) {
     return loadPackageConfigUri(packageConfigUri);
   }
+
+  final PackageConfigContext(:FileSystem fs, :Logger logger, :Platform platform) = context;
 
   final Directory cwd = fs.currentDirectory;
   File? packageConfigFile = findPackageConfigFile(cwd);

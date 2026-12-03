@@ -8,28 +8,32 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../cache.dart';
 
+/// Dependencies required by [FontConfigManager].
+abstract interface class FontConfigManagerContext
+    implements CacheProvider, FileSystemProvider, LoggerProvider {}
+
 /// Manages a Font configuration that can be shared across multiple tests.
 class FontConfigManager {
-  FontConfigManager({required this._cache, required this._fs, required this._logger});
+  FontConfigManager({required this._context});
 
-  final Cache _cache;
-  final FileSystem _fs;
-  final Logger _logger;
+  final FontConfigManagerContext _context;
   Directory? _fontsDirectory;
 
   /// Returns a Font configuration that limits font fallback to the artifact
   /// cache directory.
   late final File fontConfigFile = () {
     if (_fontsDirectory == null) {
-      _fontsDirectory = _fs.systemTempDirectory.createTempSync('flutter_test_fonts.');
-      _logger.printTrace('Using this directory for fonts configuration: ${_fontsDirectory!.path}');
+      _fontsDirectory = _context.fs.systemTempDirectory.createTempSync('flutter_test_fonts.');
+      _context.logger.printTrace(
+        'Using this directory for fonts configuration: ${_fontsDirectory!.path}',
+      );
     }
 
-    final File cachedFontConfig = _fs.file('${_fontsDirectory!.path}/fonts.conf');
+    final File cachedFontConfig = _context.fs.file('${_fontsDirectory!.path}/fonts.conf');
     cachedFontConfig.createSync();
     cachedFontConfig.writeAsStringSync('''
 <fontconfig>
-  <dir>${_cache.getCacheArtifacts().path}</dir>
+  <dir>${_context.cache.getCacheArtifacts().path}</dir>
   <cachedir>/var/cache/fontconfig</cachedir>
 </fontconfig>
 ''');
@@ -38,7 +42,7 @@ class FontConfigManager {
 
   Future<void> dispose() async {
     if (_fontsDirectory != null) {
-      _logger.printTrace('Deleting ${_fontsDirectory!.path}...');
+      _context.logger.printTrace('Deleting ${_fontsDirectory!.path}...');
       try {
         await _fontsDirectory!.delete(recursive: true);
       } on FileSystemException {

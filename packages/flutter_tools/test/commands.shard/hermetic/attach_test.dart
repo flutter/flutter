@@ -1941,7 +1941,7 @@ class _TestAttachCommandContext extends TestTargetDevicesCommandContext
   late final VisualStudio visualStudio = VisualStudio(context: this);
 
   @override
-  Xcode? get xcode => null;
+  Xcode get xcode => FakeXcode();
 }
 
 class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}

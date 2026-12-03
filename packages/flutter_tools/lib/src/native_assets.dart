@@ -14,18 +14,21 @@ import 'features.dart';
 import 'project.dart';
 import 'windows/visual_studio.dart';
 
+/// Dependencies required by [TestCompilerNativeAssetsBuilder.windowsBuildDirectory].
+abstract interface class WindowsBuildDirectoryContext
+    implements ConfigProvider, FileSystemProvider {}
+
 /// Dependencies required by [TestCompilerNativeAssetsBuilder].
 abstract interface class TestCompilerNativeAssetsContext
     implements
         CacheProvider,
-        ConfigProvider,
         FeatureFlagsProvider,
-        FileSystemProvider,
         FlutterProjectFactoryProvider,
         LoggerProvider,
         PlatformProvider,
         ProcessManagerProvider,
-        VisualStudioProvider {}
+        VisualStudioProvider,
+        WindowsBuildDirectoryContext {}
 
 typedef TestCompilerNativeAssetsBuildResult = ({
   Uri? nativeAssetsManifest,
@@ -51,8 +54,7 @@ abstract class TestCompilerNativeAssetsBuilder {
   /// libraries that dynamically link to other libraries.
   String windowsBuildDirectory(
     FlutterProject project, {
-    required Config config,
-    required FileSystem fileSystem,
+    required WindowsBuildDirectoryContext context,
   });
 }
 

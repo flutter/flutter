@@ -25,14 +25,14 @@ void main() {
     late FileSystem fileSystem;
     late BufferLogger logger;
     late FakePlistUtils plistParser;
-    late _TestBuildableMacOSAppContext context;
+    late _TestMacOSAppContext context;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
       os = FakeOperatingSystemUtils();
       logger = BufferLogger.test();
       plistParser = FakePlistUtils(fileSystem);
-      context = _TestBuildableMacOSAppContext(
+      context = _TestMacOSAppContext(
         fs: fileSystem,
         logger: logger,
         os: os,
@@ -43,10 +43,7 @@ void main() {
     test('Error on non-existing file', () {
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('not_existing.app'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: plistParser,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -57,10 +54,7 @@ void main() {
       fileSystem.directory('regular_folder').createSync();
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('regular_folder'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: plistParser,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -71,10 +65,7 @@ void main() {
       fileSystem.directory('bundle.app').createSync();
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: plistParser,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -92,10 +83,7 @@ void main() {
           .writeAsStringSync(badPlistData);
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: plistParser,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -113,10 +101,7 @@ void main() {
           .writeAsStringSync(badPlistDataNoExecutable);
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: plistParser,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -134,13 +119,7 @@ void main() {
           .writeAsStringSync(plistData);
       fileSystem.file(fileSystem.path.join(appDirectory, executableName)).createSync();
       final macosApp =
-          MacOSApp.fromPrebuiltApp(
-                fileSystem.file('bundle.app'),
-                fileSystem: fileSystem,
-                logger: logger,
-                operatingSystemUtils: os,
-                plistParser: plistParser,
-              )!
+          MacOSApp.fromPrebuiltApp(fileSystem.file('bundle.app'), context: context)!
               as PrebuiltMacOSApp;
 
       expect(logger.errorText, isEmpty);
@@ -153,10 +132,7 @@ void main() {
       fileSystem.file('app.zip').createSync();
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: plistParser,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -176,10 +152,7 @@ void main() {
       };
       final macosApp = MacOSApp.fromPrebuiltApp(
         fileSystem.file('app.zip'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: plistParser,
+        context: context,
       ) as PrebuiltMacOSApp?;
 
       expect(macosApp, isNull);
@@ -205,13 +178,7 @@ void main() {
             .createSync();
       };
       final macosApp =
-          MacOSApp.fromPrebuiltApp(
-                fileSystem.file('app.zip'),
-                fileSystem: fileSystem,
-                logger: logger,
-                operatingSystemUtils: os,
-                plistParser: plistParser,
-              )!
+          MacOSApp.fromPrebuiltApp(fileSystem.file('app.zip'), context: context)!
               as PrebuiltMacOSApp;
 
       expect(logger.errorText, isEmpty);
@@ -257,8 +224,8 @@ void main() {
   });
 }
 
-class _TestBuildableMacOSAppContext implements BuildableMacOSAppContext {
-  _TestBuildableMacOSAppContext({
+class _TestMacOSAppContext implements MacOSAppContext {
+  _TestMacOSAppContext({
     required this.fs,
     required this.logger,
     required this.os,

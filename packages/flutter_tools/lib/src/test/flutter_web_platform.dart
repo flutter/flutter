@@ -42,7 +42,12 @@ import 'test_time_recorder.dart';
 
 /// Dependencies required by [FlutterWebPlatform].
 abstract interface class FlutterWebPlatformContext
-    implements BotDetectorProvider, SystemClockProvider, TestCompilerContext {}
+    implements
+        BotDetectorProvider,
+        PackageConfigContext,
+        SystemClockProvider,
+        TestCompilerContext,
+        TestGoldenComparatorContext {}
 
 /// Cache-Control header applied to test server assets that remain immutable
 /// for the lifetime of a single `flutter test` invocation.
@@ -152,10 +157,8 @@ class FlutterWebPlatform extends PlatformPlugin {
         context: _context,
         testTimeRecorder: testTimeRecorder,
       ),
+      context: _context,
       flutterTesterBinPath: flutterTesterBinPath,
-      fs: _context.fs,
-      logger: _context.logger,
-      processManager: _context.processManager,
       environment: <String, String>{
         // Chrome is the only supported browser currently.
         'FLUTTER_TEST_BROWSER': 'chrome',
@@ -217,11 +220,7 @@ class FlutterWebPlatform extends PlatformPlugin {
     final shelf.Server server = await serverFactory();
     final FileSystem fs = context.fs;
     if (testPackageUri == null) {
-      final PackageConfig packageConfig = await currentPackageConfig(
-        fs: fs,
-        logger: context.logger,
-        platform: context.platform,
-      );
+      final PackageConfig packageConfig = await currentPackageConfig(context: context);
       testPackageUri = packageConfig['test']!.packageUriRoot;
     }
     final String testPackagePath = fs.path.fromUri(testPackageUri);

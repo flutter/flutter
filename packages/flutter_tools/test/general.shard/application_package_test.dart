@@ -379,9 +379,12 @@ void main() {
       final AndroidApk? androidApk = AndroidApk.fromApk(
         fs.file(''),
         androidSdk: sdk,
-        logger: logger,
-        processManager: fakeProcessManager,
-        processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
+        context: _TestFlutterApplicationPackageFactoryContext(
+          androidSdk: sdk,
+          fs: fs,
+          logger: logger,
+          processManager: fakeProcessManager,
+        ),
       );
 
       expect(androidApk, isNull);
@@ -656,6 +659,7 @@ void main() {
       logger: logger,
       os: os,
       platform: FakePlatform(operatingSystem: 'macos'),
+      plistParser: testPlistParser,
       templatePathProvider: templatePathProvider,
     );
 
@@ -669,10 +673,7 @@ void main() {
     test('Error on non-existing file', () {
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('not_existing.ipa'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: testPlistParser,
+        context: createContext(),
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(
@@ -685,10 +686,7 @@ void main() {
       fileSystem.directory('regular_folder').createSync();
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('regular_folder'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: testPlistParser,
+        context: createContext(),
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(logger.errorText, 'Folder "regular_folder" is not an app bundle.\n');
@@ -698,10 +696,7 @@ void main() {
       fileSystem.directory('bundle.app').createSync();
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: testPlistParser,
+        context: createContext(),
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(logger.errorText, 'Invalid prebuilt iOS app. Does not contain Info.plist.\n');
@@ -712,10 +707,7 @@ void main() {
       fileSystem.file('bundle.app/Info.plist').createSync();
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('bundle.app'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: testPlistParser,
+        context: createContext(),
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(
@@ -729,13 +721,7 @@ void main() {
       fileSystem.file('bundle.app/Info.plist').createSync();
       testPlistParser.setProperty('CFBundleIdentifier', 'fooBundleId');
       final iosApp =
-          IOSApp.fromPrebuiltApp(
-                fileSystem.file('bundle.app'),
-                fileSystem: fileSystem,
-                logger: logger,
-                operatingSystemUtils: os,
-                plistParser: testPlistParser,
-              )!
+          IOSApp.fromPrebuiltApp(fileSystem.file('bundle.app'), context: createContext())!
               as PrebuiltIOSApp;
       expect(logger.errorText, isEmpty);
       expect(iosApp.uncompressedBundle.path, 'bundle.app');
@@ -748,10 +734,7 @@ void main() {
       fileSystem.file('app.ipa').createSync();
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('app.ipa'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: testPlistParser,
+        context: createContext(),
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(
@@ -781,10 +764,7 @@ void main() {
       };
       final iosApp = IOSApp.fromPrebuiltApp(
         fileSystem.file('app.ipa'),
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: os,
-        plistParser: testPlistParser,
+        context: createContext(),
       ) as PrebuiltIOSApp?;
       expect(iosApp, isNull);
       expect(logger.errorText, 'Invalid prebuilt iOS ipa. Does not contain a single app bundle.\n');
@@ -804,13 +784,7 @@ void main() {
         fileSystem.file(fileSystem.path.join(bundleAppDir.path, 'Info.plist')).createSync();
       };
       final iosApp =
-          IOSApp.fromPrebuiltApp(
-                fileSystem.file('app.ipa'),
-                fileSystem: fileSystem,
-                logger: logger,
-                operatingSystemUtils: os,
-                plistParser: testPlistParser,
-              )!
+          IOSApp.fromPrebuiltApp(fileSystem.file('app.ipa'), context: createContext())!
               as PrebuiltIOSApp;
       expect(logger.errorText, isEmpty);
       expect(iosApp.uncompressedBundle.path, endsWith('bundle.app'));
@@ -1400,6 +1374,7 @@ class _TestFlutterApplicationPackageFactoryContext
     Logger? logger,
     OperatingSystemUtils? os,
     Platform? platform,
+    PlistParser? plistParser,
     ProcessManager? processManager,
     this.templatePathProvider = const TemplatePathProvider(flutterRoot: ''),
   }) : cache = cache ?? FakeCache(fileSystem: fs),
@@ -1407,6 +1382,7 @@ class _TestFlutterApplicationPackageFactoryContext
        logger = logger ?? BufferLogger.test(),
        os = os ?? FakeOperatingSystemUtils(),
        platform = platform ?? FakePlatform(),
+       plistParser = plistParser ?? FakePlistParser(),
        processManager = processManager ?? FakeProcessManager.any();
 
   @override
@@ -1431,7 +1407,7 @@ class _TestFlutterApplicationPackageFactoryContext
   final Platform platform;
 
   @override
-  final PlistParser plistParser = FakePlistParser();
+  final PlistParser plistParser;
 
   @override
   final ProcessManager processManager;

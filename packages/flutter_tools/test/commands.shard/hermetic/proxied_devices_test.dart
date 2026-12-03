@@ -502,7 +502,7 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
   VisualStudio get visualStudio => _FakeVisualStudio();
 
   @override
-  Xcode? get xcode => null;
+  Xcode get xcode => FakeXcode();
 }
 
 class _FakeVisualStudio extends Fake implements VisualStudio {}

@@ -48,7 +48,12 @@ const protocolVersion = '0.6.1';
 /// Lean dependencies required by [Daemon] for app lifecycle (`AppDomain`) and
 /// shared daemon domains used by `flutter attach` and `flutter run`.
 abstract interface class AppDaemonContext
-    implements DevtoolsLauncherProvider, FlutterDeviceContext, StdioProvider, WebRunnerContext {}
+    implements
+        DevtoolsLauncherProvider,
+        FlutterDeviceContext,
+        StdioProvider,
+        WebRunnerContext,
+        XcodeProvider {}
 
 /// Dependencies required by [DaemonCommand].
 abstract interface class DaemonCommandContext
@@ -111,7 +116,7 @@ class DaemonCommand extends FlutterCommand<DaemonCommandContext> {
         androidSdk: context.androidSdk,
         androidWorkflow: context.androidWorkflow,
         deviceManager: context.deviceManager,
-        iosWorkflow: context.xcode == null ? null : context.iosWorkflow,
+        iosWorkflow: context.iosWorkflow,
         java: context.java,
         logger: StdoutLogger(
           terminal: terminal,
@@ -133,7 +138,7 @@ class DaemonCommand extends FlutterCommand<DaemonCommandContext> {
       androidSdk: context.androidSdk,
       androidWorkflow: context.androidWorkflow,
       deviceManager: context.deviceManager,
-      iosWorkflow: context.xcode == null ? null : context.iosWorkflow,
+      iosWorkflow: context.iosWorkflow,
       java: context.java,
       notifyingLogger: asLogger<NotifyingLogger>(logger),
       webRunnerFactory: context.webRunnerFactory,
@@ -255,15 +260,12 @@ class Daemon {
   }) {
     final FeatureFlags featureFlags = _context.featureFlags;
     final Platform platform = _context.platform;
-    final Xcode? xcode = _context.xcode;
+    final Xcode xcode = _context.xcode;
     final AndroidWorkflow workflow =
         androidWorkflow ??
         AndroidWorkflow(androidSdkBuilder: () => androidSdk, featureFlags: featureFlags);
-    final IOSWorkflow? resolvedIOSWorkflow =
-        iosWorkflow ??
-        (xcode == null
-            ? null
-            : IOSWorkflow(featureFlags: featureFlags, xcode: xcode, platform: platform));
+    final IOSWorkflow resolvedIOSWorkflow =
+        iosWorkflow ?? IOSWorkflow(featureFlags: featureFlags, xcode: xcode, platform: platform);
 
     // Set up domains.
     registerDomain(daemonDomain = DaemonDomain(this, featureFlags: featureFlags));
@@ -313,7 +315,7 @@ class Daemon {
       androidSdk: context.androidSdk,
       androidWorkflow: context.androidWorkflow,
       deviceManager: context.deviceManager,
-      iosWorkflow: context.xcode == null ? null : context.iosWorkflow,
+      iosWorkflow: context.iosWorkflow,
       java: context.java,
       logToStdout: true,
       notifyingLogger: (logger is NotifyingLogger)
@@ -1789,8 +1791,8 @@ class EmulatorDomain extends Domain {
   EmulatorDomain(
     Daemon daemon, {
     required AndroidWorkflow androidWorkflow,
-    required IOSWorkflow? iosWorkflow,
-    required Xcode? xcode,
+    required IOSWorkflow iosWorkflow,
+    required Xcode xcode,
     AndroidSdk? androidSdk,
     EmulatorManager? emulatorManager,
     Java? java,
@@ -2019,7 +2021,7 @@ class _EmulatorDomainContext implements EmulatorManagerContext {
   FileSystem get fs => _context.fs;
 
   @override
-  final IOSWorkflow? iosWorkflow;
+  final IOSWorkflow iosWorkflow;
 
   @override
   final Java? java;
@@ -2040,7 +2042,7 @@ class _EmulatorDomainContext implements EmulatorManagerContext {
   );
 
   @override
-  final Xcode? xcode;
+  final Xcode xcode;
 }
 
 /// A [Logger] which omits log messages to avoid breaking `--machine` formatting.

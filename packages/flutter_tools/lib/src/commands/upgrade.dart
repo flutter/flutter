@@ -27,13 +27,17 @@ import 'channel.dart';
 // The official docs to install Flutter.
 const _flutterInstallDocs = 'https://flutter.dev/setup';
 
+/// Dependencies required by [precacheArtifacts].
+abstract interface class PrecacheArtifactsContext
+    implements FileSystemProvider, LoggerProvider, PlatformProvider, ProcessUtilsProvider {}
+
 /// Dependencies required by [UpgradeCommand] and [UpgradeCommandRunner].
 abstract interface class UpgradeCommandContext
     implements
         FlutterCommandContext,
         GitProvider,
         PersistentToolStateProvider,
-        ProcessUtilsProvider,
+        PrecacheArtifactsContext,
         PubProvider,
         PubServiceContext,
         TerminalProvider {}
@@ -327,13 +331,7 @@ class UpgradeCommandRunner {
         _context;
     // Make sure the welcome message re-display is delayed until the end.
     persistentToolState.setShouldRedisplayWelcomeMessage(false);
-    await precacheArtifacts(
-      fs: _context.fs,
-      logger: logger,
-      platform: _context.platform,
-      processUtils: _context.processUtils,
-      workingDirectory: workingDirectory,
-    );
+    await precacheArtifacts(context: _context, workingDirectory: workingDirectory);
     await updatePackages(flutterVersion);
     await runDoctor();
     // Force the welcome message to re-display following the upgrade.
@@ -532,12 +530,15 @@ class UpgradeCommandRunner {
 /// shell script reentrantly here so that it will download the updated
 /// Dart and so forth if necessary.
 Future<void> precacheArtifacts({
-  required FileSystem fs,
-  required Logger logger,
-  required Platform platform,
-  required ProcessUtils processUtils,
+  required PrecacheArtifactsContext context,
   String? workingDirectory,
 }) async {
+  final PrecacheArtifactsContext(
+    :FileSystem fs,
+    :Logger logger,
+    :Platform platform,
+    :ProcessUtils processUtils,
+  ) = context;
   logger.printStatus('');
   logger.printStatus('Upgrading engine...');
   final int code = await processUtils.stream(

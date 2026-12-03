@@ -12,16 +12,19 @@ import '../build_info.dart';
 import '../cmake.dart';
 import '../cmake_project.dart';
 
+/// Dependencies required by [WindowsApp].
+abstract interface class WindowsAppContext
+    implements ConfigProvider, FileSystemProvider, LoggerProvider, OperatingSystemUtilsProvider {}
+
 abstract class WindowsApp extends ApplicationPackage {
   WindowsApp({required String projectBundleId}) : super(id: projectBundleId);
 
   /// Creates a new [WindowsApp] from a windows sub project.
   factory WindowsApp.fromWindowsProject(
     WindowsProject project, {
-    required Config config,
-    required FileSystem fileSystem,
+    required WindowsAppContext context,
   }) {
-    return BuildableWindowsApp(project: project, config: config, fileSystem: fileSystem);
+    return BuildableWindowsApp(project: project, context: context);
   }
 
   /// Creates a new [WindowsApp] from an existing executable or a zip archive.
@@ -29,10 +32,9 @@ abstract class WindowsApp extends ApplicationPackage {
   /// `applicationBinary` is the path to the executable or the zipped archive.
   static WindowsApp? fromPrebuiltApp(
     FileSystemEntity applicationBinary, {
-    required FileSystem fileSystem,
-    required Logger logger,
-    required OperatingSystemUtils operatingSystemUtils,
+    required WindowsAppContext context,
   }) {
+    final WindowsAppContext(:FileSystem fs, :Logger logger, :OperatingSystemUtils os) = context;
     if (!applicationBinary.existsSync()) {
       logger.printError('File "${applicationBinary.path}" does not exist.');
       return null;
@@ -52,9 +54,9 @@ abstract class WindowsApp extends ApplicationPackage {
     }
 
     // Try to unpack as a zip.
-    final Directory tempDir = fileSystem.systemTempDirectory.createTempSync('flutter_app.');
+    final Directory tempDir = fs.systemTempDirectory.createTempSync('flutter_app.');
     try {
-      operatingSystemUtils.unzip(fileSystem.file(applicationBinary), tempDir);
+      os.unzip(fs.file(applicationBinary), tempDir);
     } on ProcessException {
       logger.printError('Invalid prebuilt Windows app. Unable to extract from archive.');
       return null;
@@ -105,21 +107,20 @@ class PrebuiltWindowsApp extends WindowsApp implements PrebuiltApplicationPackag
 }
 
 class BuildableWindowsApp extends WindowsApp {
-  BuildableWindowsApp({required this.project, required this._config, required this._fileSystem})
+  BuildableWindowsApp({required this.project, required this._context})
     : super(projectBundleId: project.parent.manifest.appName);
 
   final WindowsProject project;
-  final Config _config;
-  final FileSystem _fileSystem;
+  final WindowsAppContext _context;
 
   @override
   String executable(BuildMode buildMode, TargetPlatform targetPlatform, [String? flavor]) {
     final String? binaryName = getCmakeExecutableName(project);
-    return _fileSystem.path.join(
+    return _context.fs.path.join(
       getWindowsBuildDirectory(
         targetPlatform,
-        config: _config,
-        fileSystem: _fileSystem,
+        config: _context.config,
+        fileSystem: _context.fs,
         flavor: flavor,
       ),
       'runner',

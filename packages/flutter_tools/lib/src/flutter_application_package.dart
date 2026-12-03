@@ -18,9 +18,12 @@ import 'windows/application_package.dart';
 abstract interface class FlutterApplicationPackageFactoryContext
     implements
         AndroidApkContext,
-        BuildableIOSAppContext,
-        BuildableMacOSAppContext,
-        FlutterProjectFactoryProvider {}
+        BuildDirectoryContext,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        IOSAppContext,
+        MacOSAppContext,
+        WindowsAppContext {}
 
 /// A package factory that supports all Flutter target platforms.
 class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
@@ -50,32 +53,18 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
         return AndroidApk.fromApk(
           applicationBinary,
           androidSdk: _context.androidSdk!,
-          logger: _context.logger,
-          processManager: _context.processManager,
-          processUtils: _context.processUtils,
+          context: _context,
         );
       case .ios:
         return applicationBinary == null
             ? await IOSApp.fromIosProject(_currentProject().ios, buildInfo, context: _context)
-            : IOSApp.fromPrebuiltApp(
-                applicationBinary,
-                fileSystem: _context.fs,
-                logger: _context.logger,
-                operatingSystemUtils: _context.os,
-                plistParser: _context.plistParser,
-              );
+            : IOSApp.fromPrebuiltApp(applicationBinary, context: _context);
       case .tester:
         return FlutterTesterApp.fromCurrentDirectory(_context.fs);
       case .macos:
         return applicationBinary == null
             ? MacOSApp.fromMacOSProject(_currentProject().macos, context: _context)
-            : MacOSApp.fromPrebuiltApp(
-                applicationBinary,
-                fileSystem: _context.fs,
-                logger: _context.logger,
-                operatingSystemUtils: _context.os,
-                plistParser: _context.plistParser,
-              );
+            : MacOSApp.fromPrebuiltApp(applicationBinary, context: _context);
       case .web:
         final FlutterProject currentProject = _currentProject();
         if (!currentProject.web.existsSync()) {
@@ -84,27 +73,12 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
         return WebApplicationPackage(currentProject);
       case .linux:
         return applicationBinary == null
-            ? LinuxApp.fromLinuxProject(
-                _currentProject().linux,
-                config: _context.config,
-                fileSystem: _context.fs,
-                operatingSystemUtils: _context.os,
-                platform: _context.platform,
-              )
+            ? LinuxApp.fromLinuxProject(_currentProject().linux, context: _context)
             : LinuxApp.fromPrebuiltApp(applicationBinary);
       case .windows:
         return applicationBinary == null
-            ? WindowsApp.fromWindowsProject(
-                _currentProject().windows,
-                config: _context.config,
-                fileSystem: _context.fs,
-              )
-            : WindowsApp.fromPrebuiltApp(
-                applicationBinary,
-                fileSystem: _context.fs,
-                logger: _context.logger,
-                operatingSystemUtils: _context.os,
-              );
+            ? WindowsApp.fromWindowsProject(_currentProject().windows, context: _context)
+            : WindowsApp.fromPrebuiltApp(applicationBinary, context: _context);
       case .fuchsia || .unsupported:
         TargetPlatform.throwUnsupportedTarget();
     }

@@ -22,6 +22,10 @@ import 'darwin/darwin.dart';
 
 export 'package:flutter_tools_core/flutter_tools_core.dart' show CpuArch;
 
+/// Dependencies required by [getLinuxBuildDirectory].
+abstract interface class BuildDirectoryContext
+    implements ConfigProvider, FileSystemProvider, OperatingSystemUtilsProvider, PlatformProvider {}
+
 /// Whether icon font subsetting is enabled by default.
 const kIconTreeShakerEnabledDefault = true;
 
@@ -909,12 +913,15 @@ String getWebBuildDirectory({required Config config, required FileSystem fileSys
 /// different flavors can coexist on disk without overwriting each other.
 String getLinuxBuildDirectory(
   TargetPlatform? targetPlatform, {
-  required Config config,
-  required FileSystem fileSystem,
-  required OperatingSystemUtils operatingSystemUtils,
-  required Platform platform,
+  required BuildDirectoryContext context,
   String? flavor,
 }) {
+  final BuildDirectoryContext(
+    :Config config,
+    fs: FileSystem fileSystem,
+    os: OperatingSystemUtils operatingSystemUtils,
+    :Platform platform,
+  ) = context;
   final CpuArch cpuArch =
       targetPlatform?.cpuArch ??
       getCurrentHostPlatform(

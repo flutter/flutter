@@ -81,9 +81,11 @@ void main() {
       packageConfig.writeAsStringSync('{"configVersion": 2, "packages": []}');
 
       final PackageConfig config = await currentPackageConfig(
-        fs: fileSystem,
-        logger: logger,
-        platform: FakePlatform(script: Uri.parse('file:///ambient/bin/main.dart')),
+        context: _TestPackageConfigContext(
+          fs: fileSystem,
+          logger: logger,
+          platform: FakePlatform(script: Uri.parse('file:///ambient/bin/main.dart')),
+        ),
       );
       expect(config.version, 2);
     });
@@ -103,9 +105,11 @@ void main() {
       packageConfig.writeAsStringSync('{"configVersion": 2, "packages": []}');
 
       final PackageConfig config = await currentPackageConfig(
-        fs: fileSystem,
-        logger: logger,
-        platform: FakePlatform(script: Uri.parse('file:///script_dir/bin/flutter_tools.dart')),
+        context: _TestPackageConfigContext(
+          fs: fileSystem,
+          logger: logger,
+          platform: FakePlatform(script: Uri.parse('file:///script_dir/bin/flutter_tools.dart')),
+        ),
       );
       expect(config.version, 2);
     });
@@ -115,9 +119,11 @@ void main() {
 
       await expectLater(
         currentPackageConfig(
-          fs: fileSystem,
-          logger: logger,
-          platform: FakePlatform(script: Uri.parse('file:///script_dir/bin/flutter_tools.dart')),
+          context: _TestPackageConfigContext(
+            fs: fileSystem,
+            logger: logger,
+            platform: FakePlatform(script: Uri.parse('file:///script_dir/bin/flutter_tools.dart')),
+          ),
         ),
         throwsToolExit(message: 'Failed to resolve package configuration'),
       );
@@ -225,4 +231,17 @@ void main() {
       expect(logger.errorText, isEmpty);
     });
   });
+}
+
+class _TestPackageConfigContext implements PackageConfigContext {
+  const _TestPackageConfigContext({required this.fs, required this.logger, required this.platform});
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
 }

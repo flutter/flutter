@@ -256,16 +256,19 @@ BuildCommand createFakeBuildCommand({
 }
 
 class FakeIOSApplicationPackageFactory extends Fake
-    implements ApplicationPackageFactory, BuildableIOSAppContext {
+    implements ApplicationPackageFactory, IOSAppContext {
   FakeIOSApplicationPackageFactory({
     required this.cache,
     required this.config,
     required this.fs,
     required this.logger,
+    OperatingSystemUtils? os,
     required this.platform,
+    PlistParser? plistParser,
     required this.projectFactory,
     required this.templatePathProvider,
-  });
+  }) : os = os ?? FakeOperatingSystemUtils(),
+       plistParser = plistParser ?? FakePlistParser();
 
   @override
   final Cache cache;
@@ -280,7 +283,13 @@ class FakeIOSApplicationPackageFactory extends Fake
   final Logger logger;
 
   @override
+  final OperatingSystemUtils os;
+
+  @override
   final Platform platform;
+
+  @override
+  final PlistParser plistParser;
 
   final FlutterProjectFactory projectFactory;
 

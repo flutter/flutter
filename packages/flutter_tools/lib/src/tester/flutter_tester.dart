@@ -8,7 +8,6 @@ import 'package:process/process.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -26,7 +25,7 @@ import '../protocol_discovery.dart';
 
 /// Dependencies required by [FlutterTesterDevice] and [FlutterTesterDevices].
 abstract interface class FlutterTesterDeviceContext
-    implements BundleBuilderContext, NativeAssetsBuilderProvider {}
+    implements BundleBuilderContext, NativeAssetsBuilderProvider, WindowsBuildDirectoryContext {}
 
 class FlutterTesterApp extends ApplicationPackage {
   factory FlutterTesterApp.fromCurrentDirectory(FileSystem fileSystem) {
@@ -118,7 +117,6 @@ class FlutterTesterDevice extends Device {
   }) async {
     final FlutterTesterDeviceContext(
       :Artifacts artifacts,
-      :Config config,
       :FileSystem fs,
       :FlutterProjectFactory projectFactory,
       :Logger logger,
@@ -173,7 +171,7 @@ class FlutterTesterDevice extends Device {
           'FLUTTER_TEST': 'true',
           if (platform.isWindows && nativeAssetsBuilder != null)
             'PATH':
-                '${nativeAssetsBuilder.windowsBuildDirectory(project, config: config, fileSystem: fs)};${platform.environment['PATH']}',
+                '${nativeAssetsBuilder.windowsBuildDirectory(project, context: _context)};${platform.environment['PATH']}',
         },
       );
       if (!debuggingOptions.debuggingEnabled) {

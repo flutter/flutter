@@ -436,14 +436,33 @@ iOS Simulator       • iOS Simulator • Apple        • android
       final logger = BufferLogger.test();
       final Emulator emulator = IOSEmulator(
         'ios',
-        logger: logger,
-        processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
-        xcode: xcode,
+        context: _TestIOSEmulatorContext(
+          logger: logger,
+          processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
+          xcode: xcode,
+        ),
       );
       await emulator.launch();
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
   });
+}
+
+class _TestIOSEmulatorContext implements IOSEmulatorContext {
+  const _TestIOSEmulatorContext({
+    required this.logger,
+    required this.processUtils,
+    required this.xcode,
+  });
+
+  @override
+  final Logger logger;
+
+  @override
+  final ProcessUtils processUtils;
+
+  @override
+  final Xcode xcode;
 }
 
 class TestEmulatorManager extends EmulatorManager {
@@ -480,7 +499,7 @@ class _TestEmulatorManagerContext implements EmulatorManagerContext {
   final FileSystem fs;
 
   @override
-  final IOSWorkflow? iosWorkflow;
+  final IOSWorkflow iosWorkflow;
 
   @override
   final Java? java;
@@ -501,7 +520,7 @@ class _TestEmulatorManagerContext implements EmulatorManagerContext {
   );
 
   @override
-  final Xcode? xcode;
+  final Xcode xcode;
 }
 
 class FakeEmulator extends Emulator {

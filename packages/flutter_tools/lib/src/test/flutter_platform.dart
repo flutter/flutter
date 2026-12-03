@@ -11,7 +11,6 @@ import 'package:stream_channel/stream_channel.dart';
 import 'package:test_core/src/platform.dart'; // ignore: implementation_imports
 import 'package:vm_service/vm_service.dart';
 
-import '../application_package.dart';
 import '../base/async_guard.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
@@ -41,9 +40,11 @@ import 'watcher.dart';
 /// Dependencies required by [FlutterPlatform].
 abstract interface class FlutterPlatformContext
     implements
-        ApplicationPackageFactoryProvider,
         FlutterTesterTestDeviceContext,
-        TestCompilerContext {}
+        FontConfigManagerContext,
+        IntegrationTestTestDeviceContext,
+        TestCompilerContext,
+        TestGoldenComparatorContext {}
 
 /// The address at which our WebSocket server resides and at which the sky_shell
 /// processes will host the VmService server.
@@ -331,10 +332,8 @@ class FlutterPlatform extends PlatformPlugin {
             context: _context,
             testTimeRecorder: testTimeRecorder,
           ),
+      context: _context,
       flutterTesterBinPath: flutterTesterBinPath,
-      fs: _context.fs,
-      logger: _context.logger,
-      processManager: _context.processManager,
     );
   }
 
@@ -367,11 +366,7 @@ class FlutterPlatform extends PlatformPlugin {
 
   final String? integrationTestUserIdentifier;
 
-  late final _fontConfigManager = FontConfigManager(
-    cache: _context.cache,
-    fs: _context.fs,
-    logger: _context.logger,
-  );
+  late final _fontConfigManager = FontConfigManager(context: _context);
 
   /// The test compiler produces dill files for each test main.
   ///
@@ -488,15 +483,12 @@ class FlutterPlatform extends PlatformPlugin {
   TestDevice _createTestDevice(int ourTestCount) {
     if (_isIntegrationTest) {
       return IntegrationTestTestDevice(
-        applicationPackageFactory: _context.applicationPackageFactory,
-        artifacts: _context.artifacts,
         id: ourTestCount,
         device: integrationTestDevice!,
         debuggingOptions: debuggingOptions,
-        flutterVersion: _context.flutterVersion,
-        logger: _context.logger,
         userIdentifier: integrationTestUserIdentifier,
         compileExpression: _compileExpressionService,
+        context: _context,
         vmServiceConnector: _vmServiceConnector,
       );
     }

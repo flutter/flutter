@@ -2457,7 +2457,7 @@ class _TestIOSSimulatorUtilsContext implements IOSSimulatorUtilsContext {
   final XcodeProjectInterpreter xcodeProjectInterpreter;
 }
 
-class _TestBuildableIOSAppContext implements BuildableIOSAppContext {
+class _TestBuildableIOSAppContext implements IOSAppContext {
   _TestBuildableIOSAppContext({required this.fs});
 
   @override
@@ -2469,7 +2469,11 @@ class _TestBuildableIOSAppContext implements BuildableIOSAppContext {
   @override
   final Logger logger = BufferLogger.test();
   @override
+  final OperatingSystemUtils os = FakeOperatingSystemUtils();
+  @override
   final Platform platform = macosPlatform;
+  @override
+  final PlistParser plistParser = FakePlistParser();
   @override
   final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
 }

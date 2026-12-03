@@ -54,12 +54,18 @@ void main() {
   test('should succeed when a golden-file comparison matched', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: true),
+            mainUri: testUri1,
+          ),
+        ]),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.list(<FakeCommand>[
-        fakeFluterTester('flutter_tester', stdout: _encodeStdout(success: true), mainUri: testUri1),
-      ]),
     );
 
     final TestGoldenComparison result = await comparator.compare(testUri1, imageBytes, goldenKey1);
@@ -69,16 +75,18 @@ void main() {
   test('should succeed when a golden-file comparison does not match', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: false),
+            mainUri: testUri1,
+          ),
+        ]),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.list(<FakeCommand>[
-        fakeFluterTester(
-          'flutter_tester',
-          stdout: _encodeStdout(success: false),
-          mainUri: testUri1,
-        ),
-      ]),
     );
 
     final TestGoldenComparison result = await comparator.compare(testUri1, imageBytes, goldenKey1);
@@ -88,16 +96,18 @@ void main() {
   test('should return an error when a golden-file comparison errors', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: false, message: 'Did a bad'),
+            mainUri: testUri1,
+          ),
+        ]),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.list(<FakeCommand>[
-        fakeFluterTester(
-          'flutter_tester',
-          stdout: _encodeStdout(success: false, message: 'Did a bad'),
-          mainUri: testUri1,
-        ),
-      ]),
     );
 
     final TestGoldenComparison result = await comparator.compare(testUri1, imageBytes, goldenKey1);
@@ -107,12 +117,18 @@ void main() {
   test('should succeed when a golden-file update completes', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: true),
+            mainUri: testUri1,
+          ),
+        ]),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.list(<FakeCommand>[
-        fakeFluterTester('flutter_tester', stdout: _encodeStdout(success: true), mainUri: testUri1),
-      ]),
     );
 
     final TestGoldenUpdate result = await comparator.update(testUri1, imageBytes, goldenKey1);
@@ -122,16 +138,18 @@ void main() {
   test('should error when a golden-file update errors', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: false, message: 'Did a bad'),
+            mainUri: testUri1,
+          ),
+        ]),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.list(<FakeCommand>[
-        fakeFluterTester(
-          'flutter_tester',
-          stdout: _encodeStdout(success: false, message: 'Did a bad'),
-          mainUri: testUri1,
-        ),
-      ]),
     );
 
     final TestGoldenUpdate result = await comparator.update(testUri1, imageBytes, goldenKey1);
@@ -141,17 +159,19 @@ void main() {
   test('provides environment variables to the process', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: true),
+            environment: <String, String>{'THE_ANSWER': '42'},
+            mainUri: testUri1,
+          ),
+        ]),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.list(<FakeCommand>[
-        fakeFluterTester(
-          'flutter_tester',
-          stdout: _encodeStdout(success: true),
-          environment: <String, String>{'THE_ANSWER': '42'},
-          mainUri: testUri1,
-        ),
-      ]),
       environment: <String, String>{'THE_ANSWER': '42'},
     );
 
@@ -162,19 +182,21 @@ void main() {
   test('reuses the process for the same test file', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: <String>[
+              _encodeStdout(success: false, message: '1 Did a bad'),
+              _encodeStdout(success: false, message: '2 Did a bad'),
+            ].join('\n'),
+            mainUri: testUri1,
+          ),
+        ]),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.list(<FakeCommand>[
-        fakeFluterTester(
-          'flutter_tester',
-          stdout: <String>[
-            _encodeStdout(success: false, message: '1 Did a bad'),
-            _encodeStdout(success: false, message: '2 Did a bad'),
-          ].join('\n'),
-          mainUri: testUri1,
-        ),
-      ]),
     );
 
     final TestGoldenComparison result1 = await comparator.compare(testUri1, imageBytes, goldenKey1);
@@ -187,21 +209,23 @@ void main() {
   test('does not reuse the process for different test file', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: false, message: '1 Did a bad'),
+            mainUri: testUri1,
+          ),
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: false, message: '2 Did a bad'),
+            mainUri: testUri2,
+          ),
+        ]),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.list(<FakeCommand>[
-        fakeFluterTester(
-          'flutter_tester',
-          stdout: _encodeStdout(success: false, message: '1 Did a bad'),
-          mainUri: testUri1,
-        ),
-        fakeFluterTester(
-          'flutter_tester',
-          stdout: _encodeStdout(success: false, message: '2 Did a bad'),
-          mainUri: testUri2,
-        ),
-      ]),
     );
 
     final TestGoldenComparison result1 = await comparator.compare(testUri1, imageBytes, goldenKey1);
@@ -214,10 +238,12 @@ void main() {
   test('deletes the temporary directory when closed', () async {
     final comparator = TestGoldenComparator(
       compilerFactory: _FakeTestCompiler.new,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.empty(),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.empty(),
     );
 
     expect(fileSystem.systemTempDirectory.listSync(recursive: true), isNotEmpty);
@@ -229,16 +255,35 @@ void main() {
     final testCompiler = _FakeTestCompiler();
     final comparator = TestGoldenComparator(
       compilerFactory: () => testCompiler,
+      context: _TestGoldenComparatorContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.empty(),
+      ),
       flutterTesterBinPath: 'flutter_tester',
-      fs: fileSystem,
-      logger: logger,
-      processManager: FakeProcessManager.empty(),
     );
 
     expect(testCompiler.disposed, false);
     await comparator.close();
     expect(testCompiler.disposed, true);
   });
+}
+
+class _TestGoldenComparatorContext implements TestGoldenComparatorContext {
+  const _TestGoldenComparatorContext({
+    required this.fs,
+    required this.logger,
+    required this.processManager,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final ProcessManager processManager;
 }
 
 String _encodeStdout({required bool success, String? message}) {

@@ -2312,5 +2312,5 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   WebRunnerFactory? get webRunnerFactory => _webRunnerFactory;
 
   @override
-  Xcode? get xcode => null;
+  Xcode get xcode => FakeXcode();
 }

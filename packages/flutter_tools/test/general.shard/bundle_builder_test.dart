@@ -596,7 +596,7 @@ class _TestWriteBundleContext implements WriteBundleContext {
 
 class _FakeVisualStudio extends Fake implements VisualStudio {}
 
-class _TestFuchsiaAssetBuilderContext implements fuchsia_asset_builder.FuchsiaAssetBuilderContext {
+class _TestFuchsiaAssetBuilderContext implements BuildAssetsContext {
   const _TestFuchsiaAssetBuilderContext({
     required this.cache,
     required this.fs,

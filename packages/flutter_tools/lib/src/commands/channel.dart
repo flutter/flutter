@@ -11,11 +11,11 @@ import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
 import '../version.dart';
 
-import 'upgrade.dart' show precacheArtifacts;
+import 'upgrade.dart' show PrecacheArtifactsContext, precacheArtifacts;
 
 /// Dependencies required by [ChannelCommand].
 abstract interface class ChannelCommandContext
-    implements FlutterCommandContext, GitProvider, ProcessUtilsProvider {}
+    implements FlutterCommandContext, GitProvider, PrecacheArtifactsContext {}
 
 class ChannelCommand extends FlutterCommand<ChannelCommandContext> {
   ChannelCommand({required super.context, super.verboseHelp = false}) {
@@ -197,13 +197,7 @@ class ChannelCommand extends FlutterCommand<ChannelCommandContext> {
       force: boolArg('force'),
     );
     if (boolArg('cache-artifacts')) {
-      await precacheArtifacts(
-        fs: context.fs,
-        logger: logger,
-        platform: context.platform,
-        processUtils: context.processUtils,
-        workingDirectory: cache.flutterRoot,
-      );
+      await precacheArtifacts(context: context, workingDirectory: cache.flutterRoot);
     }
     logger.printStatus("Successfully switched to flutter channel '$branchName'.");
     logger.printStatus(

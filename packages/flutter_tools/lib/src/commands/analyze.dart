@@ -24,7 +24,8 @@ abstract interface class AnalyzeCommandContext
         AnalyzeContinuouslyContext,
         AnalyzeOnceContext,
         AndroidBuilderProvider,
-        PubAndToolingCommandContext {}
+        PubAndToolingCommandContext,
+        ValidateProjectContext {}
 
 class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext>
     with PubAndToolingCommandMixin<AnalyzeCommandContext> {
@@ -392,9 +393,7 @@ class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext>
       }
       return ValidateProject(
         allProjectValidators: _allProjectValidators,
-        fs: fs,
-        logger: logger,
-        projectFactory: projectFactory,
+        context: context,
         userPath: directoryPath,
         machine: outputMachineFormat,
       ).run();

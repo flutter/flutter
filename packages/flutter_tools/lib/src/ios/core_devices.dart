@@ -25,6 +25,10 @@ import 'lldb.dart';
 import 'xcode_build_settings.dart';
 import 'xcode_debug.dart';
 
+/// Dependencies required by [IOSCoreDeviceControl].
+abstract interface class IOSCoreDeviceControlContext
+    implements FileSystemProvider, LoggerProvider, ProcessUtilsProvider, XcodeProvider {}
+
 /// Dependencies required by [IOSCoreDeviceLauncher].
 abstract interface class IOSCoreDeviceLauncherContext
     implements ProcessUtilsProvider, XcodeBuildSettingsContext, XcodeProvider {}
@@ -350,17 +354,9 @@ class IOSCoreDeviceLogForwarder {
 /// `devicectl` (CoreDevice Device Control) is an Xcode CLI tool used for
 /// interacting with CoreDevices.
 class IOSCoreDeviceControl {
-  IOSCoreDeviceControl({
-    required this._fileSystem,
-    required this._logger,
-    required this._processUtils,
-    required this._xcode,
-  });
+  IOSCoreDeviceControl({required this._context});
 
-  final FileSystem _fileSystem;
-  final Logger _logger;
-  final ProcessUtils _processUtils;
-  final Xcode _xcode;
+  final IOSCoreDeviceControlContext _context;
 
   /// When the `--timeout` flag is used with `devicectl`, it must be at
   /// least 5 seconds. If lower than 5 seconds, `devicectl` will error and not
@@ -399,26 +395,26 @@ class IOSCoreDeviceControl {
     Duration timeout = const Duration(seconds: _minimumTimeoutInSeconds),
     Completer<void>? cancelCompleter,
   }) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printTrace('devicectl is not installed.');
       return const <Object?>[];
     }
 
     var validTimeout = timeout;
     if (timeout.inSeconds < _minimumTimeoutInSeconds) {
-      _logger.printWarning(
+      _context.logger.printWarning(
         'Timeout of ${timeout.inSeconds} seconds is below the minimum timeout value '
         'for devicectl. Changing the timeout to the minimum value of $_minimumTimeoutInSeconds.',
       );
       validTimeout = const Duration(seconds: _minimumTimeoutInSeconds);
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = _context.fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('core_device_list.json');
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ..._context.xcode.xcrunCommand(),
       'devicectl',
       'list',
       'devices',
@@ -430,7 +426,7 @@ class IOSCoreDeviceControl {
 
     Process? process;
     try {
-      process = await _processUtils.start(command);
+      process = await _context.processUtils.start(command);
 
       final Future<void> cancelFuture = cancelCompleter?.future ?? Completer<void>().future;
       final Future<dynamic> firstCompleted = Future.any<dynamic>(<Future<dynamic>>[
@@ -449,8 +445,8 @@ class IOSCoreDeviceControl {
       final String stderr = await utf8.decodeStream(process.stderr);
 
       var isToolPossiblyShutdown = false;
-      if (_fileSystem is ErrorHandlingFileSystem) {
-        final FileSystem delegate = _fileSystem.fileSystem;
+      if (_context.fs case final ErrorHandlingFileSystem errorHandlingFs) {
+        final FileSystem delegate = errorHandlingFs.fileSystem;
         if (delegate is LocalFileSystem) {
           isToolPossiblyShutdown = delegate.disposed;
         }
@@ -461,23 +457,23 @@ class IOSCoreDeviceControl {
       }
 
       if (exitCode != 0) {
-        _logger.printTrace('devicectl exited with a non-zero exit code: $exitCode');
-        _logger.printTrace('devicectl stdout:\n$stdout');
-        _logger.printTrace('devicectl stderr:\n$stderr');
+        _context.logger.printTrace('devicectl exited with a non-zero exit code: $exitCode');
+        _context.logger.printTrace('devicectl stdout:\n$stdout');
+        _context.logger.printTrace('devicectl stderr:\n$stderr');
         return const <Object?>[];
       }
 
       if (!output.existsSync()) {
-        _logger.printTrace('After running the command ${command.join(' ')} the file');
-        _logger.printTrace('${output.path} was expected to exist, but it did not.');
-        _logger.printTrace('The process exited with code $exitCode and');
-        _logger.printTrace('Stdout:\n\n${stdout.trim()}\n');
-        _logger.printTrace('Stderr:\n\n${stderr.trim()}');
+        _context.logger.printTrace('After running the command ${command.join(' ')} the file');
+        _context.logger.printTrace('${output.path} was expected to exist, but it did not.');
+        _context.logger.printTrace('The process exited with code $exitCode and');
+        _context.logger.printTrace('Stdout:\n\n${stdout.trim()}\n');
+        _context.logger.printTrace('Stderr:\n\n${stderr.trim()}');
         throw StateError('Expected the file ${output.path} to exist but it did not');
       }
 
       final String stringOutput = output.readAsStringSync();
-      _logger.printTrace(stringOutput);
+      _context.logger.printTrace(stringOutput);
 
       final Object? decodeResult = (json.decode(stringOutput) as Map<String, Object?>)['result'];
       if (decodeResult is Map<String, Object?>) {
@@ -486,16 +482,16 @@ class IOSCoreDeviceControl {
           return decodeDevices;
         }
       }
-      _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+      _context.logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
       return const <Object?>[];
     } on ProcessException catch (e) {
-      _logger.printTrace('Error executing devicectl: $e');
+      _context.logger.printTrace('Error executing devicectl: $e');
       return const <Object?>[];
     } on FileSystemException catch (e) {
-      _logger.printTrace('Error reading devicectl output: $e');
+      _context.logger.printTrace('Error reading devicectl output: $e');
       return const <Object?>[];
     } on FormatException {
-      _logger.printTrace('devicectl returned non-JSON response.');
+      _context.logger.printTrace('devicectl returned non-JSON response.');
       return const <Object?>[];
     } finally {
       process?.kill();
@@ -515,7 +511,7 @@ class IOSCoreDeviceControl {
     return <IOSCoreDevice>[
       for (final Object? deviceObject in coreDeviceObjects)
         if (deviceObject is Map<String, Object?>)
-          IOSCoreDevice.fromBetaJson(deviceObject, logger: _logger),
+          IOSCoreDevice.fromBetaJson(deviceObject, logger: _context.logger),
     ];
   }
 
@@ -523,17 +519,17 @@ class IOSCoreDeviceControl {
   /// If [bundleId] is provided, it will only return apps matching the bundle
   /// identifier exactly.
   Future<List<Object?>> _listInstalledApps({required String deviceId, String? bundleId}) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printError('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printError('devicectl is not installed.');
       return <Object?>[];
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = _context.fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('core_device_app_list.json');
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ..._context.xcode.xcrunCommand(),
       'devicectl',
       'device',
       'info',
@@ -547,7 +543,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await _context.processUtils.run(command, throwOnError: true);
 
       final String stringOutput = output.readAsStringSync();
 
@@ -559,15 +555,15 @@ class IOSCoreDeviceControl {
             return decodeApps;
           }
         }
-        _logger.printError('devicectl returned unexpected JSON response: $stringOutput');
+        _context.logger.printError('devicectl returned unexpected JSON response: $stringOutput');
         return <Object?>[];
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printError('devicectl returned non-JSON response: $stringOutput');
+        _context.logger.printError('devicectl returned non-JSON response: $stringOutput');
         return <Object?>[];
       }
     } on ProcessException catch (err) {
-      _logger.printError('Error executing devicectl: $err');
+      _context.logger.printError('Error executing devicectl: $err');
       return <Object?>[];
     } finally {
       ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
@@ -601,17 +597,17 @@ class IOSCoreDeviceControl {
     required String deviceId,
     required String bundlePath,
   }) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printTrace('devicectl is not installed.');
       return (false, null);
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = _context.fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('install_results.json');
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ..._context.xcode.xcrunCommand(),
       'devicectl',
       'device',
       'install',
@@ -624,7 +620,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await _context.processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -636,15 +632,15 @@ class IOSCoreDeviceControl {
             return (success, result);
           }
         }
-        _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+        _context.logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
         return (false, null);
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printTrace('devicectl returned non-JSON response: $stringOutput');
+        _context.logger.printTrace('devicectl returned non-JSON response: $stringOutput');
         return (false, null);
       }
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      _context.logger.printTrace('Error executing devicectl: $err');
       return (false, null);
     } finally {
       ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
@@ -654,17 +650,17 @@ class IOSCoreDeviceControl {
   /// Uninstalls the app from the device. Will succeed even if the app is not
   /// currently installed on the device.
   Future<bool> uninstallApp({required String deviceId, required String bundleId}) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printError('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printError('devicectl is not installed.');
       return false;
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = _context.fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('uninstall_results.json');
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ..._context.xcode.xcrunCommand(),
       'devicectl',
       'device',
       'uninstall',
@@ -677,7 +673,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await _context.processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -685,15 +681,15 @@ class IOSCoreDeviceControl {
         if (decodeResult is Map<String, Object?> && decodeResult['outcome'] == 'success') {
           return true;
         }
-        _logger.printError('devicectl returned unexpected JSON response: $stringOutput');
+        _context.logger.printError('devicectl returned unexpected JSON response: $stringOutput');
         return false;
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printError('devicectl returned non-JSON response: $stringOutput');
+        _context.logger.printError('devicectl returned non-JSON response: $stringOutput');
         return false;
       }
     } on ProcessException catch (err) {
-      _logger.printError('Error executing devicectl: $err');
+      _context.logger.printError('Error executing devicectl: $err');
       return false;
     } finally {
       ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
@@ -721,7 +717,7 @@ class IOSCoreDeviceControl {
   }) {
     return <String>[
       if (interactiveMode) ...<String>['script', '-t', '0', '/dev/null'],
-      ..._xcode.xcrunCommand(),
+      ..._context.xcode.xcrunCommand(),
       'devicectl',
       'device',
       'process',
@@ -753,12 +749,12 @@ class IOSCoreDeviceControl {
     List<String> launchArguments = const <String>[],
     bool startStopped = false,
   }) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printTrace('devicectl is not installed.');
       return null;
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = _context.fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('launch_results.json')..createSync();
 
     final List<String> command = _launchAppCommand(
@@ -770,7 +766,7 @@ class IOSCoreDeviceControl {
     );
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await _context.processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -778,17 +774,17 @@ class IOSCoreDeviceControl {
           json.decode(stringOutput) as Map<String, Object?>,
         );
         if (result.outcome == null) {
-          _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+          _context.logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
           return null;
         }
         return result;
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printTrace('devicectl returned non-JSON response: $stringOutput');
+        _context.logger.printTrace('devicectl returned non-JSON response: $stringOutput');
         return null;
       }
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      _context.logger.printTrace('Error executing devicectl: $err');
       return null;
     } finally {
       ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
@@ -807,12 +803,12 @@ class IOSCoreDeviceControl {
     List<String> launchArguments = const <String>[],
     bool startStopped = false,
   }) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printTrace('devicectl is not installed.');
       return false;
     }
     if (coreDeviceLogForwarder.isRunning) {
-      _logger.printTrace(
+      _context.logger.printTrace(
         'A launch process is already running. It must be stopped before starting a new one.',
       );
       return false;
@@ -829,7 +825,7 @@ class IOSCoreDeviceControl {
     );
 
     try {
-      final Process launchProcess = await _processUtils.start(command);
+      final Process launchProcess = await _context.processUtils.start(command);
       coreDeviceLogForwarder.launchProcess = launchProcess;
 
       final StreamSubscription<String> stdoutSubscription = launchProcess.stdout
@@ -841,7 +837,7 @@ class IOSCoreDeviceControl {
             if (launchCompleter.isCompleted && !_ignoreLog(line)) {
               coreDeviceLogForwarder.addLog(line);
             } else {
-              _logger.printTrace(line);
+              _context.logger.printTrace(line);
             }
 
             if (line.contains('Waiting for the application to terminate')) {
@@ -858,14 +854,14 @@ class IOSCoreDeviceControl {
             if (launchCompleter.isCompleted && !_ignoreLog(line)) {
               coreDeviceLogForwarder.addLog(line);
             } else {
-              _logger.printTrace(line);
+              _context.logger.printTrace(line);
             }
           });
 
       unawaited(
         launchProcess.exitCode
             .then((int status) async {
-              _logger.printTrace('devicectl exited with code $status');
+              _context.logger.printTrace('devicectl exited with code $status');
               await stdoutSubscription.cancel();
               await stderrSubscription.cancel();
             })
@@ -883,7 +879,7 @@ class IOSCoreDeviceControl {
       shutdownHooks.addShutdownHook(() => launchProcess.kill());
       return await launchCompleter.future;
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      _context.logger.printTrace('Error executing devicectl: $err');
       return false;
     }
   }
@@ -894,17 +890,17 @@ class IOSCoreDeviceControl {
 
   /// Terminate the [processId] on the device using `devicectl`.
   Future<bool> terminateProcess({required String deviceId, required int processId}) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printTrace('devicectl is not installed.');
       return false;
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = _context.fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('terminate_results.json');
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ..._context.xcode.xcrunCommand(),
       'devicectl',
       'device',
       'process',
@@ -919,7 +915,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await _context.processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -927,18 +923,18 @@ class IOSCoreDeviceControl {
         if (decodeResult is Map<String, Object?> && decodeResult['outcome'] == 'success') {
           return true;
         }
-        _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+        _context.logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
         return false;
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printTrace('devicectl returned non-JSON response: $stringOutput');
+        _context.logger.printTrace('devicectl returned non-JSON response: $stringOutput');
         return false;
       } on TypeError {
-        _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+        _context.logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
         return false;
       }
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      _context.logger.printTrace('Error executing devicectl: $err');
       return false;
     } finally {
       ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
@@ -946,16 +942,16 @@ class IOSCoreDeviceControl {
   }
 
   Future<List<Object?>> _listRunningProcesses({required String deviceId}) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printTrace('devicectl is not installed.');
       return <Object?>[];
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = _context.fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('core_device_process_list.json')..createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ..._context.xcode.xcrunCommand(),
       'devicectl',
       'device',
       'info',
@@ -967,7 +963,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await _context.processUtils.run(command, throwOnError: true);
 
       final String stringOutput = output.readAsStringSync();
 
@@ -977,18 +973,18 @@ class IOSCoreDeviceControl {
         }) {
           return decodedProcesses;
         }
-        _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+        _context.logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
         return <Object?>[];
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printTrace('devicectl returned non-JSON response: $stringOutput');
+        _context.logger.printTrace('devicectl returned non-JSON response: $stringOutput');
         return <Object?>[];
       }
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      _context.logger.printTrace('Error executing devicectl: $err');
       return <Object?>[];
     } on FileSystemException catch (err) {
-      _logger.printTrace('Error reading output file: $err');
+      _context.logger.printTrace('Error reading output file: $err');
       return <Object?>[];
     } finally {
       ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
@@ -1008,17 +1004,17 @@ class IOSCoreDeviceControl {
   ///
   /// Returns true if successfully able to take screenshot.
   Future<bool> takeScreenshot({required String deviceId, required String destination}) async {
-    if (!_xcode.isDevicectlInstalled) {
-      _logger.printError('devicectl is not installed.');
+    if (!_context.xcode.isDevicectlInstalled) {
+      _context.logger.printError('devicectl is not installed.');
       return false;
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = _context.fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('screenshot_results.json');
     output.createSync();
 
     final command = <String>[
-      ..._xcode.xcrunCommand(),
+      ..._context.xcode.xcrunCommand(),
       'devicectl',
       'device',
       'capture',
@@ -1032,7 +1028,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await _context.processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -1043,10 +1039,10 @@ class IOSCoreDeviceControl {
             return true;
           }
         }
-        _logger.printError('devicectl returned unexpected JSON response: $stringOutput');
+        _context.logger.printError('devicectl returned unexpected JSON response: $stringOutput');
         return false;
       } on FormatException {
-        _logger.printError('devicectl returned non-JSON response: $stringOutput');
+        _context.logger.printError('devicectl returned non-JSON response: $stringOutput');
         return false;
       }
     } finally {

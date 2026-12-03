@@ -2141,7 +2141,7 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   WebRunnerFactory? get webRunnerFactory => null;
 
   @override
-  Xcode? get xcode => FakeXcode();
+  Xcode get xcode => FakeXcode();
 }
 
 class _FakeAndroidWorkflow extends Fake implements AndroidWorkflow {}

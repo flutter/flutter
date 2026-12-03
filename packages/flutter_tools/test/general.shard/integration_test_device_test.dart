@@ -79,9 +79,7 @@ void main() {
 
   setUp(() {
     testDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
-      artifacts: Artifacts.test(),
-      flutterVersion: FakeFlutterVersion(),
+      context: _TestIntegrationTestDeviceContext(),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -90,7 +88,6 @@ void main() {
         launchResult: LaunchResult.succeeded(vmServiceUri: vmServiceUri),
       ),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      logger: BufferLogger.test(),
       userIdentifier: '',
       compileExpression: null,
       vmServiceConnector: fakeVmServiceConnector,
@@ -143,9 +140,12 @@ void main() {
   test('will not start when package missing', () async {
     final context = _TestFlutterApplicationPackageFactoryContext(artifacts: Artifacts.test());
     final missingPackageDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FlutterApplicationPackageFactory(context: context),
-      artifacts: context.artifacts,
-      flutterVersion: context.flutterVersion,
+      context: _TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FlutterApplicationPackageFactory(context: context),
+        artifacts: context.artifacts,
+        flutterVersion: context.flutterVersion,
+        logger: context.logger,
+      ),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -154,7 +154,6 @@ void main() {
         launchResult: LaunchResult.succeeded(vmServiceUri: vmServiceUri),
       ),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      logger: context.logger,
       userIdentifier: '',
       compileExpression: null,
     );
@@ -186,9 +185,7 @@ void main() {
 
   test('kill() completes and logs warning when DDS shutdown times out', () async {
     final TestDevice localTestDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
-      artifacts: Artifacts.test(),
-      flutterVersion: FakeFlutterVersion(),
+      context: _TestIntegrationTestDeviceContext(),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -197,7 +194,6 @@ void main() {
         launchResult: LaunchResult.succeeded(vmServiceUri: vmServiceUri),
       ),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      logger: BufferLogger.test(),
       userIdentifier: '',
       compileExpression: null,
       ddsShutdownTimeout: const Duration(milliseconds: 10),
@@ -228,9 +224,7 @@ void main() {
 
   test('when the device starts without providing an vmService URI', () async {
     final TestDevice testDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
-      artifacts: Artifacts.test(),
-      flutterVersion: FakeFlutterVersion(),
+      context: _TestIntegrationTestDeviceContext(),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -239,7 +233,6 @@ void main() {
         launchResult: LaunchResult.succeeded(),
       ),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      logger: BufferLogger.test(),
       userIdentifier: '',
       compileExpression: null,
       vmServiceConnector: fakeVmServiceConnector,
@@ -250,9 +243,7 @@ void main() {
 
   test('when the device fails to start', () async {
     final TestDevice testDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
-      artifacts: Artifacts.test(),
-      flutterVersion: FakeFlutterVersion(),
+      context: _TestIntegrationTestDeviceContext(),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -261,7 +252,6 @@ void main() {
         launchResult: LaunchResult.failed(),
       ),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      logger: BufferLogger.test(),
       userIdentifier: '',
       compileExpression: null,
       vmServiceConnector: fakeVmServiceConnector,
@@ -273,13 +263,10 @@ void main() {
   test('kill() calls uninstallApp when uninstallApp is true', () async {
     final trackingDevice = FakeDeviceTrackingUninstall();
     final testDeviceWithUninstall = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
-      artifacts: Artifacts.test(),
-      flutterVersion: FakeFlutterVersion(),
+      context: _TestIntegrationTestDeviceContext(),
       id: 1,
       device: trackingDevice,
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      logger: BufferLogger.test(),
       userIdentifier: '',
       compileExpression: null,
       vmServiceConnector: fakeVmServiceConnector,
@@ -295,13 +282,10 @@ void main() {
   test('kill() does not call uninstallApp when uninstallApp is false', () async {
     final trackingDevice = FakeDeviceTrackingUninstall();
     final testDeviceWithoutUninstall = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
-      artifacts: Artifacts.test(),
-      flutterVersion: FakeFlutterVersion(),
+      context: _TestIntegrationTestDeviceContext(),
       id: 1,
       device: trackingDevice,
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, uninstallApp: false),
-      logger: BufferLogger.test(),
       userIdentifier: '',
       compileExpression: null,
       vmServiceConnector: fakeVmServiceConnector,
@@ -366,9 +350,7 @@ void main() {
       ],
     );
     final TestDevice startPausedDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
-      artifacts: Artifacts.test(),
-      flutterVersion: FakeFlutterVersion(),
+      context: _TestIntegrationTestDeviceContext(),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -377,7 +359,6 @@ void main() {
         launchResult: LaunchResult.succeeded(vmServiceUri: vmServiceUri),
       ),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
-      logger: BufferLogger.test(),
       userIdentifier: '',
       compileExpression: null,
       vmServiceConnector: fakeVmServiceConnector,
@@ -444,6 +425,30 @@ class HangingFakeDartDevelopmentServiceLauncher extends Fake
   }
 
   final _completer = Completer<void>();
+}
+
+class _TestIntegrationTestDeviceContext implements IntegrationTestTestDeviceContext {
+  _TestIntegrationTestDeviceContext({
+    ApplicationPackageFactory? applicationPackageFactory,
+    Artifacts? artifacts,
+    FlutterVersion? flutterVersion,
+    Logger? logger,
+  }) : applicationPackageFactory = applicationPackageFactory ?? FakeApplicationPackageFactory(),
+       artifacts = artifacts ?? Artifacts.test(),
+       flutterVersion = flutterVersion ?? FakeFlutterVersion(),
+       logger = logger ?? BufferLogger.test();
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final FlutterVersion flutterVersion;
+
+  @override
+  final Logger logger;
 }
 
 class _TestFlutterApplicationPackageFactoryContext extends FakeToolDependencies

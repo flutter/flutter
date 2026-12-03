@@ -70,9 +70,11 @@ void main() {
 
   test('Missing dir error caught for FontConfigManger.dispose', () async {
     final fontConfigManager = FontConfigManager(
-      cache: Cache.test(processManager: processManager),
-      fs: fileSystem,
-      logger: BufferLogger.test(),
+      context: _TestFontConfigManagerContext(
+        cache: Cache.test(processManager: processManager),
+        fs: fileSystem,
+        logger: BufferLogger.test(),
+      ),
     );
 
     final Directory fontsDirectory = fileSystem.file(fontConfigManager.fontConfigFile).parent;
@@ -148,7 +150,10 @@ void main() {
           'APP_NAME': '',
           'FLUTTER_TEST_IMPELLER': 'true',
           'PATH':
-              '${FakeNativeAssetsBuilder().windowsBuildDirectory(project, config: Config.test(), fileSystem: fileSystem)};${platform.environment['PATH']}',
+              '${FakeNativeAssetsBuilder().windowsBuildDirectory(
+                project,
+                context: _TestWindowsBuildDirectoryContext(config: Config.test(), fs: fileSystem),
+              )};${platform.environment['PATH']}',
         },
       ),
     );
@@ -491,9 +496,11 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
          fontConfigManager:
              fontConfigManager ??
              FontConfigManager(
-               cache: Cache.test(processManager: FakeProcessManager.any()),
-               fs: fileSystem,
-               logger: BufferLogger.test(),
+               context: _TestFontConfigManagerContext(
+                 cache: Cache.test(processManager: FakeProcessManager.any()),
+                 fs: fileSystem,
+                 logger: BufferLogger.test(),
+               ),
              ),
        );
 
@@ -534,7 +541,33 @@ class FakeNativeAssetsBuilder extends Fake implements TestCompilerNativeAssetsBu
   @override
   String windowsBuildDirectory(
     FlutterProject project, {
-    required Config config,
-    required FileSystem fileSystem,
+    required WindowsBuildDirectoryContext context,
   }) => r'C:\native_assets\path';
+}
+
+class _TestFontConfigManagerContext implements FontConfigManagerContext {
+  const _TestFontConfigManagerContext({
+    required this.cache,
+    required this.fs,
+    required this.logger,
+  });
+
+  @override
+  final Cache cache;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+}
+
+class _TestWindowsBuildDirectoryContext implements WindowsBuildDirectoryContext {
+  const _TestWindowsBuildDirectoryContext({required this.config, required this.fs});
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
 }

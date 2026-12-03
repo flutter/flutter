@@ -3,10 +3,8 @@
 // found in the LICENSE file.
 
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
-import 'package:process/process.dart';
 
 import 'runner.dart' as runner;
-import 'src/android/java.dart';
 import 'src/base/file_system.dart';
 import 'src/base/io.dart';
 import 'src/base/logger.dart';
@@ -82,7 +80,6 @@ abstract interface class GenerateCommandsContext
         EmulatorsCommandContext,
         GenerateLocalizationsCommandContext,
         InstallCommandContext,
-        JavaProvider,
         LogsCommandContext,
         PackagesCommandContext,
         ProjectValidatorContext,
@@ -215,15 +212,10 @@ List<FlutterCommand> generateCommands({
   required bool verboseHelp,
   ExtensionTemplateManager? extensionTemplateManager,
 }) {
-  final GenerateCommandsContext(:Logger logger, :ProcessManager processManager) = context;
   return <FlutterCommand>[
     AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[
-        GeneralInfoProjectValidator(
-          javaProvider: context,
-          logger: logger,
-          processManager: processManager,
-        ),
+        GeneralInfoProjectValidator(context: context),
         VariableDumpMachineProjectValidator(context: context),
       ],
       context: context,

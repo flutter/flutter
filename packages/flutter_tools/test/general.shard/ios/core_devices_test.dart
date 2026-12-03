@@ -1080,10 +1080,12 @@ void main() {
       fakeProcessManager = FakeProcessManager.empty();
       xcode = FakeXcodeNotInstalled();
       deviceControl = IOSCoreDeviceControl(
-        fileSystem: fileSystem,
-        logger: logger,
-        processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
-        xcode: xcode,
+        context: _TestIOSCoreDeviceControlContext(
+          fs: fileSystem,
+          logger: logger,
+          processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
+          xcode: xcode,
+        ),
       );
     });
 
@@ -1150,10 +1152,12 @@ void main() {
       // TODO(fujino): re-use fakeProcessManager
       xcode = createTestXcode(processManager: FakeProcessManager.any());
       deviceControl = IOSCoreDeviceControl(
-        fileSystem: fileSystem,
-        logger: logger,
-        processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
-        xcode: xcode,
+        context: _TestIOSCoreDeviceControlContext(
+          fs: fileSystem,
+          logger: logger,
+          processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
+          xcode: xcode,
+        ),
       );
     });
 
@@ -3317,10 +3321,12 @@ invalid JSON
         final LocalFileSystem localFs = LocalFileSystemFake();
         final fs = ErrorHandlingFileSystem(delegate: localFs, platform: FakePlatform());
         deviceControl = IOSCoreDeviceControl(
-          fileSystem: fs,
-          logger: logger,
-          processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
-          xcode: xcode,
+          context: _TestIOSCoreDeviceControlContext(
+            fs: fs,
+            logger: logger,
+            processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
+            xcode: xcode,
+          ),
         );
         final Directory tempDir = localFs.systemTempDirectory.childDirectory('core_devices.rand0');
         final File tempFile = tempDir.childFile('core_device_list.json');
@@ -4456,6 +4462,27 @@ invalid JSON
       });
     });
   });
+}
+
+class _TestIOSCoreDeviceControlContext implements IOSCoreDeviceControlContext {
+  const _TestIOSCoreDeviceControlContext({
+    required this.fs,
+    required this.logger,
+    required this.processUtils,
+    required this.xcode,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final ProcessUtils processUtils;
+
+  @override
+  final Xcode xcode;
 }
 
 class FakeIOSCoreDeviceControl extends Fake implements IOSCoreDeviceControl {

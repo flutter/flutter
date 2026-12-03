@@ -671,10 +671,12 @@ void main() {
         ),
       );
       await precacheArtifacts(
-        fs: localFs,
-        logger: logger,
-        platform: fakePlatform,
-        processUtils: ProcessUtils(processManager: processManager, logger: logger),
+        context: _TestUpgradeCommandContext(
+          fs: localFs,
+          logger: logger,
+          platform: fakePlatform,
+          processManager: processManager,
+        ),
       );
       expect(processManager, hasNoRemainingExpectations);
     });

@@ -1941,7 +1941,7 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
   late final VisualStudio visualStudio = _FakeVisualStudio();
 
   @override
-  Xcode? get xcode => null;
+  Xcode get xcode => FakeXcode();
 }
 
 class _TestDaemonCommandContext extends _TestAppDaemonContext implements DaemonCommandContext {

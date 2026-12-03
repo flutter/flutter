@@ -20,7 +20,7 @@ import '../project.dart';
 import 'android_sdk.dart';
 import 'gradle.dart';
 
-/// Dependencies required by [AndroidApk.fromAndroidProject].
+/// Dependencies required by [AndroidApk].
 abstract interface class AndroidApkContext
     implements
         AndroidSdkProvider,
@@ -48,10 +48,13 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
   static AndroidApk? fromApk(
     File apk, {
     required AndroidSdk androidSdk,
-    required Logger logger,
-    required ProcessManager processManager,
-    required ProcessUtils processUtils,
+    required AndroidApkContext context,
   }) {
+    final AndroidApkContext(
+      :Logger logger,
+      :ProcessManager processManager,
+      :ProcessUtils processUtils,
+    ) = context;
     final String? aaptPath = androidSdk.latestVersion?.aaptPath;
     if (aaptPath == null || !processManager.canRun(aaptPath)) {
       logger.printError(_aaptNotFound);
@@ -118,13 +121,7 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
     required AndroidApkContext context,
     BuildInfo? buildInfo,
   }) async {
-    final AndroidApkContext(
-      :Config config,
-      fs: FileSystem fileSystem,
-      :Logger logger,
-      :ProcessManager processManager,
-      :ProcessUtils processUtils,
-    ) = context;
+    final AndroidApkContext(:Config config, fs: FileSystem fileSystem, :Logger logger) = context;
     final File apkFile;
     final String filename;
     if (buildInfo == null) {
@@ -153,9 +150,7 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
           final AndroidApk? builtApk = AndroidApk.fromApk(
             apkFile,
             androidSdk: androidSdk,
-            logger: logger,
-            processManager: processManager,
-            processUtils: processUtils,
+            context: context,
           );
           if (builtApk != null) {
             return builtApk;

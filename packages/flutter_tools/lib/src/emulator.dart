@@ -12,12 +12,9 @@ import 'android/android_workflow.dart';
 import 'android/java.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
-import 'base/platform.dart';
 import 'base/process.dart';
 import 'device.dart';
 import 'ios/ios_emulators.dart';
-import 'ios/ios_workflow.dart';
-import 'macos/xcode.dart';
 
 /// Dependencies required by [EmulatorManager].
 abstract interface class EmulatorManagerContext
@@ -25,14 +22,9 @@ abstract interface class EmulatorManagerContext
         AndroidSdkProvider,
         AndroidWorkflowProvider,
         FileSystemProvider,
+        IOSEmulatorsContext,
         JavaProvider,
-        LoggerProvider,
-        OptionalXcodeProvider,
-        PlatformProvider,
-        ProcessManagerProvider,
-        ProcessUtilsProvider {
-  IOSWorkflow? get iosWorkflow;
-}
+        ProcessManagerProvider {}
 
 /// A class to get all available emulators.
 class EmulatorManager {
@@ -52,13 +44,7 @@ class EmulatorManager {
   // Constructing EmulatorManager is cheap; they only do expensive work if some
   // of their methods are called.
   late final _emulatorDiscoverers = <EmulatorDiscovery>[
-    IOSEmulators(
-      iosWorkflow: _context.iosWorkflow,
-      logger: _context.logger,
-      platform: _context.platform,
-      processUtils: _context.processUtils,
-      xcode: _context.xcode,
-    ),
+    IOSEmulators(context: _context),
     _androidEmulators,
   ];
 

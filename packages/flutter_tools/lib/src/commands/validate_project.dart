@@ -9,31 +9,31 @@ import '../project_validator.dart';
 import '../project_validator_result.dart';
 import '../runner/flutter_command.dart';
 
+/// Dependencies required by [ValidateProject].
+abstract interface class ValidateProjectContext
+    implements FileSystemProvider, FlutterProjectFactoryProvider, LoggerProvider {}
+
 class ValidateProject {
   ValidateProject({
     required this.allProjectValidators,
-    required this._fs,
-    required this._logger,
-    required this._projectFactory,
+    required this._context,
     required this.userPath,
     this.machine = false,
     this.verbose = false,
   });
 
   final List<ProjectValidator> allProjectValidators;
-  final FileSystem _fs;
-  final Logger _logger;
-  final FlutterProjectFactory _projectFactory;
+  final ValidateProjectContext _context;
   final String userPath;
   final bool machine;
   final bool verbose;
 
   Future<FlutterCommandResult> run() async {
     final Directory workingDirectory = userPath.isEmpty
-        ? _fs.currentDirectory
-        : _fs.directory(userPath);
+        ? _context.fs.currentDirectory
+        : _context.fs.directory(userPath);
 
-    final FlutterProject project = _projectFactory.fromDirectory(workingDirectory);
+    final FlutterProject project = _context.projectFactory.fromDirectory(workingDirectory);
     final results = <ProjectValidator, Future<List<ProjectValidatorResult>>>{};
 
     var hasCrash = false;
@@ -69,7 +69,7 @@ class ValidateProject {
         }
       }
       buffer.write('}');
-      _logger.printStatus(buffer.toString());
+      _context.logger.printStatus(buffer.toString());
     } else {
       final resultsString = <String>[];
       for (final ProjectValidator validator in results.keys) {
@@ -79,7 +79,7 @@ class ValidateProject {
         }
       }
       buffer.writeAll(resultsString, '\n');
-      _logger.printBox(buffer.toString());
+      _context.logger.printBox(buffer.toString());
     }
 
     if (hasCrash) {

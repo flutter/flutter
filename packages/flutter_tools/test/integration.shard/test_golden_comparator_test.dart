@@ -112,10 +112,8 @@ void main() {
     );
     final comparator = TestGoldenComparator(
       compilerFactory: () => compiler,
+      context: compilerContext,
       flutterTesterBinPath: artifacts.getArtifactPath(.flutterTester),
-      fs: fs,
-      logger: logger,
-      processManager: testProcessManager,
     );
     addTearDown(() async {
       await shutdownHooks.runShutdownHooks(logger);
@@ -158,7 +156,7 @@ void main() {
   });
 }
 
-class _TestCompilerContext implements TestCompilerContext {
+class _TestCompilerContext implements TestCompilerContext, TestGoldenComparatorContext {
   const _TestCompilerContext({
     required this.artifacts,
     required this.cache,
