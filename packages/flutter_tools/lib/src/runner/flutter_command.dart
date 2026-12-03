@@ -1194,15 +1194,18 @@ abstract class FlutterCommand extends Command<void> {
   /// Hook called after the cache is updated and [validateCommand] succeeds,
   /// while the cache lock is still held.
   @protected
+  @mustCallSuper
   Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {}
 
   /// Hook called after the cache lock has been released, before analytics are
   /// sent and [runCommand] executes.
   @protected
+  @mustCallSuper
   Future<void> afterCacheLockReleased(FlutterProject project) async {}
 
   Future<FlutterProject> _updateCacheAndValidate() async {
-    // Populate the cache. We call this before pub get below so that the
+    // Populate the cache before pub get runs in
+    // PubAndToolingCommandMixin.afterCacheUpdateInsideLock so that the
     // sky_engine package is available in the flutter cache for pub to find.
     if (shouldUpdateCache) {
       // First always update universal artifacts, as some of these (e.g.
@@ -1353,6 +1356,9 @@ abstract class FlutterCommand extends Command<void> {
 
 /// A mixin for [FlutterCommand]s that run `pub get` and regenerate
 /// platform-specific project tooling during [verifyThenRunCommand].
+///
+/// Any command registering [CommonOptions.pub] must mix this in; otherwise
+/// `--pub` will be silently ignored.
 mixin PubAndToolingCommandMixin on FlutterCommand {
   bool get shouldRunPub => hasOption(CommonOptions.pub) && getValue(CommonOptions.pub);
 
