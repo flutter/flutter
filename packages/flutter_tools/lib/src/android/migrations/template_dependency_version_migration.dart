@@ -132,6 +132,14 @@ final _distributionSha256SumRegExp = RegExp(
   multiLine: true,
 );
 
+/// Matches KGP plugin declarations whose version is not a literal
+/// `id("org.jetbrains.kotlin.android") version "..."`, such as
+/// `kotlin("android")` or version-catalog aliases like
+/// `alias(libs.plugins.kotlin.android)`.
+final _otherKgpDeclarationRegExp = RegExp(
+  r'''\bkotlin\(\s*["']android["']\s*\)|\borg\.jetbrains\.kotlin\.android\b|\bkotlin\.android\b''',
+);
+
 /// Matches an AGP or KGP plugin declaration with a literal version in
 /// `settings.gradle(.kts)` after comments have been masked out, such as:
 ///
@@ -403,23 +411,38 @@ class TemplateDependencyVersionMigration extends ProjectMigrator {
     }
 
     String? effectiveKgpVersion;
+    var hasUnknownKgp = false;
     for (final match in matches) {
       if (match.namedGroup('id') == 'org.jetbrains.kotlin.android') {
         final String currentKgp = match.namedGroup('version')!;
-        effectiveKgpVersion = templateKgpVersionsToUpgrade.contains(currentKgp)
-            ? templateKgpUpgradeTarget
-            : currentKgp;
+        if (currentKgp.contains(r'$') || Version.parse(currentKgp) == null) {
+          hasUnknownKgp = true;
+        } else {
+          effectiveKgpVersion = templateKgpVersionsToUpgrade.contains(currentKgp)
+              ? templateKgpUpgradeTarget
+              : currentKgp;
+        }
         break;
       }
+    }
+    if (effectiveKgpVersion == null &&
+        !hasUnknownKgp &&
+        _otherKgpDeclarationRegExp.hasMatch(masked)) {
+      hasUnknownKgp = true;
     }
 
     // Not gradle_utils.validateGradleAndAgp, which also rejects Gradle versions
     // newer than the newest one Flutter knows about.
     bool gradleSupports(String agpVersion) =>
         gradleVersion != null && gradleVersion >= Version.parse(getGradleVersionFor(agpVersion))!;
-    bool kgpSupports(String agpVersion) =>
-        effectiveKgpVersion == null ||
-        validateAgpAndKgp(logger, kgpV: effectiveKgpVersion, agpV: agpVersion);
+    bool kgpSupports(String agpVersion) {
+      if (hasUnknownKgp) {
+        return agpVersion == minimumAgpUpgradeTarget;
+      }
+      return effectiveKgpVersion == null ||
+          validateAgpAndKgp(logger, kgpV: effectiveKgpVersion, agpV: agpVersion);
+    }
+
     bool supports(String agpVersion) => gradleSupports(agpVersion) && kgpSupports(agpVersion);
 
     final String? agpTarget = supports(templateAgpUpgradeTarget)
@@ -441,7 +464,7 @@ class TemplateDependencyVersionMigration extends ProjectMigrator {
       if (!kgpSupportsTarget) {
         logger.printTrace(
           'AGP $templateAgpUpgradeTarget is not compatible with Kotlin Gradle Plugin '
-          '$effectiveKgpVersion, so the Android Gradle Plugin '
+          '${effectiveKgpVersion ?? 'of an unknown version'}, so the Android Gradle Plugin '
           '${agpTarget == null ? 'is not upgraded' : 'is upgraded to $agpTarget at most'}.',
         );
       }

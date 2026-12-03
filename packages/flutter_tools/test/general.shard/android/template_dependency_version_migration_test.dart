@@ -558,6 +558,37 @@ plugins {
       expect(logger.statusText, isNot(contains('settings.gradle.kts')));
     });
 
+    test(
+      'caps AGP at $minimumAgpUpgradeTarget when KGP uses kotlin("android") shorthand',
+      () async {
+        settingsKts.writeAsStringSync('''
+plugins {
+    id("com.android.application") version "9.1.0" apply false
+    kotlin("android") version "2.4.10" apply false
+}
+''');
+        wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
+
+        await migrate();
+
+        expect(settingsKts.readAsStringSync(), contains('version "$minimumAgpUpgradeTarget"'));
+      },
+    );
+
+    test('caps AGP at $minimumAgpUpgradeTarget when KGP uses a version catalog alias', () async {
+      settingsKts.writeAsStringSync('''
+plugins {
+    id("com.android.application") version "9.1.0" apply false
+    alias(libs.plugins.kotlin.android) apply false
+}
+''');
+      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
+
+      await migrate();
+
+      expect(settingsKts.readAsStringSync(), contains('version "$minimumAgpUpgradeTarget"'));
+    });
+
     test('preserves CRLF line endings and missing trailing newline when upgrading', () async {
       const settings =
           'plugins {\r\n'
