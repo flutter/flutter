@@ -643,6 +643,18 @@ static gboolean fl_view_focus_in_event(GtkWidget* widget,
   return FALSE;
 }
 
+// Implements GtkWidget::focus_out_event.
+static gboolean fl_view_focus_out_event(GtkWidget* widget,
+                                        GdkEventFocus* event) {
+  FlView* self = FL_VIEW(widget);
+  // Key up events for keys held now will go to the newly focused window, so
+  // release them to avoid them being stuck down.
+  fl_keyboard_manager_release_pressed_keys(
+      fl_engine_get_keyboard_manager(self->engine),
+      gdk_event_get_time(reinterpret_cast<GdkEvent*>(event)));
+  return FALSE;
+}
+
 // Implements GtkWidget::key_press_event.
 static gboolean fl_view_key_press_event(GtkWidget* widget,
                                         GdkEventKey* key_event) {
@@ -665,6 +677,7 @@ static void fl_view_class_init(FlViewClass* klass) {
   GtkWidgetClass* widget_class = GTK_WIDGET_CLASS(klass);
   widget_class->realize = fl_view_realize;
   widget_class->focus_in_event = fl_view_focus_in_event;
+  widget_class->focus_out_event = fl_view_focus_out_event;
   widget_class->key_press_event = fl_view_key_press_event;
   widget_class->key_release_event = fl_view_key_release_event;
 
@@ -681,7 +694,7 @@ static void setup_engine(FlView* self) {
   self->view_accessible = fl_view_accessible_new(self->engine, self->view_id);
   fl_socket_accessible_embed(
       FL_SOCKET_ACCESSIBLE(gtk_widget_get_accessible(GTK_WIDGET(self))),
-      atk_plug_get_id(ATK_PLUG(self->view_accessible)));
+      ATK_PLUG(self->view_accessible));
 
   self->pointer_manager = fl_pointer_manager_new(self->view_id, self->engine);
 
