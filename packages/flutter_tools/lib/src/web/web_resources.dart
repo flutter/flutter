@@ -36,7 +36,8 @@ bool isValidWebFlavorName(String flavor) {
 
 /// Whether [relativePath] is inside the reserved `web/flavors/` directory.
 bool isWebFlavorsPath(String relativePath) {
-  final String firstSegment = relativePath.split('/').first;
+  final String cleanPath = relativePath.startsWith('/') ? relativePath.substring(1) : relativePath;
+  final String firstSegment = cleanPath.split('/').first;
   return firstSegment == kWebFlavorsDirectoryName;
 }
 
