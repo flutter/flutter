@@ -956,7 +956,7 @@ void main() {
       }
     });
 
-    test('default DeviceService returns null platform, empty emulators, and UnsupportedError or INVALID_PARAMS', () async {
+    test('default DeviceService returns null platform, empty emulators, and unsupported capability error (-32002) or INVALID_PARAMS', () async {
       final ExtensionConnection conn = await ExtensionConnection.spawn(
         _deviceEntryPoint(_TestEmulatorDeviceService()),
         logger: logger,
@@ -969,21 +969,33 @@ void main() {
       await expectLater(
         client.launchEmulator(emulatorId: 'any_id', coldBoot: true),
         throwsA(
-          isA<UnsupportedError>().having(
-            (UnsupportedError e) => e.message,
-            'message',
-            'Launching emulator any_id is not supported.',
-          ),
+          isA<ToolExtensionException>()
+              .having(
+                (ToolExtensionException e) => e.code,
+                'code',
+                ToolExtensionException.unsupportedCapabilityErrorCode,
+              )
+              .having(
+                (ToolExtensionException e) => e.message,
+                'message',
+                'Launching emulator any_id is not supported.',
+              ),
         ),
       );
       await expectLater(
         client.createEmulator(name: 'any_name'),
         throwsA(
-          isA<UnsupportedError>().having(
-            (UnsupportedError e) => e.message,
-            'message',
-            'Creating emulators is not supported.',
-          ),
+          isA<ToolExtensionException>()
+              .having(
+                (ToolExtensionException e) => e.code,
+                'code',
+                ToolExtensionException.unsupportedCapabilityErrorCode,
+              )
+              .having(
+                (ToolExtensionException e) => e.message,
+                'message',
+                'Creating emulators is not supported.',
+              ),
         ),
       );
 
