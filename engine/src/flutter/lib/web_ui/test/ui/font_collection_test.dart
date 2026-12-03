@@ -215,12 +215,23 @@ Future<void> testMain() async {
     ]);
   });
 
+  const expectedFallbackRobotoUrl =
+      'assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf';
+
+  void scheduleFontCollectionReset(EngineFontCollection collection) {
+    addTearDown(() async {
+      mockHttpFetchResponseFactory = null;
+      collection.clear();
+      await collection.loadAssetFonts(await fetchFontManifest(fakeAssetManager));
+    });
+  }
+
   test('Loading asset fonts downloads fallback Roboto when absent from manifest', () async {
     final ByteBuffer robotoBytes = await httpFetchByteBuffer(robotoTestFontUrl);
     final requestedUrls = <String>[];
     mockHttpFetchResponseFactory = (String url) async {
       requestedUrls.add(url);
-      if (url.endsWith('roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf')) {
+      if (url == expectedFallbackRobotoUrl) {
         return MockHttpFetchResponse(
           url: url,
           status: 200,
@@ -241,10 +252,7 @@ Future<void> testMain() async {
 
     expect(warnings, isEmpty);
     expect(result.fontFailures, isEmpty);
-    expect(
-      requestedUrls,
-      contains('assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf'),
-    );
+    expect(requestedUrls, contains(expectedFallbackRobotoUrl));
     expect(
       collection.debugRegisteredFonts
           .sublist(registeredBefore)
@@ -257,16 +265,9 @@ Future<void> testMain() async {
     'Default Roboto loaded via manifest and fallback URL renders distinct font weights',
     () async {
       final collection = renderer.fontCollection as EngineFontCollection;
-      addTearDown(() async {
-        mockHttpFetchResponseFactory = null;
-        collection.clear();
-        await collection.loadAssetFonts(await fetchFontManifest(fakeAssetManager));
-      });
+      scheduleFontCollectionReset(collection);
 
       Future<ui.Image> drawWeightedText(ui.FontWeight fontWeight) async {
-        const bounds = ui.Rect.fromLTRB(0, 0, 240, 100);
-        final recorder = ui.PictureRecorder();
-        final canvas = ui.Canvas(recorder, bounds);
         final builder = ui.ParagraphBuilder(
           ui.ParagraphStyle(fontFamily: robotoFontFamily, fontSize: 28, fontWeight: fontWeight),
         );
@@ -276,7 +277,9 @@ Future<void> testMain() async {
         final ui.Paragraph paragraph = builder.build();
         try {
           paragraph.layout(const ui.ParagraphConstraints(width: 240));
-          canvas.drawParagraph(paragraph, ui.Offset.zero);
+          const bounds = ui.Rect.fromLTRB(0, 0, 240, 100);
+          final recorder = ui.PictureRecorder();
+          ui.Canvas(recorder, bounds).drawParagraph(paragraph, ui.Offset.zero);
           final ui.Picture picture = recorder.endRecording();
           try {
             final ui.Image image = await picture.toImage(240, 100);
@@ -327,7 +330,7 @@ Future<void> testMain() async {
 
       final ByteBuffer robotoBytes = await httpFetchByteBuffer(robotoTestFontUrl);
       mockHttpFetchResponseFactory = (String url) async {
-        if (url.endsWith('roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf')) {
+        if (url == expectedFallbackRobotoUrl) {
           return MockHttpFetchResponse(
             url: url,
             status: 200,
@@ -343,9 +346,7 @@ Future<void> testMain() async {
       );
       expect(warnings, isEmpty);
       expect(fallbackResult.fontFailures, isEmpty);
-      expect(fallbackResult.loadedFonts, <String>[
-        'assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf',
-      ]);
+      expect(fallbackResult.loadedFonts, <String>[expectedFallbackRobotoUrl]);
       await expectDistinctWeights('fallback URL');
     },
   );
@@ -353,77 +354,59 @@ Future<void> testMain() async {
   test(
     'Loading asset fonts degrades gracefully when fallback Roboto fails and recovers on reload',
     () async {
-      const expectedFallbackUrl = 'assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf';
       final collection = renderer.fontCollection as EngineFontCollection;
-      addTearDown(() async {
-        mockHttpFetchResponseFactory = null;
-        collection.clear();
-        await collection.loadAssetFonts(await fetchFontManifest(fakeAssetManager));
-      });
+      scheduleFontCollectionReset(collection);
 
       testScope.setAssetPassthrough(ahemFontUrl);
+      final ByteBuffer robotoBytes = await httpFetchByteBuffer(robotoTestFontUrl);
       final manifestWithoutRoboto = FontManifest(<FontFamily>[
         FontFamily(ahemFontFamily, <FontAsset>[FontAsset(ahemFontUrl, <String, String>{})]),
       ]);
 
-      // Case 1: Fallback Roboto returns HTTP 404 (no payload).
-      mockHttpFetchResponseFactory = (String url) async {
-        if (url == expectedFallbackUrl) {
-          return MockHttpFetchResponse(url: url, status: 404);
-        }
-        return null;
-      };
-      collection.clear();
-      final AssetFontsResult notFoundResult = await collection.loadAssetFonts(
-        manifestWithoutRoboto,
+      Future<AssetFontsResult> reloadWithFallback(MockHttpFetchResponse response) {
+        warnings.clear();
+        mockHttpFetchResponseFactory = (String url) async =>
+            url == expectedFallbackRobotoUrl ? response : null;
+        collection.clear();
+        return collection.loadAssetFonts(manifestWithoutRoboto);
+      }
+
+      final AssetFontsResult notFoundResult = await reloadWithFallback(
+        MockHttpFetchResponse(url: expectedFallbackRobotoUrl, status: 404),
       );
       expect(notFoundResult.loadedFonts, <String>[ahemFontUrl]);
-      expect(notFoundResult.fontFailures[expectedFallbackUrl], isA<FontNotFoundError>());
-      expect(warnings, <String>['Font family Roboto not found (404) at $expectedFallbackUrl']);
-
-      // Case 2: Fallback Roboto returns corrupt/unparseable bytes.
-      warnings.clear();
-      mockHttpFetchResponseFactory = (String url) async {
-        if (url == expectedFallbackUrl) {
-          return MockHttpFetchResponse(
-            url: url,
-            status: 200,
-            payload: MockHttpFetchPayload(byteBuffer: stringAsUtf8Data('not a valid ttf').buffer),
-          );
-        }
-        return null;
-      };
-      collection.clear();
-      final AssetFontsResult invalidDataResult = await collection.loadAssetFonts(
-        manifestWithoutRoboto,
-      );
-      expect(invalidDataResult.loadedFonts, <String>[ahemFontUrl]);
-      expect(invalidDataResult.fontFailures[expectedFallbackUrl], isA<FontInvalidDataError>());
+      expect(notFoundResult.fontFailures[expectedFallbackRobotoUrl], isA<FontNotFoundError>());
       expect(warnings, <String>[
-        'Failed to load font Roboto at $expectedFallbackUrl',
-        'Verify that $expectedFallbackUrl contains a valid font.',
+        'Font family Roboto not found (404) at $expectedFallbackRobotoUrl',
       ]);
 
-      // Case 3: Repeated clear() + reload with valid fallback Roboto succeeds cleanly.
-      warnings.clear();
-      final ByteBuffer robotoBytes = await httpFetchByteBuffer(robotoTestFontUrl);
-      mockHttpFetchResponseFactory = (String url) async {
-        if (url == expectedFallbackUrl) {
-          return MockHttpFetchResponse(
-            url: url,
-            status: 200,
-            payload: MockHttpFetchPayload(byteBuffer: robotoBytes),
-          );
-        }
-        return null;
-      };
-      collection.clear();
-      final AssetFontsResult recoveredResult = await collection.loadAssetFonts(
-        manifestWithoutRoboto,
+      final AssetFontsResult invalidDataResult = await reloadWithFallback(
+        MockHttpFetchResponse(
+          url: expectedFallbackRobotoUrl,
+          status: 200,
+          payload: MockHttpFetchPayload(byteBuffer: stringAsUtf8Data('not a valid ttf').buffer),
+        ),
+      );
+      expect(invalidDataResult.loadedFonts, <String>[ahemFontUrl]);
+      expect(
+        invalidDataResult.fontFailures[expectedFallbackRobotoUrl],
+        isA<FontInvalidDataError>(),
+      );
+      expect(warnings, <String>[
+        'Failed to load font Roboto at $expectedFallbackRobotoUrl',
+        'Verify that $expectedFallbackRobotoUrl contains a valid font.',
+      ]);
+
+      final AssetFontsResult recoveredResult = await reloadWithFallback(
+        MockHttpFetchResponse(
+          url: expectedFallbackRobotoUrl,
+          status: 200,
+          payload: MockHttpFetchPayload(byteBuffer: robotoBytes),
+        ),
       );
       expect(warnings, isEmpty);
       expect(recoveredResult.fontFailures, isEmpty);
-      expect(recoveredResult.loadedFonts, <String>[ahemFontUrl, expectedFallbackUrl]);
+      expect(recoveredResult.loadedFonts, <String>[ahemFontUrl, expectedFallbackRobotoUrl]);
       expect(collection.debugRegisteredFonts.map((RegisteredFont font) => font.family), <String>[
         ahemFontFamily,
         robotoFontFamily,

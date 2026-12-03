@@ -166,7 +166,12 @@ class CopyArtifactsStep implements PipelineStep {
       fontManifest.add(<String, dynamic>{
         'family': family,
         'fonts': <dynamic>[
-          <String, String>{'asset': 'fonts/$fontFile', if (family == 'Roboto') 'weight': '100 900'},
+          <String, String>{
+            'asset': 'fonts/$fontFile',
+            // Expose the variable weight range for browser FontFace descriptors
+            // (WebFontCollection); EngineFontCollection reads `fvar` directly.
+            if (family == 'Roboto') 'weight': '100 900',
+          },
         ],
       });
 
