@@ -2022,9 +2022,9 @@ class FakeWebContext extends Fake implements WebContext {
 mixin DefaultCreateFlutterDevice on Fake {
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterProject flutterProject,
     required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
-    FlutterProject? flutterProject,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,

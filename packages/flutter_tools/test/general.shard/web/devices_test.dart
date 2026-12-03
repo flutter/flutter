@@ -18,6 +18,7 @@ import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/web_context.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
@@ -122,7 +123,7 @@ void main() {
     expect(chromeDevice.supportsScreenshot, false);
     expect(await chromeDevice.isLocalEmulator, false);
     final DeviceLogReader logReader = chromeDevice.getLogReader();
-    expect(logReader, isA<WebDeviceLogReader>());
+    expect(logReader, isA<NoOpDeviceLogReader>());
     expect(chromeDevice.getLogReader(), same(logReader));
     expect(await chromeDevice.portForwarder!.forward(1), 1);
 
@@ -151,7 +152,7 @@ void main() {
     expect(chromeDevice.supportsScreenshot, false);
     expect(await chromeDevice.isLocalEmulator, false);
     final DeviceLogReader logReader = chromeDevice.getLogReader();
-    expect(logReader, isA<WebDeviceLogReader>());
+    expect(logReader, isA<NoOpDeviceLogReader>());
     expect(chromeDevice.getLogReader(), same(logReader));
     expect(await chromeDevice.portForwarder!.forward(1), 1);
 
@@ -173,7 +174,7 @@ void main() {
     expect(device.supportsScreenshot, false);
     expect(await device.isLocalEmulator, false);
     final DeviceLogReader logReader = device.getLogReader();
-    expect(logReader, isA<WebDeviceLogReader>());
+    expect(logReader, isA<NoOpDeviceLogReader>());
     expect(device.getLogReader(), same(logReader));
     expect(await device.portForwarder!.forward(1), 1);
 
@@ -590,72 +591,108 @@ void main() {
   });
 
   group('WebDevice.createFlutterDevice', () {
-    test('falls back to default FlutterDevice when builder is null', () async {
-      final toolContext = FakeToolContext(
+    late BufferLogger logger;
+    late FakeToolContext toolContext;
+    late FlutterProject flutterProject;
+
+    setUp(() {
+      final fs = MemoryFileSystem.test();
+      logger = BufferLogger.test();
+      toolContext = FakeToolContext(
         artifacts: Artifacts.test(),
+        fs: fs,
+        logger: logger,
         processManager: FakeProcessManager.any(),
       );
-      final device = WebServerDevice(logger: BufferLogger.test());
+      flutterProject = FlutterProject.fromDirectoryTest(fs.currentDirectory);
+    });
+
+    test('falls back to default FlutterDevice when builder is null', () async {
+      final device = WebServerDevice(logger: logger);
 
       final FlutterDevice flutterDevice = await device.createFlutterDevice(
         buildInfo: BuildInfo.debug,
+        flutterProject: flutterProject,
         toolContext: toolContext,
       );
 
       expect(flutterDevice.device, same(device));
       expect(flutterDevice.targetPlatform, TargetPlatform.web_javascript);
       expect(flutterDevice.generator, isNotNull);
+      final DeviceLogReader logReader = device.getLogReader();
+      expect(logReader, isA<NoOpDeviceLogReader>());
+      await expectLater(logReader.logLines, emitsDone);
     });
 
-    test('throws StateError when builder is provided without flutterProject', () async {
-      final toolContext = FakeToolContext(
-        artifacts: Artifacts.test(),
-        processManager: FakeProcessManager.any(),
-      );
-      final device = WebServerDevice(
-        logger: BufferLogger.test(),
-        webFlutterDeviceBuilder: (
-          Device device, {
-          required BuildInfo buildInfo,
-          required DevelopmentShaderCompiler developmentShaderCompiler,
-          required FlutterProject flutterProject,
-          required ResidentCompiler? generator,
-          required TargetPlatform targetPlatform,
-          required ToolContext toolContext,
-          Map<String, Object?> platformArgs = const <String, Object?>{},
-          UrlTunneller? urlTunneller,
-          String? userIdentifier,
-          WebDebugConfig webConfig = const WebDebugConfig(),
-        }) => throw AssertionError('Should not be called'),
-      );
+    test(
+      'returns WebDeviceLogReader only while active and keeps attach discovery non-blocking',
+      () async {
+        final device = WebServerDevice(
+          logger: logger,
+          webFlutterDeviceBuilder:
+              (
+                Device device, {
+                required BuildInfo buildInfo,
+                required DevelopmentShaderCompiler developmentShaderCompiler,
+                required FlutterProject flutterProject,
+                required ResidentCompiler? generator,
+                required TargetPlatform targetPlatform,
+                required ToolContext toolContext,
+                Map<String, Object?> platformArgs = const <String, Object?>{},
+                UrlTunneller? urlTunneller,
+                String? userIdentifier,
+                WebDebugConfig webConfig = const WebDebugConfig(),
+              }) => FlutterDevice(
+                device,
+                buildInfo: buildInfo,
+                developmentShaderCompiler: developmentShaderCompiler,
+                generator: generator,
+                targetPlatform: targetPlatform,
+                toolContext: toolContext,
+                userIdentifier: userIdentifier,
+              ),
+        );
 
-      await expectLater(
-        () => device.createFlutterDevice(buildInfo: BuildInfo.debug, toolContext: toolContext),
-        throwsA(
-          isA<StateError>().having(
-            (StateError error) => error.message,
-            'message',
-            'flutterProject is required when webFlutterDeviceBuilder is provided.',
-          ),
-        ),
-      );
-    });
+        // Before createFlutterDevice, getLogReader returns a non-blocking NoOpDeviceLogReader.
+        final DeviceLogReader initialLogReader = device.getLogReader();
+        expect(initialLogReader, isA<NoOpDeviceLogReader>());
+        await expectLater(initialLogReader.logLines, emitsDone);
+
+        await device.createFlutterDevice(
+          buildInfo: BuildInfo.debug,
+          flutterProject: flutterProject,
+          toolContext: toolContext,
+        );
+
+        // After createFlutterDevice with a builder, getLogReader returns WebDeviceLogReader.
+        final DeviceLogReader activeLogReader = device.getLogReader();
+        expect(activeLogReader, isA<WebDeviceLogReader>());
+        expect(device.getLogReader(), same(activeLogReader));
+
+        // Attach VM service discovery uses a NoOpDeviceLogReader so it completes immediately
+        // instead of hanging on the active WebDeviceLogReader.
+        final VMServiceDiscoveryForAttach discovery = device.getVMServiceDiscoveryForAttach(
+          ipv6: false,
+          logger: logger,
+        );
+        await expectLater(discovery.uris, emitsDone);
+
+        // After dispose, getLogReader reverts to NoOpDeviceLogReader and the web reader closes.
+        final Future<void> activeLogLinesDone = expectLater(activeLogReader.logLines, emitsDone);
+        await device.dispose();
+        await activeLogLinesDone;
+        expect(device.getLogReader(), isA<NoOpDeviceLogReader>());
+      },
+    );
 
     test('invokes builder with generator and urlTunneller gated by buildMode, useWasm, and enableExposeUrl', () async {
-      final toolContext = FakeToolContext(
-        artifacts: Artifacts.test(),
-        processManager: FakeProcessManager.any(),
-      );
-      final FlutterProject flutterProject = FlutterProject.fromDirectoryTest(
-        toolContext.fs.currentDirectory,
-      );
       Future<String> fakeTunneller(String url) async => url;
 
       ResidentCompiler? capturedGenerator;
       UrlTunneller? capturedTunneller;
       WebDebugConfig? capturedWebConfig;
       final device = WebServerDevice(
-        logger: BufferLogger.test(),
+        logger: logger,
         webFlutterDeviceBuilder:
             (
               Device device, {
@@ -714,6 +751,8 @@ void main() {
       expect(capturedGenerator, isNull);
       expect(capturedTunneller, isNull);
       expect(capturedWebConfig?.useWasm, isTrue);
+
+      await device.dispose();
     });
   });
 }

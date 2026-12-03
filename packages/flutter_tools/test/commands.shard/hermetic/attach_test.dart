@@ -2158,9 +2158,9 @@ class _RecordingAndroidDevice extends FakeAndroidDevice {
   @override
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterProject flutterProject,
     required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
-    FlutterProject? flutterProject,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,

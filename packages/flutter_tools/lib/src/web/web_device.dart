@@ -24,6 +24,7 @@ import '../context/tool_context.dart';
 import '../context/web_context.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
+import '../device_vm_service_discovery_for_attach.dart';
 import '../features.dart';
 import '../project.dart';
 import '../resident_runner.dart';
@@ -107,7 +108,8 @@ abstract class WebDevice extends Device {
     : super(category: Category.web, platformType: PlatformType.web, ephemeral: false);
 
   final WebFlutterDeviceBuilder? _webFlutterDeviceBuilder;
-  DeviceLogReader? _logReader;
+  NoOpDeviceLogReader? _noOpLogReader;
+  WebDeviceLogReader? _webLogReader;
 
   @override
   Uri? get devToolsUri => _devToolsUri;
@@ -120,15 +122,32 @@ abstract class WebDevice extends Device {
 
   @override
   DeviceLogReader getLogReader({ApplicationPackage? app, bool includePastLogs = false}) {
-    return _logReader ??= WebDeviceLogReader(app?.name);
+    return _webLogReader ?? (_noOpLogReader ??= NoOpDeviceLogReader(app?.name));
   }
+
+  @override
+  VMServiceDiscoveryForAttach getVMServiceDiscoveryForAttach({
+    String? appId,
+    String? fuchsiaModule,
+    int? filterDevicePort,
+    int? expectedHostPort,
+    required bool ipv6,
+    required Logger logger,
+  }) => LogScanningVMServiceDiscoveryForAttach(
+    Future<DeviceLogReader>.value(NoOpDeviceLogReader(name)),
+    portForwarder: portForwarder,
+    devicePort: filterDevicePort,
+    hostPort: expectedHostPort,
+    ipv6: ipv6,
+    logger: logger,
+  );
 
   @override
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterProject flutterProject,
     required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
-    FlutterProject? flutterProject,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,
@@ -149,9 +168,6 @@ abstract class WebDevice extends Device {
         userIdentifier: userIdentifier,
       );
     }
-    if (flutterProject == null) {
-      throw StateError('flutterProject is required when webFlutterDeviceBuilder is provided.');
-    }
     final WebDebugConfig webConfig = debuggingOptions?.webConfig ?? const WebDebugConfig();
     final (
       :DevelopmentShaderCompiler developmentShaderCompiler,
@@ -165,6 +181,7 @@ abstract class WebDevice extends Device {
       targetModelOverride: targetModelOverride,
       toolContext: toolContext,
     );
+    _webLogReader ??= WebDeviceLogReader(flutterProject.manifest.appName);
     return webFlutterDeviceBuilder(
       this,
       buildInfo: buildInfo,
@@ -182,7 +199,9 @@ abstract class WebDevice extends Device {
 
   @override
   Future<void> dispose() async {
-    await Future.wait(<Future<void>>[?_logReader?.dispose(), ?portForwarder?.dispose()]);
+    final WebDeviceLogReader? webLogReader = _webLogReader;
+    _webLogReader = null;
+    await Future.wait(<Future<void>>[?webLogReader?.dispose(), ?portForwarder?.dispose()]);
   }
 }
 
