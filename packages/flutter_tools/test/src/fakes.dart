@@ -1306,6 +1306,8 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._analytics,
     this._androidBuilder,
     this._androidContext,
+    this._androidSdkLocator,
+    this._androidStudioLocator,
     this._androidWorkflow,
     this._appleContext,
     this._applicationPackageFactory,
@@ -1322,6 +1324,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._extensionManager,
     this._featureFlags,
     this.flutterHookRunner,
+    this._javaLocator,
     this._macOSWorkflow,
     this._mdnsVmServiceDiscovery,
     this._pub,
@@ -1336,6 +1339,8 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   final Analytics? _analytics;
   final AndroidBuilder? _androidBuilder;
   final AndroidContext? _androidContext;
+  final AndroidSdkLocator? _androidSdkLocator;
+  final AndroidStudioLocator? _androidStudioLocator;
   final AndroidWorkflow? _androidWorkflow;
   final AppleContext? _appleContext;
   final ApplicationPackageFactory? _applicationPackageFactory;
@@ -1351,6 +1356,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   final ExtensionCleanManager? _extensionCleanManager;
   final ExtensionManager? _extensionManager;
   final FeatureFlags? _featureFlags;
+  final JavaLocator? _javaLocator;
   final MacOSWorkflow? _macOSWorkflow;
   final MDnsVmServiceDiscovery? _mdnsVmServiceDiscovery;
   final Pub? _pub;
@@ -1370,10 +1376,18 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   AndroidContext get androidContext => _androidContext ?? FakeAndroidContext();
 
   @override
+  late final AndroidSdkLocator androidSdkLocator =
+      _androidSdkLocator ?? AndroidSdkLocator(() => androidContext.androidSdk);
+
+  @override
+  late final AndroidStudioLocator androidStudioLocator =
+      _androidStudioLocator ?? AndroidStudioLocator(() => androidContext.androidStudio);
+
+  @override
   late final AndroidWorkflow androidWorkflow =
       _androidWorkflow ??
       AndroidWorkflow(
-        androidSdkBuilder: () => androidContext.androidSdk,
+        androidSdkBuilder: () => androidSdkLocator.androidSdk,
         featureFlags: featureFlags,
       );
 
@@ -1446,6 +1460,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
 
   @override
   final FlutterHookRunner? flutterHookRunner;
+
+  @override
+  late final JavaLocator javaLocator = _javaLocator ?? JavaLocator(() => androidContext.java);
 
   @override
   late final MacOSWorkflow macOSWorkflow =

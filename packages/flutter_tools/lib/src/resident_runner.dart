@@ -2166,3 +2166,8 @@ class DevToolsServerAddress {
     return Uri(scheme: 'http', host: host, port: port);
   }
 }
+
+/// Provides access to [DevtoolsLauncher].
+abstract interface class DevtoolsLauncherProvider {
+  DevtoolsLauncher get devtoolsLauncher;
+}

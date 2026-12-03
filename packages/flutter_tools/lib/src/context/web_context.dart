@@ -49,3 +49,8 @@ class WebContext {
   final ChromiumLauncher Function() _chromiumLauncherBuilder;
   final WebWorkflow Function() _webWorkflowBuilder;
 }
+
+/// Provides access to [WebContext] from a composable context.
+abstract interface class WebContextProvider {
+  WebContext get webContext;
+}

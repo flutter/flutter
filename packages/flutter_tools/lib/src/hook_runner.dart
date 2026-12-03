@@ -16,3 +16,8 @@ abstract interface class FlutterHookRunner {
     Logger? logger,
   });
 }
+
+/// Provides optional access to [FlutterHookRunner].
+abstract interface class FlutterHookRunnerProvider {
+  FlutterHookRunner? get flutterHookRunner;
+}

@@ -502,3 +502,8 @@ final class FeatureChannelSetting {
     return 'FeatureChannelSetting <available: $available, enabledByDefault: $enabledByDefault>';
   }
 }
+
+/// Provides access to [FeatureFlags].
+abstract interface class FeatureFlagsProvider {
+  FeatureFlags get featureFlags;
+}
