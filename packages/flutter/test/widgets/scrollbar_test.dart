@@ -4362,4 +4362,79 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     await tester.pump();
     expect(scrollbarCursor(), SystemMouseCursors.grab);
   });
+
+  testWidgets('Bottom MediaQuery padding is only applied when scrollbar overlaps bottom inset', (
+    WidgetTester tester,
+  ) async {
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+
+    Widget buildApp({required Alignment alignment, required double height, EdgeInsets? padding}) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800.0, 600.0),
+            padding: EdgeInsets.only(bottom: 50.0),
+          ),
+          child: Align(
+            alignment: alignment,
+            child: SizedBox(
+              width: 400.0,
+              height: height,
+              child: RawScrollbar(
+                controller: scrollController,
+                thumbVisibility: true,
+                padding: padding,
+                thickness: 6.0,
+                child: SingleChildScrollView(
+                  controller: scrollController,
+                  scrollDirection: Axis.horizontal,
+                  child: const SizedBox(width: 1000.0, height: 200.0),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // When placed at the top (no overlap with the bottom 50px inset),
+    // the scrollbar is glued to the bottom of the 200px container.
+    await tester.pumpWidget(buildApp(alignment: Alignment.topLeft, height: 200.0));
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(RawScrollbar),
+      paints
+        ..rect(rect: const Rect.fromLTRB(0.0, 194.0, 400.0, 200.0)) // track
+        ..rect(rect: const Rect.fromLTRB(0.0, 194.0, 160.0, 200.0)), // thumb
+    );
+
+    // When partially overlapping the bottom 50px inset (bottom at y = 580,
+    // overlap = 30px), only the 30px overlap is applied.
+    await tester.pumpWidget(buildApp(alignment: Alignment.topLeft, height: 580.0));
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(RawScrollbar),
+      paints
+        ..rect(rect: const Rect.fromLTRB(0.0, 544.0, 400.0, 550.0)) // track
+        ..rect(rect: const Rect.fromLTRB(0.0, 544.0, 160.0, 550.0)), // thumb
+    );
+
+    // Explicit RawScrollbar.padding still applies even at the top.
+    await tester.pumpWidget(
+      buildApp(
+        alignment: Alignment.topLeft,
+        height: 200.0,
+        padding: const EdgeInsets.only(bottom: 20.0),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(RawScrollbar),
+      paints
+        ..rect(rect: const Rect.fromLTRB(0.0, 174.0, 400.0, 180.0)) // track
+        ..rect(rect: const Rect.fromLTRB(0.0, 174.0, 160.0, 180.0)), // thumb
+    );
+  });
 }
