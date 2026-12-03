@@ -40,6 +40,7 @@ import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:process/process.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:pubspec_parse/pubspec_parse.dart';
@@ -48,8 +49,8 @@ import 'package:uuid/uuid.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_http_client.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/pubspec_schema.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -131,6 +132,7 @@ CachedArtifacts _createLocalArtifacts({Platform? platform}) {
 
 ToolContext _createToolContext({
   FileSystem? fs,
+  FlutterVersion? flutterVersion,
   Platform? platform,
   ProcessManager? processManager,
 }) {
@@ -155,7 +157,7 @@ ToolContext _createToolContext({
     ),
     botDetector: fakeBotDetector,
     cache: cache,
-    flutterVersion: fakeFlutterVersion,
+    flutterVersion: flutterVersion ?? fakeFlutterVersion,
     fs: resolvedFs,
     logger: logger,
     platform: resolvedPlatform,
@@ -527,6 +529,54 @@ void main() {
       expectedGitignoreLines: flutterPluginsIgnores,
     );
     return _runFlutterTest(projectDir);
+  });
+
+  Future<Map<String, VersionConstraint?>> createAndReadFlutterBounds(
+    String frameworkVersion,
+  ) async {
+    final boundsByTemplate = <String, VersionConstraint?>{};
+    for (final template in const <String>['package', 'plugin']) {
+      final CreateCommand command = createCreateCommand(
+        toolContext: _createToolContext(
+          flutterVersion: FakeFlutterVersion(frameworkVersion: frameworkVersion),
+        ),
+      );
+      final CommandRunner<void> runner = _createCommandRunner(command);
+      final Directory targetDir = projectDir.childDirectory(template);
+      await runner.run(<String>['create', '--template=$template', '--no-pub', targetDir.path]);
+      final String rawPubspec = await targetDir.childFile('pubspec.yaml').readAsString();
+      boundsByTemplate[template] = Pubspec.parse(rawPubspec).environment['flutter'];
+    }
+    return boundsByTemplate;
+  }
+
+  test('package and plugin projects set dynamic flutter SDK version bounds', () async {
+    const expectedFlutterVersion = '3.13.0';
+    final Map<String, VersionConstraint?> bounds = await createAndReadFlutterBounds(
+      expectedFlutterVersion,
+    );
+    for (final VersionConstraint? constraint in bounds.values) {
+      expect(constraint, VersionConstraint.parse('>=$expectedFlutterVersion'));
+    }
+  });
+
+  test('strips pre-release commit count suffix from dynamic flutter SDK version bounds', () async {
+    final Map<String, VersionConstraint?> bounds = await createAndReadFlutterBounds(
+      '3.28.0-1.0.pre-42',
+    );
+    for (final VersionConstraint? constraint in bounds.values) {
+      expect(constraint, VersionConstraint.parse('>=3.28.0-1.0.pre'));
+      expect(constraint!.allows(Version.parse('3.28.0-1.0.pre-100')), isTrue);
+    }
+  });
+
+  test('omits flutter SDK version bounds when framework version is unknown', () async {
+    final Map<String, VersionConstraint?> bounds = await createAndReadFlutterBounds(
+      kUnknownFrameworkVersion,
+    );
+    for (final VersionConstraint? constraint in bounds.values) {
+      expect(constraint, isNull);
+    }
   });
 
   test('can create a plugin project', () async {
@@ -3209,17 +3259,6 @@ void main() {
       );
     },
   );
-
-  test('newly created plugin has min flutter sdk version as 3.3.0', () async {
-    final CreateCommand command = createCreateCommand();
-    final CommandRunner<void> runner = _createCommandRunner(command);
-    await runner.run(<String>['create', '--no-pub', '--template=plugin', projectDir.path]);
-    final String rawPubspec = await projectDir.childFile('pubspec.yaml').readAsString();
-    final pubspec = Pubspec.parse(rawPubspec);
-    final Map<String, VersionConstraint?> env = pubspec.environment;
-    expect(env['flutter']!.allows(Version(3, 3, 0)), true);
-    expect(env['flutter']!.allows(Version(3, 2, 9)), false);
-  });
 
   test('newly created iOS plugins has correct min iOS version', () async {
     final String flutterToolsAbsolutePath = localFs.path.join(
