@@ -84,9 +84,8 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
   // The surface frames are encoded here and submitted by the controller's
   // `presentFrame:`, in the same `CATransaction` as the platform view updates.
   //
-  // Submits `background_frame` directly when:
-  // * There is no Flutter view.
-  // * Neither the previous frame nor this frame has any platform views.
+  // Submits `background_frame` directly when neither the previous frame nor
+  // this frame has any platform views.
   void SubmitFrame(std::unique_ptr<SurfaceFrame> background_frame);
 
   // Populate any missing overlay layers in `layer_pool_`.

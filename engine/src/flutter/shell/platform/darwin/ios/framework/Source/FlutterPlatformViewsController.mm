@@ -3,9 +3,9 @@
 // found in the LICENSE file.
 
 #import "shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
-#include "display_list/geometry/dl_geometry_types.h"
 
 #include "flutter/fml/logging.h"
+#include "flutter/fml/trace_event.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewFrame.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
@@ -172,6 +172,7 @@ static void ResetAnchor(CALayer* layer) {
   NSMutableSet<NSNumber*>* _viewsToDispose;
   NSMutableArray<NSNumber*>* _previousCompositionOrder;
   NSMapTable<CALayer*, FlutterOverlayViews*>* _overlayViews;
+  __weak UIView* _flutterView;
   // The layer of `flutterView`, which may be read on any thread. See `flutterViewPixelFormat`.
   __weak CALayer* _flutterViewLayer;
 }
@@ -360,6 +361,11 @@ static void ResetAnchor(CALayer* layer) {
   FML_CHECK(self.factories[factoryId] == nil);
   self.factories[factoryId] = factory;
   self.gestureRecognizersBlockingPoliciesByType[factoryId] = @(gestureRecognizerBlockingPolicy);
+}
+
+- (UIView*)flutterView {
+  FML_DCHECK([[NSThread currentThread] isMainThread]);
+  return _flutterView;
 }
 
 - (void)setFlutterView:(UIView*)flutterView {

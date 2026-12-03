@@ -1388,8 +1388,10 @@ bool PlatformViewAndroid::Register(JNIEnv* env) {
 }
 
 PlatformViewAndroidJNIImpl::PlatformViewAndroidJNIImpl(
-    const fml::jni::JavaObjectWeakGlobalRef& java_object)
-    : java_object_(java_object) {}
+    const fml::jni::JavaObjectWeakGlobalRef& java_object,
+    NativeWindowFromSurfaceFn native_window_from_surface)
+    : java_object_(java_object),
+      native_window_from_surface_(std::move(native_window_from_surface)) {}
 
 PlatformViewAndroidJNIImpl::~PlatformViewAndroidJNIImpl() = default;
 
@@ -1769,32 +1771,74 @@ void PlatformViewAndroidJNIImpl::HardwareBufferClose(
   FML_CHECK(fml::jni::CheckException(env));
 }
 
+namespace {
+
+std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
+    JNIEnv* env,
+    const fml::jni::JavaObjectWeakGlobalRef& weak_java_object,
+    jmethodID create_overlay_method,
+    const PlatformViewAndroidJNIImpl::NativeWindowFromSurfaceFn&
+        native_window_from_surface) {
+  auto java_object = weak_java_object.get(env);
+  if (java_object.is_null()) {
+    return nullptr;
+  }
+
+  fml::jni::ScopedJavaLocalRef<jobject> overlay(
+      env, env->CallObjectMethod(java_object.obj(), create_overlay_method));
+  FML_CHECK(fml::jni::CheckException(env));
+
+  if (overlay.is_null()) {
+    return std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(0,
+                                                                     nullptr);
+  }
+
+  jint overlay_id =
+      env->CallIntMethod(overlay.obj(), g_overlay_surface_id_method);
+
+  fml::jni::ScopedJavaLocalRef<jobject> overlay_surface(
+      env,
+      env->CallObjectMethod(overlay.obj(), g_overlay_surface_surface_method));
+
+  // Push a local reference frame so any internal local references created by
+  // ANativeWindow_fromSurface are released immediately (especially on the
+  // AttachCurrentThread raster thread where local frames are not automatically
+  // popped; see https://code.google.com/p/android/issues/detail?id=68174).
+  fml::RefPtr<AndroidNativeWindow> overlay_window;
+  {
+    fml::jni::ScopedJavaLocalFrame scoped_local_reference_frame(env);
+    overlay_window = fml::MakeRefCounted<AndroidNativeWindow>(
+        native_window_from_surface
+            ? native_window_from_surface(env, overlay_surface.obj())
+            : ANativeWindow_fromSurface(env, overlay_surface.obj()));
+  }
+
+  return std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+      overlay_id, std::move(overlay_window));
+}
+
+}  // namespace
+
 std::unique_ptr<std::vector<std::string>>
 PlatformViewAndroidJNIImpl::FlutterViewComputePlatformResolvedLocale(
     std::vector<std::string> supported_locales_data) {
   JNIEnv* env = fml::jni::AttachCurrentThread();
 
-  std::unique_ptr<std::vector<std::string>> out =
-      std::make_unique<std::vector<std::string>>();
-
   auto java_object = java_object_.get(env);
   if (java_object.is_null()) {
-    return out;
+    return std::make_unique<std::vector<std::string>>();
   }
   fml::jni::ScopedJavaLocalRef<jobjectArray> j_locales_data =
       fml::jni::VectorToStringArray(env, supported_locales_data);
-  jobjectArray result = static_cast<jobjectArray>(env->CallObjectMethod(
-      java_object.obj(), g_compute_platform_resolved_locale_method,
-      j_locales_data.obj()));
+  fml::jni::ScopedJavaLocalRef<jobjectArray> result(
+      env, static_cast<jobjectArray>(env->CallObjectMethod(
+               java_object.obj(), g_compute_platform_resolved_locale_method,
+               j_locales_data.obj())));
 
   FML_CHECK(fml::jni::CheckException(env));
 
-  int length = env->GetArrayLength(result);
-  for (int i = 0; i < length; i++) {
-    out->emplace_back(fml::jni::JavaStringToString(
-        env, static_cast<jstring>(env->GetObjectArrayElement(result, i))));
-  }
-  return out;
+  return std::make_unique<std::vector<std::string>>(
+      fml::jni::StringArrayToVector(env, result.obj()));
 }
 
 double PlatformViewAndroidJNIImpl::GetDisplayRefreshRate() {
@@ -1978,33 +2022,9 @@ void PlatformViewAndroidJNIImpl::swapTransaction() {
 std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
 PlatformViewAndroidJNIImpl::createOverlaySurface2() {
   JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return nullptr;
-  }
-
-  fml::jni::ScopedJavaLocalRef<jobject> overlay(
-      env, env->CallObjectMethod(java_object.obj(),
-                                 g_create_overlay_surface2_method));
-  FML_CHECK(fml::jni::CheckException(env));
-
-  if (overlay.is_null()) {
-    return std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(0,
-                                                                     nullptr);
-  }
-
-  jint overlay_id =
-      env->CallIntMethod(overlay.obj(), g_overlay_surface_id_method);
-
-  jobject overlay_surface =
-      env->CallObjectMethod(overlay.obj(), g_overlay_surface_surface_method);
-
-  auto overlay_window = fml::MakeRefCounted<AndroidNativeWindow>(
-      ANativeWindow_fromSurface(env, overlay_surface));
-
-  return std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
-      overlay_id, std::move(overlay_window));
+  return CreateOverlaySurface(env, java_object_,
+                              g_create_overlay_surface2_method,
+                              native_window_from_surface_);
 }
 
 void PlatformViewAndroidJNIImpl::destroyOverlaySurface2() {
@@ -2025,8 +2045,8 @@ class AndroidPathReceiver final : public DlPathReceiver {
  public:
   explicit AndroidPathReceiver(JNIEnv* env)
       : env_(env),
-        android_path_(env->NewObject(path_class->obj(), path_constructor)),
-        valid_(fml::jni::CheckException(env) && android_path_ != nullptr) {}
+        android_path_(env, env->NewObject(path_class->obj(), path_constructor)),
+        valid_(fml::jni::CheckException(env) && !android_path_.is_null()) {}
 
   void SetFillType(DlPathFillType type) {
     if (!valid_) {
@@ -2057,7 +2077,7 @@ class AndroidPathReceiver final : public DlPathReceiver {
     }
 
     // Call Path.setFillType(Path.FillType)
-    env_->CallVoidMethod(android_path_, path_set_fill_type_method,
+    env_->CallVoidMethod(android_path_.obj(), path_set_fill_type_method,
                          fill_type_enum.obj());
     if (!fml::jni::CheckException(env_)) {
       valid_ = false;
@@ -2068,21 +2088,21 @@ class AndroidPathReceiver final : public DlPathReceiver {
     if (!valid_) {
       return;
     }
-    env_->CallVoidMethod(android_path_, path_move_to_method, p2.x, p2.y);
+    env_->CallVoidMethod(android_path_.obj(), path_move_to_method, p2.x, p2.y);
     valid_ = fml::jni::CheckException(env_);
   }
   void LineTo(const DlPoint& p2) override {
     if (!valid_) {
       return;
     }
-    env_->CallVoidMethod(android_path_, path_line_to_method, p2.x, p2.y);
+    env_->CallVoidMethod(android_path_.obj(), path_line_to_method, p2.x, p2.y);
     valid_ = fml::jni::CheckException(env_);
   }
   void QuadTo(const DlPoint& cp, const DlPoint& p2) override {
     if (!valid_) {
       return;
     }
-    env_->CallVoidMethod(android_path_, path_quad_to_method,  //
+    env_->CallVoidMethod(android_path_.obj(), path_quad_to_method,  //
                          cp.x, cp.y, p2.x, p2.y);
     valid_ = fml::jni::CheckException(env_);
   }
@@ -2090,18 +2110,18 @@ class AndroidPathReceiver final : public DlPathReceiver {
     if (!valid_ || !path_conic_to_method) {
       return false;
     }
-    env_->CallVoidMethod(android_path_, path_conic_to_method,  //
+    env_->CallVoidMethod(android_path_.obj(), path_conic_to_method,  //
                          cp.x, cp.y, p2.x, p2.y, weight);
     valid_ = fml::jni::CheckException(env_);
     return valid_;
-  };
+  }
   void CubicTo(const DlPoint& cp1,
                const DlPoint& cp2,
                const DlPoint& p2) override {
     if (!valid_) {
       return;
     }
-    env_->CallVoidMethod(android_path_, path_cubic_to_method,  //
+    env_->CallVoidMethod(android_path_.obj(), path_cubic_to_method,  //
                          cp1.x, cp1.y, cp2.x, cp2.y, p2.x, p2.y);
     valid_ = fml::jni::CheckException(env_);
   }
@@ -2109,16 +2129,16 @@ class AndroidPathReceiver final : public DlPathReceiver {
     if (!valid_) {
       return;
     }
-    env_->CallVoidMethod(android_path_, path_close_method);
+    env_->CallVoidMethod(android_path_.obj(), path_close_method);
     valid_ = fml::jni::CheckException(env_);
   }
 
   bool IsValid() const { return valid_; }
-  jobject TakePath() const { return android_path_; }
+  jobject Path() const { return android_path_.obj(); }
 
  private:
   JNIEnv* env_;
-  jobject android_path_;
+  fml::jni::ScopedJavaLocalRef<jobject> android_path_;
   bool valid_;
 };
 }  // namespace
@@ -2245,7 +2265,7 @@ void DispatchDisplayPlatformView(
         }
         env->CallVoidMethod(mutatorsStack.obj(),
                             g_mutators_stack_push_clippath_method,
-                            receiver.TakePath());
+                            receiver.Path());
         if (!fml::jni::CheckException(env)) {
           return;
         }
