@@ -15,7 +15,6 @@ import '../base/template.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../macos/xcode.dart';
@@ -23,16 +22,12 @@ import '../project.dart';
 import 'application_package.dart';
 import 'device_support.dart';
 import 'lldb.dart';
+import 'xcode_build_settings.dart';
 import 'xcode_debug.dart';
 
 /// Dependencies required by [IOSCoreDeviceLauncher].
 abstract interface class IOSCoreDeviceLauncherContext
-    implements
-        FileSystemProvider,
-        LoggerProvider,
-        ProcessUtilsProvider,
-        ToolContextProvider,
-        XcodeProvider {}
+    implements ProcessUtilsProvider, XcodeBuildSettingsContext, XcodeProvider {}
 
 /// Provides methods for launching and debugging apps on physical iOS CoreDevices.
 ///
@@ -253,7 +248,7 @@ class IOSCoreDeviceLauncher {
         project: project.parent,
         buildInfo: debuggingOptions.buildInfo,
         configurationBuildDir: bundle.parent.absolute.path,
-        toolContext: _context.toolContext,
+        context: _context,
       );
 
       debugProject = XcodeDebugProject(

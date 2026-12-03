@@ -19,7 +19,6 @@ import '../base/terminal.dart';
 import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../features.dart' show FeatureFlags;
@@ -92,9 +91,10 @@ abstract interface class BuildMacOSContext
         BuildableMacOSAppContext,
         ProcessPodsContext,
         ProcessUtilsProvider,
+        SwiftPackageManagerIntegrationMigrationContext,
         TerminalProvider,
         UserMessagesProvider,
-        XcodeProjectInterpreterProvider,
+        XcodeBuildSettingsContext,
         XcodeProvider {}
 
 /// Builds the macOS project through xcodebuild.
@@ -132,7 +132,6 @@ Future<void> buildMacOS({
     :ProcessUtils processUtils,
     :TemplateRenderer templateRenderer,
     :Terminal terminal,
-    :ToolContext toolContext,
     :UserMessages userMessages,
     :Xcode xcode,
     :XcodeProjectInterpreter xcodeProjectInterpreter,
@@ -159,7 +158,7 @@ Future<void> buildMacOS({
       flutterProject.macos,
       darwinPlatform,
       buildInfo,
-      analytics: analytics,
+      context: context,
       crashReportSenderFactory: botDetector.isRunningOnBot
           ? null
           : () => CrashReportSender(
@@ -168,9 +167,6 @@ Future<void> buildMacOS({
               operatingSystemUtils: os,
               analytics: analytics,
             ),
-      plistParser: plistParser,
-      toolContext: toolContext,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
     ),
     SwiftPackageManagerGitignoreMigration(flutterProject, logger),
     MetalAPIValidationMigrator.macos(flutterProject.macos, logger),
@@ -231,7 +227,7 @@ Future<void> buildMacOS({
   await updateGeneratedXcodeProperties(
     project: flutterProject,
     buildInfo: buildInfo,
-    toolContext: toolContext,
+    context: context,
     targetOverride: targetOverride,
     useMacOSConfig: true,
     macOSDeploymentTarget: macOSDeploymentTarget,

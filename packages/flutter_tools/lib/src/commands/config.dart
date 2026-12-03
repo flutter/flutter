@@ -13,6 +13,7 @@ import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
 import '../convert.dart';
@@ -269,12 +270,14 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
 
     if (argResults!.wasParsed('select-ios-signing-settings')) {
       final settings = XcodeCodeSigningSettings(
-        plistParser: PlistParser(
-          fileSystem: fs,
-          logger: logger,
-          processManager: context.processManager,
+        context: _ConfigCodeSigningContext(
+          context: context,
+          plistParser: PlistParser(
+            fileSystem: fs,
+            logger: logger,
+            processManager: context.processManager,
+          ),
         ),
-        toolContext: context.toolContext,
       );
 
       await settings.selectSettings();
@@ -432,4 +435,34 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
   /// Raising the reload tip for setting changes.
   final requireReloadTipText =
       'You may need to restart any open editors for them to read new settings.';
+}
+
+class _ConfigCodeSigningContext implements CodeSigningContext {
+  _ConfigCodeSigningContext({required this._context, required this.plistParser});
+
+  final ConfigCommandContext _context;
+
+  @override
+  final PlistParser plistParser;
+
+  @override
+  Config get config => _context.config;
+
+  @override
+  FileSystem get fs => _context.fs;
+
+  @override
+  FileSystemUtils get fileSystemUtils => _context.fileSystemUtils;
+
+  @override
+  Logger get logger => _context.logger;
+
+  @override
+  Platform get platform => _context.platform;
+
+  @override
+  ProcessUtils get processUtils => _context.processUtils;
+
+  @override
+  AnsiTerminal get terminal => _context.terminal;
 }

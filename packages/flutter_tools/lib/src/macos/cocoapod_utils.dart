@@ -5,10 +5,8 @@
 import '../base/file_system.dart';
 import '../base/fingerprint.dart';
 import '../base/logger.dart';
-import '../base/template.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../darwin/darwin.dart';
 import '../flutter_plugins.dart';
 import '../plugins.dart';
@@ -17,8 +15,7 @@ import 'cocoapods.dart';
 import 'swift_package_manager.dart';
 
 /// Dependencies required by [processPodsIfNeeded].
-abstract interface class ProcessPodsContext
-    implements CacheProvider, FlutterPluginsContext, ToolContextProvider {}
+abstract interface class ProcessPodsContext implements CacheProvider, FlutterPluginsContext {}
 
 /// For a given build, determines whether dependencies have changed since the
 /// last call to processPods, then calls processPods with that information.
@@ -30,14 +27,8 @@ Future<void> processPodsIfNeeded(
   bool forceCocoaPodsOnly = false,
   bool forceSwiftPM = false,
 }) async {
-  final ProcessPodsContext(
-    :Cache cache,
-    :CocoaPods cocoaPods,
-    :FileSystem fs,
-    :Logger logger,
-    :TemplateRenderer templateRenderer,
-    :ToolContext toolContext,
-  ) = context;
+  final ProcessPodsContext(:Cache cache, :CocoaPods cocoaPods, :FileSystem fs, :Logger logger) =
+      context;
   final FlutterProject project = xcodeProject.parent;
 
   // When using Swift Package Manager, the Podfile may not exist so if there
@@ -77,10 +68,7 @@ Future<void> processPodsIfNeeded(
     }
 
     // Generate an empty Swift Package Manager manifest to invalidate fingerprinter
-    final swiftPackageManager = SwiftPackageManager(
-      templateRenderer: templateRenderer,
-      toolContext: toolContext,
-    );
+    final swiftPackageManager = SwiftPackageManager(context: context);
     final FlutterDarwinPlatform platform = xcodeProject is IosProject
         ? FlutterDarwinPlatform.ios
         : FlutterDarwinPlatform.macos;

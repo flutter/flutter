@@ -14,7 +14,6 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/project_migrator.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../ios/plist_parser.dart';
@@ -22,7 +21,20 @@ import '../ios/xcodeproj.dart';
 import '../macos/swift_package_manager.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
+import '../version.dart';
+
+/// Dependencies required by [SwiftPackageManagerIntegrationMigration].
+abstract interface class SwiftPackageManagerIntegrationMigrationContext
+    implements
+        AnalyticsProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        PlistParserProvider,
+        XcodeProjectInterpreterProvider {}
 
 /// Swift Package Manager integration requires changes to the Xcode project's
 /// project.pbxproj and xcscheme. This class handles making those changes.
@@ -31,23 +43,18 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
     XcodeBasedProject project,
     this._platform,
     this._buildInfo, {
-    required this._analytics,
-    required this._plistParser,
-    required this._toolContext,
-    required this._xcodeProjectInterpreter,
+    required SwiftPackageManagerIntegrationMigrationContext context,
     this._crashReportSenderFactory,
   }) : _xcodeProject = project,
+       _context = context,
        _xcodeProjectInfoFile = project.xcodeProjectInfoFile,
-       super(_toolContext.logger);
+       super(context.logger);
 
   final XcodeBasedProject _xcodeProject;
   final FlutterDarwinPlatform _platform;
   final BuildInfo _buildInfo;
-  final Analytics _analytics;
   final CrashReportSender Function()? _crashReportSenderFactory;
-  final PlistParser _plistParser;
-  final ToolContext _toolContext;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
+  final SwiftPackageManagerIntegrationMigrationContext _context;
   final File _xcodeProjectInfoFile;
 
   /// New identifier for FlutterGeneratedPluginSwiftPackage PBXBuildFile.
@@ -93,7 +100,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
   static const _macosProjectIdentifier = '33CC10E52044A3C60003C045';
 
   File get backupProjectSettings =>
-      _toolContext.fs.directory(_xcodeProjectInfoFile.parent).childFile('project.pbxproj.backup');
+      _context.fs.directory(_xcodeProjectInfoFile.parent).childFile('project.pbxproj.backup');
 
   String get _runnerFrameworksBuildPhaseIdentifier {
     return _platform == FlutterDarwinPlatform.ios
@@ -135,7 +142,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
   late final ({String name, String path})? _examplePlugin;
 
   String _flutterVersionString() =>
-      _toolContext.flutterVersion.getVersionString(redactUnknownBranches: true);
+      _context.flutterVersion.getVersionString(redactUnknownBranches: true);
 
   void restoreFromBackup(SchemeInfo? schemeInfo) {
     if (backupProjectSettings.existsSync()) {
@@ -169,7 +176,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
       return;
     }
 
-    final ToolContext(:Config config, :FileSystem fs) = _toolContext;
+    final SwiftPackageManagerIntegrationMigrationContext(:Config config, :FileSystem fs) = _context;
 
     Status? migrationStatus;
     SchemeInfo? schemeInfo;
@@ -234,7 +241,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
 
       // Get the project info to make sure it compiles with xcodebuild
       try {
-        await _xcodeProjectInterpreter.getInfo(
+        await _context.xcodeProjectInterpreter.getInfo(
           _xcodeProject,
           buildDirectory: fs.directory(_platform.buildDirectory(config: config, fileSystem: fs)),
         );
@@ -269,7 +276,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
           );
         }
       }
-      _analytics.send(
+      _context.analytics.send(
         Event.appleUsageEvent(
           workflow: 'swiftpm-migration-success',
           parameter: optionalOnly ? 'optional' : 'full',
@@ -278,7 +285,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
     } on Exception catch (e) {
       restoreFromBackup(schemeInfo);
       if (e is SwiftPackageManagerMigrationException) {
-        _analytics.send(
+        _context.analytics.send(
           Event.appleUsageEvent(
             workflow: 'swiftpm-migration-failure',
             parameter: optionalOnly ? 'optional' : 'full',
@@ -489,7 +496,7 @@ $newContent
   /// Parses the project.pbxproj into [ParsedProjectInfo]. Will throw an
   /// exception if it fails to parse.
   ParsedProjectInfo _parsePbxproj() {
-    final String? results = _plistParser.plistJsonContent(_xcodeProjectInfoFile.path);
+    final String? results = _context.plistParser.plistJsonContent(_xcodeProjectInfoFile.path);
     if (results == null) {
       throw SwiftPackageManagerMigrationException('Failed to parse project settings.');
     }

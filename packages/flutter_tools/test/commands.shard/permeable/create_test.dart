@@ -5000,6 +5000,33 @@ bool _getBooleanValueFromPlist({required File plistFile, String? key}) {
   return plist[keyIndex + 1].replaceAll('<', '').replaceAll('/>', '') == 'true';
 }
 
+class _TestCocoaPodsContext implements CocoaPodsContext {
+  _TestCocoaPodsContext({required this._toolContext});
+
+  final ToolContext _toolContext;
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
+
+  @override
+  FakeXcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
+}
+
 class _TestCreateCommandContext extends TestPubAndToolingCommandContext
     implements CreateCommandContext {
   _TestCreateCommandContext({
@@ -5049,11 +5076,7 @@ CreateCommand createCreateCommand({
       resolvedToolContext;
   final CocoaPods resolvedCocoaPods =
       appleContext?.cocoaPods ??
-      CocoaPods(
-        analytics: const NoOpAnalytics(),
-        toolContext: resolvedToolContext,
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-      );
+      CocoaPods(context: _TestCocoaPodsContext(toolContext: resolvedToolContext));
   final GradleUtils resolvedGradleUtils =
       androidContext?.gradleUtils ??
       GradleUtils(cache: cache, logger: logger, operatingSystemUtils: os, platform: platform);

@@ -3401,25 +3401,27 @@ BuildSwiftPackageUtils _createTestUtils({
   FlutterProject? project,
 }) {
   return BuildSwiftPackageUtils(
-    analytics: FakeAnalytics(),
-    buildSystem: buildSystem ?? FakeBuildSystem(),
-    cocoaPods: cocoaPods ?? FakeCocoaPods(),
-    featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+    context: _TestBuildSwiftPackageContext(
+      analytics: FakeAnalytics(),
+      buildSystem: buildSystem ?? FakeBuildSystem(),
+      cocoaPods: cocoaPods ?? FakeCocoaPods(),
+      featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+      templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
+      templateRenderer: const MustacheTemplateRenderer(),
+      toolContext: FakeToolContext(
+        artifacts: FakeArtifacts(_engineArtifactPath),
+        cache: FakeCache(fs, _flutterRoot),
+        config: Config.test(),
+        flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
+        fs: fs,
+        logger: logger,
+        platform: FakePlatform(),
+        processManager: processManager,
+      ),
+    ),
     flutterRoot: _flutterRoot,
     project:
         project ?? FakeFlutterProject(directory: fs.directory(_flutterAppPath), isModule: isModule),
-    templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: FakeArtifacts(_engineArtifactPath),
-      cache: FakeCache(fs, _flutterRoot),
-      config: Config.test(),
-      flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
-      fs: fs,
-      logger: logger,
-      platform: FakePlatform(),
-      processManager: processManager,
-    ),
     xcode: FakeXcode(),
   );
 }

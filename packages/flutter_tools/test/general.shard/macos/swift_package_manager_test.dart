@@ -9,8 +9,9 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/config.dart';
-import 'package:flutter_tools/src/base/logger.dart' show BufferLogger;
+import 'package:flutter_tools/src/base/logger.dart' show BufferLogger, Logger;
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/swift_package_manager.dart';
@@ -21,7 +22,17 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+
+/// Concrete test implementation of [SwiftPackageManagerContext].
+class _TestSwiftPackageManagerContext({
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final ProcessUtils processUtils,
+}) implements SwiftPackageManagerContext {
+  @override
+  TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
+}
 
 const _doubleIndent = '        ';
 
@@ -42,8 +53,7 @@ void main() {
             final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
 
             final spm = SwiftPackageManager(
-              templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerContext(
                 config: FakeConfig(),
                 fs: fs,
                 logger: logger,
@@ -66,8 +76,7 @@ void main() {
 ''');
 
             final spm = SwiftPackageManager(
-              templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerContext(
                 config: FakeConfig(),
                 fs: fs,
                 logger: logger,
@@ -159,8 +168,7 @@ $_doubleIndent
 ''');
 
               final spm = SwiftPackageManager(
-                templateRenderer: const MustacheTemplateRenderer(),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerContext(
                   config: FakeConfig(),
                   fs: fs,
                   logger: logger,
@@ -222,8 +230,7 @@ $_doubleIndent
                 .file('${validPlugin1.path}/${platform.name}/${validPlugin1.name}/Package.swift')
                 .createSync(recursive: true);
             final spm = SwiftPackageManager(
-              templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerContext(
                 config: FakeConfig(),
                 fs: fs,
                 logger: logger,
@@ -314,8 +321,7 @@ let package = Package(
                 .createSync(recursive: true);
 
             final spm = SwiftPackageManager(
-              templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerContext(
                 config: FakeConfig(),
                 fs: fs,
                 logger: logger,
@@ -495,8 +501,7 @@ let package = Package(
             ]);
 
             final spm = SwiftPackageManager(
-              templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerContext(
                 config: FakeConfig(),
                 fs: fs,
                 logger: logger,
@@ -618,8 +623,7 @@ let package = Package(
             ]);
 
             final spm = SwiftPackageManager(
-              templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerContext(
                 config: FakeConfig(),
                 fs: fs,
                 logger: logger,
@@ -702,8 +706,7 @@ let package = Package(
               symlinkPath.createSync(recursive: true);
 
               final spm = SwiftPackageManager(
-                templateRenderer: const MustacheTemplateRenderer(),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerContext(
                   config: FakeConfig(),
                   fs: fs,
                   logger: logger,
@@ -745,8 +748,7 @@ let package = Package(
               symlinkPath.createSync(recursive: true);
 
               final spm = SwiftPackageManager(
-                templateRenderer: const MustacheTemplateRenderer(),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerContext(
                   config: FakeConfig(),
                   fs: fs,
                   logger: logger,
@@ -789,8 +791,7 @@ let package = Package(
               symlinkPath.createSync('/nonexistent/path');
 
               final spm = SwiftPackageManager(
-                templateRenderer: const MustacheTemplateRenderer(),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerContext(
                   config: FakeConfig(),
                   fs: fs,
                   logger: logger,
@@ -844,8 +845,7 @@ let package = Package(
                   ..createSync('${validPlugin1.path}/${platform.name}/valid_plugin_1');
 
                 final spm = SwiftPackageManager(
-                  templateRenderer: const MustacheTemplateRenderer(),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerContext(
                     config: FakeConfig(),
                     fs: fs,
                     logger: logger,
@@ -885,8 +885,7 @@ let package = Package(
             project = FakeXcodeProject(platform: platform.name, fileSystem: trackingFs);
 
             spm = SwiftPackageManager(
-              templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerContext(
                 config: FakeConfig(),
                 fs: trackingFs,
                 logger: logger,

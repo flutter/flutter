@@ -8,12 +8,15 @@ library;
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart' as gradle_utils;
 import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -38,6 +41,7 @@ import '../src/common.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 import '../src/package_config.dart';
+import '../src/test_xcode.dart';
 
 void main() {
   // TODO(zanderso): remove once FlutterProject is fully refactored.
@@ -939,8 +943,8 @@ dependencies {
       late ToolContext toolContext;
       setUp(() {
         fs = MemoryFileSystem.test();
-        xcodeProjectInterpreter = XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcodeProjectInterpreter = createTestXcodeProjectInterpreter(
+          processManager: FakeProcessManager.any(),
         );
         flutterProjectFactory = FlutterProjectFactory(
           config: FakeConfig(),
@@ -2470,18 +2474,20 @@ Future<void> regeneratePlatformSpecificTooling(
   );
 }
 
-class _TestProjectToolingContext implements ProjectToolingContext {
+class _TestProjectToolingContext implements CocoaPodsContext, ProjectToolingContext {
   _TestProjectToolingContext({required this.toolContext, required this.featureFlags});
 
   @override
   final Analytics analytics = const NoOpAnalytics();
 
   @override
-  late final CocoaPods cocoaPods = CocoaPods(
-    analytics: analytics,
-    toolContext: toolContext,
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-  );
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  late final CocoaPods cocoaPods = CocoaPods(context: this);
+
+  @override
+  Config get config => toolContext.config;
 
   @override
   final FeatureFlags featureFlags;
@@ -2498,6 +2504,12 @@ class _TestProjectToolingContext implements ProjectToolingContext {
   final PlistParser plistParser = FakePlistParser();
 
   @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
   late final TemplatePathProvider templatePathProvider = TemplatePathProvider(
     flutterRoot: cache.flutterRoot,
   );
@@ -2506,6 +2518,8 @@ class _TestProjectToolingContext implements ProjectToolingContext {
   final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
 
   @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
   final ToolContext toolContext;
 
   @override
@@ -2531,6 +2545,9 @@ class _TestProjectToolingContext implements ProjectToolingContext {
 
   @override
   SystemClock get systemClock => toolContext.systemClock;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 Future<FlutterProject> someProject({

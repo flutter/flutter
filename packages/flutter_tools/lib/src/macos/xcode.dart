@@ -5,18 +5,34 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/user_messages.dart';
 import '../base/version.dart';
 import '../build_info.dart';
+import '../cache.dart';
 import '../context/tool_context.dart';
 import '../ios/xcodeproj.dart';
 import '../xcode_project.dart';
+
+/// Dependencies required by [Xcode].
+abstract interface class XcodeContext
+    implements
+        CacheProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessUtilsProvider,
+        UserMessagesProvider,
+        XcodeProjectInterpreterProvider {}
 
 Version get xcodeRequiredVersion => Version(15, null, null);
 
@@ -43,37 +59,48 @@ String getSDKNameForIOSEnvironmentType(EnvironmentType environmentType) {
 
 /// A utility class for interacting with Xcode command line tools.
 class Xcode {
-  Xcode({required this._toolContext, required this._xcodeProjectInterpreter});
+  Xcode({required this._context});
 
   /// Create an [Xcode] for testing.
-  ///
-  /// Defaults to a memory file system, fake platform,
-  /// buffer logger, and test [XcodeProjectInterpreter].
   @visibleForTesting
   factory Xcode.test({
-    required ToolContext toolContext,
+    XcodeContext? context,
+    ToolContext? toolContext,
     XcodeProjectInterpreter? xcodeProjectInterpreter,
   }) {
+    assert(
+      (context != null) ^ (toolContext != null),
+      'Provide exactly one of context or toolContext.',
+    );
+    if (context != null) {
+      return Xcode(context: context);
+    }
+    final ToolContext legacyToolContext = toolContext!;
     return Xcode(
-      toolContext: toolContext,
-      xcodeProjectInterpreter:
-          xcodeProjectInterpreter ?? XcodeProjectInterpreter.test(toolContext: toolContext),
+      context: _LegacyXcodeContext(
+        legacyToolContext,
+        xcodeProjectInterpreter ??
+            XcodeProjectInterpreter.test(
+              context: _LegacyXcodeProjectInterpreterContext(legacyToolContext),
+            ),
+      ),
     );
   }
 
-  final ToolContext _toolContext;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
+  final XcodeContext _context;
 
-  String get flutterRoot => _toolContext.cache.flutterRoot;
+  XcodeProjectInterpreter get _xcodeProjectInterpreter => _context.xcodeProjectInterpreter;
+
+  String get flutterRoot => _context.cache.flutterRoot;
 
   bool get isInstalledAndMeetsVersionCheck =>
-      _toolContext.platform.isMacOS && isInstalled && isRequiredVersionSatisfactory;
+      _context.platform.isMacOS && isInstalled && isRequiredVersionSatisfactory;
 
   String? _xcodeSelectPath;
   String? get xcodeSelectPath {
     if (_xcodeSelectPath == null) {
       try {
-        _xcodeSelectPath = _toolContext.processUtils
+        _xcodeSelectPath = _context.processUtils
             .runSync(<String>['/usr/bin/xcode-select', '--print-path'])
             .stdout
             .trim();
@@ -90,7 +117,7 @@ class Xcode {
     // If the Xcode Select Path is /Applications/Xcode.app/Contents/Developer,
     // the path to Xcode App is /Applications/Xcode.app
 
-    final UserMessages userMessages = _toolContext.userMessages;
+    final UserMessages userMessages = _context.userMessages;
     final String? pathToXcode = xcodeSelectPath;
     if (pathToXcode == null || pathToXcode.isEmpty) {
       throwToolExit(userMessages.xcodeMissing);
@@ -105,7 +132,7 @@ class Xcode {
   /// Path to script to automate debugging through Xcode. Used in xcode_debug.dart.
   /// Located in this file to make it easily overrideable in google3.
   String get xcodeAutomationScriptPath {
-    final FileSystem fs = _toolContext.fs;
+    final FileSystem fs = _context.fs;
     final String flutterToolsAbsolutePath = fs.path.join(flutterRoot, 'packages', 'flutter_tools');
 
     final filePath = '$flutterToolsAbsolutePath/bin/xcode_debug.js';
@@ -129,7 +156,7 @@ class Xcode {
   bool get eulaSigned {
     if (_eulaSigned == null) {
       try {
-        final RunResult result = _toolContext.processUtils.runSync(<String>[
+        final RunResult result = _context.processUtils.runSync(<String>[
           ...xcrunCommand(),
           'clang',
         ]);
@@ -153,7 +180,7 @@ class Xcode {
   bool get isSimctlInstalled {
     // This command will error if additional components need to be installed in
     // xcode 9.2 and above.
-    _isSimctlInstalled ??= _toolContext.processUtils.exitsHappySync(<String>[
+    _isSimctlInstalled ??= _context.processUtils.exitsHappySync(<String>[
       ...xcrunCommand(),
       'simctl',
       'list',
@@ -173,7 +200,7 @@ class Xcode {
         _isDevicectlInstalled = false;
         return _isDevicectlInstalled!;
       }
-      _isDevicectlInstalled = _toolContext.processUtils.exitsHappySync(<String>[
+      _isDevicectlInstalled = _context.processUtils.exitsHappySync(<String>[
         ...xcrunCommand(),
         'devicectl',
         '--version',
@@ -220,7 +247,7 @@ class Xcode {
   Future<RunResult> strip(List<String> args) => _run('strip', args);
 
   Future<RunResult> _run(String command, List<String> args) {
-    return _toolContext.processUtils.run(<String>[
+    return _context.processUtils.run(<String>[
       ...xcrunCommand(),
       command,
       ...args,
@@ -228,7 +255,7 @@ class Xcode {
   }
 
   Future<String> sdkLocation(EnvironmentType environmentType) async {
-    final RunResult runResult = await _toolContext.processUtils.run(<String>[
+    final RunResult runResult = await _context.processUtils.run(<String>[
       ...xcrunCommand(),
       '--sdk',
       getSDKNameForIOSEnvironmentType(environmentType),
@@ -245,7 +272,7 @@ class Xcode {
     if (selectPath == null) {
       return null;
     }
-    final FileSystem fs = _toolContext.fs;
+    final FileSystem fs = _context.fs;
     final String deviceHubPath = fs.path.join(
       fs.path.dirname(selectPath),
       'Applications',
@@ -260,7 +287,7 @@ class Xcode {
 
   /// Gets the version number of the platform for the selected SDK.
   Future<Version?> sdkPlatformVersion(EnvironmentType environmentType) async {
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
+    final XcodeContext(:Logger logger, :ProcessUtils processUtils) = _context;
     final RunResult runResult = await processUtils.run(<String>[
       ...xcrunCommand(),
       '--sdk',
@@ -274,6 +301,60 @@ class Xcode {
     final String versionString = runResult.stdout.trim();
     return Version.parse(versionString);
   }
+}
+
+class _LegacyXcodeProjectInterpreterContext implements XcodeProjectInterpreterContext {
+  _LegacyXcodeProjectInterpreterContext(this._toolContext);
+
+  final ToolContext _toolContext;
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  Config get config => _toolContext.config;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+}
+
+class _LegacyXcodeContext implements XcodeContext {
+  _LegacyXcodeContext(this._toolContext, this.xcodeProjectInterpreter);
+
+  final ToolContext _toolContext;
+
+  @override
+  final XcodeProjectInterpreter xcodeProjectInterpreter;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  UserMessages get userMessages => _toolContext.userMessages;
 }
 
 /// Determines the iOS [EnvironmentType] from [sdkroot].

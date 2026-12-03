@@ -122,6 +122,7 @@ class ToolDependencies
         BuildSystemProvider,
         BuildTargetsProvider,
         CacheProvider,
+        CocoaPodsContext,
         CocoaPodsProvider,
         CocoaPodsValidatorProvider,
         ConfigProvider,
@@ -180,6 +181,8 @@ class ToolDependencies
         WindowsWorkflowProvider,
         XCDeviceContext,
         XCDeviceProvider,
+        XcodeContext,
+        XcodeProjectInterpreterContext,
         XcodeProjectInterpreterProvider,
         XcodeProvider {
   ToolDependencies({
@@ -1044,13 +1047,7 @@ class ToolDependencies
       assetBundleFactory: finalAssetBundleFactory,
       buildSystem: finalBuildSystem,
       buildTargets: finalBuildTargets,
-      cocoaPodsBuilder: () =>
-          cocoaPods ??
-          CocoaPods(
-            analytics: finalAnalytics,
-            toolContext: finalToolContext,
-            xcodeProjectInterpreter: toolDependencies.xcodeProjectInterpreter,
-          ),
+      cocoaPodsBuilder: () => cocoaPods ?? CocoaPods(context: toolDependencies),
       cocoapodsValidatorBuilder: () =>
           cocoapodsValidator ?? CocoaPodsValidator(toolDependencies.cocoaPods, finalUserMessages),
       crashReporter: finalCrashReporter,
@@ -1125,15 +1122,9 @@ class ToolDependencies
               dyLdLibEntry: finalCache.dyLdLibEntry,
             ),
           ),
-      xcodeBuilder: () =>
-          xcode ??
-          Xcode(
-            toolContext: finalToolContext,
-            xcodeProjectInterpreter: toolDependencies.xcodeProjectInterpreter,
-          ),
+      xcodeBuilder: () => xcode ?? Xcode(context: toolDependencies),
       xcodeProjectInterpreterBuilder: () =>
-          xcodeProjectInterpreter ??
-          XcodeProjectInterpreter(analytics: finalAnalytics, toolContext: finalToolContext),
+          xcodeProjectInterpreter ?? XcodeProjectInterpreter(context: toolDependencies),
     );
 
     return toolDependencies;

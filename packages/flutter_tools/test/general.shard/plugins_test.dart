@@ -3712,8 +3712,10 @@ class _TestFlutterPluginsContext implements FlutterPluginsContext {
   @override
   final TemplateRenderer templateRenderer;
 
-  @override
   final ToolContext toolContext;
+
+  @override
+  Config get config => toolContext.config;
 
   @override
   FileSystem get fs => toolContext.fs;
@@ -3732,6 +3734,9 @@ class _TestFlutterPluginsContext implements FlutterPluginsContext {
 
   @override
   Platform get platform => toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   SystemClock get systemClock => toolContext.systemClock;

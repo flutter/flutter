@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
@@ -775,6 +776,9 @@ class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOS
   Analytics get analytics => const NoOpAnalytics();
 
   @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
   Cache get cache => toolContext.cache;
 
   @override
@@ -814,7 +818,6 @@ class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOS
   @override
   AnsiTerminal get terminal => toolContext.terminal;
 
-  @override
   late final ToolContext toolContext = FakeToolContext(
     botDetector: botDetector,
     fs: fs,

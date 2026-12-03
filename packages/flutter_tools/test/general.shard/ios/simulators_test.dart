@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -2448,6 +2449,7 @@ class _TestIOSSimulatorUtilsContext implements IOSSimulatorUtilsContext {
   @override
   final TemplateRenderer templateRenderer;
   @override
+  AnsiTerminal get terminal => toolContext.terminal;
   final ToolContext toolContext;
   @override
   final Xcode xcode;

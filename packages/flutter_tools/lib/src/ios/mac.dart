@@ -25,7 +25,6 @@ import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../device.dart';
@@ -74,11 +73,12 @@ abstract interface class RemoveExtendedAttributesContext
 /// Dependencies required by [buildXcodeProject].
 abstract interface class BuildXcodeProjectContext
     implements
-        ArtifactsProvider,
         BotDetectorProvider,
-        PlistParserProvider,
+        CodeSigningContext,
         ProcessPodsContext,
         RemoveExtendedAttributesContext,
+        SwiftPackageManagerIntegrationMigrationContext,
+        XcodeBuildSettingsContext,
         XcodeProvider {}
 
 const kConcurrentRunFailureMessage1 = 'database is locked';
@@ -165,7 +165,6 @@ Future<XcodeBuildResult> buildXcodeProject({
     :PlistParser plistParser,
     :ProcessUtils processUtils,
     :TemplateRenderer templateRenderer,
-    :ToolContext toolContext,
     :Xcode xcode,
     :XcodeProjectInterpreter xcodeProjectInterpreter,
   ) = context;
@@ -193,7 +192,7 @@ Future<XcodeBuildResult> buildXcodeProject({
       app.project,
       darwinPlatform,
       buildInfo,
-      analytics: analytics,
+      context: context,
       crashReportSenderFactory: botDetector.isRunningOnBot
           ? null
           : () => CrashReportSender(
@@ -202,9 +201,6 @@ Future<XcodeBuildResult> buildXcodeProject({
               operatingSystemUtils: os,
               analytics: analytics,
             ),
-      plistParser: plistParser,
-      toolContext: toolContext,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
     ),
     SwiftPackageManagerGitignoreMigration(project, logger),
     MetalAPIValidationMigrator.ios(app.project, logger),
@@ -396,8 +392,7 @@ Future<XcodeBuildResult> buildXcodeProject({
   if (codesign && environmentType == EnvironmentType.physical) {
     autoSigningConfigs = await getCodeSigningIdentityDevelopmentTeamBuildSetting(
       buildSettings: buildSettings,
-      plistParser: plistParser,
-      toolContext: toolContext,
+      context: context,
     );
   }
 
@@ -405,7 +400,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     project: project,
     targetOverride: targetOverride,
     buildInfo: buildInfo,
-    toolContext: toolContext,
+    context: context,
     printWarnings: true,
   );
   if (app.project.usesSwiftPackageManager) {

@@ -19,7 +19,6 @@ import '../base/terminal.dart';
 import '../base/time.dart';
 import '../build_info.dart';
 import '../compile.dart' show ResidentCompilerFactory;
-import '../context/apple_context.dart';
 import '../device.dart';
 import '../features.dart';
 import '../ios/devices.dart';
@@ -43,8 +42,7 @@ abstract interface class RunCommandBaseContext
         TargetDevicesCommandContext {}
 
 /// Dependencies required by [RunCommand].
-abstract interface class RunCommandContext
-    implements AppleContextProvider, DaemonCommandContext, RunCommandBaseContext {}
+abstract interface class RunCommandContext implements DaemonCommandContext, RunCommandBaseContext {}
 
 /// Shared logic between `flutter run` and `flutter drive` commands.
 abstract class RunCommandBase<C extends RunCommandBaseContext> extends FlutterCommand<C>

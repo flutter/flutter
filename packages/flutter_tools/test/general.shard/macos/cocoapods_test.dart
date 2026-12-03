@@ -32,6 +32,7 @@ import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+import '../../src/test_xcode.dart';
 
 enum _StdioStream { stdout, stderr }
 
@@ -111,15 +112,15 @@ environement:
       fakeFlutterVersion: FakeFlutterVersion(),
     );
     cocoaPodsUnderTest = CocoaPods(
-      analytics: fakeAnalytics,
-      toolContext: FakeToolContext(
+      context: _TestCocoaPodsContext(
+        analytics: fakeAnalytics,
         cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: flutterRoot),
         fs: fileSystem,
         logger: logger,
         platform: FakePlatform(operatingSystem: 'macos'),
         processManager: fakeProcessManager,
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
-      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     );
     fileSystem.file(
         fileSystem.path.join(
@@ -263,15 +264,15 @@ environement:
     test('does not create Podfile when we cannot interpret Xcode projects', () async {
       final FlutterProject projectUnderTest = setupProjectUnderTest();
       final cocoaPodsUnderTest = CocoaPods(
-        analytics: fakeAnalytics,
-        toolContext: FakeToolContext(
+        context: _TestCocoaPodsContext(
+          analytics: fakeAnalytics,
           cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: 'flutter'),
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
           processManager: fakeProcessManager,
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(isInstalled: false),
         ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(isInstalled: false),
       );
 
       final FlutterProject project = FlutterProject.fromDirectoryTest(
@@ -1212,18 +1213,18 @@ end''');
             ..writeAsStringSync('Existing Podfile');
 
           cocoaPodsUnderTest = CocoaPods(
-            analytics: fakeAnalytics,
-            currentAbi: Abi.macosArm64,
-            toolContext: FakeToolContext(
+            context: _TestCocoaPodsContext(
+              analytics: fakeAnalytics,
               cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: 'flutter'),
               fs: fileSystem,
               logger: logger,
               platform: FakePlatform(operatingSystem: 'macos'),
               processManager: fakeProcessManager,
+              xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+                processManager: fakeProcessManager,
+              ),
             ),
-            xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-              toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
-            ),
+            currentAbi: Abi.macosArm64,
           );
 
           fakeProcessManager.addCommands(<FakeCommand>[
@@ -1271,18 +1272,18 @@ end''');
         ..writeAsStringSync('Existing Podfile');
 
       cocoaPodsUnderTest = CocoaPods(
-        analytics: fakeAnalytics,
-        currentAbi: Abi.macosX64,
-        toolContext: FakeToolContext(
+        context: _TestCocoaPodsContext(
+          analytics: fakeAnalytics,
           cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: 'flutter'),
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
           processManager: fakeProcessManager,
+          xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+            processManager: fakeProcessManager,
+          ),
         ),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
-        ),
+        currentAbi: Abi.macosX64,
       );
 
       fakeProcessManager.addCommands(<FakeCommand>[
@@ -1479,16 +1480,16 @@ end''');
       ]);
 
       final cocoaPods = CocoaPods(
-        analytics: fakeAnalytics,
-        toolContext: FakeToolContext(
+        context: _TestCocoaPodsContext(
+          analytics: fakeAnalytics,
           cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: 'flutter'),
           fs: fileSystem,
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
           processManager: fakeProcessManager,
-        ),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+          xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+            processManager: fakeProcessManager,
+          ),
         ),
       );
 
@@ -1739,6 +1740,39 @@ void createFakePlugins(
   graph.writeAsStringSync(jsonEncode(<String, Object>{'configVersion': 1, 'packages': packages}));
 }
 
+class _TestCocoaPodsContext implements CocoaPodsContext {
+  _TestCocoaPodsContext({
+    required this.analytics,
+    required this.cache,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+    required this.xcodeProjectInterpreter,
+  });
+
+  @override
+  final Analytics analytics;
+
+  @override
+  final Cache cache;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final XcodeProjectInterpreter xcodeProjectInterpreter;
+}
+
 class _TestFlutterPluginsContext implements FlutterPluginsContext {
   _TestFlutterPluginsContext({
     required this.analytics,
@@ -1758,8 +1792,10 @@ class _TestFlutterPluginsContext implements FlutterPluginsContext {
   @override
   final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
 
-  @override
   final ToolContext toolContext;
+
+  @override
+  Config get config => toolContext.config;
 
   @override
   FileSystem get fs => toolContext.fs;
@@ -1778,6 +1814,9 @@ class _TestFlutterPluginsContext implements FlutterPluginsContext {
 
   @override
   Platform get platform => toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   SystemClock get systemClock => toolContext.systemClock;

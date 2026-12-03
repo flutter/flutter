@@ -18,7 +18,6 @@ import '../base/process.dart';
 import '../base/template.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
@@ -445,14 +444,14 @@ and ensure "Debug executable" is checked in the "Info" tab.
     required BuildInfo buildInfo,
     String? mainPath,
     required String configurationBuildDir,
-    required ToolContext toolContext,
+    required XcodeBuildSettingsContext context,
   }) async {
     await updateGeneratedXcodeProperties(
       project: project,
       buildInfo: buildInfo,
       targetOverride: mainPath,
       configurationBuildDir: configurationBuildDir,
-      toolContext: toolContext,
+      context: context,
     );
   }
 }

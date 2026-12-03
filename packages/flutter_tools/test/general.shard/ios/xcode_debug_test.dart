@@ -10,7 +10,6 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
-import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/template.dart';
@@ -18,7 +17,8 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+import '../../src/fakes.dart' show FakeSignals;
+import '../../src/test_xcode.dart';
 
 void main() {
   group('Debug project through Xcode', () {
@@ -1230,18 +1230,14 @@ Xcode setupXcode({
       .file('$flutterRoot/packages/flutter_tools/bin/xcode_debug.js')
       .createSync(recursive: true);
 
-  final xcodeProjectInterpreter = XcodeProjectInterpreter.test(
-    toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-    version: Version(14, 0, 0),
-  );
-
-  return Xcode.test(
-    toolContext: FakeToolContext.macosHost(
-      flutterRoot: flutterRoot,
-      fs: fileSystem,
-      processManager: fakeProcessManager,
+  return createTestXcode(
+    flutterRoot: flutterRoot,
+    fileSystem: fileSystem,
+    processManager: fakeProcessManager,
+    xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+      processManager: FakeProcessManager.any(),
+      version: Version(14, 0, 0),
     ),
-    xcodeProjectInterpreter: xcodeProjectInterpreter,
   );
 }
 

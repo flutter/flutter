@@ -4,7 +4,6 @@
 
 import 'dart:ffi' show Abi;
 
-import 'package:file/file.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -20,13 +19,24 @@ import '../base/project_migrator.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../ios/xcodeproj.dart';
 import '../migrations/cocoapods_script_symlink.dart';
 import '../migrations/cocoapods_toolchain_directory_migration.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import 'swift_package_manager.dart';
+
+/// Dependencies required by [CocoaPods].
+abstract interface class CocoaPodsContext
+    implements
+        AnalyticsProvider,
+        CacheProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        XcodeProjectInterpreterProvider {}
 
 const noCocoaPodsConsequence = '''
   CocoaPods is a package manager for iOS or macOS platform code.
@@ -98,60 +108,27 @@ const cocoaPodsRecommendedVersion = Version.withText(1, 16, 2, '1.16.2');
 ///   * https://flutter.dev/to/macos-ios-setup - instructions for
 ///     installing iOS/macOS dependencies.
 class CocoaPods {
-  factory CocoaPods({
-    required Analytics analytics,
-    required ToolContext toolContext,
-    required XcodeProjectInterpreter xcodeProjectInterpreter,
-    Abi? currentAbi,
-  }) {
-    final ToolContext(
-      :Cache cache,
-      :FileSystem fs,
-      :Logger logger,
-      :Platform platform,
-      :ProcessManager processManager,
-    ) = toolContext;
-    return CocoaPods._(
-      analytics: analytics,
-      cache: cache,
-      currentAbi: currentAbi,
-      fileSystem: fs,
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
-    );
-  }
+  CocoaPods({required CocoaPodsContext context, Abi? currentAbi})
+    : _context = context,
+      _processUtils = ProcessUtils(processManager: context.processManager, logger: context.logger),
+      _operatingSystemUtils = OperatingSystemUtils(
+        fileSystem: context.fs,
+        logger: context.logger,
+        platform: context.platform,
+        processManager: context.processManager,
+        currentAbi: currentAbi,
+      );
 
-  CocoaPods._({
-    required this._analytics,
-    required this._cache,
-    required FileSystem fileSystem,
-    required Logger logger,
-    required Platform platform,
-    required ProcessManager processManager,
-    required this._xcodeProjectInterpreter,
-    Abi? currentAbi,
-  }) : _fileSystem = fileSystem,
-       _logger = logger,
-       _processManager = processManager,
-       _processUtils = ProcessUtils(processManager: processManager, logger: logger),
-       _operatingSystemUtils = OperatingSystemUtils(
-         fileSystem: fileSystem,
-         logger: logger,
-         platform: platform,
-         processManager: processManager,
-         currentAbi: currentAbi,
-       );
-
-  final FileSystem _fileSystem;
-  final ProcessManager _processManager;
+  final CocoaPodsContext _context;
   final ProcessUtils _processUtils;
   final OperatingSystemUtils _operatingSystemUtils;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
-  final Logger _logger;
-  final Analytics _analytics;
-  final Cache _cache;
+
+  FileSystem get _fileSystem => _context.fs;
+  ProcessManager get _processManager => _context.processManager;
+  XcodeProjectInterpreter get _xcodeProjectInterpreter => _context.xcodeProjectInterpreter;
+  Logger get _logger => _context.logger;
+  Analytics get _analytics => _context.analytics;
+  Cache get _cache => _context.cache;
 
   Future<String?>? _versionText;
 

@@ -18,7 +18,7 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+import '../../src/fakes.dart' show ClosedStdinController;
 
 const kCertificates = '''
 1) 86f7e437faa5a7fce15d1ddcb9eaeaea377667b8 "iPhone Developer: Profile 1 (1111AAAA11)"
@@ -33,14 +33,17 @@ void main() {
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: Config.test(),
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: BufferLogger.test(),
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: FakeProcessManager.empty(),
+                processUtils: ProcessUtils(
+                  processManager: FakeProcessManager.empty(),
+                  logger: BufferLogger.test(),
+                ),
                 terminal: FakeTerminal(),
               ),
             );
@@ -52,14 +55,17 @@ void main() {
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{'DEVELOPMENT_TEAM': 'abc'},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: Config.test(),
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: FakeProcessManager.empty(),
+                processUtils: ProcessUtils(
+                  processManager: FakeProcessManager.empty(),
+                  logger: logger,
+                ),
                 terminal: FakeTerminal(),
               ),
             );
@@ -76,23 +82,20 @@ void main() {
 
       test('No misleading log when CODE_SIGN_STYLE is Manual', () async {
         final logger = BufferLogger.test();
-        final Map<String, String>? signingConfigs =
-            await getCodeSigningIdentityDevelopmentTeamBuildSetting(
-              buildSettings: <String, String>{
-                'DEVELOPMENT_TEAM': 'abc',
-                'CODE_SIGN_STYLE': 'Manual',
-              },
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
-                config: Config.test(),
-                fileSystemUtils: FakeFileSystemUtils(),
-                fs: MemoryFileSystem.test(),
-                logger: logger,
-                platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: FakeProcessManager.empty(),
-                terminal: FakeTerminal(),
-              ),
-            );
+        final Map<String, String>?
+        signingConfigs = await getCodeSigningIdentityDevelopmentTeamBuildSetting(
+          buildSettings: <String, String>{'DEVELOPMENT_TEAM': 'abc', 'CODE_SIGN_STYLE': 'Manual'},
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: Config.test(),
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
+            terminal: FakeTerminal(),
+          ),
+        );
         expect(signingConfigs, isNull);
         // Should not log "Automatically signing..." when CODE_SIGN_STYLE is Manual.
         expect(
@@ -112,14 +115,17 @@ void main() {
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{'PROVISIONING_PROFILE': 'abc'},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: Config.test(),
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: FakeProcessManager.empty(),
+                processUtils: ProcessUtils(
+                  processManager: FakeProcessManager.empty(),
+                  logger: logger,
+                ),
                 terminal: FakeTerminal(),
               ),
             );
@@ -141,14 +147,14 @@ void main() {
         await expectLater(
           () => getCodeSigningIdentityDevelopmentTeamBuildSetting(
             buildSettings: <String, String>{},
-            plistParser: FakePlistParser(),
-            toolContext: FakeToolContext(
+            context: _TestCodeSigningContext(
+              plistParser: FakePlistParser(),
               config: Config.test(),
               fileSystemUtils: FakeFileSystemUtils(),
               fs: MemoryFileSystem.test(),
               logger: logger,
               platform: FakePlatform(operatingSystem: 'macos'),
-              processManager: processManager,
+              processUtils: ProcessUtils(processManager: processManager, logger: logger),
               terminal: FakeTerminal(),
             ),
           ),
@@ -196,14 +202,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: Config.test(),
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -220,14 +226,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: Config.test(),
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: logger,
                 platform: FakePlatform(),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -298,14 +304,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: plistParser,
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: fileSystem,
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -344,14 +350,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: fileSystem,
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -397,14 +403,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: fileSystem,
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -449,14 +455,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: fileSystem,
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -502,14 +508,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: fileSystem,
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -577,14 +583,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: plistParser,
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: fileSystem,
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -653,14 +659,14 @@ Or run on an iOS simulator without code signing
           final Map<String, String>? signingConfigs =
               await getCodeSigningIdentityDevelopmentTeamBuildSetting(
                 buildSettings: <String, String>{},
-                plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestCodeSigningContext(
+                  plistParser: plistParser,
                   config: testConfig,
                   fileSystemUtils: FakeFileSystemUtils(),
                   fs: fileSystem,
                   logger: logger,
                   platform: FakePlatform(operatingSystem: 'macos'),
-                  processManager: processManager,
+                  processUtils: ProcessUtils(processManager: processManager, logger: logger),
                   terminal: FakeTerminal(),
                 ),
               );
@@ -732,14 +738,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: plistParser,
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: fileSystem,
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -791,14 +797,14 @@ Or run on an iOS simulator without code signing
           final Map<String, String>? signingConfigs =
               await getCodeSigningIdentityDevelopmentTeamBuildSetting(
                 buildSettings: <String, String>{'bogus': 'bogus'},
-                plistParser: FakePlistParser(),
-                toolContext: FakeToolContext(
+                context: _TestCodeSigningContext(
+                  plistParser: FakePlistParser(),
                   config: Config.test(),
                   fileSystemUtils: FakeFileSystemUtils(),
                   fs: MemoryFileSystem.test(),
                   logger: logger,
                   platform: FakePlatform(operatingSystem: 'macos'),
-                  processManager: processManager,
+                  processUtils: ProcessUtils(processManager: processManager, logger: logger),
                   terminal: FakeTerminal(),
                 ),
               );
@@ -847,14 +853,16 @@ Or run on an iOS simulator without code signing
           final testConfig = Config.test();
           final logger = BufferLogger.test();
           final String? developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-            processManager: processManager,
-            platform: FakePlatform(operatingSystem: 'macos'),
-            logger: logger,
-            config: testConfig,
-            terminal: FakeTerminal(),
-            fileSystem: MemoryFileSystem.test(),
-            fileSystemUtils: FakeFileSystemUtils(),
-            plistParser: FakePlistParser(),
+            context: _TestCodeSigningContext(
+              plistParser: FakePlistParser(),
+              config: testConfig,
+              fileSystemUtils: FakeFileSystemUtils(),
+              fs: MemoryFileSystem.test(),
+              logger: logger,
+              platform: FakePlatform(operatingSystem: 'macos'),
+              processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              terminal: FakeTerminal(),
+            ),
           );
 
           expect(logger.statusText, contains('iPhone Developer: Profile 1 (1111AAAA11)'));
@@ -899,14 +907,16 @@ Or run on an iOS simulator without code signing
         });
         final logger = BufferLogger.test();
         final String? developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-          processManager: processManager,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          logger: logger,
-          config: Config.test(),
-          terminal: FakeTerminal(),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          plistParser: FakePlistParser(),
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: Config.test(),
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: FakeTerminal(),
+          ),
         );
 
         expect(logger.statusText, contains('Apple Development: Profile 1 (1111AAAA11)'));
@@ -977,14 +987,16 @@ Or run on an iOS simulator without code signing
         testTerminal.setPrompt(<String>['1', '2', '3', 'q'], '3');
 
         final String? developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-          processManager: processManager,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          logger: logger,
-          config: testConfig,
-          terminal: testTerminal,
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          plistParser: FakePlistParser(),
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: testConfig,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: testTerminal,
+          ),
         );
 
         expect(
@@ -1037,14 +1049,16 @@ Or run on an iOS simulator without code signing
         final testConfig = Config.test();
 
         final String? developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-          processManager: processManager,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          logger: logger,
-          config: testConfig,
-          terminal: FakeTerminal(stdinHasTerminal: false),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          plistParser: FakePlistParser(),
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: testConfig,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: FakeTerminal(stdinHasTerminal: false),
+          ),
         );
 
         expect(
@@ -1095,14 +1109,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: FakeTerminal(),
               ),
             );
@@ -1188,14 +1202,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: testConfig,
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: testTerminal,
               ),
             );
@@ -1229,14 +1243,17 @@ Or run on an iOS simulator without code signing
         await expectLater(
           () => getCodeSigningIdentityDevelopmentTeamBuildSetting(
             buildSettings: <String, String>{},
-            plistParser: FakePlistParser(),
-            toolContext: FakeToolContext(
+            context: _TestCodeSigningContext(
+              plistParser: FakePlistParser(),
               config: Config.test(),
               fileSystemUtils: FakeFileSystemUtils(),
               fs: MemoryFileSystem.test(),
               logger: BufferLogger.test(),
               platform: FakePlatform(operatingSystem: 'macos'),
-              processManager: processManager,
+              processUtils: ProcessUtils(
+                processManager: processManager,
+                logger: BufferLogger.test(),
+              ),
               terminal: FakeTerminal(),
             ),
           ),
@@ -1290,14 +1307,14 @@ Or run on an iOS simulator without code signing
         final Map<String, String>? signingConfigs =
             await getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: <String, String>{},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: Config.test(),
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
                 terminal: testTerminal,
               ),
             );
@@ -1335,14 +1352,17 @@ Or run on an iOS simulator without code signing
         Future<Map<String, String>?> getCodeSigningIdentities() =>
             getCodeSigningIdentityDevelopmentTeamBuildSetting(
               buildSettings: const <String, String>{'bogus': 'bogus'},
-              plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestCodeSigningContext(
+                plistParser: FakePlistParser(),
                 config: Config.test(),
                 fileSystemUtils: FakeFileSystemUtils(),
                 fs: MemoryFileSystem.test(),
                 logger: BufferLogger.test(),
                 platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: processManager,
+                processUtils: ProcessUtils(
+                  processManager: processManager,
+                  logger: BufferLogger.test(),
+                ),
                 terminal: FakeTerminal(),
               ),
             );
@@ -1373,14 +1393,16 @@ Or run on an iOS simulator without code signing
         ]);
 
         final String? developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-          processManager: processManager,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          logger: BufferLogger.test(),
-          config: Config.test(),
-          terminal: FakeTerminal(),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          plistParser: FakePlistParser(),
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: Config.test(),
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: BufferLogger.test(),
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: BufferLogger.test()),
+            terminal: FakeTerminal(),
+          ),
         );
 
         expect(developmentTeam, isNull);
@@ -1404,14 +1426,16 @@ Or run on an iOS simulator without code signing
         ]);
 
         final String? developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-          processManager: processManager,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          logger: BufferLogger.test(),
-          config: testConfig,
-          terminal: FakeTerminal(),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          plistParser: FakePlistParser(),
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: testConfig,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: BufferLogger.test(),
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: BufferLogger.test()),
+            terminal: FakeTerminal(),
+          ),
         );
 
         expect(developmentTeam, isNull);
@@ -1451,14 +1475,16 @@ Or run on an iOS simulator without code signing
         });
 
         final String? developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-          processManager: processManager,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          logger: logger,
-          config: testConfig,
-          terminal: FakeTerminal(),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          plistParser: FakePlistParser(),
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: testConfig,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: FakeTerminal(),
+          ),
         );
 
         expect(
@@ -1485,15 +1511,17 @@ Or run on an iOS simulator without code signing
     test('cancels if terminal does not have stdin', () async {
       final logger = BufferLogger.test();
       final config = Config.test();
-      final settings = XcodeCodeSigningSettings.test(
-        config: config,
-        logger: logger,
-        platform: FakePlatform(operatingSystem: 'macos'),
-        fileSystem: MemoryFileSystem.test(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
-        terminal: FakeTerminal(stdinHasTerminal: false),
-        plistParser: FakePlistParser(),
+      final settings = XcodeCodeSigningSettings(
+        context: _TestCodeSigningContext(
+          plistParser: FakePlistParser(),
+          config: config,
+          fileSystemUtils: FakeFileSystemUtils(),
+          fs: MemoryFileSystem.test(),
+          logger: logger,
+          platform: FakePlatform(operatingSystem: 'macos'),
+          processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
+          terminal: FakeTerminal(stdinHasTerminal: false),
+        ),
       );
       await settings.selectSettings();
       expect(logger.errorText, contains('Unable to detect stdin for the terminal'));
@@ -1504,15 +1532,17 @@ Or run on an iOS simulator without code signing
     test('cancels if code-signing tools are not found', () async {
       final logger = BufferLogger.test();
       final config = Config.test();
-      final settings = XcodeCodeSigningSettings.test(
-        config: config,
-        logger: logger,
-        platform: FakePlatform(operatingSystem: 'macos'),
-        fileSystem: MemoryFileSystem.test(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
+      final settings = XcodeCodeSigningSettings(
+        context: _TestCodeSigningContext(
+          plistParser: FakePlistParser(),
+          config: config,
+          fileSystemUtils: FakeFileSystemUtils(),
+          fs: MemoryFileSystem.test(),
+          logger: logger,
+          platform: FakePlatform(operatingSystem: 'macos'),
+          processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
+          terminal: FakeTerminal(),
+        ),
       );
       await settings.selectSettings();
       expect(logger.errorText, contains('Unable to validate code-signing tools'));
@@ -1528,15 +1558,17 @@ Or run on an iOS simulator without code signing
         const FakeCommand(command: <String>['which', 'security']),
         const FakeCommand(command: <String>['which', 'openssl']),
       ]);
-      final settings = XcodeCodeSigningSettings.test(
-        config: config,
-        logger: logger,
-        platform: FakePlatform(operatingSystem: 'macos'),
-        fileSystem: MemoryFileSystem.test(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        processUtils: ProcessUtils(processManager: processManager, logger: logger),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
+      final settings = XcodeCodeSigningSettings(
+        context: _TestCodeSigningContext(
+          plistParser: FakePlistParser(),
+          config: config,
+          fileSystemUtils: FakeFileSystemUtils(),
+          fs: MemoryFileSystem.test(),
+          logger: logger,
+          platform: FakePlatform(operatingSystem: 'macos'),
+          processUtils: ProcessUtils(processManager: processManager, logger: logger),
+          terminal: FakeTerminal(),
+        ),
       );
       await settings.selectSettings();
       expect(logger.errorText, contains('Code-signing settings are already set'));
@@ -1553,15 +1585,17 @@ Or run on an iOS simulator without code signing
         const FakeCommand(command: <String>['which', 'security']),
         const FakeCommand(command: <String>['which', 'openssl']),
       ]);
-      final settings = XcodeCodeSigningSettings.test(
-        config: config,
-        logger: logger,
-        platform: FakePlatform(operatingSystem: 'macos'),
-        fileSystem: MemoryFileSystem.test(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        processUtils: ProcessUtils(processManager: processManager, logger: logger),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
+      final settings = XcodeCodeSigningSettings(
+        context: _TestCodeSigningContext(
+          plistParser: FakePlistParser(),
+          config: config,
+          fileSystemUtils: FakeFileSystemUtils(),
+          fs: MemoryFileSystem.test(),
+          logger: logger,
+          platform: FakePlatform(operatingSystem: 'macos'),
+          processUtils: ProcessUtils(processManager: processManager, logger: logger),
+          terminal: FakeTerminal(),
+        ),
       );
       await settings.selectSettings();
       expect(logger.errorText, contains('Code-signing settings are already set'));
@@ -1580,15 +1614,17 @@ Or run on an iOS simulator without code signing
       final terminal = FakeTerminal();
       terminal.setPrompt(<String>['1', '2', 'q'], 'q');
 
-      final settings = XcodeCodeSigningSettings.test(
-        config: config,
-        logger: logger,
-        platform: FakePlatform(operatingSystem: 'macos'),
-        fileSystem: MemoryFileSystem.test(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        processUtils: ProcessUtils(processManager: processManager, logger: logger),
-        terminal: terminal,
-        plistParser: FakePlistParser(),
+      final settings = XcodeCodeSigningSettings(
+        context: _TestCodeSigningContext(
+          plistParser: FakePlistParser(),
+          config: config,
+          fileSystemUtils: FakeFileSystemUtils(),
+          fs: MemoryFileSystem.test(),
+          logger: logger,
+          platform: FakePlatform(operatingSystem: 'macos'),
+          processUtils: ProcessUtils(processManager: processManager, logger: logger),
+          terminal: terminal,
+        ),
       );
       await settings.selectSettings();
       expect(
@@ -1615,15 +1651,17 @@ Or run on an iOS simulator without code signing
           ),
         ]);
 
-        final settings = XcodeCodeSigningSettings.test(
-          config: config,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          terminal: terminal,
-          plistParser: FakePlistParser(),
+        final settings = XcodeCodeSigningSettings(
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: config,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: terminal,
+          ),
         );
         await settings.selectSettings();
 
@@ -1683,15 +1721,17 @@ Or run on an iOS simulator without code signing
           ),
         ]);
 
-        final settings = XcodeCodeSigningSettings.test(
-          config: config,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          terminal: terminal,
-          plistParser: FakePlistParser(),
+        final settings = XcodeCodeSigningSettings(
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: config,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: terminal,
+          ),
         );
         await settings.selectSettings();
 
@@ -1751,15 +1791,17 @@ Or run on an iOS simulator without code signing
           ),
         ]);
 
-        final settings = XcodeCodeSigningSettings.test(
-          config: config,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          terminal: terminal,
-          plistParser: FakePlistParser(),
+        final settings = XcodeCodeSigningSettings(
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: config,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: terminal,
+          ),
         );
         await settings.selectSettings();
 
@@ -1815,15 +1857,17 @@ Or run on an iOS simulator without code signing
           ),
         ]);
 
-        final settings = XcodeCodeSigningSettings.test(
-          config: config,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          terminal: terminal,
-          plistParser: FakePlistParser(),
+        final settings = XcodeCodeSigningSettings(
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: config,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: terminal,
+          ),
         );
         await settings.selectSettings();
 
@@ -1857,15 +1901,17 @@ Or run on an iOS simulator without code signing
           const FakeCommand(command: <String>['which', 'openssl']),
         ]);
 
-        final settings = XcodeCodeSigningSettings.test(
-          config: config,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          fileSystem: MemoryFileSystem.test(),
-          fileSystemUtils: FakeFileSystemUtils(),
-          processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          terminal: terminal,
-          plistParser: FakePlistParser(),
+        final settings = XcodeCodeSigningSettings(
+          context: _TestCodeSigningContext(
+            plistParser: FakePlistParser(),
+            config: config,
+            fileSystemUtils: FakeFileSystemUtils(),
+            fs: MemoryFileSystem.test(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: terminal,
+          ),
         );
         await settings.selectSettings();
 
@@ -1963,15 +2009,17 @@ Or run on an iOS simulator without code signing
           ),
         ]);
 
-        final settings = XcodeCodeSigningSettings.test(
-          config: config,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          fileSystem: fileSystem,
-          fileSystemUtils: FakeFileSystemUtils(homeDirPath: homeDir),
-          processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          terminal: terminal,
-          plistParser: plistParser,
+        final settings = XcodeCodeSigningSettings(
+          context: _TestCodeSigningContext(
+            plistParser: plistParser,
+            config: config,
+            fileSystemUtils: FakeFileSystemUtils(homeDirPath: homeDir),
+            fs: fileSystem,
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: terminal,
+          ),
         );
         await settings.selectSettings();
 
@@ -2069,15 +2117,17 @@ Or run on an iOS simulator without code signing
           ),
         ]);
 
-        final settings = XcodeCodeSigningSettings.test(
-          config: config,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          fileSystem: fileSystem,
-          fileSystemUtils: FakeFileSystemUtils(homeDirPath: homeDir),
-          processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          terminal: terminal,
-          plistParser: plistParser,
+        final settings = XcodeCodeSigningSettings(
+          context: _TestCodeSigningContext(
+            plistParser: plistParser,
+            config: config,
+            fileSystemUtils: FakeFileSystemUtils(homeDirPath: homeDir),
+            fs: fileSystem,
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: terminal,
+          ),
         );
         await settings.selectSettings();
 
@@ -2264,15 +2314,17 @@ Or run on an iOS simulator without code signing
           ),
         ]);
 
-        final settings = XcodeCodeSigningSettings.test(
-          config: config,
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          fileSystem: fileSystem,
-          fileSystemUtils: FakeFileSystemUtils(homeDirPath: homeDir),
-          processUtils: ProcessUtils(processManager: processManager, logger: logger),
-          terminal: terminal,
-          plistParser: plistParser,
+        final settings = XcodeCodeSigningSettings(
+          context: _TestCodeSigningContext(
+            plistParser: plistParser,
+            config: config,
+            fileSystemUtils: FakeFileSystemUtils(homeDirPath: homeDir),
+            fs: fileSystem,
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processUtils: ProcessUtils(processManager: processManager, logger: logger),
+            terminal: terminal,
+          ),
         );
         await settings.selectSettings();
 
@@ -2334,15 +2386,17 @@ Or run on an iOS simulator without code signing
       ),
     ]);
 
-    final settings = XcodeCodeSigningSettings.test(
-      config: config,
-      logger: logger,
-      platform: FakePlatform(operatingSystem: 'macos'),
-      fileSystem: fileSystem,
-      fileSystemUtils: FakeFileSystemUtils(),
-      processUtils: ProcessUtils(processManager: processManager, logger: logger),
-      terminal: FakeTerminal(stdinHasTerminal: false),
-      plistParser: plistParser,
+    final settings = XcodeCodeSigningSettings(
+      context: _TestCodeSigningContext(
+        plistParser: plistParser,
+        config: config,
+        fileSystemUtils: FakeFileSystemUtils(),
+        fs: fileSystem,
+        logger: logger,
+        platform: FakePlatform(operatingSystem: 'macos'),
+        processUtils: ProcessUtils(processManager: processManager, logger: logger),
+        terminal: FakeTerminal(stdinHasTerminal: false),
+      ),
     );
     final validCodeSigningIdentities = <String>[
       'Apple Development: Company Development (12ABCD234E)',
@@ -2360,15 +2414,17 @@ Or run on an iOS simulator without code signing
     final fileSystem = MemoryFileSystem.test();
     config.setValue('ios-signing-cert', 'Apple Development: Company Development (12ABCD234E)');
 
-    final settings = XcodeCodeSigningSettings.test(
-      config: config,
-      logger: logger,
-      platform: FakePlatform(operatingSystem: 'macos'),
-      fileSystem: fileSystem,
-      fileSystemUtils: FakeFileSystemUtils(),
-      processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
-      terminal: FakeTerminal(stdinHasTerminal: false),
-      plistParser: FakePlistParser(),
+    final settings = XcodeCodeSigningSettings(
+      context: _TestCodeSigningContext(
+        plistParser: FakePlistParser(),
+        config: config,
+        fileSystemUtils: FakeFileSystemUtils(),
+        fs: fileSystem,
+        logger: logger,
+        platform: FakePlatform(operatingSystem: 'macos'),
+        processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
+        terminal: FakeTerminal(stdinHasTerminal: false),
+      ),
     );
     final validCodeSigningIdentities = <String>[
       'Apple Development: Company Development (12ABCD234E)',
@@ -2379,25 +2435,39 @@ Or run on an iOS simulator without code signing
     expect(logger.warningText, isEmpty);
   });
 
-  test('fromContexts constructor initializes dependencies', () {
-    final appleContext = FakeAppleContext(plistParser: FakePlistParser());
-    final toolContext = FakeToolContext(
-      config: Config.test(),
+  test('CodeSigningContext constructor initializes dependencies', () async {
+    final logger = BufferLogger.test();
+    const certName = 'Apple Development: Company Development (12ABCD234E)';
+    final config = Config.test()
+      ..setValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate, certName);
+    final context = _TestCodeSigningContext(
+      config: config,
+      fileSystemUtils: FakeFileSystemUtils(),
       fs: MemoryFileSystem.test(),
-      logger: BufferLogger.test(),
+      logger: logger,
       platform: FakePlatform(operatingSystem: 'macos'),
-      processManager: FakeProcessManager.empty(),
+      plistParser: FakePlistParser(),
+      processUtils: ProcessUtils(processManager: FakeProcessManager.empty(), logger: logger),
       terminal: FakeTerminal(),
     );
 
-    final settings = XcodeCodeSigningSettings.fromContexts(
-      appleContext: appleContext,
-      toolContext: toolContext,
-    );
+    final settings = XcodeCodeSigningSettings(context: context);
 
-    expect(settings, isNotNull);
+    expect(await settings.getIdentityFromCertFromConfig(<String>[certName]), certName);
   });
 }
+
+/// Concrete test implementation of [CodeSigningContext].
+class _TestCodeSigningContext({
+  @override required final Config config,
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final Platform platform,
+  @override required final PlistParser plistParser,
+  @override required final ProcessUtils processUtils,
+  @override required final AnsiTerminal terminal,
+}) implements CodeSigningContext;
 
 class FakeTerminal extends Fake implements AnsiTerminal {
   FakeTerminal({this.stdinHasTerminal = true, this.supportsColor = false});

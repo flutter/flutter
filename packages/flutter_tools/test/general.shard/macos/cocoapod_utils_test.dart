@@ -6,10 +6,12 @@ import 'dart:convert';
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -381,11 +383,13 @@ class _TestProcessPodsContext implements ProcessPodsContext {
   @override
   final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
 
-  @override
   late final ToolContext toolContext = FakeToolContext(fs: fs, logger: logger);
 
   @override
   Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
 
   @override
   FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
@@ -398,6 +402,9 @@ class _TestProcessPodsContext implements ProcessPodsContext {
 
   @override
   Platform get platform => toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   SystemClock get systemClock => toolContext.systemClock;

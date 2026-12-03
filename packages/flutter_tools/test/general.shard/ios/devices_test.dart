@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
@@ -70,12 +71,12 @@ void main() {
       logger = BufferLogger.test();
       fileSystem = MemoryFileSystem.test();
       iosDeploy = IOSDeploy(
-        toolContext: FakeToolContext(
+        context: _TestIOSDeployContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,
           platform: macPlatform,
-          processManager: FakeProcessManager.any(),
+          processUtils: ProcessUtils(processManager: FakeProcessManager.any(), logger: logger),
         ),
       );
       iMobileDevice = IMobileDevice(
@@ -786,12 +787,12 @@ void main() {
         fileSystem = MemoryFileSystem.test();
         logger = BufferLogger.test();
         iosDeploy = IOSDeploy(
-          toolContext: FakeToolContext(
+          context: _TestIOSDeployContext(
             artifacts: Artifacts.test(),
             cache: cache,
             logger: logger,
             platform: macPlatform,
-            processManager: FakeProcessManager.any(),
+            processUtils: ProcessUtils(processManager: FakeProcessManager.any(), logger: logger),
           ),
         );
       });
@@ -1086,12 +1087,12 @@ void main() {
       iosWorkflow = FakeIOSWorkflow();
       fakeProcessManager = FakeProcessManager.any();
       iosDeploy = IOSDeploy(
-        toolContext: FakeToolContext(
+        context: _TestIOSDeployContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,
           platform: macPlatform,
-          processManager: fakeProcessManager,
+          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
       );
       iMobileDevice = IMobileDevice(
@@ -1475,12 +1476,12 @@ void main() {
       iosWorkflow = FakeIOSWorkflow();
       fakeProcessManager = FakeProcessManager.any();
       iosDeploy = IOSDeploy(
-        toolContext: FakeToolContext(
+        context: _TestIOSDeployContext(
           artifacts: artifacts,
           cache: cache,
           logger: logger,
           platform: macPlatform,
-          processManager: fakeProcessManager,
+          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
       );
       iMobileDevice = IMobileDevice(
@@ -1777,6 +1778,7 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   @override
   final TemplateRenderer templateRenderer;
   @override
+  AnsiTerminal get terminal => toolContext.terminal;
   final ToolContext toolContext;
   @override
   UserMessages get userMessages => toolContext.userMessages;
@@ -1784,4 +1786,25 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   final Xcode xcode;
   @override
   final XcodeProjectInterpreter xcodeProjectInterpreter;
+}
+
+class _TestIOSDeployContext implements IOSDeployContext {
+  _TestIOSDeployContext({
+    required this.artifacts,
+    required this.cache,
+    required this.logger,
+    required this.platform,
+    required this.processUtils,
+  });
+
+  @override
+  final Artifacts artifacts;
+  @override
+  final Cache cache;
+  @override
+  final Logger logger;
+  @override
+  final Platform platform;
+  @override
+  final ProcessUtils processUtils;
 }

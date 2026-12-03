@@ -7,26 +7,21 @@ library;
 
 import 'dart:async';
 
-import 'package:process/process.dart';
 import 'package:yaml/yaml.dart' as yaml;
 
 import 'base/common.dart';
-import 'base/config.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
 import 'base/io.dart';
 import 'base/logger.dart';
-import 'base/platform.dart';
 import 'base/process.dart';
 import 'base/template.dart';
-import 'base/terminal.dart';
 import 'base/utils.dart';
 import 'base/version.dart';
 import 'build_info.dart';
 import 'build_system/build_system.dart';
 import 'bundle.dart' as bundle;
 import 'cache.dart';
-import 'context/tool_context.dart';
 import 'convert.dart';
 import 'darwin/darwin.dart';
 import 'features.dart';
@@ -41,6 +36,14 @@ import 'platform_plugins.dart';
 import 'plugins.dart';
 import 'project.dart';
 import 'template.dart';
+
+/// Dependencies required by [IosProject.ensureReadyForPlatformSpecificTooling].
+abstract interface class IosProjectToolingContext
+    implements
+        CodeSigningContext,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider,
+        xcode.XcodeBuildSettingsContext {}
 
 /// Represents an Xcode-based sub-project.
 ///
@@ -983,23 +986,14 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   }
 
   Future<void> ensureReadyForPlatformSpecificTooling({
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
+    required IosProjectToolingContext context,
   }) async {
-    final Cache cache = toolContext.cache;
-    await _regenerateModuleFromTemplateIfNeeded(
-      plistParser: plistParser,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
-      toolContext: toolContext,
-    );
-    await _updateLLDBIfNeeded(cache: cache, templateRenderer: templateRenderer);
+    await _regenerateModuleFromTemplateIfNeeded(context: context);
+    await _updateLLDBIfNeeded(cache: context.cache, templateRenderer: context.templateRenderer);
     if (!_flutterLibRoot.existsSync()) {
       return;
     }
-    await _updateGeneratedXcodeConfigIfNeeded(toolContext: toolContext);
+    await _updateGeneratedXcodeConfigIfNeeded(context: context);
   }
 
   /// Check if one the [XcodeProjectInfo.targets] of the project is
@@ -1089,13 +1083,15 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     return false;
   }
 
-  Future<void> _updateGeneratedXcodeConfigIfNeeded({required ToolContext toolContext}) async {
-    if (toolContext.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
+  Future<void> _updateGeneratedXcodeConfigIfNeeded({
+    required xcode.XcodeBuildSettingsContext context,
+  }) async {
+    if (context.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
       await xcode.updateGeneratedXcodeProperties(
         project: parent,
         buildInfo: BuildInfo.dummy,
         targetOverride: bundle.defaultMainPath(parent.directory.fileSystem),
-        toolContext: toolContext,
+        context: context,
       );
     }
   }
@@ -1128,15 +1124,12 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   }
 
   Future<void> _regenerateModuleFromTemplateIfNeeded({
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
+    required IosProjectToolingContext context,
   }) async {
     if (!isModule) {
       return;
     }
-    final ToolContext(:Cache cache, :FileSystemUtils fileSystemUtils) = toolContext;
+    final IosProjectToolingContext(:Cache cache, :FileSystemUtils fileSystemUtils) = context;
     final bool pubspecChanged = fileSystemUtils.isOlderThanReference(
       entity: ephemeralModuleDirectory,
       referenceFile: parent.pubspecFile,
@@ -1150,29 +1143,20 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     await _overwriteFromTemplate(
       _fileSystem.path.join('module', 'ios', 'library'),
       ephemeralModuleDirectory,
-      plistParser: plistParser,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
-      toolContext: toolContext,
+      context: context,
     );
     // Add ephemeral host app, if a editable host app does not already exist.
     if (!_editableDirectory.existsSync()) {
       await _overwriteFromTemplate(
         _fileSystem.path.join('module', 'ios', 'host_app_ephemeral'),
         ephemeralModuleDirectory,
-        plistParser: plistParser,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
       );
       if (hasPlugins(parent)) {
         await _overwriteFromTemplate(
           _fileSystem.path.join('module', 'ios', 'host_app_ephemeral_cocoapods'),
           ephemeralModuleDirectory,
-          plistParser: plistParser,
-          templatePathProvider: templatePathProvider,
-          templateRenderer: templateRenderer,
-          toolContext: toolContext,
+          context: context,
         );
       }
     }
@@ -1228,38 +1212,21 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   Future<void> _overwriteFromTemplate(
     String path,
     Directory target, {
-    required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
-    required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
+    required IosProjectToolingContext context,
   }) async {
-    final ToolContext(
-      :Config config,
-      :FileSystemUtils fileSystemUtils,
-      :Platform platform,
-      :ProcessManager processManager,
-      :AnsiTerminal terminal,
-    ) = toolContext;
     final Template template = await Template.fromName(
       path,
       fileSystem: _fileSystem,
       templateManifest: null,
       logger: _logger,
-      templatePathProvider: templatePathProvider,
-      templateRenderer: templateRenderer,
+      templatePathProvider: context.templatePathProvider,
+      templateRenderer: context.templateRenderer,
     );
     final String iosBundleIdentifier =
         parent.manifest.iosBundleIdentifier ?? 'com.example.${parent.manifest.appName}';
 
     final String? iosDevelopmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-      processManager: processManager,
-      platform: platform,
-      logger: _logger,
-      config: config,
-      terminal: terminal,
-      fileSystem: _fileSystem,
-      fileSystemUtils: fileSystemUtils,
-      plistParser: plistParser,
+      context: context,
     );
 
     final String projectName = parent.manifest.appName;
@@ -1333,18 +1300,22 @@ class MacOSProject extends XcodeBasedProject {
   /// scheme's target.
   File get nameFile => ephemeralDirectory.childFile('.app_filename');
 
-  Future<void> ensureReadyForPlatformSpecificTooling({required ToolContext toolContext}) async {
+  Future<void> ensureReadyForPlatformSpecificTooling({
+    required xcode.XcodeBuildSettingsContext context,
+  }) async {
     // TODO(stuartmorgan): Add create-from-template logic here.
-    await _updateGeneratedXcodeConfigIfNeeded(toolContext: toolContext);
+    await _updateGeneratedXcodeConfigIfNeeded(context: context);
   }
 
-  Future<void> _updateGeneratedXcodeConfigIfNeeded({required ToolContext toolContext}) async {
-    if (toolContext.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
+  Future<void> _updateGeneratedXcodeConfigIfNeeded({
+    required xcode.XcodeBuildSettingsContext context,
+  }) async {
+    if (context.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
       await xcode.updateGeneratedXcodeProperties(
         project: parent,
         buildInfo: BuildInfo.dummy,
         useMacOSConfig: true,
-        toolContext: toolContext,
+        context: context,
       );
     }
   }

@@ -21,7 +21,6 @@ import 'base/template.dart';
 import 'base/time.dart';
 import 'base/utils.dart';
 import 'base/version.dart';
-import 'context/tool_context.dart';
 import 'convert.dart';
 import 'dart/language_version.dart';
 import 'dart/package_map.dart';
@@ -49,9 +48,8 @@ abstract interface class FlutterPluginsContext
         LoggerProvider,
         OperatingSystemUtilsProvider,
         PlatformProvider,
-        SystemClockProvider,
-        TemplateRendererProvider,
-        ToolContextProvider {}
+        SwiftPackageManagerContext,
+        SystemClockProvider {}
 
 /// Cache of parsed pubspec YAML content keyed by package root URI string.
 ///
@@ -1599,7 +1597,6 @@ Future<void> injectPlugins(
     :FileSystem fs,
     :Logger logger,
     :TemplateRenderer templateRenderer,
-    :ToolContext toolContext,
   ) = context;
   final List<Plugin> plugins = await findPlugins(
     project,
@@ -1677,10 +1674,7 @@ Future<void> injectPlugins(
         DarwinDependencyManagement(
           project: project,
           cocoapods: cocoaPods,
-          swiftPackageManager: SwiftPackageManager(
-            templateRenderer: templateRenderer,
-            toolContext: toolContext,
-          ),
+          swiftPackageManager: SwiftPackageManager(context: context),
           fileSystem: fs,
           featureFlags: featureFlags,
           analytics: analytics,

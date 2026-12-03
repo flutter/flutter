@@ -15,9 +15,17 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../device.dart';
 import 'code_signing.dart';
+
+/// Dependencies required by [IOSDeploy].
+abstract interface class IOSDeployContext
+    implements
+        ArtifactsProvider,
+        CacheProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessUtilsProvider {}
 
 // Error message patterns from ios-deploy output
 const noProvisioningProfileErrorOne = 'Error 0xe8008015';
@@ -27,11 +35,11 @@ const deviceLockedErrorMessage = 'the device was not, or could not be, unlocked'
 const unknownAppLaunchError = 'Error 0xe8000022';
 
 class IOSDeploy {
-  IOSDeploy({required this._toolContext});
+  IOSDeploy({required this._context});
 
-  final ToolContext _toolContext;
+  final IOSDeployContext _context;
 
-  String get _binaryPath => _toolContext.artifacts.getHostArtifact(HostArtifact.iosDeploy).path;
+  String get _binaryPath => _context.artifacts.getHostArtifact(HostArtifact.iosDeploy).path;
 
   Map<String, String> get iosDeployEnv {
     // Push /usr/bin to the front of PATH to pick up default system python, package 'six'.
@@ -40,7 +48,7 @@ class IOSDeploy {
     // Python script that uses package 'six'. LLDB.framework relies on the
     // python at the front of the path, which may not include package 'six'.
     // Ensure that we pick up the system install of python, which includes it.
-    final ToolContext(:Cache cache, :Platform platform) = _toolContext;
+    final IOSDeployContext(:Cache cache, :Platform platform) = _context;
     final environment = Map<String, String>.of(platform.environment);
     environment['PATH'] = '/usr/bin:${environment['PATH']}';
     environment.addEntries(<MapEntry<String, String>>[cache.dyLdLibEntry]);
@@ -60,7 +68,7 @@ class IOSDeploy {
       bundleId,
     ];
 
-    return _toolContext.processUtils.stream(
+    return _context.processUtils.stream(
       launchCommand,
       mapFunction: _monitorFailure,
       trace: true,
@@ -90,7 +98,7 @@ class IOSDeploy {
       if (launchArguments.isNotEmpty) ...<String>['--args', launchArguments.join(' ')],
     ];
 
-    return _toolContext.processUtils.stream(
+    return _context.processUtils.stream(
       launchCommand,
       mapFunction: _monitorFailure,
       trace: true,
@@ -130,7 +138,7 @@ class IOSDeploy {
       if (interfaceType != DeviceConnectionInterface.wireless) '--no-wifi',
       if (launchArguments.isNotEmpty) ...<String>['--args', launchArguments.join(' ')],
     ];
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
+    final IOSDeployContext(:Logger logger, :ProcessUtils processUtils) = _context;
     return IOSDeployDebugger(
       launchCommand: launchCommand,
       logger: logger,
@@ -164,7 +172,7 @@ class IOSDeploy {
       if (launchArguments.isNotEmpty) ...<String>['--args', launchArguments.join(' ')],
     ];
 
-    return _toolContext.processUtils.stream(
+    return _context.processUtils.stream(
       launchCommand,
       mapFunction: _monitorFailure,
       trace: true,
@@ -183,7 +191,7 @@ class IOSDeploy {
       '--bundle_id',
       bundleId,
     ];
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
+    final IOSDeployContext(:Logger logger, :ProcessUtils processUtils) = _context;
     final RunResult result = await processUtils.run(launchCommand, environment: iosDeployEnv);
     // Device successfully connected, but app not installed.
     if (result.exitCode == 255) {
@@ -197,7 +205,7 @@ class IOSDeploy {
     return true;
   }
 
-  String _monitorFailure(String stdout) => _monitorIOSDeployFailure(stdout, _toolContext.logger);
+  String _monitorFailure(String stdout) => _monitorIOSDeployFailure(stdout, _context.logger);
 }
 
 /// lldb attach state flow.

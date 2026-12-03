@@ -29,7 +29,6 @@ import 'build_info.dart';
 import 'bundle.dart' as bundle;
 import 'cache.dart';
 import 'cmake_project.dart';
-import 'context/tool_context.dart';
 import 'convert.dart';
 import 'dart/package_map.dart';
 import 'features.dart';
@@ -62,11 +61,7 @@ abstract interface class AndroidProjectToolingContext
 /// Dependencies required by [FlutterProject.ensureReadyForPlatformSpecificTooling]
 /// and [FlutterProject.regeneratePlatformSpecificTooling].
 abstract interface class ProjectToolingContext
-    implements
-        AndroidProjectToolingContext,
-        FlutterPluginsContext,
-        PlistParserProvider,
-        ToolContextProvider {}
+    implements AndroidProjectToolingContext, FlutterPluginsContext, IosProjectToolingContext {}
 
 /// Enum for each officially supported platform.
 enum SupportedPlatform {
@@ -757,13 +752,7 @@ class FlutterProject {
       return;
     }
 
-    final ProjectToolingContext(
-      :Logger logger,
-      :PlistParser plistParser,
-      :TemplatePathProvider templatePathProvider,
-      :TemplateRenderer templateRenderer,
-      :ToolContext toolContext,
-    ) = context;
+    final ProjectToolingContext(:Logger logger, :TemplateRenderer templateRenderer) = context;
 
     final migration = ProjectMigration(<ProjectMigrator>[
       AnalysisOptionsMigration(this, logger, packageConfig: packageConfig),
@@ -798,18 +787,13 @@ class FlutterProject {
       );
     }
     if (iosPlatform) {
-      await ios.ensureReadyForPlatformSpecificTooling(
-        plistParser: plistParser,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-      );
+      await ios.ensureReadyForPlatformSpecificTooling(context: context);
     }
     if (linuxPlatform) {
       await linux.ensureReadyForPlatformSpecificTooling();
     }
     if (macOSPlatform) {
-      await macos.ensureReadyForPlatformSpecificTooling(toolContext: toolContext);
+      await macos.ensureReadyForPlatformSpecificTooling(context: context);
     }
     if (windowsPlatform) {
       await windows.ensureReadyForPlatformSpecificTooling();

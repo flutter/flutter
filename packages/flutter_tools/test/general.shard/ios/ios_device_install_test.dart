@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -411,7 +412,7 @@ IOSDevice setUpIOSDevice({
       artifacts: artifacts,
       cache: cache,
     ),
-    iosDeploy: IOSDeploy(toolContext: toolContext),
+    iosDeploy: IOSDeploy(context: _TestIOSDeployContext(toolContext)),
     coreDeviceControl: FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: FakeIOSCoreDeviceLauncher(),
     xcodeDebug: FakeXcodeDebug(),
@@ -478,6 +479,7 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   @override
   final TemplateRenderer templateRenderer;
   @override
+  AnsiTerminal get terminal => toolContext.terminal;
   final ToolContext toolContext;
   @override
   UserMessages get userMessages => toolContext.userMessages;
@@ -485,6 +487,23 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
   final Xcode xcode;
   @override
   final XcodeProjectInterpreter xcodeProjectInterpreter;
+}
+
+class _TestIOSDeployContext implements IOSDeployContext {
+  _TestIOSDeployContext(this._toolContext);
+
+  final ToolContext _toolContext;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+  @override
+  Cache get cache => _toolContext.cache;
+  @override
+  Logger get logger => _toolContext.logger;
+  @override
+  Platform get platform => _toolContext.platform;
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
 }
 
 class FakeXcodeDebug extends Fake implements XcodeDebug {}

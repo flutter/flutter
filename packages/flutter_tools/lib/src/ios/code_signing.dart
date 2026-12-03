@@ -7,9 +7,6 @@ library;
 
 import 'dart:async';
 
-import 'package:meta/meta.dart';
-import 'package:process/process.dart';
-
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
@@ -18,10 +15,20 @@ import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
 import '../convert.dart' show utf8;
 import 'plist_parser.dart';
+
+/// Dependencies required by iOS code-signing helpers and [XcodeCodeSigningSettings].
+abstract interface class CodeSigningContext
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        LoggerProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        ProcessUtilsProvider,
+        TerminalProvider {}
 
 typedef _CertificateTeamInfo = ({String teamId, String teamName});
 
@@ -172,8 +179,7 @@ final _certificateCommonNameExtractionPattern = RegExp(r'CN=([a-zA-Z0-9\s:\(\)]+
 /// already set in the Xcode project's build settings.
 Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
   required Map<String, String> buildSettings,
-  required PlistParser plistParser,
-  required ToolContext toolContext,
+  required CodeSigningContext context,
 }) async {
   // If the user already has it set in the project build settings itself,
   // continue with that.
@@ -182,7 +188,7 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
     // If it's Manual, the signing is not automatic.
     final String? codeSignStyle = buildSettings[_codeSignStyleBuildSettingName];
     if (codeSignStyle != _CodeSigningStyle.manual.label) {
-      toolContext.logger.printStatus(
+      context.logger.printStatus(
         'Automatically signing iOS for device deployment using specified development '
         'team in Xcode project: ${buildSettings[_developmentTeamBuildSettingName]}',
       );
@@ -194,7 +200,7 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
     return null;
   }
 
-  final settings = XcodeCodeSigningSettings(plistParser: plistParser, toolContext: toolContext);
+  final settings = XcodeCodeSigningSettings(context: context);
 
   return settings._getCodeSigningBuildSettings();
 }
@@ -208,26 +214,8 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
 ///
 /// If `ios-signing-profile` (manual code-signing with a provisioning profile)
 /// is saved instead, returns `null`.
-Future<String?> getCodeSigningIdentityDevelopmentTeam({
-  required ProcessManager processManager,
-  required Platform platform,
-  required Logger logger,
-  required Config config,
-  required Terminal terminal,
-  required FileSystem fileSystem,
-  required FileSystemUtils fileSystemUtils,
-  required PlistParser plistParser,
-}) async {
-  final settings = XcodeCodeSigningSettings.fromParameters(
-    config: config,
-    fileSystem: fileSystem,
-    fileSystemUtils: fileSystemUtils,
-    logger: logger,
-    platform: platform,
-    plistParser: plistParser,
-    processUtils: ProcessUtils(processManager: processManager, logger: logger),
-    terminal: terminal,
-  );
+Future<String?> getCodeSigningIdentityDevelopmentTeam({required CodeSigningContext context}) async {
+  final settings = XcodeCodeSigningSettings(context: context);
 
   final Map<String, String>? buildSettings = await settings._getCodeSigningBuildSettings(
     shouldExitOnNoCerts: false,
@@ -264,54 +252,18 @@ Directory? getProvisioningProfileDirectory({
 }
 
 class XcodeCodeSigningSettings {
-  XcodeCodeSigningSettings({required PlistParser plistParser, required ToolContext toolContext})
-    : this.fromParameters(
-        config: toolContext.config,
-        fileSystem: toolContext.fs,
-        fileSystemUtils: toolContext.fileSystemUtils,
-        logger: toolContext.logger,
-        platform: toolContext.platform,
-        plistParser: plistParser,
-        processUtils: toolContext.processUtils,
-        terminal: toolContext.terminal,
-      );
+  XcodeCodeSigningSettings({required this._context});
 
-  XcodeCodeSigningSettings.fromContexts({
-    required AppleContext appleContext,
-    required ToolContext toolContext,
-  }) : this(plistParser: appleContext.plistParser, toolContext: toolContext);
+  final CodeSigningContext _context;
 
-  XcodeCodeSigningSettings.fromParameters({
-    required this._config,
-    required this._fileSystem,
-    required this._fileSystemUtils,
-    required this._logger,
-    required this._platform,
-    required this._plistParser,
-    required this._processUtils,
-    required this._terminal,
-  });
-
-  @visibleForTesting
-  factory XcodeCodeSigningSettings.test({
-    required Config config,
-    required FileSystem fileSystem,
-    required FileSystemUtils fileSystemUtils,
-    required Logger logger,
-    required Platform platform,
-    required PlistParser plistParser,
-    required ProcessUtils processUtils,
-    required Terminal terminal,
-  }) = XcodeCodeSigningSettings.fromParameters;
-
-  final Config _config;
-  final Logger _logger;
-  final Platform _platform;
-  final ProcessUtils _processUtils;
-  final FileSystem _fileSystem;
-  final FileSystemUtils _fileSystemUtils;
-  final Terminal _terminal;
-  final PlistParser _plistParser;
+  Config get _config => _context.config;
+  Logger get _logger => _context.logger;
+  Platform get _platform => _context.platform;
+  ProcessUtils get _processUtils => _context.processUtils;
+  FileSystem get _fileSystem => _context.fs;
+  FileSystemUtils get _fileSystemUtils => _context.fileSystemUtils;
+  Terminal get _terminal => _context.terminal;
+  PlistParser get _plistParser => _context.plistParser;
 
   /// Config key for saved code-signing identity. A code-signing identity is a
   /// combination of a certificate and the private key that matches the public

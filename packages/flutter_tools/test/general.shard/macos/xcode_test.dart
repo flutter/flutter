@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
@@ -42,6 +43,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
+import '../../src/test_xcode.dart';
 
 void main() {
   late BufferLogger logger;
@@ -689,10 +691,10 @@ void main() {
       late MemoryFileSystem fileSystem;
 
       setUp(() {
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-          xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-            toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcode = createTestXcode(
+          processManager: FakeProcessManager.any(),
+          xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+            processManager: FakeProcessManager.any(),
             version: null, // Not installed.
           ),
         );
@@ -2221,6 +2223,7 @@ class _TestXCDeviceContext implements XCDeviceContext {
   @override
   final TemplateRenderer templateRenderer;
   @override
+  AnsiTerminal get terminal => toolContext.terminal;
   final ToolContext toolContext;
   @override
   UserMessages get userMessages => toolContext.userMessages;

@@ -13,7 +13,6 @@ import '../base/process.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
-import '../cache.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../ios/core_devices.dart';
@@ -27,7 +26,7 @@ import '../template.dart';
 /// Dependencies required by [XCDevice].
 abstract interface class XCDeviceContext
     implements
-        CacheProvider,
+        IOSDeployContext,
         IOSDeviceContext,
         ProcessManagerProvider,
         TemplatePathProviderProvider {}
@@ -65,7 +64,7 @@ class XCDevice {
       logger: _context.logger,
       processManager: _context.processManager,
     );
-    _iosDeploy = IOSDeploy(toolContext: _context.toolContext);
+    _iosDeploy = IOSDeploy(context: _context);
     _coreDeviceControl =
         coreDeviceControl ??
         IOSCoreDeviceControl(

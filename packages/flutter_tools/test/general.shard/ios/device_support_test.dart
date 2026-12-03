@@ -3,9 +3,10 @@
 // found in the LICENSE file.
 
 import 'package:fake_async/fake_async.dart';
-import 'package:file/file.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/ios/device_support.dart';
@@ -14,7 +15,33 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' show FakeToolContext;
+
+/// Concrete test implementation of [DeviceSupportContext].
+class _TestDeviceSupportContext({
+  @override required final FileSystemUtils fileSystemUtils,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final ProcessUtils processUtils,
+  @override required final Xcode xcode,
+}) implements DeviceSupportContext;
+
+DeviceSupportContext _createDeviceSupportContext({
+  Logger? logger,
+  ProcessUtils? processUtils,
+  Xcode? xcode,
+}) {
+  final FileSystem fs = MemoryFileSystem.test();
+  final Logger resolvedLogger = logger ?? BufferLogger.test();
+  return _TestDeviceSupportContext(
+    fileSystemUtils: FileSystemUtils(fileSystem: fs, platform: FakePlatform()),
+    fs: fs,
+    logger: resolvedLogger,
+    processUtils:
+        processUtils ??
+        ProcessUtils(processManager: FakeProcessManager.empty(), logger: resolvedLogger),
+    xcode: xcode ?? FakeXcode(),
+  );
+}
 
 void main() {
   group('IOSDeviceSupport', () {
@@ -24,8 +51,11 @@ void main() {
       final processUtils = ProcessUtils(processManager: processManager, logger: logger);
 
       final deviceSupport = IOSDeviceSupport(
-        toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
-        xcode: FakeXcode(),
+        context: _createDeviceSupportContext(
+          xcode: FakeXcode(),
+          logger: logger,
+          processUtils: processUtils,
+        ),
         modelCode: null,
         operatingSystemVersion: null,
         cpuArchitectureString: null,
@@ -46,8 +76,11 @@ void main() {
       final processUtils = ProcessUtils(processManager: processManager, logger: logger);
 
       final deviceSupport = IOSDeviceSupport(
-        toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
-        xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+        context: _createDeviceSupportContext(
+          xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+          logger: logger,
+          processUtils: processUtils,
+        ),
         modelCode: null,
         operatingSystemVersion: null,
         cpuArchitectureString: null,
@@ -80,8 +113,11 @@ void main() {
       final processUtils = ProcessUtils(processManager: processManager, logger: logger);
 
       final deviceSupport = IOSDeviceSupport(
-        toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
-        xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+        context: _createDeviceSupportContext(
+          xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+          logger: logger,
+          processUtils: processUtils,
+        ),
         homeDirectory: homeDir,
         modelCode: 'iPhone15,2',
         operatingSystemVersion: '17.0',
@@ -118,8 +154,11 @@ void main() {
         );
 
         final deviceSupport = IOSDeviceSupport(
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
-          xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+          context: _createDeviceSupportContext(
+            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            logger: logger,
+            processUtils: processUtils,
+          ),
           modelCode: null,
           operatingSystemVersion: null,
           cpuArchitectureString: null,
@@ -154,8 +193,11 @@ void main() {
       );
 
       final deviceSupport = IOSDeviceSupport(
-        toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
-        xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+        context: _createDeviceSupportContext(
+          xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+          logger: logger,
+          processUtils: processUtils,
+        ),
         modelCode: null,
         operatingSystemVersion: null,
         cpuArchitectureString: null,
@@ -200,8 +242,11 @@ void main() {
       );
 
       final deviceSupport = IOSDeviceSupport(
-        toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
-        xcode: FakeXcode(currentVersion: Version(17, 0, 0)),
+        context: _createDeviceSupportContext(
+          xcode: FakeXcode(currentVersion: Version(17, 0, 0)),
+          logger: logger,
+          processUtils: processUtils,
+        ),
         modelCode: null,
         operatingSystemVersion: null,
         cpuArchitectureString: null,
@@ -234,8 +279,11 @@ void main() {
         );
 
         final deviceSupport = IOSDeviceSupport(
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
-          xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+          context: _createDeviceSupportContext(
+            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            logger: logger,
+            processUtils: processUtils,
+          ),
           modelCode: null,
           operatingSystemVersion: null,
           cpuArchitectureString: null,
@@ -280,8 +328,11 @@ void main() {
         );
 
         final deviceSupport = IOSDeviceSupport(
-          toolContext: FakeToolContext(logger: logger, processUtils: processUtils),
-          xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+          context: _createDeviceSupportContext(
+            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            logger: logger,
+            processUtils: processUtils,
+          ),
           modelCode: null,
           operatingSystemVersion: null,
           cpuArchitectureString: null,
@@ -300,8 +351,9 @@ void main() {
       group('Xcode < 16.3', () {
         test('returns unable to find warning when supportDir is null', () {
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            ),
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
             cpuArchitectureString: 'arm64e',
@@ -324,8 +376,9 @@ void main() {
           final FileSystem fileSystem = MemoryFileSystem.test();
           final Directory homeDir = fileSystem.directory('/Users/username');
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -357,8 +410,9 @@ void main() {
           supportDir.childDirectory('iPhone15,2 17.0').createSync(recursive: true);
 
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -394,8 +448,9 @@ void main() {
               .createSync(recursive: true);
 
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -421,8 +476,9 @@ void main() {
               .createSync(recursive: true);
 
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -447,8 +503,9 @@ void main() {
               .createSync(recursive: true);
 
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 2, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -473,8 +530,9 @@ void main() {
       group('Xcode 16.3+', () {
         test('returns unable to find warning when supportDir is null', () {
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            ),
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
             cpuArchitectureString: 'arm64e',
@@ -497,8 +555,9 @@ void main() {
           final FileSystem fileSystem = MemoryFileSystem.test();
           final Directory homeDir = fileSystem.directory('/Users/username');
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -530,8 +589,9 @@ void main() {
           supportDir.childDirectory('iPhone15,2 17.0').createSync(recursive: true);
 
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -567,8 +627,9 @@ void main() {
               .createSync(recursive: true);
 
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -594,8 +655,9 @@ void main() {
               .createSync(recursive: true);
 
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -620,8 +682,9 @@ void main() {
               .createSync(recursive: true);
 
           final deviceSupport = IOSDeviceSupport(
-            toolContext: FakeToolContext(),
-            xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            context: _createDeviceSupportContext(
+              xcode: FakeXcode(currentVersion: Version(16, 3, 0)),
+            ),
             homeDirectory: homeDir,
             modelCode: 'iPhone15,2',
             operatingSystemVersion: '17.0',
@@ -648,8 +711,7 @@ void main() {
         final FileSystem fileSystem = MemoryFileSystem.test();
         final Directory homeDir = fileSystem.directory('/Users/username');
         final deviceSupport = IOSDeviceSupport(
-          toolContext: FakeToolContext(),
-          xcode: FakeXcode(),
+          context: _createDeviceSupportContext(xcode: FakeXcode()),
           homeDirectory: homeDir,
           modelCode: 'iPhone15,2',
           operatingSystemVersion: '17.0',
@@ -663,8 +725,7 @@ void main() {
         final FileSystem fileSystem = MemoryFileSystem.test();
         final Directory homeDir = fileSystem.directory('/Users/username');
         final deviceSupport = IOSDeviceSupport(
-          toolContext: FakeToolContext(),
-          xcode: FakeXcode(),
+          context: _createDeviceSupportContext(xcode: FakeXcode()),
           homeDirectory: homeDir,
           modelCode: 'iPhone15,2',
           operatingSystemVersion: '17.0',
@@ -699,8 +760,7 @@ void main() {
               ..createSync(recursive: true);
 
         final deviceSupport = IOSDeviceSupport(
-          toolContext: FakeToolContext(),
-          xcode: FakeXcode(),
+          context: _createDeviceSupportContext(xcode: FakeXcode()),
           homeDirectory: homeDir,
           modelCode: 'iPhone15,2',
           operatingSystemVersion: '17.0',
@@ -730,8 +790,7 @@ void main() {
               ..createSync(recursive: true);
 
         final deviceSupport = IOSDeviceSupport(
-          toolContext: FakeToolContext(),
-          xcode: FakeXcode(),
+          context: _createDeviceSupportContext(xcode: FakeXcode()),
           homeDirectory: homeDir,
           modelCode: 'iPhone15,2',
           operatingSystemVersion: '17.0',

@@ -24,7 +24,6 @@ import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
-import '../context/apple_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../doctor_validator.dart';
@@ -40,7 +39,6 @@ import 'build.dart';
 /// Dependencies required by [BuildIOSCommand] and [BuildIOSArchiveCommand].
 abstract interface class BuildIOSCommandContext
     implements
-        AppleContextProvider,
         ApplicationPackageFactoryProvider,
         BuildSystemProvider,
         BuildXcodeProjectContext,
@@ -560,10 +558,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
           buildInfo,
         );
         // Create XcodeCodeSigningSettings for dependency injection into createExportPlist
-        final codeSigningSettings = XcodeCodeSigningSettings.fromContexts(
-          appleContext: context.appleContext,
-          toolContext: context.toolContext,
-        );
+        final codeSigningSettings = XcodeCodeSigningSettings(context: context);
         generatedExportPlist = await createExportPlist(
           exportMethod: exportMethod,
           app: app,
@@ -851,11 +846,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
 
     // Use provided or create new XcodeCodeSigningSettings instance
     final XcodeCodeSigningSettings settings =
-        codeSigningSettings ??
-        XcodeCodeSigningSettings.fromContexts(
-          appleContext: context.appleContext,
-          toolContext: context.toolContext,
-        );
+        codeSigningSettings ?? XcodeCodeSigningSettings(context: context);
 
     // Search for profiles matching the specifier (could be name or UUID)
     await for (final FileSystemEntity entity in profileDirectory.list()) {

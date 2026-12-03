@@ -416,6 +416,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.analytics,
     super.androidContext,
     super.appleContext,
+    this._artifacts,
     super.cache,
     this._cocoaPods,
     super.config,
@@ -431,6 +432,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     this._plistParser,
     super.preRunValidator,
     super.processInfo,
+    this._processUtils,
     super.projectFactory,
     this._pub,
     super.signals,
@@ -438,6 +440,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.systemClock,
     this._templatePathProvider,
     this._templateRenderer,
+    this._terminal,
     super.toolContext,
     super.userMessages,
   });
@@ -447,6 +450,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.analytics,
     super.androidContext,
     super.appleContext,
+    Artifacts? artifacts,
     super.cache,
     CocoaPods? cocoaPods,
     super.config,
@@ -462,6 +466,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     PlistParser? plistParser,
     super.preRunValidator,
     super.processInfo,
+    ProcessUtils? processUtils,
     super.projectFactory,
     Pub? pub,
     super.signals,
@@ -469,9 +474,12 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.systemClock,
     TemplatePathProvider? templatePathProvider,
     TemplateRenderer? templateRenderer,
+    AnsiTerminal? terminal,
     super.toolContext,
     super.userMessages,
-  }) : _cocoaPods =
+  }) : _artifacts =
+           artifacts ?? _fromProvider<ArtifactsProvider, Artifacts>(other, (p) => p.artifacts),
+       _cocoaPods =
            cocoaPods ?? _fromProvider<CocoaPodsProvider, CocoaPods>(other, (p) => p.cocoaPods),
        _gradleUtils =
            gradleUtils ??
@@ -479,6 +487,9 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
        _plistParser =
            plistParser ??
            _fromProvider<PlistParserProvider, PlistParser>(other, (p) => p.plistParser),
+       _processUtils =
+           processUtils ??
+           _fromProvider<ProcessUtilsProvider, ProcessUtils>(other, (p) => p.processUtils),
        _pub = pub ?? _fromProvider<PubProvider, Pub>(other, (p) => p.pub),
        _templatePathProvider =
            templatePathProvider ??
@@ -492,14 +503,25 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
              other,
              (p) => p.templateRenderer,
            ),
+       _terminal =
+           terminal ?? _fromProvider<TerminalProvider, AnsiTerminal>(other, (p) => p.terminal),
        super.from();
 
+  final Artifacts? _artifacts;
   final CocoaPods? _cocoaPods;
   final GradleUtils? _gradleUtils;
   final PlistParser? _plistParser;
+  final ProcessUtils? _processUtils;
   final Pub? _pub;
   final TemplatePathProvider? _templatePathProvider;
   final TemplateRenderer? _templateRenderer;
+  final AnsiTerminal? _terminal;
+
+  late final Artifacts _resolvedArtifacts =
+      _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  Artifacts get artifacts => _resolvedArtifacts;
 
   @override
   late final CocoaPods cocoaPods = _cocoaPods ?? FakeCocoaPods();
@@ -509,6 +531,20 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
 
   @override
   late final PlistParser plistParser = _plistParser ?? FakePlistParser();
+
+  late final ProcessUtils _resolvedProcessUtils =
+      _processUtils ??
+      _toolContext?.processUtils ??
+      ProcessUtils(
+        logger: logger,
+        processManager: switch (this) {
+          final ProcessManagerProvider provider => provider.processManager,
+          _ => FakeProcessManager.empty(),
+        },
+      );
+
+  @override
+  ProcessUtils get processUtils => _resolvedProcessUtils;
 
   @override
   late final Pub pub = _pub ?? const ThrowingPub();
@@ -520,6 +556,12 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
   @override
   late final TemplateRenderer templateRenderer =
       _templateRenderer ?? const MustacheTemplateRenderer();
+
+  late final AnsiTerminal _resolvedTerminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+
+  @override
+  AnsiTerminal get terminal => _resolvedTerminal;
 }
 
 /// Shared test base for commands using [TargetDevicesCommandMixin].

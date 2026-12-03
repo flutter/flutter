@@ -11,6 +11,7 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -21,7 +22,8 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' show FakeToolContext, FakeXcode, FakeXcodeProjectInterpreter;
+import '../../src/fakes.dart' show FakeXcode, FakeXcodeProjectInterpreter;
+import '../../src/test_xcode.dart';
 
 const _deviceId = '123';
 const _appProcessId = 5678;
@@ -47,8 +49,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -101,8 +103,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -175,8 +177,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(27, 0, 0),
@@ -244,8 +246,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -306,8 +308,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -361,8 +363,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -432,8 +434,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -504,8 +506,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -548,8 +550,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(16, 0, 0),
@@ -608,8 +610,8 @@ void main() {
       final lldb = LLDB(
         logger: logger,
         processUtils: processUtils,
-        xcode: Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcode: createTestXcode(
+          processManager: FakeProcessManager.any(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         ),
         deviceVersion: Version(16, 0, 0),
@@ -699,8 +701,8 @@ void main() {
       final lldb = LLDB(
         logger: logger,
         processUtils: processUtils,
-        xcode: Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcode: createTestXcode(
+          processManager: FakeProcessManager.any(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         ),
         deviceVersion: Version(16, 0, 0),
@@ -824,8 +826,8 @@ void main() {
     final lldb = LLDB(
       logger: logger,
       processUtils: processUtils,
-      xcode: Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode: createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       ),
       deviceVersion: Version(27, 0, 0),
@@ -1131,20 +1133,48 @@ IOSDeviceSupport createDeviceSupport({
   String deviceId = '123',
 }) {
   final Logger testLogger = logger ?? BufferLogger.test();
+  final FileSystem testFs = MemoryFileSystem.test();
   return IOSDeviceSupport(
-    toolContext: FakeToolContext(
+    context: _TestDeviceSupportContext(
+      fs: testFs,
+      fileSystemUtils: FileSystemUtils(fileSystem: testFs, platform: FakePlatform()),
       logger: testLogger,
       processUtils:
           processUtils ??
           ProcessUtils(processManager: FakeProcessManager.empty(), logger: testLogger),
+      xcode: FakeXcode(),
     ),
-    xcode: FakeXcode(),
     homeDirectory: homeDirectory,
     modelCode: modelCode,
     operatingSystemVersion: operatingSystemVersion,
     cpuArchitectureString: cpuArchitectureString,
     deviceId: _deviceId,
   );
+}
+
+class _TestDeviceSupportContext implements DeviceSupportContext {
+  _TestDeviceSupportContext({
+    required this.fs,
+    required this.fileSystemUtils,
+    required this.logger,
+    required this.processUtils,
+    required this.xcode,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final FileSystemUtils fileSystemUtils;
+
+  @override
+  final Logger logger;
+
+  @override
+  final ProcessUtils processUtils;
+
+  @override
+  final Xcode xcode;
 }
 
 /// Builds a map of expected stdin command inputs sent to LLDB during [LLDB.attachAndStart]

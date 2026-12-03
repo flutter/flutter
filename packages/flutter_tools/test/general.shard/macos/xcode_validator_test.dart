@@ -5,7 +5,6 @@
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
-import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/macos/xcode_validator.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
@@ -13,7 +12,7 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+import '../../src/test_xcode.dart';
 
 void main() {
   const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
@@ -27,10 +26,10 @@ void main() {
   group('Xcode validation', () {
     test('Emits missing status when Xcode is not installed', () async {
       final ProcessManager processManager = FakeProcessManager.any();
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+          processManager: processManager,
           version: null,
         ),
       );
@@ -55,10 +54,10 @@ void main() {
         kWhichSysctlCommand,
         kx64CheckCommand,
       ]);
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+          processManager: processManager,
           version: null,
         ),
       );
@@ -75,10 +74,10 @@ void main() {
 
     test('Emits partial status when Xcode version too low', () async {
       final ProcessManager processManager = FakeProcessManager.any();
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+          processManager: processManager,
           version: Version(7, 0, 1),
         ),
       );
@@ -111,10 +110,10 @@ void main() {
           stdout: '17.0',
         ),
       ]);
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(
+          processManager: processManager,
           version: Version(15, 4, null),
         ),
       );
@@ -153,11 +152,9 @@ void main() {
         ),
         const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
       ]);
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
-        ),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(processManager: processManager),
       );
       final validator = XcodeValidator(
         xcode: xcode,
@@ -185,11 +182,9 @@ void main() {
           exitCode: 1,
         ),
       ]);
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
-        ),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(processManager: processManager),
       );
       final validator = XcodeValidator(
         xcode: xcode,
@@ -217,11 +212,9 @@ void main() {
           command: <String>['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-platform-version'],
         ),
       ]);
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
-        ),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(processManager: processManager),
       );
       final validator = XcodeValidator(
         xcode: xcode,
@@ -250,11 +243,9 @@ void main() {
           stdout: '17.0',
         ),
       ]);
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
-        ),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(processManager: processManager),
       );
       final validator = XcodeValidator(
         xcode: xcode,
@@ -286,11 +277,9 @@ void main() {
           stdout: '17.0',
         ),
       ]);
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
-        ),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(processManager: processManager),
       );
       final simulatorUtils = FakeIOSSimulatorUtils(
         runtimes: <IOSSimulatorRuntime>[
@@ -324,11 +313,9 @@ void main() {
           stdout: '17.0',
         ),
       ]);
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: processManager),
-        xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: processManager),
-        ),
+      final Xcode xcode = createTestXcode(
+        processManager: processManager,
+        xcodeProjectInterpreter: createTestXcodeProjectInterpreter(processManager: processManager),
       );
       final simulatorUtils = FakeIOSSimulatorUtils(
         runtimes: <IOSSimulatorRuntime>[

@@ -51,6 +51,7 @@ import 'xcodeproj.dart';
 abstract interface class IOSDeviceContext
     implements
         BuildXcodeProjectContext,
+        DeviceSupportContext,
         FlutterProjectFactoryProvider,
         IOSCoreDeviceLauncherContext,
         MDnsVmServiceDiscoveryProvider,
@@ -368,8 +369,7 @@ class IOSDevice extends Device {
   }
 
   late final IOSDeviceSupport deviceSupport = IOSDeviceSupport(
-    toolContext: _context.toolContext,
-    xcode: _context.xcode,
+    context: _context,
     modelCode: _modelCode,
     operatingSystemVersion: _operatingSystemVersion,
     cpuArchitectureString: _cpuArchitectureString,
@@ -849,7 +849,7 @@ class IOSDevice extends Device {
           project: projectFactory.fromDirectory(fs.currentDirectory),
           buildInfo: debuggingOptions.buildInfo,
           targetOverride: mainPath,
-          toolContext: _context.toolContext,
+          context: _context,
         );
       }
     }
@@ -1235,7 +1235,7 @@ class IOSDevice extends Device {
         buildInfo: debuggingOptions.buildInfo,
         targetOverride: mainPath,
         configurationBuildDir: bundle.parent.absolute.path,
-        toolContext: _context.toolContext,
+        context: _context,
       );
 
       final IosProject project = package.project;

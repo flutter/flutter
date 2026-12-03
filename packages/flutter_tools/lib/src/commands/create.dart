@@ -5,18 +5,15 @@
 import 'package:args/args.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:yaml/yaml.dart';
 
 import '../android/gradle_utils.dart' as gradle;
 import '../android/java.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/net.dart';
-import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
 import '../base/terminal.dart';
@@ -413,11 +410,6 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
   Future<FlutterCommandResult> runCommand() async {
     final FileSystem fs = context.fs;
     final Logger logger = context.logger;
-    final Platform platform = context.platform;
-    final ProcessManager processManager = context.processManager;
-    final FileSystemUtils fsUtils = context.fileSystemUtils;
-    final Config config = context.config;
-    final AnsiTerminal terminal = context.terminal;
     final Cache cache = context.cache;
     final FlutterProjectFactory projectFactory = context.projectFactory;
 
@@ -576,16 +568,7 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
 
     String? developmentTeam;
     if (includeIos) {
-      developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-        processManager: processManager,
-        platform: platform,
-        logger: logger,
-        config: config,
-        terminal: terminal,
-        fileSystem: fs,
-        fileSystemUtils: fsUtils,
-        plistParser: context.plistParser,
-      );
+      developmentTeam = await getCodeSigningIdentityDevelopmentTeam(context: context);
     }
 
     // The dart project_name is in snake_case, this variable is the Title Case of the Project Name.

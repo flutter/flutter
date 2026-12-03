@@ -16,7 +16,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/ios/xcode_build_settings.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/swift_package_manager.dart';
@@ -30,8 +30,19 @@ import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+import '../../src/test_xcode.dart';
 
 const xcodebuild = '/usr/bin/xcodebuild';
+
+/// Concrete test implementation of [XcodeBuildSettingsContext].
+class _TestXcodeBuildSettingsContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+}) implements XcodeBuildSettingsContext;
 
 void main() {
   group('MockProcessManager', () {
@@ -71,10 +82,15 @@ void main() {
   late FileSystem fileSystem;
   late BufferLogger logger;
 
-  ToolContext createToolContext({FileSystem? fs, Platform? targetPlatform}) {
+  XcodeProjectInterpreterContext createInterpreterContext({
+    FileSystem? fs,
+    Platform? targetPlatform,
+    Analytics? analytics,
+  }) {
     final FileSystem resolvedFs = fs ?? fileSystem;
     final Platform resolvedPlatform = targetPlatform ?? platform;
-    return FakeToolContext(
+    return TestXcodeProjectInterpreterContext(
+      analytics: analytics ?? const NoOpAnalytics(),
       config: Config.test(),
       fs: resolvedFs,
       logger: logger,
@@ -85,7 +101,6 @@ void main() {
         processManager: fakeProcessManager,
       ),
       platform: resolvedPlatform,
-      processManager: fakeProcessManager,
       processUtils: ProcessUtils(logger: logger, processManager: fakeProcessManager),
     );
   }
@@ -96,10 +111,7 @@ void main() {
     fileSystem = MemoryFileSystem.test();
     fileSystem.file(xcodebuild).createSync(recursive: true);
     logger = BufferLogger.test();
-    xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
   });
 
   test('xcodebuild versionText returns null when xcodebuild is not fully installed', () {
@@ -207,8 +219,7 @@ void main() {
   test('xcodebuild isInstalled is false when not on MacOS', () {
     final Platform platform = FakePlatform(operatingSystem: 'notMacOS');
     xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(targetPlatform: platform),
+      context: createInterpreterContext(targetPlatform: platform),
     );
     fileSystem.file(xcodebuild).deleteSync();
 
@@ -607,10 +618,7 @@ void main() {
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     expect(
       await xcodeProjectInterpreter.getInfo(
@@ -646,10 +654,7 @@ void main() {
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     await expectLater(
       () => xcodeProjectInterpreter.getInfo(
@@ -685,10 +690,7 @@ void main() {
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     await expectLater(
       () => xcodeProjectInterpreter.getInfo(
@@ -727,10 +729,7 @@ void main() {
         ),
       ]);
 
-      final xcodeProjectInterpreter = XcodeProjectInterpreter(
-        analytics: const NoOpAnalytics(),
-        toolContext: createToolContext(),
-      );
+      final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
       await expectLater(
         () => xcodeProjectInterpreter.getInfo(
@@ -771,10 +770,7 @@ void main() {
         ),
       ]);
 
-      final xcodeProjectInterpreter = XcodeProjectInterpreter(
-        analytics: const NoOpAnalytics(),
-        toolContext: createToolContext(),
-      );
+      final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
       await expectLater(
         () => xcodeProjectInterpreter.getInfo(
@@ -889,10 +885,7 @@ Information about project "Runner":
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     final XcodeProjectInfo? info = await xcodeProjectInterpreter.getInfo(
       FakeXcodeBasedProject(workingDirectory, fileSystem, <Plugin>[
@@ -967,10 +960,7 @@ Information about project "Runner":
       ),
     ]);
 
-    final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(),
-    );
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(context: createInterpreterContext());
 
     final XcodeProjectInfo? info = await xcodeProjectInterpreter.getInfo(
       xcodeProject,
@@ -1440,15 +1430,17 @@ Information about project "Runner":
 
   group('updateGeneratedXcodeProperties', () {
     late Artifacts localIosArtifacts;
-    late FakePlatform macOS;
     late FileSystem fs;
 
-    FakeToolContext createToolContext({Artifacts? artifacts}) => FakeToolContext(
-      artifacts: artifacts ?? localIosArtifacts,
-      fs: fs,
-      logger: logger,
-      platform: macOS,
-    );
+    XcodeBuildSettingsContext createBuildSettingsContext({Artifacts? artifacts}) =>
+        _TestXcodeBuildSettingsContext(
+          artifacts: artifacts ?? localIosArtifacts,
+          cache: FakeCache(fileSystem: fs),
+          config: FakeConfig(),
+          fs: fs,
+          logger: logger,
+          os: FakeOperatingSystemUtils(),
+        );
 
     setUp(() {
       fs = MemoryFileSystem.test();
@@ -1456,7 +1448,6 @@ Information about project "Runner":
         localEngine: 'out/ios_profile_arm64',
         localEngineHost: 'out/host_release',
       );
-      macOS = FakePlatform(operatingSystem: 'macos');
       fs.file(xcodebuild).createSync(recursive: true);
     });
 
@@ -1467,12 +1458,12 @@ Information about project "Runner":
 
       setUp(() {
         fakeProcessManager = FakeProcessManager.empty();
-        xcodeProjectInterpreter = XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        xcodeProjectInterpreter = createTestXcodeProjectInterpreter(
+          processManager: fakeProcessManager,
           version: Version(26, 0, 0),
         );
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        xcode = createTestXcode(
+          processManager: fakeProcessManager,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
       });
@@ -1619,7 +1610,7 @@ PODS:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1690,7 +1681,7 @@ Build settings for action build and target good_plugin:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1748,7 +1739,7 @@ Build settings for action build and target good_plugin:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1808,7 +1799,7 @@ Build settings for action build and target bad_plugin:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1827,12 +1818,12 @@ Build settings for action build and target bad_plugin:
       });
 
       test('does not print warning on Xcode < 26', () async {
-        xcodeProjectInterpreter = XcodeProjectInterpreter.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        xcodeProjectInterpreter = createTestXcodeProjectInterpreter(
+          processManager: fakeProcessManager,
           version: Version(16, 0, 0),
         );
-        xcode = Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+        xcode = createTestXcode(
+          processManager: fakeProcessManager,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
         const BuildInfo buildInfo = BuildInfo.debug;
@@ -1910,7 +1901,7 @@ PODS:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1939,7 +1930,7 @@ PODS:
         () => updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
         ),
         throwsToolExit(message: '32-bit iOS local engine binaries are not supported.'),
       );
@@ -1953,7 +1944,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(
+        context: createBuildSettingsContext(
           artifacts: Artifacts.testLocalEngine(
             localEngine: 'out/host_profile_arm64',
             localEngineHost: 'out/host_release',
@@ -1987,7 +1978,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(
+        context: createBuildSettingsContext(
           artifacts: Artifacts.testLocalEngine(
             localEngine: 'out/host_profile',
             localEngineHost: 'out/host_release',
@@ -2021,7 +2012,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
 
       final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2042,7 +2033,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
 
       final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2073,7 +2064,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
 
       final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2100,7 +2091,7 @@ PODS:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(
+          context: createBuildSettingsContext(
             artifacts: Artifacts.testLocalEngine(
               localEngine: 'out/ios_debug_sim_unopt',
               localEngineHost: 'out/host_debug_unopt',
@@ -2131,7 +2122,7 @@ PODS:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(
+          context: createBuildSettingsContext(
             artifacts: Artifacts.testLocalEngine(
               localEngine: 'out/ios_debug_sim_arm64',
               localEngineHost: 'out/host_debug_unopt',
@@ -2177,7 +2168,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: FlutterProject.fromDirectoryTest(fs.directory('path/to/project')),
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
 
       final File localPropertiesFile = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2410,7 +2401,7 @@ flutter:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           configurationBuildDir: 'path/to/project/build/ios/iphoneos',
         );
 
@@ -2429,7 +2420,7 @@ flutter:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
         );
 
         final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2447,7 +2438,7 @@ flutter:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
         );
 
         final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2471,7 +2462,7 @@ flutter:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
         useMacOSConfig: true,
       );
       final File buildPhaseScript = fs.file(
@@ -2493,7 +2484,7 @@ flutter:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
       final File buildPhaseScript = fs.file(
         'path/to/project/ios/Flutter/ephemeral/flutter_native_integration.env',
@@ -2511,8 +2502,7 @@ flutter:
     final fs = MemoryFileSystem.test();
     final Directory buildDirectory = fs.directory('/build/ios');
     final xcodeProjectInterpreter = XcodeProjectInterpreter(
-      analytics: const NoOpAnalytics(),
-      toolContext: createToolContext(fs: fs),
+      context: createInterpreterContext(fs: fs),
     );
     expect(
       xcodeProjectInterpreter.swiftPackageCachePath(buildDirectory),

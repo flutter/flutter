@@ -18,7 +18,6 @@ import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/targets/ios.dart';
 import '../cache.dart';
-import '../context/apple_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../flutter_plugins.dart';
@@ -35,7 +34,6 @@ import 'darwin_add_to_app.dart';
 /// Dependencies required by [BuildFrameworkCommand] and its subclasses.
 abstract interface class BuildFrameworkCommandContext
     implements
-        AppleContextProvider,
         ArtifactsProvider,
         BuildSystemProvider,
         ProcessManagerProvider,

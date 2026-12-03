@@ -7,21 +7,26 @@ import 'dart:io' as io;
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/core_devices.dart';
 import 'package:flutter_tools/src/ios/device_support.dart';
 import 'package:flutter_tools/src/ios/lldb.dart';
+import 'package:flutter_tools/src/ios/xcode_build_settings.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -4623,7 +4628,7 @@ class FakeXcodeDebug extends Fake implements XcodeDebug {
     required BuildInfo buildInfo,
     String? mainPath,
     required String configurationBuildDir,
-    required ToolContext toolContext,
+    required XcodeBuildSettingsContext context,
   }) async {}
 }
 
@@ -4784,20 +4789,48 @@ IOSDeviceSupport createDeviceSupport({
   String deviceId = 'device-id',
 }) {
   final Logger testLogger = logger ?? BufferLogger.test();
+  final FileSystem testFs = MemoryFileSystem.test();
   return IOSDeviceSupport(
-    toolContext: FakeToolContext(
+    context: _TestDeviceSupportContext(
+      fs: testFs,
+      fileSystemUtils: FileSystemUtils(fileSystem: testFs, platform: FakePlatform()),
       logger: testLogger,
       processUtils:
           processUtils ??
           ProcessUtils(processManager: FakeProcessManager.empty(), logger: testLogger),
+      xcode: FakeXcode(),
     ),
-    xcode: FakeXcode(),
     homeDirectory: homeDirectory,
     modelCode: modelCode,
     operatingSystemVersion: operatingSystemVersion,
     cpuArchitectureString: cpuArchitectureString,
     deviceId: deviceId,
   );
+}
+
+class _TestDeviceSupportContext implements DeviceSupportContext {
+  _TestDeviceSupportContext({
+    required this.fs,
+    required this.fileSystemUtils,
+    required this.logger,
+    required this.processUtils,
+    required this.xcode,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final FileSystemUtils fileSystemUtils;
+
+  @override
+  final Logger logger;
+
+  @override
+  final ProcessUtils processUtils;
+
+  @override
+  final Xcode xcode;
 }
 
 class FakeXcodeNotInstalled extends Fake implements Xcode {
@@ -4809,15 +4842,26 @@ class _TestIOSCoreDeviceLauncherContext implements IOSCoreDeviceLauncherContext 
   _TestIOSCoreDeviceLauncherContext({required this.toolContext, required this.xcode});
 
   @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
   FileSystem get fs => toolContext.fs;
 
   @override
   Logger get logger => toolContext.logger;
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  OperatingSystemUtils get os => toolContext.os;
 
   @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
   final ToolContext toolContext;
 
   @override

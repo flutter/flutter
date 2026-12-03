@@ -6,9 +6,11 @@ import 'package:args/command_runner.dart';
 import 'package:file/file.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -111,6 +113,9 @@ class _TestCreateCommandContext extends TestFlutterCommandContext implements Cre
   });
 
   @override
+  Artifacts get artifacts => Artifacts.test();
+
+  @override
   CocoaPods get cocoaPods => FakeAppleContext().cocoaPods;
 
   @override
@@ -125,6 +130,12 @@ class _TestCreateCommandContext extends TestFlutterCommandContext implements Cre
 
   @override
   final ProcessManager processManager;
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    logger: logger,
+    processManager: processManager,
+  );
 
   @override
   final Pub pub;

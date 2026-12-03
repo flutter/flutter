@@ -627,15 +627,41 @@ IOSDeploy setUpIOSDeploy(ProcessManager processManager, {Artifacts? artifacts}) 
     processManager: FakeProcessManager.any(),
   );
 
+  final Logger logger = BufferLogger.test();
   return IOSDeploy(
-    toolContext: FakeToolContext(
+    context: _TestIOSDeployContext(
       artifacts: artifacts ?? Artifacts.test(),
       cache: cache,
-      logger: BufferLogger.test(),
+      logger: logger,
       platform: macPlatform,
-      processManager: processManager,
+      processUtils: ProcessUtils(processManager: processManager, logger: logger),
     ),
   );
+}
+
+class _TestIOSDeployContext implements IOSDeployContext {
+  _TestIOSDeployContext({
+    required this.artifacts,
+    required this.cache,
+    required this.logger,
+    required this.platform,
+    required this.processUtils,
+  });
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final Cache cache;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessUtils processUtils;
 }
 
 class IOSDeployDebuggerWaitForExit extends IOSDeployDebugger {

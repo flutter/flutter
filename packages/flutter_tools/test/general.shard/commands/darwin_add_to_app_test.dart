@@ -3,11 +3,16 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
 import 'package:flutter_tools/src/ios/code_signing.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
@@ -490,18 +495,51 @@ Available identities:
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
 
-    test('fromContexts constructor initializes dependencies', () {
-      final appleContext = FakeAppleContext(plistParser: FakePlistParser());
-      final toolContext = FakeToolContext(logger: BufferLogger.test());
-
-      final addtoAppCodesigning = DarwinAddToAppCodesigning.fromContexts(
-        appleContext: appleContext,
-        toolContext: toolContext,
+    test('fromContext constructor initializes dependencies', () {
+      final addtoAppCodesigning = DarwinAddToAppCodesigning.fromContext(
+        context: _TestCodeSigningContext(
+          logger: BufferLogger.test(),
+          plistParser: FakePlistParser(),
+        ),
       );
 
       expect(addtoAppCodesigning, isNotNull);
     });
   });
+}
+
+class _TestCodeSigningContext implements CodeSigningContext {
+  _TestCodeSigningContext({required this.logger, required this.plistParser});
+
+  @override
+  final Config config = Config.test();
+
+  @override
+  final FileSystem fs = MemoryFileSystem.test();
+
+  @override
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform = FakePlatform(operatingSystem: 'macos');
+
+  @override
+  final PlistParser plistParser;
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: FakeProcessManager.empty(),
+    logger: logger,
+  );
+
+  @override
+  final AnsiTerminal terminal = AnsiTerminal(
+    platform: FakePlatform(operatingSystem: 'macos'),
+    stdio: FakeStdio(),
+  );
 }
 
 class FakeXcodeCodeSigningSettings extends Fake implements XcodeCodeSigningSettings {

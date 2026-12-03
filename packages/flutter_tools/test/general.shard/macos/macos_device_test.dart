@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
@@ -618,6 +619,9 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   final Analytics analytics;
 
   @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
   BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
@@ -675,7 +679,6 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   @override
   AnsiTerminal get terminal => toolContext.terminal;
 
-  @override
   late final ToolContext toolContext = FakeToolContext(
     fs: fs,
     logger: logger,
