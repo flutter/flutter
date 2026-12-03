@@ -32,6 +32,8 @@ abstract final class Scribe {
   /// A convenience method to check if the device currently supports Scribe
   /// stylus handwriting input.
   ///
+  /// Returns false on the web and on native platforms other than Android.
+  ///
   /// Call this each time before calling [startStylusHandwriting] to make sure
   /// it's available.
   ///
@@ -59,6 +61,10 @@ abstract final class Scribe {
   ///  * [EditableText.stylusHandwritingEnabled], which controls whether
   ///    Flutter's built-in text fields support handwriting input.
   static Future<bool> isFeatureAvailable() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+
     final bool? result = await _channel.invokeMethod<bool?>('Scribe.isFeatureAvailable');
 
     if (result == null) {
