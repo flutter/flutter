@@ -86,7 +86,7 @@ IOSDevice setUpIOSDevice(FileSystem fileSystem) {
     featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
     toolContext: toolContext,
     xcode: FakeXcode(),
-    iosDeploy: IOSDeploy(toolContext: toolContext),
+    iosDeploy: IOSDeploy(context: toolContext),
     analytics: FakeAnalytics(),
     cocoaPods: FakeCocoaPods(),
     iMobileDevice: IMobileDevice.test(processManager: processManager),

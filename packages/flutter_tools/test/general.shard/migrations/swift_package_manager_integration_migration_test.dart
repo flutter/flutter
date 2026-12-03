@@ -7,7 +7,6 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
@@ -16,6 +15,7 @@ import 'package:flutter_tools/src/migrations/swift_package_manager_integration_m
 import 'package:flutter_tools/src/plugins.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/reporting/crash_reporting.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -23,6 +23,14 @@ import '../../src/common.dart';
 import '../../src/fakes.dart';
 
 const pluginName = 'my_plugin';
+
+/// Concrete test implementation of [SwiftPackageManagerIntegrationMigrationContext].
+class _TestSwiftPackageManagerIntegrationMigrationContext({
+  @override required final Config config,
+  @override required final FlutterVersion flutterVersion,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+}) implements SwiftPackageManagerIntegrationMigrationContext;
 const supportedPlatforms = <FlutterDarwinPlatform>[
   FlutterDarwinPlatform.ios,
   FlutterDarwinPlatform.macos,
@@ -51,13 +59,11 @@ void main() {
         BuildInfo.debug,
         analytics: fakeAnalytics,
         plistParser: FakePlistParser(),
-        toolContext: FakeToolContext(
+        context: _TestSwiftPackageManagerIntegrationMigrationContext(
           config: FakeConfig(),
           flutterVersion: FakeFlutterVersion(),
           fs: memoryFileSystem,
           logger: testLogger,
-          os: FakeOperatingSystemUtils(),
-          platform: FakePlatform(),
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
@@ -88,13 +94,11 @@ void main() {
         BuildInfo.debug,
         analytics: fakeAnalytics,
         plistParser: FakePlistParser(),
-        toolContext: FakeToolContext(
+        context: _TestSwiftPackageManagerIntegrationMigrationContext(
           config: FakeConfig(),
           flutterVersion: FakeFlutterVersion(),
           fs: memoryFileSystem,
           logger: testLogger,
-          os: FakeOperatingSystemUtils(),
-          platform: FakePlatform(),
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
@@ -129,13 +133,11 @@ void main() {
         BuildInfo.debug,
         analytics: fakeAnalytics,
         plistParser: FakePlistParser(),
-        toolContext: FakeToolContext(
+        context: _TestSwiftPackageManagerIntegrationMigrationContext(
           config: FakeConfig(),
           flutterVersion: FakeFlutterVersion(),
           fs: memoryFileSystem,
           logger: testLogger,
-          os: FakeOperatingSystemUtils(),
-          platform: FakePlatform(),
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
@@ -179,13 +181,11 @@ void main() {
           BuildInfo.debug,
           analytics: fakeAnalytics,
           plistParser: FakePlistParser(),
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
@@ -228,13 +228,11 @@ void main() {
           BuildInfo.debug,
           analytics: fakeAnalytics,
           plistParser: FakePlistParser(),
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
@@ -274,13 +272,11 @@ void main() {
           BuildInfo.debug,
           analytics: fakeAnalytics,
           plistParser: FakePlistParser(),
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
@@ -339,13 +335,11 @@ void main() {
           ),
           analytics: fakeAnalytics,
           plistParser: FakePlistParser(),
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
@@ -394,13 +388,11 @@ void main() {
         BuildInfo.debug,
         analytics: fakeAnalytics,
         plistParser: FakePlistParser(),
-        toolContext: FakeToolContext(
+        context: _TestSwiftPackageManagerIntegrationMigrationContext(
           config: FakeConfig(),
           flutterVersion: FakeFlutterVersion(),
           fs: memoryFileSystem,
           logger: testLogger,
-          os: FakeOperatingSystemUtils(),
-          platform: FakePlatform(),
         ),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
@@ -439,13 +431,11 @@ void main() {
           BuildInfo.debug,
           analytics: const NoOpAnalytics(),
           plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
@@ -474,13 +464,11 @@ void main() {
               BuildInfo.debug,
               analytics: const NoOpAnalytics(),
               plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -520,13 +508,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -577,13 +563,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -634,13 +618,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -684,13 +666,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -735,13 +715,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -788,13 +766,11 @@ void main() {
               BuildInfo.debug,
               analytics: const NoOpAnalytics(),
               plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -831,13 +807,11 @@ void main() {
               BuildInfo.debug,
               analytics: const NoOpAnalytics(),
               plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -874,13 +848,11 @@ void main() {
               BuildInfo.debug,
               analytics: const NoOpAnalytics(),
               plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -920,13 +892,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -1003,13 +973,11 @@ void main() {
               BuildInfo.debug,
               analytics: const NoOpAnalytics(),
               plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -1100,13 +1068,11 @@ void main() {
           BuildInfo.debug,
           analytics: const NoOpAnalytics(),
           plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
@@ -1135,13 +1101,11 @@ void main() {
             BuildInfo.debug,
             analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
-            toolContext: FakeToolContext(
+            context: _TestSwiftPackageManagerIntegrationMigrationContext(
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
-              os: FakeOperatingSystemUtils(),
-              platform: FakePlatform(),
             ),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
@@ -1181,13 +1145,11 @@ void main() {
             BuildInfo.debug,
             analytics: fakeAnalytics,
             plistParser: FakePlistParser(json: '[]'),
-            toolContext: FakeToolContext(
+            context: _TestSwiftPackageManagerIntegrationMigrationContext(
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
-              os: FakeOperatingSystemUtils(),
-              platform: FakePlatform(),
             ),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
@@ -1227,13 +1189,11 @@ void main() {
             BuildInfo.debug,
             analytics: fakeAnalytics,
             plistParser: FakePlistParser(json: 'this is not json'),
-            toolContext: FakeToolContext(
+            context: _TestSwiftPackageManagerIntegrationMigrationContext(
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
-              os: FakeOperatingSystemUtils(),
-              platform: FakePlatform(),
             ),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
@@ -1276,13 +1236,11 @@ void main() {
             BuildInfo.debug,
             analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
-            toolContext: FakeToolContext(
+            context: _TestSwiftPackageManagerIntegrationMigrationContext(
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
-              os: FakeOperatingSystemUtils(),
-              platform: FakePlatform(),
             ),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
@@ -1323,13 +1281,11 @@ void main() {
             BuildInfo.debug,
             analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
-            toolContext: FakeToolContext(
+            context: _TestSwiftPackageManagerIntegrationMigrationContext(
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
-              os: FakeOperatingSystemUtils(),
-              platform: FakePlatform(),
             ),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
@@ -1370,13 +1326,11 @@ void main() {
             BuildInfo.debug,
             analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
-            toolContext: FakeToolContext(
+            context: _TestSwiftPackageManagerIntegrationMigrationContext(
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
-              os: FakeOperatingSystemUtils(),
-              platform: FakePlatform(),
             ),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
@@ -1417,13 +1371,11 @@ void main() {
             BuildInfo.debug,
             analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
-            toolContext: FakeToolContext(
+            context: _TestSwiftPackageManagerIntegrationMigrationContext(
               config: FakeConfig(),
               flutterVersion: FakeFlutterVersion(),
               fs: memoryFileSystem,
               logger: testLogger,
-              os: FakeOperatingSystemUtils(),
-              platform: FakePlatform(),
             ),
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
@@ -1478,13 +1430,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -1530,13 +1480,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -1577,13 +1525,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -1622,13 +1568,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -1668,13 +1612,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -1722,13 +1664,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: fakeAnalytics,
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -1780,13 +1720,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -1825,13 +1763,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -1871,13 +1807,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -1921,13 +1855,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -1996,13 +1928,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: const NoOpAnalytics(),
                   plistParser: plistParser,
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -2052,13 +1982,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2099,13 +2027,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2151,13 +2077,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -2201,13 +2125,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: fakeAnalytics,
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2263,13 +2185,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: fakeAnalytics,
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -2328,13 +2248,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2382,13 +2300,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2443,13 +2359,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2496,13 +2410,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2538,13 +2450,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2584,13 +2494,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -2634,13 +2542,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2692,13 +2598,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2747,13 +2651,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2826,13 +2728,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: const NoOpAnalytics(),
                   plistParser: plistParser,
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -2878,13 +2778,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2926,13 +2824,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: fakeAnalytics,
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -2987,13 +2883,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: fakeAnalytics,
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -3046,13 +2940,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -3098,13 +2990,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -3158,13 +3048,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3213,13 +3101,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3274,13 +3160,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3325,13 +3209,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3373,13 +3255,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -3427,13 +3307,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -3474,13 +3352,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: fakeAnalytics,
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3533,13 +3409,11 @@ void main() {
                   BuildInfo.debug,
                   analytics: fakeAnalytics,
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                  toolContext: FakeToolContext(
+                  context: _TestSwiftPackageManagerIntegrationMigrationContext(
                     config: FakeConfig(),
                     flutterVersion: FakeFlutterVersion(),
                     fs: memoryFileSystem,
                     logger: testLogger,
-                    os: FakeOperatingSystemUtils(),
-                    platform: FakePlatform(),
                   ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
@@ -3604,13 +3478,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3657,13 +3529,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3718,13 +3588,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3764,13 +3632,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3813,13 +3679,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3869,13 +3733,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3928,13 +3790,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -3976,13 +3836,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -4022,13 +3880,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -4078,13 +3934,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -4137,13 +3991,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -4191,13 +4043,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -4283,13 +4133,11 @@ void main() {
               BuildInfo.debug,
               analytics: fakeAnalytics,
               plistParser: plistParser,
-              toolContext: FakeToolContext(
+              context: _TestSwiftPackageManagerIntegrationMigrationContext(
                 config: FakeConfig(),
                 flutterVersion: FakeFlutterVersion(),
                 fs: memoryFileSystem,
                 logger: testLogger,
-                os: FakeOperatingSystemUtils(),
-                platform: FakePlatform(),
               ),
               xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
@@ -4364,13 +4212,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: fakeAnalytics,
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -4440,13 +4286,11 @@ void main() {
                 BuildInfo.debug,
                 analytics: fakeAnalytics,
                 plistParser: plistParser,
-                toolContext: FakeToolContext(
+                context: _TestSwiftPackageManagerIntegrationMigrationContext(
                   config: FakeConfig(),
                   flutterVersion: FakeFlutterVersion(),
                   fs: memoryFileSystem,
                   logger: testLogger,
-                  os: FakeOperatingSystemUtils(),
-                  platform: FakePlatform(),
                 ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
@@ -4511,13 +4355,11 @@ void main() {
           analytics: fakeAnalytics,
           crashReportSenderFactory: () => crashReportSender,
           plistParser: plistParser,
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
         );
@@ -4581,13 +4423,11 @@ void main() {
           analytics: fakeAnalytics,
           crashReportSenderFactory: () => crashReportSender,
           plistParser: plistParser,
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(
             errorMessageOnGetInfo: 'Could not resolve package dependencies: network error',
@@ -4651,13 +4491,11 @@ void main() {
           BuildInfo.debug,
           analytics: fakeAnalytics,
           plistParser: plistParser,
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
         );
@@ -4709,13 +4547,11 @@ void main() {
           crashReportSenderFactory: () =>
               fail('crashReportSenderFactory should not be invoked when settings compile'),
           plistParser: plistParser,
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
@@ -4751,13 +4587,11 @@ void main() {
           platform,
           BuildInfo.debug,
           plistParser: plistParser,
-          toolContext: FakeToolContext(
+          context: _TestSwiftPackageManagerIntegrationMigrationContext(
             config: FakeConfig(),
             flutterVersion: FakeFlutterVersion(),
             fs: memoryFileSystem,
             logger: testLogger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
           ),
           validateBackup: true,
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
@@ -5970,7 +5804,7 @@ class FakeSwiftPackageManagerIntegrationMigration extends SwiftPackageManagerInt
     super.buildInfo, {
     super.analytics = const NoOpAnalytics(),
     required super.plistParser,
-    required super.toolContext,
+    required super.context,
     this.validateBackup = false,
     required super.xcodeProjectInterpreter,
   }) : _xcodeProject = project;

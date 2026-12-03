@@ -4,8 +4,6 @@
 
 import 'dart:ffi' show Abi;
 
-import 'package:file/file.dart';
-import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../base/common.dart';
@@ -20,13 +18,24 @@ import '../base/project_migrator.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../ios/xcodeproj.dart';
 import '../migrations/cocoapods_script_symlink.dart';
 import '../migrations/cocoapods_toolchain_directory_migration.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import 'swift_package_manager.dart';
+
+/// Dependencies required by [CocoaPods].
+abstract interface class CocoaPodsContext
+    implements
+        AnalyticsProvider,
+        CacheProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        XcodeProjectInterpreterProvider {}
 
 const noCocoaPodsConsequence = '''
   CocoaPods is a package manager for iOS or macOS platform code.
@@ -98,60 +107,20 @@ const cocoaPodsRecommendedVersion = Version.withText(1, 16, 2, '1.16.2');
 ///   * https://flutter.dev/to/macos-ios-setup - instructions for
 ///     installing iOS/macOS dependencies.
 class CocoaPods {
-  factory CocoaPods({
-    required Analytics analytics,
-    required ToolContext toolContext,
-    required XcodeProjectInterpreter xcodeProjectInterpreter,
-    Abi? currentAbi,
-  }) {
-    final ToolContext(
-      :Cache cache,
-      :FileSystem fs,
-      :Logger logger,
-      :Platform platform,
-      :ProcessManager processManager,
-    ) = toolContext;
-    return CocoaPods._(
-      analytics: analytics,
-      cache: cache,
-      currentAbi: currentAbi,
-      fileSystem: fs,
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
-      xcodeProjectInterpreter: xcodeProjectInterpreter,
-    );
-  }
+  CocoaPods({required CocoaPodsContext context, Abi? currentAbi})
+    : _context = context,
+      _processUtils = ProcessUtils(processManager: context.processManager, logger: context.logger),
+      _operatingSystemUtils = OperatingSystemUtils(
+        fileSystem: context.fs,
+        logger: context.logger,
+        platform: context.platform,
+        processManager: context.processManager,
+        currentAbi: currentAbi,
+      );
 
-  CocoaPods._({
-    required this._analytics,
-    required this._cache,
-    required FileSystem fileSystem,
-    required Logger logger,
-    required Platform platform,
-    required ProcessManager processManager,
-    required this._xcodeProjectInterpreter,
-    Abi? currentAbi,
-  }) : _fileSystem = fileSystem,
-       _logger = logger,
-       _processManager = processManager,
-       _processUtils = ProcessUtils(processManager: processManager, logger: logger),
-       _operatingSystemUtils = OperatingSystemUtils(
-         fileSystem: fileSystem,
-         logger: logger,
-         platform: platform,
-         processManager: processManager,
-         currentAbi: currentAbi,
-       );
-
-  final FileSystem _fileSystem;
-  final ProcessManager _processManager;
+  final CocoaPodsContext _context;
   final ProcessUtils _processUtils;
   final OperatingSystemUtils _operatingSystemUtils;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
-  final Logger _logger;
-  final Analytics _analytics;
-  final Cache _cache;
 
   Future<String?>? _versionText;
 
@@ -213,8 +182,12 @@ class CocoaPods {
 
       // This migrator works around a CocoaPods bug, and should be run after `pod install` is run.
       final postPodMigration = ProjectMigration(<ProjectMigrator>[
-        CocoaPodsScriptReadlink(xcodeProject, _xcodeProjectInterpreter, _logger),
-        CocoaPodsToolchainDirectoryMigration(xcodeProject, _xcodeProjectInterpreter, _logger),
+        CocoaPodsScriptReadlink(xcodeProject, _context.xcodeProjectInterpreter, _context.logger),
+        CocoaPodsToolchainDirectoryMigration(
+          xcodeProject,
+          _context.xcodeProjectInterpreter,
+          _context.logger,
+        ),
       ]);
       await postPodMigration.run();
 
@@ -228,7 +201,7 @@ class CocoaPods {
     final CocoaPodsStatus installation = await evaluateCocoaPodsInstallation;
     switch (installation) {
       case CocoaPodsStatus.notInstalled:
-        _logger.printWarning(
+        _context.logger.printWarning(
           'Warning: CocoaPods not installed. Skipping pod install.\n'
           '$noCocoaPodsConsequence\n'
           'For installation instructions, $cocoaPodsInstallInstructions\n',
@@ -236,7 +209,7 @@ class CocoaPods {
         );
         return false;
       case CocoaPodsStatus.brokenInstall:
-        _logger.printWarning(
+        _context.logger.printWarning(
           'Warning: CocoaPods is installed but broken. Skipping pod install.\n'
           '$brokenCocoaPodsConsequence\n'
           'For re-installation instructions, $cocoaPodsInstallInstructions\n',
@@ -244,14 +217,14 @@ class CocoaPods {
         );
         return false;
       case CocoaPodsStatus.unknownVersion:
-        _logger.printWarning(
+        _context.logger.printWarning(
           'Warning: Unknown CocoaPods version installed.\n'
           '$unknownCocoaPodsConsequence\n'
           'To update CocoaPods, $cocoaPodsUpdateInstructions\n',
           emphasis: true,
         );
       case CocoaPodsStatus.belowMinimumVersion:
-        _logger.printWarning(
+        _context.logger.printWarning(
           'Warning: CocoaPods minimum required version $cocoaPodsMinimumVersion or greater not installed. Skipping pod install.\n'
           '$noCocoaPodsConsequence\n'
           'To update CocoaPods, $cocoaPodsUpdateInstructions\n',
@@ -259,7 +232,7 @@ class CocoaPods {
         );
         return false;
       case CocoaPodsStatus.belowRecommendedVersion:
-        _logger.printWarning(
+        _context.logger.printWarning(
           'Warning: CocoaPods recommended version $cocoaPodsRecommendedVersion or greater not installed.\n'
           'Pods handling may fail on some projects involving plugins.\n'
           'To update CocoaPods, $cocoaPodsUpdateInstructions\n',
@@ -276,7 +249,7 @@ class CocoaPods {
   /// contains a suitable `Podfile` and that its `Flutter/Xxx.xcconfig` files
   /// include pods configuration.
   Future<void> setupPodfile(XcodeBasedProject xcodeProject) async {
-    if (!_xcodeProjectInterpreter.isInstalled) {
+    if (!_context.xcodeProjectInterpreter.isInstalled) {
       // Don't do anything for iOS when host platform doesn't support it.
       return;
     }
@@ -296,9 +269,9 @@ class CocoaPods {
 
   Future<File> getPodfileTemplate(XcodeBasedProject xcodeProject, Directory runnerProject) async {
     final podfileTemplateName = (xcodeProject is MacOSProject) ? 'Podfile-macos' : 'Podfile-ios';
-    return _fileSystem.file(
-      _fileSystem.path.join(
-        _cache.flutterRoot,
+    return _context.fs.file(
+      _context.fs.path.join(
+        _context.cache.flutterRoot,
         'packages',
         'flutter_tools',
         'templates',
@@ -377,10 +350,10 @@ class CocoaPods {
   }
 
   Future<void> _runPodInstall(XcodeBasedProject xcodeProject, BuildMode buildMode) async {
-    final Status status = _logger.startProgress('Running pod install...');
-    final ProcessResult result = await _processManager.run(
+    final Status status = _context.logger.startProgress('Running pod install...');
+    final ProcessResult result = await _context.processManager.run(
       <String>['pod', 'install', '--verbose'],
-      workingDirectory: _fileSystem.path.dirname(xcodeProject.podfile.path),
+      workingDirectory: _context.fs.path.dirname(xcodeProject.podfile.path),
       environment: <String, String>{
         // See https://github.com/flutter/flutter/issues/10873.
         // CocoaPods analytics adds a lot of latency.
@@ -389,16 +362,16 @@ class CocoaPods {
       },
     );
     status.stop();
-    if (_logger.isVerbose || result.exitCode != 0) {
+    if (_context.logger.isVerbose || result.exitCode != 0) {
       final stdout = result.stdout as String;
       if (stdout.isNotEmpty) {
-        _logger.printStatus("CocoaPods' output:\n↳");
-        _logger.printStatus(stdout, indent: 4);
+        _context.logger.printStatus("CocoaPods' output:\n↳");
+        _context.logger.printStatus(stdout, indent: 4);
       }
       final stderr = result.stderr as String;
       if (stderr.isNotEmpty) {
-        _logger.printStatus('Error output from CocoaPods:\n↳');
-        _logger.printStatus(stderr, indent: 4);
+        _context.logger.printStatus('Error output from CocoaPods:\n↳');
+        _context.logger.printStatus(stderr, indent: 4);
       }
     }
 
@@ -409,10 +382,10 @@ class CocoaPods {
     } else if (xcodeProject.podfileLock.existsSync()) {
       // Even if the Podfile.lock didn't change, update its modified date to now
       // so Podfile.lock is newer than Podfile.
-      _processManager.runSync(<String>[
+      _context.processManager.runSync(<String>[
         'touch',
         xcodeProject.podfileLock.path,
-      ], workingDirectory: _fileSystem.path.dirname(xcodeProject.podfile.path));
+      ], workingDirectory: _context.fs.path.dirname(xcodeProject.podfile.path));
     }
   }
 
@@ -427,11 +400,11 @@ class CocoaPods {
     }
     final String? conflict = await _pluginDependencyManagerConflictError(stdout, xcodeProject);
     if (conflict != null) {
-      _logger.printError(conflict, emphasis: true);
+      _context.logger.printError(conflict, emphasis: true);
       return;
     }
     if (stdout.contains('out-of-date source repos')) {
-      _logger.printError(
+      _context.logger.printError(
         "Error: CocoaPods's specs repository is too out-of-date to satisfy dependencies.\n"
         'To update the CocoaPods specs, run:\n'
         '  pod repo update\n',
@@ -440,8 +413,10 @@ class CocoaPods {
     } else if ((_isFfiX86Error(stdout) || _isFfiX86Error(stderr)) &&
         _operatingSystemUtils.hostPlatform == HostPlatform.darwin_arm64) {
       // https://github.com/flutter/flutter/issues/70796
-      _analytics.send(Event.appleUsageEvent(workflow: 'pod-install-failure', parameter: 'arm-ffi'));
-      _logger.printError(
+      _context.analytics.send(
+        Event.appleUsageEvent(workflow: 'pod-install-failure', parameter: 'arm-ffi'),
+      );
+      _context.logger.printError(
         'Error: To set up CocoaPods for ARM macOS, run:\n'
         '  sudo gem uninstall ffi && sudo gem install ffi -- --enable-libffi-alloc\n',
         emphasis: true,
@@ -486,7 +461,7 @@ class CocoaPods {
             podPlatformString,
           );
           if (minDeploymentVersion != null) {
-            _logger.printError(
+            _context.logger.printError(
               'Error: The plugin "$sourcePlugin" requires a higher minimum '
               '$platformName deployment version than your application is targeting.\n'
               "To build, increase your application's deployment target to at "
@@ -498,7 +473,7 @@ class CocoaPods {
             // a less specific error message that still describes the problem,
             // but also requests filing a Flutter issue so the parsing in
             // _findPodspecMinDeploymentVersion can be improved.
-            _logger.printError(
+            _context.logger.printError(
               'Error: The plugin "$sourcePlugin" requires a higher minimum '
               '$platformName deployment version than your application is targeting.\n'
               "To build, increase your application's deployment target as "
@@ -515,7 +490,7 @@ class CocoaPods {
           // of complexity to handle a case that plugin authors should not
           // create, so this just provides the actionable step of following up
           // with the plugin developer.
-          _logger.printError(
+          _context.logger.printError(
             'Error: The pod "${podInfo.failingPod}" required by the plugin '
             '"$sourcePlugin" requires a higher minimum $platformName deployment '
             "version than the plugin's reported minimum version.\n"
@@ -528,7 +503,7 @@ class CocoaPods {
     } else if (stdout.contains('unknown ISA `PBXFileSystemSynchronizedRootGroup`')) {
       // CocoaPods must be at least version 1.16.2 to handle synchronized
       // groups/folders https://github.com/CocoaPods/CocoaPods/issues/12456
-      _logger.printError(
+      _context.logger.printError(
         'Error: Your Cocoapods might be out-of-date and unable to support synchronized groups/folders. '
         'Please update to a minimum version of 1.16.2 and try again.',
         emphasis: true,
@@ -562,12 +537,12 @@ class CocoaPods {
           (plugin) =>
               plugin.name == missingPlugin &&
               plugin.supportSwiftPackageManagerForPlatform(
-                _fileSystem,
+                _context.fs,
                 xcodeProject.pluginConfigKey,
               ),
         );
         if (missingPluginSupportsSwiftPM) {
-          _analytics.send(
+          _context.analytics.send(
             Event.appleUsageEvent(
               workflow: 'cocoapod-swiftpm-interdependency-failure',
               parameter: requiringPlugin,
@@ -646,8 +621,8 @@ class CocoaPods {
       // Xcode build configuration was Release, which caused App Store submission rejections.
       //
       // Warn the user if they are still symlinking to the framework.
-      final Link flutterSymlink = _fileSystem.link(
-        _fileSystem.path.join(xcodeProject.symlinks.path, 'flutter'),
+      final Link flutterSymlink = _context.fs.link(
+        _context.fs.path.join(xcodeProject.symlinks.path, 'flutter'),
       );
       if (flutterSymlink.existsSync()) {
         throwToolExit(
@@ -673,7 +648,10 @@ class CocoaPods {
       } else {
         // The old macOS Podfile will work until `.flutter-plugins` is removed.
         // Warn instead of exit.
-        _logger.printWarning('$warning\n$podfileMacOSMigrationInstructions\n', emphasis: true);
+        _context.logger.printWarning(
+          '$warning\n$podfileMacOSMigrationInstructions\n',
+          emphasis: true,
+        );
       }
     }
   }

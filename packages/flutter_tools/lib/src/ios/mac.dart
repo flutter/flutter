@@ -183,7 +183,7 @@ Future<XcodeBuildResult> buildXcodeProject({
               analytics: analytics,
             ),
       plistParser: plistParser,
-      toolContext: toolContext,
+      context: toolContext,
       xcodeProjectInterpreter: xcodeProjectInterpreter,
     ),
     SwiftPackageManagerGitignoreMigration(project, logger),
@@ -389,7 +389,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     project: project,
     targetOverride: targetOverride,
     buildInfo: buildInfo,
-    toolContext: toolContext,
+    context: toolContext,
     printWarnings: true,
   );
   if (app.project.usesSwiftPackageManager) {

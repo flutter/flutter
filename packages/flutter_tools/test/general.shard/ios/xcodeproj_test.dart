@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/ios/xcode_build_settings.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
@@ -32,6 +33,16 @@ import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 
 const xcodebuild = '/usr/bin/xcodebuild';
+
+/// Concrete test implementation of [XcodeBuildSettingsContext].
+class _TestXcodeBuildSettingsContext({
+  @override required final Artifacts artifacts,
+  @override required final Cache cache,
+  @override required final Config config,
+  @override required final FileSystem fs,
+  @override required final Logger logger,
+  @override required final OperatingSystemUtils os,
+}) implements XcodeBuildSettingsContext;
 
 void main() {
   group('MockProcessManager', () {
@@ -1440,15 +1451,17 @@ Information about project "Runner":
 
   group('updateGeneratedXcodeProperties', () {
     late Artifacts localIosArtifacts;
-    late FakePlatform macOS;
     late FileSystem fs;
 
-    FakeToolContext createToolContext({Artifacts? artifacts}) => FakeToolContext(
-      artifacts: artifacts ?? localIosArtifacts,
-      fs: fs,
-      logger: logger,
-      platform: macOS,
-    );
+    XcodeBuildSettingsContext createBuildSettingsContext({Artifacts? artifacts}) =>
+        _TestXcodeBuildSettingsContext(
+          artifacts: artifacts ?? localIosArtifacts,
+          cache: FakeCache(fileSystem: fs),
+          config: FakeConfig(),
+          fs: fs,
+          logger: logger,
+          os: FakeOperatingSystemUtils(),
+        );
 
     setUp(() {
       fs = MemoryFileSystem.test();
@@ -1456,7 +1469,6 @@ Information about project "Runner":
         localEngine: 'out/ios_profile_arm64',
         localEngineHost: 'out/host_release',
       );
-      macOS = FakePlatform(operatingSystem: 'macos');
       fs.file(xcodebuild).createSync(recursive: true);
     });
 
@@ -1619,7 +1631,7 @@ PODS:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1690,7 +1702,7 @@ Build settings for action build and target good_plugin:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1748,7 +1760,7 @@ Build settings for action build and target good_plugin:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1808,7 +1820,7 @@ Build settings for action build and target bad_plugin:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1910,7 +1922,7 @@ PODS:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           printWarnings: true,
         );
 
@@ -1939,7 +1951,7 @@ PODS:
         () => updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
         ),
         throwsToolExit(message: '32-bit iOS local engine binaries are not supported.'),
       );
@@ -1953,7 +1965,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(
+        context: createBuildSettingsContext(
           artifacts: Artifacts.testLocalEngine(
             localEngine: 'out/host_profile_arm64',
             localEngineHost: 'out/host_release',
@@ -1987,7 +1999,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(
+        context: createBuildSettingsContext(
           artifacts: Artifacts.testLocalEngine(
             localEngine: 'out/host_profile',
             localEngineHost: 'out/host_release',
@@ -2021,7 +2033,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
 
       final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2042,7 +2054,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
 
       final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2073,7 +2085,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
 
       final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2100,7 +2112,7 @@ PODS:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(
+          context: createBuildSettingsContext(
             artifacts: Artifacts.testLocalEngine(
               localEngine: 'out/ios_debug_sim_unopt',
               localEngineHost: 'out/host_debug_unopt',
@@ -2131,7 +2143,7 @@ PODS:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(
+          context: createBuildSettingsContext(
             artifacts: Artifacts.testLocalEngine(
               localEngine: 'out/ios_debug_sim_arm64',
               localEngineHost: 'out/host_debug_unopt',
@@ -2177,7 +2189,7 @@ PODS:
       await updateGeneratedXcodeProperties(
         project: FlutterProject.fromDirectoryTest(fs.directory('path/to/project')),
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
 
       final File localPropertiesFile = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2410,7 +2422,7 @@ flutter:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
           configurationBuildDir: 'path/to/project/build/ios/iphoneos',
         );
 
@@ -2429,7 +2441,7 @@ flutter:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
         );
 
         final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2447,7 +2459,7 @@ flutter:
         await updateGeneratedXcodeProperties(
           project: project,
           buildInfo: buildInfo,
-          toolContext: createToolContext(),
+          context: createBuildSettingsContext(),
         );
 
         final File config = fs.file('path/to/project/ios/Flutter/Generated.xcconfig');
@@ -2471,7 +2483,7 @@ flutter:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
         useMacOSConfig: true,
       );
       final File buildPhaseScript = fs.file(
@@ -2493,7 +2505,7 @@ flutter:
       await updateGeneratedXcodeProperties(
         project: project,
         buildInfo: buildInfo,
-        toolContext: createToolContext(),
+        context: createBuildSettingsContext(),
       );
       final File buildPhaseScript = fs.file(
         'path/to/project/ios/Flutter/ephemeral/flutter_native_integration.env',

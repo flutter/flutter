@@ -1646,7 +1646,7 @@ IOSDevice setUpIOSDevice({
     xcode: xcode,
     xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
     iProxy: IProxy.test(logger: logger, processManager: processManager ?? FakeProcessManager.any()),
-    iosDeploy: IOSDeploy(toolContext: toolContext),
+    iosDeploy: IOSDeploy(context: toolContext),
     analytics: analytics ?? FakeExactAnalytics(),
     cocoaPods: FakeCocoaPods(),
     iMobileDevice: IMobileDevice(

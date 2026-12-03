@@ -12,7 +12,7 @@ import '../macos/xcdevice.dart';
 import '../macos/xcode.dart';
 
 /// Holds Apple-specific dependencies.
-class AppleContext {
+class AppleContext implements XcodeProjectInterpreterProvider {
   AppleContext({
     required this._cocoaPodsBuilder,
     required this._cocoapodsValidatorBuilder,
@@ -46,6 +46,7 @@ class AppleContext {
   late final Xcode xcode = _xcodeBuilder();
 
   /// Evaluates Xcode project settings, schemes, and target configurations.
+  @override
   late final XcodeProjectInterpreter xcodeProjectInterpreter = _xcodeProjectInterpreterBuilder();
 
   final CocoaPods Function() _cocoaPodsBuilder;

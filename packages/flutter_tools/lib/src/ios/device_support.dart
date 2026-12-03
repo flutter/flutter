@@ -11,14 +11,17 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/version.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../macos/xcode.dart';
+
+/// Dependencies required by [IOSDeviceSupport].
+abstract interface class DeviceSupportContext
+    implements FileSystemProvider, FileSystemUtilsProvider, LoggerProvider, ProcessUtilsProvider {}
 
 /// A class to handle preparing the device support for an iOS/iPad device.
 class IOSDeviceSupport {
   IOSDeviceSupport({
-    required this._toolContext,
+    required this._context,
     required this._xcode,
     required this._deviceId,
     required this._modelCode,
@@ -27,7 +30,7 @@ class IOSDeviceSupport {
     @visibleForTesting this._homeDirectory,
   });
 
-  final ToolContext _toolContext;
+  final DeviceSupportContext _context;
   final Xcode _xcode;
 
   final String _deviceId;
@@ -40,10 +43,9 @@ class IOSDeviceSupport {
   ///
   /// Return null if the $HOME directory cannot be found.
   late final Directory? _deviceSupportDirectory = () {
-    final ToolContext(:FileSystem fs, :FileSystemUtils fileSystemUtils) = _toolContext;
-    final String? homeDirPath = fileSystemUtils.homeDirPath;
+    final String? homeDirPath = _context.fileSystemUtils.homeDirPath;
     final Directory? homeDirectory =
-        _homeDirectory ?? (homeDirPath == null ? null : fs.directory(homeDirPath));
+        _homeDirectory ?? (homeDirPath == null ? null : _context.fs.directory(homeDirPath));
     return homeDirectory
         ?.childDirectory('Library')
         .childDirectory('Developer')
@@ -92,12 +94,11 @@ class IOSDeviceSupport {
       return;
     }
 
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     try {
-      final Process process = await processUtils.start(_prepareDeviceSupportCommand);
+      final Process process = await _context.processUtils.start(_prepareDeviceSupportCommand);
 
       final timer = Timer(const Duration(seconds: 10), () {
-        logger.printError(
+        _context.logger.printError(
           'Xcode is taking longer than expected to start preparing Device Support symbols...\n'
           'Try closing Xcode, connecting your device via USB, and running the following command:\n'
           '  "${_prepareDeviceSupportCommand.join(' ')}"',
@@ -110,16 +111,16 @@ class IOSDeviceSupport {
           .listen((String text) {
             if (text.contains('Copying')) {
               printToTrace = false;
-              logger.printStatus(
+              _context.logger.printStatus(
                 'Copying Device Support symbols. This may take several minutes to complete...\n'
                 'Please do not connect or disconnect your device or open Xcode until finished.',
               );
               timer.cancel();
             }
             if (printToTrace) {
-              logger.printTrace(text);
+              _context.logger.printTrace(text);
             } else {
-              logger.printStatus(text, newline: false);
+              _context.logger.printStatus(text, newline: false);
             }
           });
 
@@ -127,7 +128,7 @@ class IOSDeviceSupport {
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .listen((String line) {
-            logger.printError(line);
+            _context.logger.printError(line);
           });
 
       try {
@@ -143,7 +144,7 @@ class IOSDeviceSupport {
 
         final int exitCode = await process.exitCode;
         if (exitCode != 0) {
-          logger.printError('xcodebuild -prepareDeviceSupport exited with code $exitCode');
+          _context.logger.printError('xcodebuild -prepareDeviceSupport exited with code $exitCode');
         }
       } finally {
         timer.cancel();
@@ -151,11 +152,13 @@ class IOSDeviceSupport {
 
       // Print an empty line so that next prints aren't inline with logs from here.
       if (!printToTrace) {
-        logger.printStatus('');
+        _context.logger.printStatus('');
       }
     } on ProcessException catch (exception, stackTrace) {
-      logger.printError('Process exception running "xcodebuild -prepareDeviceSupport": $exception');
-      logger.printTrace('$stackTrace');
+      _context.logger.printError(
+        'Process exception running "xcodebuild -prepareDeviceSupport": $exception',
+      );
+      _context.logger.printTrace('$stackTrace');
     }
   }
 

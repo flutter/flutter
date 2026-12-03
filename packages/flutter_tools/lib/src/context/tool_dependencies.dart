@@ -57,21 +57,27 @@ import '../flutter_features_config.dart';
 import '../flutter_manifest.dart';
 import '../git.dart';
 import '../hook_runner.dart';
+import '../ios/device_support.dart';
+import '../ios/ios_deploy.dart';
 import '../ios/ios_workflow.dart';
 import '../ios/iproxy.dart';
 import '../ios/plist_parser.dart';
 import '../ios/simulators.dart';
+import '../ios/xcode_build_settings.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/cocoapods.dart';
 import '../macos/cocoapods_validator.dart';
 import '../macos/macos_workflow.dart';
+import '../macos/swift_package_manager.dart';
 import '../macos/xcdevice.dart';
 import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
+import '../migrations/swift_package_manager_integration_migration.dart';
 import '../native_assets.dart';
 import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import '../reporting/unified_analytics.dart';
 import '../resident_runner.dart';
@@ -100,7 +106,27 @@ import 'tool_context.dart';
 /// only the contexts and services that command needs. Passing
 /// [ToolDependencies] itself into commands or services would expose the whole
 /// graph to every component and turn it into a service locator.
-class ToolDependencies {
+class ToolDependencies
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        CacheProvider,
+        CocoaPodsContext,
+        ConfigProvider,
+        DeviceSupportContext,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        FlutterVersionProvider,
+        IOSDeployContext,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        SwiftPackageManagerContext,
+        SwiftPackageManagerIntegrationMigrationContext,
+        XcodeBuildSettingsContext,
+        XcodeProjectInterpreterProvider {
   ToolDependencies({
     required this.analytics,
     required this.androidBuilder,
@@ -132,6 +158,7 @@ class ToolDependencies {
   });
 
   /// Telemetry and analytics reporter for command and feature usage.
+  @override
   final Analytics analytics;
 
   /// Builder for Android APK, AAR, and App Bundle artifacts.
@@ -211,6 +238,42 @@ class ToolDependencies {
 
   /// Evaluates host readiness and toolchain requirements for Windows workflows.
   final WindowsWorkflow windowsWorkflow;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
 
   /// Bootstraps the dependency graph and constructs all three contexts.
   ///
@@ -293,6 +356,8 @@ class ToolDependencies {
       cache == null || flutterRoot == null,
       'Cannot provide both cache and flutterRoot to ToolDependencies.bootstrap.',
     );
+
+    late final ToolDependencies toolDependencies;
 
     // 1. Core Platform Inputs
     final Platform finalPlatform = platform ?? const LocalPlatform();
@@ -613,13 +678,7 @@ class ToolDependencies {
     finalPub = pub ?? Pub(featureFlags: finalFeatureFlags, toolContext: finalToolContext);
 
     // 11. AppleContext Dependencies
-    late final CocoaPods finalCocoaPods =
-        cocoaPods ??
-        CocoaPods(
-          analytics: finalAnalytics,
-          toolContext: finalToolContext,
-          xcodeProjectInterpreter: finalXcodeProjectInterpreter,
-        );
+    late final CocoaPods finalCocoaPods = cocoaPods ?? CocoaPods(context: toolDependencies);
 
     late final CocoaPodsValidator finalCocoapodsValidator =
         cocoapodsValidator ?? CocoaPodsValidator(finalCocoaPods, finalUserMessages);
@@ -822,7 +881,7 @@ class ToolDependencies {
               ),
         );
 
-    return ToolDependencies(
+    return toolDependencies = ToolDependencies(
       analytics: finalAnalytics,
       androidBuilder: finalAndroidBuilder,
       androidContext: finalAndroidContext,

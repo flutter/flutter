@@ -27,6 +27,11 @@ import '../base/user_messages.dart';
 import '../cache.dart';
 import '../custom_devices/custom_devices_config.dart';
 import '../git.dart';
+import '../ios/device_support.dart';
+import '../ios/ios_deploy.dart';
+import '../ios/xcode_build_settings.dart';
+import '../macos/swift_package_manager.dart';
+import '../migrations/swift_package_manager_integration_migration.dart';
 import '../native_assets.dart';
 import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
@@ -48,7 +53,24 @@ import '../version.dart';
 /// services built on top of it (such as [BuildSystem] and [Doctor]), so
 /// consumers stay decoupled from platform SDKs and unit tests can use a
 /// lightweight fake without constructing the full object graph.
-class ToolContext {
+class ToolContext
+    implements
+        ArtifactsProvider,
+        CacheProvider,
+        ConfigProvider,
+        DeviceSupportContext,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        FlutterVersionProvider,
+        IOSDeployContext,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        SwiftPackageManagerContext,
+        SwiftPackageManagerIntegrationMigrationContext,
+        XcodeBuildSettingsContext {
   ToolContext({
     required this.artifacts,
     required this.botDetector,
@@ -79,24 +101,29 @@ class ToolContext {
   });
 
   /// Cached and host-specific binary artifacts.
+  @override
   final Artifacts artifacts;
 
   /// Detects whether the tool is running in a CI or automated bot environment.
   final BotDetector botDetector;
 
   /// Manages cached SDK artifacts, binary downloads, and directory structures.
+  @override
   final Cache cache;
 
   /// Reads and writes user and persistent global configuration settings.
+  @override
   final Config config;
 
   /// Manages user-configured custom device definitions stored on disk.
   final CustomDevicesConfig customDevicesConfig;
 
   /// Provides version and git channel info for the current Flutter SDK.
+  @override
   final FlutterVersion flutterVersion;
 
   /// Provides mockable file system operations across host and virtual environments.
+  @override
   final FileSystem fs;
 
   /// Wraps host `git` operations, tracking repository state and branch revisions.
@@ -106,12 +133,14 @@ class ToolContext {
   final LocalEngineLocator localEngineLocator;
 
   /// Formats and emits console status, trace, warning, and error logs.
+  @override
   final Logger logger;
 
   /// Builds and packages native C/C++ or Rust assets for compilation and tests.
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
   /// Operating system utilities and environment queries.
+  @override
   final OperatingSystemUtils os;
 
   /// Manages formatting preferences for console output, such as line wrapping width.
@@ -121,6 +150,7 @@ class ToolContext {
   final PersistentToolState persistentToolState;
 
   /// Provides host operating system details and environment variables.
+  @override
   final Platform platform;
 
   /// Validates environment prerequisites and file permissions before command execution.
@@ -130,9 +160,11 @@ class ToolContext {
   final ProcessInfo processInfo;
 
   /// Spawns and manages external host processes.
+  @override
   final ProcessManager processManager;
 
   /// Utility helpers for executing processes, error handling, and stream capturing.
+  @override
   final ProcessUtils processUtils;
 
   /// Instantiates and caches [FlutterProject] instances for project directories.
@@ -157,5 +189,6 @@ class ToolContext {
   final UserMessages userMessages;
 
   /// Common file system utilities.
+  @override
   FileSystemUtils get fileSystemUtils => FileSystemUtils(fileSystem: fs, platform: platform);
 }

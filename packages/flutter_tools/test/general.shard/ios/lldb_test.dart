@@ -1132,7 +1132,7 @@ IOSDeviceSupport createDeviceSupport({
 }) {
   final Logger testLogger = logger ?? BufferLogger.test();
   return IOSDeviceSupport(
-    toolContext: FakeToolContext(
+    context: FakeToolContext(
       logger: testLogger,
       processUtils:
           processUtils ??
