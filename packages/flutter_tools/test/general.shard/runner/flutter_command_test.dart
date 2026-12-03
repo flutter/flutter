@@ -43,6 +43,7 @@ import 'package:unified_analytics/testing.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -362,7 +363,7 @@ void main() {
       flutterCommand = DummyFlutterCommand(
         toolContext: toolDependencies.toolContext,
         commandFunction: () async {
-          expect(flutterCommand.toolContext.fs, isA<ErrorHandlingFileSystem>());
+          expect(flutterCommand.context.fs, isA<ErrorHandlingFileSystem>());
           return const FlutterCommandResult(ExitStatus.success);
         },
       );
@@ -415,7 +416,7 @@ void main() {
             commandPath: 'dummy',
             result: 'success',
             commandHasTerminal: false,
-            hostArch: flutterCommand.toolContext.os.hostPlatform.cliName,
+            hostArch: flutterCommand.context.os.hostPlatform.cliName,
             maxRss: 10,
           ),
         ),
@@ -443,7 +444,7 @@ void main() {
             commandPath: 'dummy',
             result: 'warning',
             commandHasTerminal: false,
-            hostArch: flutterCommand.toolContext.os.hostPlatform.cliName,
+            hostArch: flutterCommand.context.os.hostPlatform.cliName,
             maxRss: 10,
           ),
         ),
@@ -470,7 +471,7 @@ void main() {
             commandPath: 'dummy',
             result: 'fail',
             commandHasTerminal: false,
-            hostArch: flutterCommand.toolContext.os.hostPlatform.cliName,
+            hostArch: flutterCommand.context.os.hostPlatform.cliName,
             maxRss: 10,
           ),
         ),
@@ -578,7 +579,7 @@ void main() {
               commandPath: 'dummy',
               result: 'killed',
               commandHasTerminal: false,
-              hostArch: flutterCommand.toolContext.os.hostPlatform.cliName,
+              hostArch: flutterCommand.context.os.hostPlatform.cliName,
               maxRss: 10,
             ),
           ),
@@ -1045,8 +1046,10 @@ void main() {
         final deviceManager = _WirelessDiscoveryTrackingDeviceManager();
         final ToolContext toolContext = createToolContext();
         final flutterCommand = _RefreshWirelessDevicesCommand(
-          deviceManager: deviceManager,
-          toolContext: toolContext,
+          context: TestTargetDevicesCommandContext(
+            deviceManager: deviceManager,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(toolContext: toolContext)
           ..addCommand(flutterCommand);
@@ -1939,8 +1942,9 @@ Use the "flutter config" command to enable feature flags.''',
   });
 }
 
-class FakeDeprecatedCommand extends FlutterCommand {
-  FakeDeprecatedCommand({required super.toolContext});
+class FakeDeprecatedCommand extends FlutterCommand<FlutterCommandContext> {
+  FakeDeprecatedCommand({required ToolContext toolContext})
+    : super(context: TestFlutterCommandContext(toolContext: toolContext));
 
   @override
   String get description => 'A fake command';
@@ -1957,8 +1961,9 @@ class FakeDeprecatedCommand extends FlutterCommand {
   }
 }
 
-class FakeTargetCommand extends FlutterCommand {
-  FakeTargetCommand({required super.toolContext}) {
+class FakeTargetCommand extends FlutterCommand<FlutterCommandContext> {
+  FakeTargetCommand({required ToolContext toolContext})
+    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     CommonOptions.target.addTo(argParser);
   }
 
@@ -1977,8 +1982,9 @@ class FakeTargetCommand extends FlutterCommand {
   String get name => 'test';
 }
 
-class FakeDdsCommand extends FlutterCommand {
-  FakeDdsCommand({required super.toolContext}) {
+class FakeDdsCommand extends FlutterCommand<FlutterCommandContext> {
+  FakeDdsCommand({required ToolContext toolContext})
+    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     registerOptionBundle(const DdsAndDevToolsOptionsBundle(includeDevTools: false));
   }
 
@@ -2067,8 +2073,12 @@ CommandRunner<void> _createValidationRunner(ToolContext toolContext) {
 }
 
 class _TestRunCommandThatOnlyValidates extends RunCommand {
-  _TestRunCommandThatOnlyValidates({required super.toolContext, super.deviceManager})
+  _TestRunCommandThatOnlyValidates({required ToolContext toolContext, super.deviceManager})
     : super(
+        context: TestTargetDevicesCommandContext(
+          deviceManager: deviceManager,
+          toolContext: toolContext,
+        ),
         appleContext: FakeAppleContext(),
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -2096,8 +2106,10 @@ class FakeFeature extends Feature {
   final bool enabled;
 }
 
-class DummyFlutterCommandWithPub extends FlutterCommand with PubAndToolingCommandMixin {
-  DummyFlutterCommandWithPub({required super.toolContext}) {
+class DummyFlutterCommandWithPub extends FlutterCommand<FlutterCommandContext>
+    with PubAndToolingCommandMixin<FlutterCommandContext> {
+  DummyFlutterCommandWithPub({required ToolContext toolContext})
+    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     CommonOptions.pub.addTo(argParser);
   }
 
@@ -2268,8 +2280,9 @@ class DummyAllBuildOptionsFlutterCommand extends DummyFlutterCommand {
   }
 }
 
-class _DummyOverriddenArgParserCommand extends FlutterCommand {
-  _DummyOverriddenArgParserCommand({required super.toolContext}) {
+class _DummyOverriddenArgParserCommand extends FlutterCommand<FlutterCommandContext> {
+  _DummyOverriddenArgParserCommand({required ToolContext toolContext})
+    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     registerOptionBundle(const FilesystemOptionsBundle());
     DebuggingOptionDescriptors.ipv6.addTo(argParser);
     final copy = ArgParser(
@@ -2342,8 +2355,9 @@ class _WirelessDiscoveryTrackingDeviceManager extends FakeDeviceManager {
   }
 }
 
-class _RefreshWirelessDevicesCommand extends FlutterCommand with TargetDevicesCommandMixin {
-  _RefreshWirelessDevicesCommand({required super.deviceManager, required super.toolContext});
+class _RefreshWirelessDevicesCommand extends FlutterCommand<TargetDevicesCommandContext>
+    with TargetDevicesCommandMixin<TargetDevicesCommandContext> {
+  _RefreshWirelessDevicesCommand({required super.context});
 
   @override
   String get description => 'refreshes wireless devices';

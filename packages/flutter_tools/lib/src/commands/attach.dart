@@ -68,13 +68,14 @@ import 'daemon.dart';
 ///
 /// To attach to a flutter mod running on a fuchsia device, `--module` must
 /// also be provided.
-class AttachCommand extends FlutterCommand with TargetDevicesCommandMixin {
+class AttachCommand extends FlutterCommand<FlutterCommandContext>
+    with TargetDevicesCommandMixin<FlutterCommandContext> {
   AttachCommand({
     required this._assetBundleFactory,
     required this._buildSystem,
     required this._buildTargets,
     required this._devtoolsLauncher,
-    required super.toolContext,
+    required super.context,
     required this._xcode,
     super.applicationPackages,
     this._flutterHookRunner,
@@ -83,7 +84,7 @@ class AttachCommand extends FlutterCommand with TargetDevicesCommandMixin {
     super.verboseHelp = false,
   }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory(),
        _httpClientFactory = httpClientFactory ?? HttpClient.new,
-       _toolContext = toolContext {
+       _toolContext = context.toolContext {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false, excludeRelease: true),
       VmServicePortOptionsBundle(),
@@ -166,7 +167,6 @@ class AttachCommand extends FlutterCommand with TargetDevicesCommandMixin {
   final BuildTargets _buildTargets;
   final Xcode? _xcode;
 
-  @override
   ToolContext get toolContext => _toolContext;
 
   @override

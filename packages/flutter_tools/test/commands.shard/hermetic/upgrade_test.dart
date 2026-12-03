@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/commands/upgrade.dart';
 import 'package:flutter_tools/src/version.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -48,8 +49,10 @@ void main() {
       systemClock: SystemClock.fixed(DateTime.utc(2026)),
     );
     final command = UpgradeCommand(
-      featureFlags: TestFeatureFlags(),
-      toolContext: toolContext,
+      context: TestUpgradeCommandContext(
+        featureFlags: TestFeatureFlags(),
+        toolContext: toolContext,
+      ),
       verboseHelp: false,
     );
     return createTestCommandRunner(command, null, toolContext);

@@ -48,6 +48,7 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
@@ -394,9 +395,12 @@ void main() {
         );
         final toolContext = FakeToolContext(logger: logger);
         final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          toolContext: toolContext,
+          context: TestDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            doctor: FakeDoctor(),
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -532,9 +536,12 @@ flutter:
         );
         final toolContext = FakeToolContext(logger: logger);
         final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          toolContext: toolContext,
+          context: TestDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            doctor: FakeDoctor(),
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -579,10 +586,14 @@ flutter:
         final termSignal = _FakeProcessSignal();
         final toolContext = FakeToolContext(logger: logger);
         final logsCommand = LogsCommand(
-          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          context: TestLogsCommandContext(
+            applicationPackageFactory: _FakeApplicationPackageFactory(),
+            deviceManager: deviceManager,
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
           sigint: intSignal,
           sigterm: termSignal,
-          toolContext: toolContext,
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
@@ -814,8 +825,11 @@ flutter:
         final Directory prebuiltDir = fileSystem.directory('prebuilt_dir.app')..createSync();
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: _TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -891,8 +905,11 @@ flutter:
         fileSystem.file('prebuilt.bin').createSync();
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: _TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -955,8 +972,11 @@ flutter:
       test('InstallCommand throws ToolExit when supportsInstall is false', () async {
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: _TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -1120,11 +1140,19 @@ flutter:
             ),
           ],
         );
-        final runner = TestFlutterCommandRunner(
-          deviceManager: deviceManager,
-          featureFlags: featureFlags,
-          toolContext: toolContext,
-        )..addCommand(ScreenshotCommand(toolContext: toolContext));
+        final runner =
+            TestFlutterCommandRunner(
+              deviceManager: deviceManager,
+              featureFlags: featureFlags,
+              toolContext: toolContext,
+            )..addCommand(
+              ScreenshotCommand(
+                context: TestTargetDevicesCommandContext(
+                  deviceManager: deviceManager,
+                  toolContext: toolContext,
+                ),
+              ),
+            );
         return (runner, logger, tempDir);
       }
 
@@ -1193,6 +1221,18 @@ class TestDeviceManager extends DeviceManager {
 
   @override
   final List<DeviceDiscovery> deviceDiscoverers;
+}
+
+class _TestInstallCommandContext extends TestTargetDevicesCommandContext
+    implements InstallCommandContext {
+  _TestInstallCommandContext({
+    required this.applicationPackageFactory,
+    super.deviceManager,
+    super.toolContext,
+  });
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
 }
 
 class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {

@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/localizations/gen_l10n_types.dart';
 
 import '../../integration.shard/test_data/basic_project.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -23,7 +24,7 @@ void main() {
   late FileSystem fileSystem;
   late BufferLogger logger;
   late Artifacts artifacts;
-  late FakeToolContext toolContext;
+  late _TestGenerateLocalizationsCommandContext commandContext;
 
   setUpAll(() {
     Cache.disableLocking();
@@ -33,7 +34,7 @@ void main() {
     fileSystem = MemoryFileSystem.test();
     logger = BufferLogger.test();
     artifacts = Artifacts.test();
-    toolContext = FakeToolContext(
+    commandContext = _TestGenerateLocalizationsCommandContext(
       artifacts: artifacts,
       fs: fileSystem,
       logger: logger,
@@ -53,7 +54,7 @@ void main() {
 }''');
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
     final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
@@ -76,7 +77,7 @@ void main() {
     fileSystem.file('pubspec.yaml').writeAsStringSync('''
 flutter:
   generate: true''');
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     expect(
       () =>
           createTestCommandRunner(command)
@@ -98,7 +99,7 @@ flutter:
     fileSystem.file('l10n.yaml').createSync();
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
     expect(
@@ -124,7 +125,7 @@ flutter:
     fileSystem.file('l10n.yaml').createSync();
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     await createTestCommandRunner(command).run(<String>['gen-l10n']);
     expect(command.usage, contains(' If this value is set to false, then '));
   });
@@ -153,7 +154,7 @@ flutter:
     ]);
 
     final command = GenerateLocalizationsCommand(
-      toolContext: FakeToolContext(
+      context: _TestGenerateLocalizationsCommandContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: logger,
@@ -183,7 +184,7 @@ flutter:
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
 
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
 
     await createTestCommandRunner(command).run(<String>['gen-l10n', '--no-format']);
 
@@ -220,7 +221,7 @@ format: true
       ),
     ]);
     final command = GenerateLocalizationsCommand(
-      toolContext: FakeToolContext(
+      context: _TestGenerateLocalizationsCommandContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: logger,
@@ -252,7 +253,7 @@ format: false
 ''');
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
     final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
@@ -295,7 +296,7 @@ untranslated-messages-file: lib/l10n/untranslated.json
       ),
     ]);
     final command = GenerateLocalizationsCommand(
-      toolContext: FakeToolContext(
+      context: _TestGenerateLocalizationsCommandContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: logger,
@@ -412,7 +413,7 @@ format: false
 }''');
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
     final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
@@ -436,7 +437,7 @@ format: false
 }''');
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     await createTestCommandRunner(command)
         .run(<String>['gen-l10n', '--use-explicit-plural-values']);
 
@@ -473,7 +474,7 @@ format: false
   flutter:
     generate: false
   ''');
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     expect(
       () async => createTestCommandRunner(command).run(<String>['gen-l10n']),
       throwsToolExit(
@@ -505,7 +506,7 @@ format: false
   flutter:
     generate: false
   ''');
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     expect(
       () async => createTestCommandRunner(command).run(<String>['gen-l10n']),
       throwsToolExit(
@@ -515,7 +516,7 @@ format: false
   });
 
   test('throws error when unexpected positional argument is provided', () {
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     expect(
       () async => createTestCommandRunner(command).run(<String>['gen-l10n', 'false']),
       throwsToolExit(message: 'Unexpected positional argument "false".'),
@@ -523,7 +524,7 @@ format: false
   });
 
   test('throws error when synthetic-package is provided', () async {
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     await expectLater(
       () async => createTestCommandRunner(command).run(<String>['gen-l10n', '--synthetic-package']),
       throwsToolExit(message: 'synthetic-package'),
@@ -531,7 +532,7 @@ format: false
   });
 
   test('prints warning when --no-synthetic-package is provided', () async {
-    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    final command = GenerateLocalizationsCommand(context: commandContext);
     fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb')).createSync(recursive: true);
     final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
     pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
@@ -552,7 +553,7 @@ format: false
           .createSync(recursive: true);
       final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
       pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
-      final command = GenerateLocalizationsCommand(toolContext: toolContext);
+      final command = GenerateLocalizationsCommand(context: commandContext);
       await createTestCommandRunner(command).run(<String>['gen-l10n']);
 
       final Directory outputDirectory = fileSystem.directory(fileSystem.path.join('lib', 'l10n'));
@@ -561,4 +562,20 @@ format: false
       expect(outputDirectory.childFile('app_localizations.dart').existsSync(), true);
     });
   });
+}
+
+class _TestGenerateLocalizationsCommandContext extends TestFlutterCommandContext
+    implements GenerateLocalizationsCommandContext {
+  _TestGenerateLocalizationsCommandContext({
+    required this.artifacts,
+    required this.processManager,
+    super.fs,
+    super.logger,
+  });
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final ProcessManager processManager;
 }

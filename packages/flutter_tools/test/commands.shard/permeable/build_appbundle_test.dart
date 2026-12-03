@@ -27,6 +27,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
     show
@@ -246,7 +247,9 @@ void main() {
         buildSystem: FakeBuildSystem(),
         templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
       );
       expect(command.aliases, contains('aab'));
     });
@@ -691,7 +694,7 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
     ),
     templateLocator: TemplateLocator(flutterRoot: flutterRoot),
     templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: toolContext,
+    context: TestFlutterCommandContext(toolContext: toolContext),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
     command,

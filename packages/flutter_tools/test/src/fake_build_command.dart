@@ -33,6 +33,7 @@ import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 
 import 'android_common.dart';
+import 'contexts.dart';
 import 'fake_process_manager.dart';
 import 'fakes.dart';
 
@@ -107,10 +108,10 @@ BuildCommand createFakeBuildCommand({
     androidContext: FakeAndroidContext(androidSdk: androidSdk),
     appleContext: appleCtx,
     buildSystem: buildSystem ?? FakeBuildSystem(),
+    context: TestFlutterCommandContext(toolContext: targetToolContext),
     featureFlags: targetFeatureFlags,
     templateLocator: targetTemplateLocator,
     templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
-    toolContext: targetToolContext,
     verboseHelp: verboseHelp,
   );
   final ApplicationPackageFactory packageFactory =

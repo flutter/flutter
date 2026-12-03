@@ -29,6 +29,7 @@ import 'package:yaml/yaml.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -142,12 +143,18 @@ void main() {
     }) async {
       final ToolContext toolContext = createLocalToolContext();
       final command = PackagesCommand(
-        buildSystem: FlutterBuildSystem(
-          fileSystem: localFs,
-          logger: logger,
-          platform: localPlatform,
+        context: TestPackagesCommandContext(
+          artifacts: localArtifacts,
+          botDetector: fakeBotDetector,
+          buildSystem: FlutterBuildSystem(
+            fileSystem: localFs,
+            logger: logger,
+            platform: localPlatform,
+          ),
+          processManager: localProcessManager,
+          terminal: toolContext.terminal,
+          toolContext: toolContext,
         ),
-        toolContext: toolContext,
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,
@@ -700,24 +707,18 @@ flutter:
         platform: platform,
         processManager: processManager,
       );
-      final toolContext = FakeToolContext(
-        botDetector: FakeBotDetector(isBot),
-        cache: cache,
-        fs: fs,
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
-        stdio: stdio,
-      );
-      final featureFlags = TestFeatureFlags();
-      return TestFlutterCommandRunner(
-        featureFlags: featureFlags,
-        pub: Pub(featureFlags: featureFlags, toolContext: toolContext),
-        toolContext: toolContext,
-      )..addCommand(
+      return createTestCommandRunner(
         PackagesCommand(
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          toolContext: toolContext,
+          context: TestPackagesCommandContext(
+            botDetector: FakeBotDetector(isBot),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+            cache: cache,
+            fs: fs,
+            logger: logger,
+            platform: platform,
+            processManager: processManager,
+            stdio: stdio,
+          ),
         ),
       );
     }
