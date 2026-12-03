@@ -172,26 +172,6 @@ void testMain() {
     });
 
     // Regression test for https://github.com/flutter/flutter/issues/75832
-    Future<({ui.Image image, double width})> renderParagraph(ui.Paragraph paragraph) async {
-      try {
-        paragraph.layout(const ui.ParagraphConstraints(width: 240));
-        final double width = paragraph.maxIntrinsicWidth;
-        const bounds = ui.Rect.fromLTRB(0, 0, 240, 100);
-        final recorder = ui.PictureRecorder();
-        ui.Canvas(recorder, bounds).drawParagraph(paragraph, ui.Offset.zero);
-        final ui.Picture picture = recorder.endRecording();
-        try {
-          final ui.Image image = await picture.toImage(240, 100);
-          addTearDown(image.dispose);
-          return (image: image, width: width);
-        } finally {
-          picture.dispose();
-        }
-      } finally {
-        paragraph.dispose();
-      }
-    }
-
     Future<({ui.Image image, double width})> drawRobotoText({
       required String? fontFamily,
       ui.FontWeight? fontWeight,

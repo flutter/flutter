@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart'
     // ignore: deprecated_web_configuration, https://github.com/dart-lang/sdk/issues/61464
@@ -330,6 +331,33 @@ Future<void> disposePlatformView(int id) {
     (dynamic _) => completer.complete(),
   );
   return completer.future;
+}
+
+/// Lays out [paragraph] within [width], renders it to a [width]x[height]
+/// [Image], disposes [paragraph] and its intermediate [Picture], and registers
+/// [Image.dispose] with [addTearDown].
+Future<({Image image, double width})> renderParagraph(
+  Paragraph paragraph, {
+  int width = 240,
+  int height = 100,
+}) async {
+  try {
+    paragraph.layout(ParagraphConstraints(width: width.toDouble()));
+    final double maxIntrinsicWidth = paragraph.maxIntrinsicWidth;
+    final bounds = Rect.fromLTRB(0, 0, width.toDouble(), height.toDouble());
+    final recorder = PictureRecorder();
+    Canvas(recorder, bounds).drawParagraph(paragraph, Offset.zero);
+    final Picture picture = recorder.endRecording();
+    try {
+      final Image image = await picture.toImage(width, height);
+      addTearDown(image.dispose);
+      return (image: image, width: maxIntrinsicWidth);
+    } finally {
+      picture.dispose();
+    }
+  } finally {
+    paragraph.dispose();
+  }
 }
 
 Future<bool> matchImage(Image left, Image right) async {
