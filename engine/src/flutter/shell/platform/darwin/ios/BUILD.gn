@@ -78,12 +78,19 @@ source_set("InternalFlutterSwift") {
     "framework/Source/DisplayLinkManager.swift",
     "framework/Source/KeyboardInsetManager.swift",
     "framework/Source/LaunchEngine.swift",
+    "framework/Source/PlatformViewMutator.swift",
     "framework/Source/SplashScreenManager.swift",
     "framework/Source/TranslateViewController.swift",
     "framework/Source/UIPressProxy.swift",
     "framework/Source/VSyncClient.swift",
   ]
-  public = _flutter_framework_headers + framework_common_headers
+  public = _flutter_framework_headers + framework_common_headers + [
+             # Imported by the bridging header. These are defined in
+             # :flutter_framework_source.
+             "framework/Source/FlutterPlatformViewLayer.h",
+             "framework/Source/FlutterPlatformViews_Internal.h",
+             "framework/Source/FlutterViewResponder.h",
+           ]
 }
 
 source_set("flutter_framework_source") {
@@ -131,8 +138,6 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterPlatformViewFrame.m",
     "framework/Source/FlutterPlatformViewLayer.h",
     "framework/Source/FlutterPlatformViewLayer.m",
-    "framework/Source/FlutterPlatformViewMutator.h",
-    "framework/Source/FlutterPlatformViewMutator.mm",
     "framework/Source/FlutterPlatformViews.mm",
     "framework/Source/FlutterPlatformViewsController.h",
     "framework/Source/FlutterPlatformViewsController.mm",
