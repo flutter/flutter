@@ -25,7 +25,6 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/language_version.dart';
 import '../dart/package_map.dart';
@@ -67,17 +66,18 @@ class WebFlutterDevice extends FlutterDevice {
   WebFlutterDevice(
     super.device, {
     required super.buildInfo,
+    required WebFlutterDeviceContext context,
     required super.developmentShaderCompiler,
     required this._flutterProject,
     required super.generator,
     required super.targetPlatform,
     required this._templateRenderer,
-    required this._toolContext,
     this._platformArgs = const <String, Object?>{},
     this._urlTunneller,
     super.userIdentifier,
     this._webConfig = const WebDebugConfig(),
-  }) : super(toolContext: _toolContext);
+  }) : _context = context,
+       super(context: context);
 
   static const _kNoLaunchChromeArg = 'no-launch-chrome';
   static const _kUriArg = 'uri';
@@ -103,7 +103,7 @@ class WebFlutterDevice extends FlutterDevice {
   final FlutterProject _flutterProject;
   final Map<String, Object?> _platformArgs;
   final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
+  final WebFlutterDeviceContext _context;
   final UrlTunneller? _urlTunneller;
   final WebDebugConfig _webConfig;
 
@@ -119,8 +119,8 @@ class WebFlutterDevice extends FlutterDevice {
   var _resetCompilerOnNextUpdate = false;
   var _disposed = false;
 
-  FileSystem get _fs => _toolContext.fs;
-  Logger get _logger => _toolContext.logger;
+  FileSystem get _fs => _context.fs;
+  Logger get _logger => _context.logger;
 
   ChromiumLauncher? get _chromiumLauncher {
     final Device? targetDevice = device;
@@ -264,7 +264,7 @@ class WebFlutterDevice extends FlutterDevice {
       onConnected(DebugConnectionInfo());
       return;
     }
-    final ToolContext(:FlutterVersion flutterVersion, :Logger logger) = _toolContext;
+    final WebFlutterDeviceContext(:FlutterVersion flutterVersion, :Logger logger) = _context;
     final DebuggingOptions debuggingOptions = hotRunner.debuggingOptions;
     assert(_connectDebug != null);
     unawaited(
@@ -613,7 +613,7 @@ class WebFlutterDevice extends FlutterDevice {
     required ApplicationPackageFactory applicationPackageFactory,
     required String target,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
+    final WebFlutterDeviceContext(:FileSystem fs, :Logger logger) = _context;
     package = await applicationPackageFactory.getPackageForPlatform(
       TargetPlatform.web_javascript,
       buildInfo: buildInfo,
@@ -657,7 +657,7 @@ class WebFlutterDevice extends FlutterDevice {
       useLocalCanvasKit: buildInfo.useLocalCanvasKit,
       rootDirectory: _fs.directory(runner.projectRootPath),
       useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-      toolContext: _toolContext,
+      context: _context,
       webConfig: _webConfig,
     );
     Uri url = await devFS!.create();
@@ -711,7 +711,7 @@ class WebFlutterDevice extends FlutterDevice {
     if (existingDirectory != null) {
       return existingDirectory.childFile(_kWebEntrypointFileName).absolute.uri;
     }
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
+    final WebFlutterDeviceContext(:Cache cache, :FileSystem fs, :Logger logger) = _context;
     final Directory entrypointDirectory = fs.systemTempDirectory.createTempSync('flutter_tools.');
     _generatedEntrypointDirectory = entrypointDirectory;
     final File result = entrypointDirectory.childFile(_kWebEntrypointFileName);
@@ -765,7 +765,7 @@ class WebFlutterDevice extends FlutterDevice {
       buildSystem: runner.buildSystem,
       buildTargets: runner.buildTargets,
       featureFlags: runner.featureFlags,
-      toolContext: _toolContext,
+      toolContext: _context.toolContext,
     );
     await webBuilder.buildWeb(
       _flutterProject,
