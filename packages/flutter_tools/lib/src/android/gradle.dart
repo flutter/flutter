@@ -534,7 +534,7 @@ To fix this, you can either:
       // Developers who skip Flutter's dependency version checks manage these
       // versions themselves.
       if (!androidBuildInfo.buildInfo.androidGradleConfig.skipBuildDependencyValidation)
-        ...templateDependencyVersionMigrations(project.android, logger),
+        TemplateDependencyVersionMigration(project.android, logger),
     ];
 
     final migration = ProjectMigration(migrators);

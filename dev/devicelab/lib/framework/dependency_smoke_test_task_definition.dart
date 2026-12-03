@@ -58,8 +58,8 @@ const String kgpReplacementString = 'KGP_REPLACE_ME';
 /// by an easily find/replaceable string.
 ///
 /// The `NoFlutterGradleWrapperUpgrade` comment stops `flutter build` from
-/// upgrading the Gradle version under test. It must match `optOutFlag` in
-/// flutter_tools' `android_studio_java_gradle_conflict_migration.dart`.
+/// upgrading the Gradle version under test. It must match
+/// `gradleWrapperUpgradeOptOutFlag` in flutter_tools' `gradle_utils.dart`.
 const String gradleWrapperPropertiesFileContent = r'''
 # NoFlutterGradleWrapperUpgrade
 distributionBase=GRADLE_USER_HOME

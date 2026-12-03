@@ -209,6 +209,10 @@ const gradleDirectoryName = 'gradle';
 const gradleWrapperDirectoryName = 'wrapper';
 const gradleWrapperPropertiesFilename = 'gradle-wrapper.properties';
 
+/// Text that can be placed in `gradle-wrapper.properties`, for example in a
+/// comment, to opt out of automatic Gradle wrapper version upgrades.
+const gradleWrapperUpgradeOptOutFlag = 'NoFlutterGradleWrapperUpgrade';
+
 /// Provides utilities to run a Gradle task, such as finding the Gradle executable
 /// or constructing a Gradle project.
 class GradleUtils {

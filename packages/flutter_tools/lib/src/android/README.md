@@ -72,16 +72,23 @@ When raising a `warn*Version` or `error*Version` in
 also update
 [template_dependency_version_migration.dart](migrations/template_dependency_version_migration.dart),
 which upgrades projects created with older templates.
-`template_dependency_version_migration_test.dart` fails until the targets match.
-No test checks that the `template*VersionsToUpgrade` sets include the template
-versions that are now below the warn versions, so add them by hand.
-- Set its `template*UpgradeTarget` constants to the new `warn*Version` values,
-  and `minimumAgpUpgradeTarget` to the new `errorAGPVersion`.
-- Add the template versions that are now below the warn versions to its
-  `template*VersionsToUpgrade` sets. Include the previous upgrade targets, so
-  that projects that this migration already upgraded are upgraded again.
-- Keep every upgrade within one major version. Moving across a major version
-  usually needs other changes that this migration doesn't make.
+`template_dependency_version_migration_test.dart` fails until the version lists
+and error-minimum constants match `DependencyVersionChecker.kt`.
+- When raising a `warn*Version` within the same major version, **append** the
+  new version to the corresponding ordered list (`templateGradleVersions`,
+  `templateAgpVersions`, or `templateKgpVersions`) rather than replacing the
+  previous last entry. The last entry is the upgrade target and every earlier
+  entry is upgraded to it, so appending keeps older template versions (and
+  previously migrated projects) on the upgrade path. Also include any
+  intermediate template versions that shipped in between.
+- When raising an `error*Version`, update `minimumGradleVersion`,
+  `minimumAgpUpgradeTarget`, or `minimumKgpVersion` to match.
+- Keep every upgrade within one major version; moving across a major version
+  usually needs other changes that this migration doesn't make. When a
+  `warn*Version` moves to a new major version (for example, AGP 10.x), either
+  reset that dependency's version list to start the new major series (leaving
+  older-major projects untouched) or key the lists by major version if multiple
+  major series are still supported, and update the sync test accordingly.
 
 ### A new version becomes available for...
 

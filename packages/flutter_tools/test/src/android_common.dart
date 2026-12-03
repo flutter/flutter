@@ -5,9 +5,7 @@
 import 'dart:io' hide Platform;
 
 import 'package:flutter_tools/src/android/android_builder.dart';
-import 'package:flutter_tools/src/android/migrations/android_studio_java_gradle_conflict_migration.dart'
-    as gradle_wrapper_migration
-    show optOutFlag;
+import 'package:flutter_tools/src/android/gradle_utils.dart' show gradleWrapperUpgradeOptOutFlag;
 import 'package:flutter_tools/src/android/migrations/template_dependency_version_migration.dart'
     show pluginVersionOptOutFlag;
 import 'package:flutter_tools/src/base/config.dart';
@@ -203,7 +201,7 @@ Future<ProcessResult> buildFlutterApkWithSpecifiedDependencyVersions({
     versions.gradleVersion,
   );
   await gradleWrapperProperties.writeAsString(
-    '# ${gradle_wrapper_migration.optOutFlag}\n$propertyContent',
+    '# $gradleWrapperUpgradeOptOutFlag\n$propertyContent',
     flush: true,
   );
 
