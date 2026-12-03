@@ -195,6 +195,37 @@ struct HybridFramePacketHarness {
   }
 };
 
+// Rasterizes one frame that composites `kTestPlatformViewId`. The packet it
+// publishes is presented once the platform thread runs.
+void RasterizeFrameWithPlatformView(HybridFramePacketHarness& h,
+                                    const DlISize& size) {
+  PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
+    h.embedder->BeginFrame(nullptr);
+    h.embedder->PrepareFlutterView(size, kTestDpr);
+    h.embedder->PrerollCompositeEmbeddedView(
+        kTestPlatformViewId,
+        std::make_unique<EmbeddedViewParams>(
+            DlMatrix::MakeTranslation({0, 0}),
+            DlSize(kTestViewSize, kTestViewSize), MutatorsStack()));
+    auto frame = h.deferred_root->AcquireFrame(size);
+    h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                  std::move(frame));
+    h.embedder->EndFrame();
+  });
+}
+
+void RasterizeFrameWithoutPlatformViews(HybridFramePacketHarness& h,
+                                        const DlISize& size) {
+  PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
+    h.embedder->BeginFrame(nullptr);
+    h.embedder->PrepareFlutterView(size, kTestDpr);
+    auto frame = h.deferred_root->AcquireFrame(size);
+    h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                  std::move(frame));
+    h.embedder->EndFrame();
+  });
+}
+
 }  // namespace
 
 TEST(AndroidExternalViewEmbedder, CompositeEmbeddedView) {
@@ -615,7 +646,7 @@ TEST(AndroidExternalViewEmbedder, AbortFrameSchedulesRetryUpToLimit) {
   EXPECT_EQ(h.schedule_frame_count.load(), kExpectedMaxRetries);
 }
 
-TEST(AndroidExternalViewEmbedder, ResizeAndTeardownRetireLayersAndNotify) {
+TEST(AndroidExternalViewEmbedder, ResizeAndTeardownRetireLayersAndKeepSession) {
   HybridFramePacketHarness h("ResizeAndTeardown");
   const DlISize size1(kTestFrameWidth, kTestFrameHeight);
   const DlISize size2(kTestResizedWidth, kTestResizedHeight);
@@ -654,7 +685,8 @@ TEST(AndroidExternalViewEmbedder, ResizeAndTeardownRetireLayersAndNotify) {
   EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(false, false)).Times(2);
   EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReader1)).Times(1);
   EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReader2)).Times(1);
-  EXPECT_CALL(*h.jni_mock, FlutterViewTeardownHybridComposition()).Times(1);
+  // The session is still active, so Java keeps presenting its last frame.
+  EXPECT_CALL(*h.jni_mock, FlutterViewTeardownHybridComposition()).Times(0);
   EXPECT_CALL(*h.root_inner_ptr, MakeRenderContextCurrent())
       .WillRepeatedly(
           []() { return std::make_unique<GLContextDefaultResult>(true); });
@@ -689,6 +721,238 @@ TEST(AndroidExternalViewEmbedder, ResizeAndTeardownRetireLayersAndNotify) {
   // in-flight frames queued ahead of raster cleanup cannot resurrect HC views.
   EXPECT_EQ(h.hc_state->hc_epoch.load(std::memory_order_acquire),
             epoch_before + 2);
+  EXPECT_TRUE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+}
+
+TEST(AndroidExternalViewEmbedder, TeardownKeepsSessionForNextRootSurface) {
+  HybridFramePacketHarness h("TeardownKeepsSession");
+  const DlISize frame_size(kTestFrameWidth, kTestFrameHeight);
+  h.hc_state->hc_views_alive.store(true, std::memory_order_release);
+
+  constexpr int32_t kBgReader1 = 701;
+  constexpr int32_t kBgReader2 = 702;
+  constexpr int64_t kBgImage1 = 7001;
+  constexpr int64_t kBgImage2 = 7002;
+  auto window = fml::MakeRefCounted<AndroidNativeWindow>(nullptr);
+
+  EXPECT_CALL(*h.jni_mock,
+              MaybeResizeSurfaceView(kTestFrameWidth, kTestFrameHeight))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              CreateHybridSurface(kTestFrameWidth, kTestFrameHeight))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              kBgReader1, window))))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              kBgReader2, window))));
+  EXPECT_CALL(*h.jni_mock, AcquireHybridImage(kBgReader1))
+      .WillOnce(Return(kBgImage1));
+  EXPECT_CALL(*h.jni_mock, AcquireHybridImage(kBgReader2))
+      .WillOnce(Return(kBgImage2));
+  EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReader1)).Times(1);
+  EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReader2)).Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              FlutterViewOnDisplayHybridPlatformView(_, _, _, _, _, _, _, _))
+      .Times(2);
+  EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(false, false)).Times(2);
+  EXPECT_CALL(*h.jni_mock, FlutterViewTeardownHybridComposition()).Times(0);
+  // Neither frame touches the root surface.
+  EXPECT_CALL(*h.root_inner_ptr, AcquireFrame(_)).Times(0);
+  EXPECT_CALL(*h.root_inner_ptr, MakeRenderContextCurrent())
+      .WillRepeatedly(
+          []() { return std::make_unique<GLContextDefaultResult>(true); });
+  {
+    InSequence seq;
+    EXPECT_CALL(*h.jni_mock, FlutterViewBeginHybridFrame(kBgImage1)).Times(1);
+    EXPECT_CALL(*h.jni_mock, FlutterViewBeginHybridFrame(kBgImage2)).Times(1);
+  }
+
+  RasterizeFrameWithPlatformView(h, frame_size);
+  h.DrainPlatform();
+  ASSERT_TRUE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+
+  PostTaskSync(h.task_runners.GetPlatformTaskRunner(),
+               [&]() { h.embedder->Teardown(); });
+  EXPECT_TRUE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+
+  // The first frame on the next root surface is an ordinary session frame.
+  RasterizeFrameWithPlatformView(h, frame_size);
+  h.DrainPlatform();
+
+  EXPECT_TRUE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+  EXPECT_TRUE(h.embedder->DidLastSubmitSucceed());
+}
+
+TEST(AndroidExternalViewEmbedder,
+     SessionKeptAcrossTeardownExitsOnFrameWithoutPlatformViews) {
+  HybridFramePacketHarness h("TeardownThenExit");
+  const DlISize frame_size(kTestFrameWidth, kTestFrameHeight);
+  h.hc_state->hc_views_alive.store(true, std::memory_order_release);
+
+  constexpr int32_t kBgReader1 = 801;
+  constexpr int32_t kBgReader2 = 802;
+  constexpr int64_t kEntryBgImage = 8001;
+  constexpr int64_t kExitBgImage = 8002;
+  auto window = fml::MakeRefCounted<AndroidNativeWindow>(nullptr);
+
+  EXPECT_CALL(*h.jni_mock,
+              MaybeResizeSurfaceView(kTestFrameWidth, kTestFrameHeight))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              CreateHybridSurface(kTestFrameWidth, kTestFrameHeight))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              kBgReader1, window))))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              kBgReader2, window))));
+  EXPECT_CALL(*h.jni_mock, AcquireHybridImage(kBgReader1))
+      .WillOnce(Return(kEntryBgImage));
+  EXPECT_CALL(*h.jni_mock, AcquireHybridImage(kBgReader2))
+      .WillOnce(Return(kExitBgImage));
+  EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReader1)).Times(1);
+  EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReader2)).Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              FlutterViewOnDisplayHybridPlatformView(_, _, _, _, _, _, _, _))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock, FlutterViewTeardownHybridComposition()).Times(0);
+  // Only the exit frame reaches the root surface.
+  bool root_submitted = false;
+  EXPECT_CALL(*h.root_inner_ptr, AcquireFrame(frame_size))
+      .WillOnce([&](const DlISize& size) {
+        return MakeNullSurfaceFrame(size, &root_submitted);
+      });
+  EXPECT_CALL(*h.root_inner_ptr, MakeRenderContextCurrent())
+      .WillRepeatedly(
+          []() { return std::make_unique<GLContextDefaultResult>(true); });
+  {
+    InSequence seq;
+    EXPECT_CALL(*h.jni_mock, FlutterViewBeginHybridFrame(kEntryBgImage))
+        .Times(1);
+    EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(false, false)).Times(1);
+    // The exit carries a final background image, as it does without a
+    // Teardown in between.
+    EXPECT_CALL(*h.jni_mock, FlutterViewBeginHybridFrame(kExitBgImage))
+        .Times(1);
+    EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(true, false)).Times(1);
+  }
+
+  RasterizeFrameWithPlatformView(h, frame_size);
+  h.DrainPlatform();
+  PostTaskSync(h.task_runners.GetPlatformTaskRunner(),
+               [&]() { h.embedder->Teardown(); });
+  ASSERT_TRUE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+  ASSERT_FALSE(root_submitted);
+
+  RasterizeFrameWithoutPlatformViews(h, frame_size);
+  h.DrainPlatform();
+
+  EXPECT_TRUE(root_submitted);
+  EXPECT_FALSE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+}
+
+TEST(AndroidExternalViewEmbedder,
+     TeardownAfterUndeliveredExitPacketTearsDownJavaPresentation) {
+  HybridFramePacketHarness h("TeardownDropsExit");
+  const DlISize frame_size(kTestFrameWidth, kTestFrameHeight);
+  h.hc_state->hc_views_alive.store(true, std::memory_order_release);
+
+  constexpr int32_t kBgReaderId = 901;
+  constexpr int64_t kEntryBgImage = 9001;
+  constexpr int64_t kExitBgImage = 9002;
+  auto window = fml::MakeRefCounted<AndroidNativeWindow>(nullptr);
+
+  EXPECT_CALL(*h.jni_mock,
+              MaybeResizeSurfaceView(kTestFrameWidth, kTestFrameHeight))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              CreateHybridSurface(kTestFrameWidth, kTestFrameHeight))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              kBgReaderId, window))));
+  EXPECT_CALL(*h.jni_mock, AcquireHybridImage(kBgReaderId))
+      .WillOnce(Return(kEntryBgImage))
+      .WillOnce(Return(kExitBgImage));
+  EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReaderId)).Times(1);
+  EXPECT_CALL(*h.jni_mock, FlutterViewBeginHybridFrame(kEntryBgImage)).Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              FlutterViewOnDisplayHybridPlatformView(_, _, _, _, _, _, _, _))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(false, false)).Times(1);
+  // The exit packet is dropped before Java sees it...
+  EXPECT_CALL(*h.jni_mock, FlutterViewBeginHybridFrame(kExitBgImage)).Times(0);
+  EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(true, _)).Times(0);
+  EXPECT_CALL(*h.jni_mock, ReleaseHybridImage(kExitBgImage)).Times(1);
+  // ...so Teardown ends the presentation itself.
+  EXPECT_CALL(*h.jni_mock, FlutterViewTeardownHybridComposition()).Times(1);
+  EXPECT_CALL(*h.root_inner_ptr, AcquireFrame(frame_size))
+      .WillOnce([](const DlISize& size) { return MakeNullSurfaceFrame(size); });
+  EXPECT_CALL(*h.root_inner_ptr, MakeRenderContextCurrent())
+      .WillRepeatedly(
+          []() { return std::make_unique<GLContextDefaultResult>(true); });
+
+  RasterizeFrameWithPlatformView(h, frame_size);
+  h.DrainPlatform();
+  ASSERT_TRUE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+
+  // Hold the platform thread so the exit packet is still in the mailbox when
+  // Teardown runs, ahead of the drain task queued behind it.
+  fml::AutoResetWaitableEvent platform_blocked;
+  fml::AutoResetWaitableEvent resume_platform;
+  h.task_runners.GetPlatformTaskRunner()->PostTask([&]() {
+    platform_blocked.Signal();
+    resume_platform.Wait();
+    h.embedder->Teardown();
+  });
+  platform_blocked.Wait();
+
+  RasterizeFrameWithoutPlatformViews(h, frame_size);
+  // Not ASSERT: returning here would leave the platform thread held.
+  EXPECT_FALSE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+
+  resume_platform.Signal();
+  h.DrainPlatform();
+}
+
+TEST(AndroidExternalViewEmbedder,
+     EndHybridCompositionSessionEndsSessionAndTearsDownJavaPresentation) {
+  HybridFramePacketHarness h("EndSession");
+  const DlISize frame_size(kTestFrameWidth, kTestFrameHeight);
+  h.hc_state->hc_views_alive.store(true, std::memory_order_release);
+
+  constexpr int32_t kBgReaderId = 1001;
+  constexpr int64_t kBgImageId = 10001;
+  auto window = fml::MakeRefCounted<AndroidNativeWindow>(nullptr);
+
+  EXPECT_CALL(*h.jni_mock,
+              MaybeResizeSurfaceView(kTestFrameWidth, kTestFrameHeight))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              CreateHybridSurface(kTestFrameWidth, kTestFrameHeight))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              kBgReaderId, window))));
+  EXPECT_CALL(*h.jni_mock, AcquireHybridImage(kBgReaderId))
+      .WillOnce(Return(kBgImageId));
+  EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReaderId)).Times(1);
+  EXPECT_CALL(*h.jni_mock, FlutterViewBeginHybridFrame(kBgImageId)).Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              FlutterViewOnDisplayHybridPlatformView(_, _, _, _, _, _, _, _))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(false, false)).Times(1);
+  EXPECT_CALL(*h.jni_mock, FlutterViewTeardownHybridComposition()).Times(1);
+  EXPECT_CALL(*h.root_inner_ptr, MakeRenderContextCurrent())
+      .WillRepeatedly(
+          []() { return std::make_unique<GLContextDefaultResult>(true); });
+
+  RasterizeFrameWithPlatformView(h, frame_size);
+  h.DrainPlatform();
+  ASSERT_TRUE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
+
+  PostTaskSync(h.task_runners.GetPlatformTaskRunner(),
+               [&]() { h.embedder->EndHybridCompositionSession(); });
+
   EXPECT_FALSE(h.hc_state->hc_session_active.load(std::memory_order_acquire));
 }
 

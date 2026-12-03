@@ -609,6 +609,17 @@ bool AndroidExternalViewEmbedder::DidLastSubmitSucceed() const {
 }
 
 void AndroidExternalViewEmbedder::Teardown() {
+  TRACE_EVENT0("flutter", "AndroidExternalViewEmbedder::Teardown");
+  ReleaseSurfaceResources(/*end_session=*/false);
+}
+
+void AndroidExternalViewEmbedder::EndHybridCompositionSession() {
+  TRACE_EVENT0("flutter",
+               "AndroidExternalViewEmbedder::EndHybridCompositionSession");
+  ReleaseSurfaceResources(/*end_session=*/true);
+}
+
+void AndroidExternalViewEmbedder::ReleaseSurfaceResources(bool end_session) {
   if (hc_state_) {
     hc_state_->hc_epoch.fetch_add(1, std::memory_order_acq_rel);
   }
@@ -617,13 +628,18 @@ void AndroidExternalViewEmbedder::Teardown() {
                    pending->trace_flow_id);
   }
 
-  auto raster_cleanup = [this]() {
+  bool session_active = false;
+  auto raster_cleanup = [this, end_session, &session_active]() {
     RestoreRootRenderContextIfNeeded(image_layer_pool_.DestroyAllLayers());
-    hc_background_synchronized_ = false;
     consecutive_abort_retries_ = 0;
-    if (hc_state_) {
-      hc_state_->hc_session_active.store(false, std::memory_order_release);
+    if (end_session) {
+      hc_background_synchronized_ = false;
+      if (hc_state_) {
+        hc_state_->hc_session_active.store(false, std::memory_order_release);
+      }
     }
+    session_active = hc_state_ && hc_state_->hc_session_active.load(
+                                      std::memory_order_relaxed);
   };
 
   const fml::RefPtr<fml::TaskRunner>& raster_runner =
@@ -651,6 +667,15 @@ void AndroidExternalViewEmbedder::Teardown() {
                    trailing->trace_flow_id);
   }
 
+  if (session_active) {
+    // Java keeps the frame it is presenting: the window's first draw on the
+    // next root surface happens before any new packet reaches the UI thread.
+    TRACE_EVENT_INSTANT0("flutter", "HybridCompositionSessionKept");
+    return;
+  }
+
+  // The session is over, and the exit packet that told Java so may be one of
+  // the packets dropped above.
   if (jni_facade_) {
     const fml::RefPtr<fml::TaskRunner>& platform_runner =
         task_runners_.GetPlatformTaskRunner();

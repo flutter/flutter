@@ -689,9 +689,9 @@ public class FlutterJNI {
     ensureAttachedToNative();
     onRenderingStopped();
     nativeSurfaceDestroyed(nativeShellHolderId);
-    if (platformViewsController != null) {
-      platformViewsController.teardownHybridCompositionViews(false);
-    }
+    // Hybrid Composition views are left in place on purpose. Android draws the window on the next
+    // surface before the engine's first frame arrives, and that draw needs them. The first packet
+    // on the next surface replaces or removes them.
   }
 
   private native void nativeSurfaceDestroyed(long nativeShellHolderId);

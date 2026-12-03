@@ -182,7 +182,7 @@ void AndroidExternalViewEmbedderWrapper::TeardownClassicHybridComposition() {
     target = non_hcpp_view_embedder_.get();
   }
   if (target != nullptr) {
-    target->Teardown();
+    target->EndHybridCompositionSession();
   }
 }
 

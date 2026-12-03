@@ -63,11 +63,22 @@ class AndroidExternalViewEmbedder final : public ExternalViewEmbedder {
   void EndFrame() override;
   bool SupportsPartialRepaint() const override;
   bool DidLastSubmitSucceed() const override;
+
+  // |ExternalViewEmbedder|
+  // The root surface is going away. Releases the GPU layers and drops any
+  // packet Java has not presented, but keeps the Hybrid Composition session:
+  // Java goes on presenting the last frame, and the first frame on the next
+  // root surface continues or exits the session like any other frame.
   void Teardown() override;
+
+  // Ends the Hybrid Composition session and releases what `Teardown` releases.
+  // For an engine restart, where every platform view is disposed.
+  void EndHybridCompositionSession();
 
   DlRect GetViewRect(int64_t view_id) const;
 
  private:
+  void ReleaseSurfaceResources(bool end_session);
   DeferredRootSurface* GetDeferredRootSurface() const;
   sk_sp<DisplayList> GetRootDisplayList(SurfaceFrame& frame) const;
   void RestoreRootRenderContextIfNeeded(bool destroyed_any_layer) const;
