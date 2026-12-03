@@ -205,6 +205,44 @@ TEST(CapabilitiesGLES, VertexBgraOnDesktopGL) {
       capabilities->SupportsVertexFormat(VertexAttributeFormat::kUNorm8x4BGRA));
 }
 
+TEST(CapabilitiesGLES, Supports32BitIndicesOnES3WithoutExtension) {
+  // GL_UNSIGNED_INT indices are core on OpenGL ES 3.0. WebGL2 reports ES 3.0
+  // and does not list GL_OES_element_index_uint.
+  auto const extensions = std::vector<const char*>{"GL_KHR_debug"};
+  auto mock_gles = MockGLES::Init(
+      extensions, "OpenGL ES 3.0 (WebGL 2.0 (OpenGL ES 3.0 Chromium))");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_TRUE(capabilities->Supports32BitPrimitiveIndices());
+}
+
+TEST(CapabilitiesGLES, DoesNotSupport32BitIndicesOnES2WithoutExtension) {
+  // OpenGL ES 2.0 (and WebGL1) needs GL_OES_element_index_uint for 32-bit
+  // indices.
+  auto const extensions = std::vector<const char*>{"GL_KHR_debug"};
+  auto mock_gles = MockGLES::Init(
+      extensions, "OpenGL ES 2.0 (WebGL 1.0 (OpenGL ES 2.0 Chromium))");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_FALSE(capabilities->Supports32BitPrimitiveIndices());
+}
+
+TEST(CapabilitiesGLES, Supports32BitIndicesOnES2WithExtension) {
+  auto const extensions = std::vector<const char*>{
+      "GL_KHR_debug",               //
+      "GL_OES_element_index_uint",  //
+  };
+  auto mock_gles = MockGLES::Init(extensions, "OpenGL ES 2.0");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_TRUE(capabilities->Supports32BitPrimitiveIndices());
+}
+
+TEST(CapabilitiesGLES, Supports32BitIndicesOnDesktopGLWithoutExtension) {
+  // GL_UNSIGNED_INT indices are core on desktop OpenGL.
+  auto const extensions = std::vector<const char*>{"GL_KHR_debug"};
+  auto mock_gles = MockGLES::Init(extensions, "3.3");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_TRUE(capabilities->Supports32BitPrimitiveIndices());
+}
+
 TEST(CapabilitiesGLES, MaxShaderCompilerThreadsIsZeroWithoutExtension) {
   auto mock_gles = MockGLES::Init();
   auto capabilities = mock_gles->GetProcTable().GetCapabilities();

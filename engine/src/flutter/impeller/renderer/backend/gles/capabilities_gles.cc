@@ -214,9 +214,12 @@ CapabilitiesGLES::CapabilitiesGLES(const ProcTableGLES& gl) {
     supports_decal_sampler_address_mode_ = true;
   }
 
-  if (desc->HasExtension(kElementIndexUintExt)) {
-    supports_32bit_primitive_indices_ = true;
-  }
+  // GL_UNSIGNED_INT indices are core on desktop GL and ES 3.0+, and available
+  // on ES 2.0 through GL_OES_element_index_uint. WebGL 2 does not list the
+  // extension because it is core there.
+  supports_32bit_primitive_indices_ = !desc->IsES() ||
+                                      desc->GetGlVersion().major_version >= 3 ||
+                                      desc->HasExtension(kElementIndexUintExt);
 
   if (desc->HasExtension(kMultisampledRenderToTextureExt)) {
     supports_implicit_msaa_ = true;
