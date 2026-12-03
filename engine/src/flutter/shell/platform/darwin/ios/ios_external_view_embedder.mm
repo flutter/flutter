@@ -9,9 +9,8 @@
 #include "flutter/flow/surface_frame.h"
 #include "flutter/flow/view_slicer.h"
 #include "flutter/fml/make_copyable.h"
-#include "flutter/fml/synchronization/count_down_latch.h"
+#include "flutter/fml/trace_event.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewFrame.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
 #include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
 #import "flutter/shell/platform/darwin/ios/ios_surface.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_layer_conversion.h"
@@ -22,22 +21,16 @@ namespace flutter {
 
 IOSExternalViewEmbedder::IOSExternalViewEmbedder(
     __weak FlutterPlatformViewsController* platform_views_controller,
-    const std::shared_ptr<IOSContext>& context)
+    const std::shared_ptr<IOSContext>& context,
+    fml::RefPtr<fml::TaskRunner> raster_task_runner)
     : platform_views_controller_(platform_views_controller),
       ios_context_(context),
-      layer_pool_(std::make_shared<OverlayLayerPool>()) {
+      raster_task_runner_(std::move(raster_task_runner)) {
   FML_CHECK(ios_context_);
+  FML_CHECK(raster_task_runner_);
 }
 
-IOSExternalViewEmbedder::~IOSExternalViewEmbedder() {
-  // The rasterizer destroys the embedder on the raster thread, but the overlay layers hold UIViews,
-  // which must be released on the platform thread.
-  // Post the layer pool to the platform thread so that the layers are destroyed there.
-  __block std::shared_ptr<OverlayLayerPool> layer_pool = std::move(layer_pool_);
-  [platform_task_runner_ runNowOrPostTask:^{
-    layer_pool.reset();
-  }];
-}
+IOSExternalViewEmbedder::~IOSExternalViewEmbedder() = default;
 
 // |ExternalViewEmbedder|
 DlCanvas* IOSExternalViewEmbedder::GetRootCanvas() {
@@ -95,6 +88,8 @@ void IOSExternalViewEmbedder::SubmitFlutterView(
   // TODO(dkwingsmt): This class only supports rendering into the implicit view.
   // Properly support multi-view in the future.
   FML_DCHECK(flutter_view_id == kFlutterImplicitViewId);
+  // `layer_pool_` isn't synchronized, so it must only be used on the raster thread.
+  FML_DCHECK(raster_task_runner_->RunsTasksOnCurrentThread());
   FML_CHECK(platform_views_controller_);
   SubmitFrame(std::move(frame));
   TRACE_EVENT0("flutter", "IOSExternalViewEmbedder::DidSubmitFrame");
@@ -152,18 +147,15 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
   TRACE_EVENT0("flutter", "PlatformViewsController::SubmitFrame");
   FlutterPlatformViewsController* controller = platform_views_controller_;
 
-  // No platform views to render.
-  if (controller.flutterView == nil || (composition_order_.empty() && !had_platform_views_)) {
-    // No platform views to render but the FlutterView may need to be resized.
-    if (controller.flutterView != nil) {
-      __weak FlutterPlatformViewsController* weak_controller = controller;
-      CGSize frame_size = CGSizeMake(frame_size_.width, frame_size_.height);
-      [controller.taskRunner runNowOrPostTask:^{
-        [weak_controller performResize:frame_size];
-      }];
-    }
+  // No platform views to render when neither this frame nor the previous one had any.
+  if (composition_order_.empty() && !had_platform_views_) {
+    // The Flutter view may still need to be resized.
+    __weak FlutterPlatformViewsController* weak_controller = controller;
+    CGSize frame_size = CGSizeMake(frame_size_.width, frame_size_.height);
+    [controller.taskRunner runNowOrPostTask:^{
+      [weak_controller performResize:frame_size];
+    }];
 
-    had_platform_views_ = false;
     background_frame->Submit();
     return;
   }
@@ -197,9 +189,7 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
     required_overlay_layers++;
   }
 
-  // If there are not sufficient overlay layers, we must construct them on the platform
-  // thread, at least until we've refactored iOS surface creation to use IOSurfaces
-  // instead of CALayers.
+  // Add any overlay layers this frame needs that aren't already in the pool.
   CreateMissingOverlays(required_overlay_layers);
 
   for (int64_t view_id : composition_order_) {
@@ -207,7 +197,7 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
     if (overlay == overlay_layers.end()) {
       continue;
     }
-    std::shared_ptr<OverlayLayer> layer = layer_pool_->GetNextLayer();
+    std::shared_ptr<OverlayLayer> layer = layer_pool_.GetNextLayer();
     if (!layer) {
       continue;
     }
@@ -231,9 +221,8 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
     frame->Encode();
     const DlRect& rect = overlay->second;
     overlays[@(view_id)] = [[FlutterPlatformViewOverlay alloc]
-        initWithView:layer->overlay_view
-        clippingView:layer->overlay_view_wrapper
-                rect:CGRectMake(rect.GetX(), rect.GetY(), rect.GetWidth(), rect.GetHeight())];
+        initWithLayer:layer->ca_layer
+                 rect:CGRectMake(rect.GetX(), rect.GetY(), rect.GetWidth(), rect.GetHeight())];
     used_layers.push_back(layer);
     surface_frames.push_back(std::move(frame));
   }
@@ -248,13 +237,13 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
   surface_frames.push_back(std::move(background_frame));
 
   // Mark all layers as available, so they can be used in the next frame.
-  std::vector<std::shared_ptr<OverlayLayer>> unused_layers = layer_pool_->RemoveUnusedLayers();
-  layer_pool_->RecycleLayers();
+  std::vector<std::shared_ptr<OverlayLayer>> unused_layers = layer_pool_.RemoveUnusedLayers();
+  layer_pool_.RecycleLayers();
 
-  NSMutableArray<UIView*>* unused_overlay_views =
+  NSMutableArray<CALayer*>* unused_overlay_layers =
       [NSMutableArray arrayWithCapacity:unused_layers.size()];
   for (const std::shared_ptr<OverlayLayer>& layer : unused_layers) {
-    [unused_overlay_views addObject:layer->overlay_view_wrapper];
+    [unused_overlay_layers addObject:layer->ca_layer];
   }
 
   // The block holds the overlay layers so that their surfaces are not destroyed before the frame
@@ -269,7 +258,7 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
   FlutterPlatformViewFrame* frame =
       [[FlutterPlatformViewFrame alloc] initWithLayers:layers
                                               overlays:overlays
-                                    unusedOverlayViews:unused_overlay_views
+                                   unusedOverlayLayers:unused_overlay_layers
                                       devicePixelRatio:device_pixel_ratio_
                                                present:^{
                                                  submit_surface_frames();
@@ -283,26 +272,14 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
 void IOSExternalViewEmbedder::CreateMissingOverlays(size_t required_overlay_layers) {
   TRACE_EVENT0("flutter", "PlatformViewsController::CreateMissingLayers");
 
-  if (required_overlay_layers <= layer_pool_->size()) {
+  if (required_overlay_layers <= layer_pool_.size()) {
     return;
   }
-  auto missing_layer_count = required_overlay_layers - layer_pool_->size();
+  size_t missing_layer_count = required_overlay_layers - layer_pool_.size();
 
-  // If the raster thread isn't merged, create layers on the platform thread and block until
-  // complete. Capturing `this` here is fine since this is effectively synchronous (we block on the
-  // latch right below).
-  FlutterPlatformViewsController* controller = platform_views_controller_;
-  platform_task_runner_ = controller.taskRunner;
-  auto latch = std::make_shared<fml::CountDownLatch>(1u);
-  [platform_task_runner_ runNowOrPostTask:^{
-    MTLPixelFormat pixel_format = ((FlutterView*)controller.flutterView).pixelFormat;
-    for (auto i = 0u; i < missing_layer_count; i++) {
-      layer_pool_->CreateLayer(ios_context_, pixel_format);
-    }
-    latch->CountDown();
-  }];
-  if (![[NSThread currentThread] isMainThread]) {
-    latch->Wait();
+  MTLPixelFormat pixel_format = [platform_views_controller_ flutterViewPixelFormat];
+  for (size_t i = 0; i < missing_layer_count; i++) {
+    layer_pool_.CreateLayer(ios_context_, device_pixel_ratio_, pixel_format);
   }
 }
 
