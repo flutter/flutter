@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -12,6 +13,7 @@
 #include "flutter/runtime/dart_vm_lifecycle.h"
 #include "flutter/testing/dart_isolate_runner.h"
 #include "flutter/testing/fixture_test.h"
+#include "flutter/testing/testing.h"
 #include "third_party/dart/runtime/include/dart_api.h"
 #include "third_party/dart/runtime/include/dart_tools_api.h"
 #include "tonic/logging/dart_invoke.h"
@@ -19,9 +21,11 @@
 namespace flutter {
 namespace testing {
 
-#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG) || \
-    (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
 namespace {
+
+struct FreeDeleter {
+  void operator()(void* ptr) const { std::free(ptr); }
+};
 
 Settings CreateVmServiceSettings(const Settings& base_settings,
                                  bool start_paused,
@@ -37,25 +41,25 @@ Settings CreateVmServiceSettings(const Settings& base_settings,
   return settings;
 }
 
+// Polls `predicate` in `isolate`'s scope every 5ms for up to 30s. Returns false
+// on timeout or if `isolate` is invalid.
 template <typename Predicate>
-void WaitUntilIsolateCondition(AutoIsolateShutdown* isolate,
-                               const fml::RefPtr<fml::TaskRunner>& ui_runner,
+bool WaitUntilIsolateCondition(AutoIsolateShutdown* isolate,
                                Predicate predicate) {
   for (int attempt = 0; attempt < 6000; ++attempt) {
     bool satisfied = false;
-    ASSERT_TRUE(isolate->RunInIsolateScope([&]() {
-      satisfied = predicate();
-      return true;
-    }));
-    if (satisfied) {
-      return;
+    if (!isolate->RunInIsolateScope([&]() {
+          satisfied = predicate();
+          return true;
+        })) {
+      return false;
     }
-    fml::AutoResetWaitableEvent turn;
-    ui_runner->PostDelayedTask([&]() { turn.Signal(); },
-                               fml::TimeDelta::FromMilliseconds(5));
-    turn.Wait();
+    if (satisfied) {
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
-  FAIL() << "Timed out waiting for isolate condition.";
+  return false;
 }
 
 std::string GetIsolateServiceId(AutoIsolateShutdown* isolate) {
@@ -73,20 +77,18 @@ std::string GetIsolateServiceId(AutoIsolateShutdown* isolate) {
 // works in sandboxed environments such as Fuchsia).
 bool InvokeVmServiceMethod(std::string request) {
   for (int attempt = 0; attempt < 500; ++attempt) {
-    uint8_t* response_json = nullptr;
+    uint8_t* raw_response_json = nullptr;
     intptr_t response_json_length = 0;
-    char* error = nullptr;
+    char* raw_error = nullptr;
     const bool ok = Dart_InvokeVMServiceMethod(
         reinterpret_cast<uint8_t*>(request.data()), request.size(),
-        &response_json, &response_json_length, &error);
+        &raw_response_json, &response_json_length, &raw_error);
+    std::unique_ptr<uint8_t, FreeDeleter> response_json(raw_response_json);
+    std::unique_ptr<char, FreeDeleter> error(raw_error);
     std::string response;
-    if (response_json != nullptr) {
-      response.assign(reinterpret_cast<char*>(response_json),
+    if (response_json) {
+      response.assign(reinterpret_cast<char*>(response_json.get()),
                       response_json_length);
-      std::free(response_json);
-    }
-    if (error != nullptr) {
-      std::free(error);
     }
     if (ok && response.find(R"("type":"Success")") != std::string::npos) {
       return true;
@@ -131,11 +133,8 @@ void ClearPausedStateForShutdown(AutoIsolateShutdown* isolate) {
 }
 
 }  // namespace
-#endif
 
 class DartMessageHandlerTest : public FixtureTest {
-#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG) || \
-    (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
  protected:
   struct PausedIsolateSession {
     PausedIsolateSession(Settings s, fml::RefPtr<fml::TaskRunner> thread)
@@ -194,11 +193,17 @@ class DartMessageHandlerTest : public FixtureTest {
     }
 
     if (start_paused) {
-      WaitUntilIsolateCondition(session->paused_isolate.get(),
-                                session->ui_thread, Dart_IsPausedOnStart);
+      if (!WaitUntilIsolateCondition(session->paused_isolate.get(),
+                                     Dart_IsPausedOnStart)) {
+        ADD_FAILURE() << "Timed out waiting for isolate to pause on start.";
+        return nullptr;
+      }
     } else if (pause_on_exit) {
-      WaitUntilIsolateCondition(session->paused_isolate.get(),
-                                session->ui_thread, Dart_IsPausedOnExit);
+      if (!WaitUntilIsolateCondition(session->paused_isolate.get(),
+                                     Dart_IsPausedOnExit)) {
+        ADD_FAILURE() << "Timed out waiting for isolate to pause on exit.";
+        return nullptr;
+      }
     }
     session->target_isolate_id =
         GetIsolateServiceId(session->paused_isolate.get());
@@ -232,18 +237,9 @@ class DartMessageHandlerTest : public FixtureTest {
     session->ui_thread->PostTask([&]() {
       ui_task_started.Signal();
       // Wait for the OOB `resume` message to arrive on `paused_isolate` while
-      // `ui_thread` is occupied. Release the isolate scope between polls so
-      // other VM threads are not blocked.
-      for (int attempt = 0; attempt < 6000; ++attempt) {
-        (void)session->paused_isolate->RunInIsolateScope([&]() {
-          saw_service_messages = Dart_HasServiceMessages();
-          return true;
-        });
-        if (saw_service_messages) {
-          break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-      }
+      // `ui_thread` is occupied.
+      saw_service_messages = WaitUntilIsolateCondition(
+          session->paused_isolate.get(), Dart_HasServiceMessages);
       if (saw_service_messages) {
         // Invoke a Dart callback before returning to the UI message loop (and
         // before `DartMessageHandler::OnHandleMessage` can run). Its prologue
@@ -282,12 +278,12 @@ class DartMessageHandlerTest : public FixtureTest {
       EXPECT_FALSE(
           session->main_ran.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
     } else {
-      WaitUntilIsolateCondition(session->paused_isolate.get(),
-                                session->ui_thread,
-                                []() { return !Dart_IsPausedOnExit(); });
+      EXPECT_TRUE(
+          WaitUntilIsolateCondition(session->paused_isolate.get(),
+                                    []() { return !Dart_IsPausedOnExit(); }))
+          << "Timed out waiting for isolate to resume from pause on exit.";
     }
   }
-#endif
 };
 
 // Regression test for https://github.com/Dart-Code/Dart-Code/issues/6156:
@@ -298,12 +294,8 @@ class DartMessageHandlerTest : public FixtureTest {
 // has been cleared and resume `main()`.
 TEST_F(DartMessageHandlerTest,
        PauseOnStartResumesWhenServiceResumeConsumedByInterrupt) {
-#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG) || \
-    (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
+  FLUTTER_GTEST_SKIP_RELEASE();
   RunResumeConsumedByInterruptTest(/*pause_on_start=*/true);
-#else
-  GTEST_SKIP();
-#endif
 }
 
 // Symmetric regression test for `PauseExit`: if an embedder `Dart_Invoke`
@@ -312,12 +304,8 @@ TEST_F(DartMessageHandlerTest,
 // still clear `Dart_IsPausedOnExit()`.
 TEST_F(DartMessageHandlerTest,
        PauseOnExitResumesWhenServiceResumeConsumedByInterrupt) {
-#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG) || \
-    (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
+  FLUTTER_GTEST_SKIP_RELEASE();
   RunResumeConsumedByInterruptTest(/*pause_on_start=*/false);
-#else
-  GTEST_SKIP();
-#endif
 }
 
 // Regression test for queued normal messages while paused on start:
@@ -325,8 +313,7 @@ TEST_F(DartMessageHandlerTest,
 // re-scheduled on resume so additional queued normal messages are not stranded.
 TEST_F(DartMessageHandlerTest,
        PauseOnStartDrainsMultipleQueuedMessagesOnResume) {
-#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG) || \
-    (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
+  FLUTTER_GTEST_SKIP_RELEASE();
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
   fml::AutoResetWaitableEvent extra_ran;
   AddNativeCallback("SignalExtraMessage",
@@ -363,9 +350,6 @@ TEST_F(DartMessageHandlerTest,
   EXPECT_FALSE(
       session->main_ran.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
   EXPECT_FALSE(extra_ran.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
-#else
-  GTEST_SKIP();
-#endif
 }
 
 }  // namespace testing

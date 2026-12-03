@@ -404,10 +404,7 @@ TEST_F(DartIsolateTest, CanReceiveArguments) {
 }
 
 TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
-#if (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_DEBUG) && \
-    (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_PROFILE)
-  GTEST_SKIP();
-#endif
+  FLUTTER_GTEST_SKIP_RELEASE();
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
   fml::AutoResetWaitableEvent service_isolate_latch;
   struct ServerUriState {
