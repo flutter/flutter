@@ -9,6 +9,7 @@
 
 #include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
+#include "impeller/renderer/backend/vulkan/formats_vk.h"
 #include "impeller/renderer/backend/vulkan/vertex_descriptor_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 #include "impeller/renderer/backend/vulkan/workarounds_vk.h"
@@ -349,20 +350,6 @@ static bool HasSuitableColorFormat(const vk::PhysicalDevice& device,
   // This needs to be more comprehensive.
   return !!(props.optimalTilingFeatures &
             vk::FormatFeatureFlagBits::eColorAttachment);
-}
-
-// Whether `format` can be sampled and linearly filtered with optimal tiling.
-// Transfer source and destination are required too, since `AllocatorVK` adds
-// both usages to every non-transient image for uploads and blits.
-static bool HasSampleableFilterableFormat(const vk::PhysicalDevice& device,
-                                          vk::Format format) {
-  constexpr vk::FormatFeatureFlags kRequired =
-      vk::FormatFeatureFlagBits::eSampledImage |
-      vk::FormatFeatureFlagBits::eSampledImageFilterLinear |
-      vk::FormatFeatureFlagBits::eTransferSrc |
-      vk::FormatFeatureFlagBits::eTransferDst;
-  const auto props = device.getFormatProperties(format);
-  return (props.optimalTilingFeatures & kRequired) == kRequired;
 }
 
 static bool HasSuitableDepthStencilFormat(const vk::PhysicalDevice& device,
@@ -707,15 +694,6 @@ bool CapabilitiesVK::SetPhysicalDevice(
           .get<vk::PhysicalDeviceTextureCompressionASTCHDRFeatures>()
           .textureCompressionASTC_HDR;
 
-  // The 16-bit normalized formats are optional in Vulkan. Require all of
-  // them so the capability means the same thing for every format it covers.
-  supports_norm16_formats_ =
-      HasSampleableFilterableFormat(device, vk::Format::eR16Unorm) &&
-      HasSampleableFilterableFormat(device, vk::Format::eR16Snorm) &&
-      HasSampleableFilterableFormat(device, vk::Format::eR16G16Unorm) &&
-      HasSampleableFilterableFormat(device, vk::Format::eR16G16Snorm) &&
-      HasSampleableFilterableFormat(device, vk::Format::eR16G16B16A16Unorm);
-
   max_render_pass_attachment_size_ =
       ISize{device_properties_.limits.maxFramebufferWidth,
             device_properties_.limits.maxFramebufferHeight};
@@ -991,8 +969,21 @@ bool CapabilitiesVK::SupportsFloat16Formats() const {
   return true;
 }
 
-bool CapabilitiesVK::SupportsNorm16Formats() const {
-  return supports_norm16_formats_;
+bool CapabilitiesVK::SupportsNorm16Sampling() const {
+  // Vulkan requires sampling and transfers for these five formats.
+  // https://docs.vulkan.org/spec/latest/chapters/formats.html#formats-mandatory-features-16bit
+  return true;
+}
+
+bool CapabilitiesVK::SupportsNorm16LinearFiltering(PixelFormat format) const {
+  if (!IsNorm16(format) || !physical_device_) {
+    return false;
+  }
+  const auto properties =
+      physical_device_.getFormatProperties(ToVKImageFormat(format));
+  return static_cast<bool>(
+      properties.optimalTilingFeatures &
+      vk::FormatFeatureFlagBits::eSampledImageFilterLinear);
 }
 
 }  // namespace impeller

@@ -17,6 +17,7 @@
 #include "impeller/core/formats.h"
 #include "impeller/renderer/backend/vulkan/command_pool_vk.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
+#include "impeller/renderer/backend/vulkan/formats_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
 #include "vulkan/vulkan_core.h"
 
@@ -272,61 +273,55 @@ TEST(CapabilitiesVKTest, ReportsVertexFormatSupport) {
 
 namespace {
 
-// Reports the formats a context needs to initialize, plus sampling, linear
-// filtering and copy support for every format in `sampleable`.
+// Every norm16 format can be sampled. Only formats in `filterable` support
+// linear filtering.
 std::function<void(VkPhysicalDevice, VkFormat, VkFormatProperties*)>
-FormatPropertiesWithSampleable(std::vector<VkFormat> sampleable) {
-  return [sampleable = std::move(sampleable)](
+FormatPropertiesWithFilterableNorm16(std::vector<VkFormat> filterable) {
+  return [filterable = std::move(filterable)](
              VkPhysicalDevice physicalDevice, VkFormat format,
              VkFormatProperties* pFormatProperties) {
     if (format == VK_FORMAT_R8G8B8A8_UNORM) {
       pFormatProperties->optimalTilingFeatures =
-          static_cast<VkFormatFeatureFlags>(
-              vk::FormatFeatureFlagBits::eColorAttachment);
+          VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
     } else if (format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
       pFormatProperties->optimalTilingFeatures =
-          static_cast<VkFormatFeatureFlags>(
-              vk::FormatFeatureFlagBits::eDepthStencilAttachment);
-    } else if (std::find(sampleable.begin(), sampleable.end(), format) !=
-               sampleable.end()) {
+          VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    } else if (IsNorm16(ToPixelFormat(static_cast<vk::Format>(format)))) {
       pFormatProperties->optimalTilingFeatures =
-          static_cast<VkFormatFeatureFlags>(
-              vk::FormatFeatureFlagBits::eSampledImage |
-              vk::FormatFeatureFlagBits::eSampledImageFilterLinear |
-              vk::FormatFeatureFlagBits::eTransferSrc |
-              vk::FormatFeatureFlagBits::eTransferDst);
+          VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+          VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
+          VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+      if (std::find(filterable.begin(), filterable.end(), format) !=
+          filterable.end()) {
+        pFormatProperties->optimalTilingFeatures |=
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+      }
     }
   };
 }
 
 }  // namespace
 
-TEST(CapabilitiesVKTest, ReportsNorm16FormatSupport) {
-  const std::shared_ptr<ContextVK> context =
+TEST(CapabilitiesVKTest, ReportsNorm16LinearFilteringPerFormat) {
+  const auto context =
       MockVulkanContextBuilder()
           .SetPhysicalDeviceFormatPropertiesCallback(
-              FormatPropertiesWithSampleable({
-                  VK_FORMAT_R16_UNORM,
-                  VK_FORMAT_R16_SNORM,
-                  VK_FORMAT_R16G16_UNORM,
-                  VK_FORMAT_R16G16_SNORM,
-                  VK_FORMAT_R16G16B16A16_UNORM,
-              }))
+              FormatPropertiesWithFilterableNorm16(
+                  {VK_FORMAT_R16_UNORM, VK_FORMAT_R16G16_SNORM}))
           .Build();
   ASSERT_NE(context, nullptr);
-  EXPECT_TRUE(context->GetCapabilities()->SupportsNorm16Formats());
-}
-
-TEST(CapabilitiesVKTest, Norm16FormatsNeedEveryFormat) {
-  // A device with R16 but without SNorm or RGBA16 reports no support.
-  const std::shared_ptr<ContextVK> context =
-      MockVulkanContextBuilder()
-          .SetPhysicalDeviceFormatPropertiesCallback(
-              FormatPropertiesWithSampleable(
-                  {VK_FORMAT_R16_UNORM, VK_FORMAT_R16G16_UNORM}))
-          .Build();
-  ASSERT_NE(context, nullptr);
-  EXPECT_FALSE(context->GetCapabilities()->SupportsNorm16Formats());
+  const auto& capabilities = context->GetCapabilities();
+  EXPECT_TRUE(capabilities->SupportsNorm16Sampling());
+  EXPECT_TRUE(
+      capabilities->SupportsNorm16LinearFiltering(PixelFormat::kR16UNormInt));
+  EXPECT_FALSE(
+      capabilities->SupportsNorm16LinearFiltering(PixelFormat::kR16SNormInt));
+  EXPECT_FALSE(capabilities->SupportsNorm16LinearFiltering(
+      PixelFormat::kR16G16UNormInt));
+  EXPECT_TRUE(capabilities->SupportsNorm16LinearFiltering(
+      PixelFormat::kR16G16SNormInt));
+  EXPECT_FALSE(capabilities->SupportsNorm16LinearFiltering(
+      PixelFormat::kR16G16B16A16UNormInt));
 }
 
 // Impeller's 2D renderer relies on hardware support for a combined

@@ -276,7 +276,7 @@ CapabilitiesGLES::CapabilitiesGLES(const ProcTableGLES& gl) {
 
   // 16-bit normalized formats are core and texture-filterable on desktop GL
   // 3.1 (SNorm arrived in 3.1). OpenGL ES needs GL_EXT_texture_norm16.
-  supports_norm16_formats_ =
+  supports_norm16_sampling_ =
       desc->IsES() ? desc->HasExtension(kTextureNorm16Ext)
                    : desc->GetGlVersion().IsAtLeast(Version(3, 1));
 
@@ -512,8 +512,12 @@ bool CapabilitiesGLES::SupportsFloat16Formats() const {
   return supports_float16_formats_;
 }
 
-bool CapabilitiesGLES::SupportsNorm16Formats() const {
-  return supports_norm16_formats_;
+bool CapabilitiesGLES::SupportsNorm16Sampling() const {
+  return supports_norm16_sampling_;
+}
+
+bool CapabilitiesGLES::SupportsNorm16LinearFiltering(PixelFormat format) const {
+  return IsNorm16(format) && SupportsNorm16Sampling();
 }
 
 PixelFormat CapabilitiesGLES::GetDefaultGlyphAtlasFormat() const {

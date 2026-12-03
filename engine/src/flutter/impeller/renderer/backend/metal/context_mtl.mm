@@ -125,10 +125,10 @@ static std::unique_ptr<Capabilities> InferMetalCapabilities(
       .SetSupportsTextureCompression(
           CompressedTextureFamily::kASTCHDR,
           DeviceSupportsTextureCompressionAstcHdr(device))
-      // R16Float, RG16Float and the R16, RG16 and RGBA16 Unorm/Snorm formats
-      // are sampleable and filterable on every Metal GPU family.
+      // The half-float and normalized 16-bit formats added to Impeller are
+      // sampleable and filterable on every Metal GPU family.
       .SetSupportsFloat16Formats(true)
-      .SetSupportsNorm16Formats(true)
+      .SetSupportsNorm16Sampling(true)
       .SetComputeLimits(InferMetalComputeLimits(device))
 #if FML_OS_IOS && !TARGET_OS_SIMULATOR
       .SetMinimumUniformAlignment(16)

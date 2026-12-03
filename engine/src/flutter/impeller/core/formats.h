@@ -115,7 +115,7 @@ enum class PixelFormat : uint8_t {
   // used as render targets, storage textures, or transient attachments, and
   // their support varies by device (see
   // `Capabilities::SupportsFloat16Formats` and
-  // `Capabilities::SupportsNorm16Formats`).
+  // `Capabilities::SupportsNorm16Sampling`).
   kR16Float,
   kR16G16Float,
   kR16UNormInt,
@@ -210,7 +210,7 @@ constexpr bool IsSampleOnlyFloat16(PixelFormat format) {
 
 /// @brief Whether `format` is a 16-bit per channel normalized (UNorm or SNorm)
 ///        color format. Support for these varies by device, see
-///        `Capabilities::SupportsNorm16Formats`.
+///        `Capabilities::SupportsNorm16Sampling`.
 constexpr bool IsNorm16(PixelFormat format) {
   switch (format) {
     case PixelFormat::kR16UNormInt:
