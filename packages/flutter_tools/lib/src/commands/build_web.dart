@@ -154,7 +154,7 @@ class BuildWebCommand extends BuildSubCommand {
             enableWasmDeferredLoading: getValue(WebOptions.enableWasmDeferredLoading),
             dryRun: true,
             // dart2js already reports deprecated JS interop imports as errors.
-            omitDeprecatedJsInteropFindings: deprecatedJsInterop == false,
+            omitDeprecatedJsInteropFindings: deprecatedJsInterop != true,
           ),
       ];
     }
