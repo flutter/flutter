@@ -271,8 +271,8 @@ public class PlatformChannel {
   }
 
   /**
-   * Notifies Flutter that the system context menu was dismissed externally, such as by tapping
-   * outside the toolbar.
+   * Notifies Flutter that Android finished the system context menu on its own, without a hide
+   * request from the framework.
    *
    * <p>Do not call this after {@link SystemContextMenuHandler#hideSystemContextMenu()}, because the
    * framework has already detached the active menu client.

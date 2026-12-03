@@ -171,7 +171,8 @@ public class SystemContextMenuPlugin implements PlatformChannel.SystemContextMen
          * Clears active toolbar state and notifies Dart when the toolbar closes.
          *
          * <p>Android calls this when the toolbar finishes, either from {@link ActionMode#finish()}
-         * or when Android dismisses it externally (such as tapping outside or pressing Back).
+         * or when Android finishes it on its own. Android does not finish a floating toolbar on an
+         * outside tap or on Back, so the framework hides it in those cases.
          */
         @Override
         public void onDestroyActionMode(ActionMode mode) {
