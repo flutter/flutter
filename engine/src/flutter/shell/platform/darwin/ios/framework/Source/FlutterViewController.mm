@@ -25,6 +25,7 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterKeyPrimaryResponder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterKeyboardManager.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformPlugin.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
@@ -538,6 +539,15 @@ static UIView* GetViewOrPlaceholder(UIView* existing_view) {
   scrollView.contentSize = CGSizeMake(kScrollViewContentSize, kScrollViewContentSize);
   // This is an arbitrary offset that is not CGPointZero.
   scrollView.contentOffset = CGPointMake(kScrollViewContentSize, kScrollViewContentSize);
+  // This scroll-to-top helper UIScrollView has a non-zero contentOffset and draws nothing itself.
+  // On iOS 26+, UIScrollView automatically applies a scroll edge effect (blur/tint) when its
+  // contentOffset is non-zero, which would otherwise render over the Flutter canvas.
+  if (@available(iOS 26.0, *)) {
+    scrollView.topEdgeEffect.hidden = YES;
+    scrollView.bottomEdgeEffect.hidden = YES;
+    scrollView.leftEdgeEffect.hidden = YES;
+    scrollView.rightEdgeEffect.hidden = YES;
+  }
 
   [self.view addSubview:scrollView];
   self.scrollView = scrollView;
@@ -1344,6 +1354,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   [self checkAndUpdateAutoResizeConstraints];
   [self setViewportMetricsPaddings];
   [self updateViewportMetricsIfNeeded];
+  [self updateEngineDisplays];
 
   // There is no guarantee that UIKit will layout subviews when the application/scene is in the
   // foreground. Creating the surface when backgrounded will cause app termination, so in that
@@ -1353,6 +1364,19 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   if (firstViewBoundsUpdate && self.stateIsForeground) {
     [self createSurfaceIfReady];
   }
+}
+
+// Asks the engine to send updated display information to the framework, e.g. when the view is first
+// placed in a window, or is resized because it moved between the inner and outer displays of a
+// device with multiple built-in displays. If the view moves between displays without changing size
+// (e.g. a fixed-size view in an add-to-app host), it may not be laid out again, so
+// `-[FlutterPluginSceneLifeCycleDelegate windowScene:didUpdateEffectiveGeometry:]` also updates the
+// displays. The engine skips the update if the display information has not changed.
+- (void)updateEngineDisplays {
+  if (self.engine.viewController != self) {
+    return;
+  }
+  [self.engine updateDisplays];
 }
 
 - (BOOL)isAutoResizable {
@@ -1461,6 +1485,41 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   _viewportMetrics.physical_max_height_constraint = _viewportMetrics.physical_height;
 }
 
+// Corrects the top safe area inset for the iOS 26.0/26.0.1 status bar behavior regression.
+//
+// Prior to iOS 26, hiding the status bar shrank safeAreaInsets.top accordingly. On iOS
+// 26.0 and 26.0.1, UIKit keeps safeAreaInsets.top at its pre-hiding value instead, so
+// Flutter would report padding for a bar that is no longer on screen. UIKit resumes
+// updating safeAreaInsets.top correctly starting with iOS 26.1, so this correction is only
+// applied on 26.0.x; see the call site in setViewportMetricsPaddings.
+//
+// The correction only applies where the status bar is the sole contributor to the top
+// inset. On notch/Dynamic Island devices the inset is driven by the physical cutout and
+// exceeds the status bar height, so it is left untouched. Rather than guessing from a
+// hardcoded height, that is detected by comparing the window's inset against the live
+// status bar height while the bar is still visible, and remembering the result.
+//
+// See: https://github.com/flutter/flutter/issues/175520
+- (CGFloat)topPaddingCorrected:(CGFloat)topPadding API_AVAILABLE(ios(26.0)) {
+  UIWindow* window = self.view.window;
+  UIStatusBarManager* statusBarManager = window.windowScene.statusBarManager;
+  if (!statusBarManager) {
+    // Not in a window hierarchy (or no scene yet); nothing reliable to correct against.
+    return topPadding;
+  }
+  if (!statusBarManager.statusBarHidden) {
+    // The bar is visible, so the inset is current. Record how much of it the status bar
+    // accounts for, to be subtracted once the bar hides. A window inset larger than the
+    // status bar means something else (a notch) dominates it, so there is nothing to
+    // subtract later.
+    CGFloat statusBarHeight = statusBarManager.statusBarFrame.size.height;
+    self.statusBarInset =
+        (statusBarHeight > 0 && window.safeAreaInsets.top <= statusBarHeight) ? statusBarHeight : 0;
+    return topPadding;
+  }
+  return MAX(0.0, topPadding - self.statusBarInset);
+}
+
 // Set _viewportMetrics physical paddings.
 //
 // Viewport paddings represent the iOS safe area insets.
@@ -1471,7 +1530,13 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   }
 
   CGFloat scale = screen.scale;
-  _viewportMetrics.physical_padding_top = self.view.safeAreaInsets.top * scale;
+  CGFloat topPadding = self.view.safeAreaInsets.top;
+  if (@available(iOS 26.1, *)) {
+    // UIKit updates safeAreaInsets correctly. No-op.
+  } else if (@available(iOS 26.0, *)) {
+    topPadding = [self topPaddingCorrected:topPadding];
+  }
+  _viewportMetrics.physical_padding_top = topPadding * scale;
   _viewportMetrics.physical_padding_left = self.view.safeAreaInsets.left * scale;
   _viewportMetrics.physical_padding_right = self.view.safeAreaInsets.right * scale;
   _viewportMetrics.physical_padding_bottom = self.view.safeAreaInsets.bottom * scale;
@@ -1895,6 +1960,17 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   if (hidden != self.flutterPrefersStatusBarHidden) {
     self.flutterPrefersStatusBarHidden = hidden;
     [self setNeedsStatusBarAppearanceUpdate];
+    if (@available(iOS 26.1, *)) {
+      // UIKit updates safeAreaInsets correctly and schedules its own layout pass. No-op.
+    } else if (@available(iOS 26.0, *)) {
+      // On iOS 26.0/26.0.1, hiding the status bar no longer changes safeAreaInsets, so UIKit
+      // may not schedule a layout pass on its own. Request one so that viewDidLayoutSubviews
+      // runs setViewportMetricsPaddings against the updated status bar visibility.
+      // See: https://github.com/flutter/flutter/issues/175520
+      dispatch_async(dispatch_get_main_queue(), ^{
+        [self.viewIfLoaded setNeedsLayout];
+      });
+    }
   }
 }
 

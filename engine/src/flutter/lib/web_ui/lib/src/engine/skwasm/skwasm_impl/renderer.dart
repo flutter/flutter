@@ -27,20 +27,25 @@ class SkwasmRenderer extends Renderer {
   @override
   SkwasmPathConstructors pathConstructors = SkwasmPathConstructors();
 
-  @override
-  final SkwasmFontCollection fontCollection = SkwasmFontCollection();
+  /// The Skwasm font registry behind [fontCollection].
+  final SkwasmFontCollection skwasmFontCollection = SkwasmFontCollection();
 
   @override
-  ui.Canvas createCanvas(ui.PictureRecorder recorder, [ui.Rect? cullRect]) =>
-      SkwasmCanvas(recorder, cullRect);
+  late final EngineFontCollection fontCollection = EngineFontCollection(skwasmFontCollection);
 
   @override
   BackendImageFilter createBlurImageFilter({
     required double sigmaX,
     required double sigmaY,
     required ui.TileMode tileMode,
+    ui.Rect? bounds,
   }) {
-    return SkwasmBlurImageFilter(sigmaX: sigmaX, sigmaY: sigmaY, tileMode: tileMode);
+    return SkwasmBlurImageFilter(
+      sigmaX: sigmaX,
+      sigmaY: sigmaY,
+      tileMode: tileMode,
+      bounds: bounds,
+    );
   }
 
   @override
@@ -150,7 +155,8 @@ class SkwasmRenderer extends Renderer {
   );
 
   @override
-  ui.Paint createPaint() => SkwasmPaint();
+  BackendPaint createPaint(EnginePaint paint, {required ui.TileMode defaultBlurTileMode}) =>
+      SkwasmPaint(paint, defaultBlurTileMode: defaultBlurTileMode);
 
   @override
   BackendColorFilter createColorFilter(EngineColorFilter filter) => SkwasmColorFilter(filter);
@@ -160,7 +166,7 @@ class SkwasmRenderer extends Renderer {
 
   @override
   BackendParagraphBuilder createParagraphBuilder(EngineParagraphStyle style) =>
-      SkwasmParagraphBuilder(style, fontCollection);
+      SkwasmParagraphBuilder(style, skwasmFontCollection);
 
   @override
   WebParagraphPainter createWebParagraphPainter(WebParagraph paragraph) {
@@ -168,7 +174,7 @@ class SkwasmRenderer extends Renderer {
   }
 
   @override
-  ui.PictureRecorder createPictureRecorder() => SkwasmPictureRecorder();
+  BackendPictureRecorder createPictureRecorder() => SkwasmPictureRecorder();
 
   @override
   ui.SceneBuilder createSceneBuilder() => LayerSceneBuilder();
@@ -294,9 +300,12 @@ class SkwasmRenderer extends Renderer {
 
   @override
   void debugResetRasterizer() {
+    // Release the WebGL context held by the previous rasterizer.
+    rasterizer.dispose();
     rasterizer = OffscreenCanvasRasterizer(
       (OffscreenCanvasProvider canvasProvider) => SkwasmSurface(canvasProvider),
     );
+    debugClear();
   }
 
   @override

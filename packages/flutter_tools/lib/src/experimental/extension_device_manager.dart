@@ -4,16 +4,28 @@
 
 import 'dart:async';
 
-import 'package:flutter_tools_core/flutter_tools_core.dart';
+import 'package:collection/collection.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Category;
+import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:meta/meta.dart';
 
 import '../application_package.dart';
+import '../artifacts.dart';
+import '../base/common.dart';
+import '../base/config.dart';
+import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../build_info.dart';
+import '../build_system/targets/extension.dart';
+import '../cache.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
+import '../emulator.dart';
 import '../project.dart';
 import '../vmservice.dart';
+import 'extension_build_manager.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
 
@@ -42,6 +54,8 @@ final class ExtensionDeviceClient extends DeviceService {
   Future<List<TargetDevice>> getDevices() async {
     try {
       return await _fetchDevices();
+    } on ToolExtensionException catch (err) {
+      _logger.printWarning('Extension "${connection.extensionName}": ${err.message}');
     } on Object catch (err, stack) {
       _logger.printTrace('ExtensionDeviceClient failed to get devices: $err\n$stack');
     }
@@ -58,22 +72,196 @@ final class ExtensionDeviceClient extends DeviceService {
       '("${DeviceService.isSupportedForProjectMethod}")...',
     );
     try {
-      final Object? rawResult = await connection
-          .sendRequest(
-            DeviceService.isSupportedForProjectMethod,
-            params: <String, Object?>{
-              DeviceService.deviceIdParam: deviceId,
-              DeviceService.projectParam: project.toMap(),
-            },
-          )
-          .timeout(const Duration(seconds: 5));
+      final Object? rawResult = await connection.sendRequest(
+        DeviceService.isSupportedForProjectMethod,
+        params: <String, Object?>{
+          DeviceService.deviceIdParam: deviceId,
+          DeviceService.projectParam: project.toMap(),
+        },
+      );
       if (rawResult case final bool supported) {
         return supported;
       }
+    } on ToolExtensionException catch (err) {
+      _logger.printWarning('Extension "${connection.extensionName}": ${err.message}');
     } on Object catch (err, stack) {
       _logger.printTrace(
         'ExtensionDeviceClient failed to check project support for "$deviceId": $err\n$stack',
       );
+    }
+    return false;
+  }
+
+  @override
+  Future<String?> getEmulatorPlatform() async {
+    _logger.printTrace(
+      'ExtensionDeviceClient fetching emulator platform via RPC '
+      '("${DeviceService.getEmulatorPlatformMethod}")...',
+    );
+    final Object? rawResult = await connection.sendRequest(DeviceService.getEmulatorPlatformMethod);
+    return switch (rawResult) {
+      null => null,
+      final String platform => platform,
+      _ => throw FormatException(
+        'Expected String or null from ${DeviceService.getEmulatorPlatformMethod}, '
+        'got ${rawResult.runtimeType}.',
+      ),
+    };
+  }
+
+  @override
+  Future<List<TargetEmulator>> getEmulators() async {
+    _logger.printTrace(
+      'ExtensionDeviceClient fetching emulators via RPC ("${DeviceService.getEmulatorsMethod}")...',
+    );
+    final Object? rawResult = await connection.sendRequest(DeviceService.getEmulatorsMethod);
+    final List<TargetEmulator> emulators = TargetEmulator.listFromJson(rawResult);
+    _logger.printTrace('ExtensionDeviceClient received ${emulators.length} emulator(s) via RPC.');
+    return emulators;
+  }
+
+  @override
+  Future<void> launchEmulator({required String emulatorId, bool coldBoot = false}) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient launching emulator "$emulatorId" (coldBoot: $coldBoot) via RPC '
+      '("${DeviceService.launchEmulatorMethod}")...',
+    );
+    await connection.sendRequest(
+      DeviceService.launchEmulatorMethod,
+      params: <String, Object?>{
+        DeviceService.emulatorIdParam: emulatorId,
+        DeviceService.coldBootParam: coldBoot,
+      },
+      // Launching an emulator may wait on external simulator startup.
+      timeout: null,
+    );
+  }
+
+  @override
+  Future<TargetEmulator> createEmulator({String? name}) async {
+    final String? normalizedName = name != null && name.isNotEmpty ? name : null;
+    _logger.printTrace(
+      'ExtensionDeviceClient creating emulator (name: $normalizedName) via RPC '
+      '("${DeviceService.createEmulatorMethod}")...',
+    );
+    final Object? rawResult = await connection.sendRequest(
+      DeviceService.createEmulatorMethod,
+      params: <String, Object?>{DeviceService.emulatorNameParam: ?normalizedName},
+      // Creating an emulator image or instance may exceed the default RPC timeout.
+      timeout: null,
+    );
+    if (rawResult is! Map<String, Object?>) {
+      throw FormatException(
+        'Expected Map<String, Object?> from ${DeviceService.createEmulatorMethod}, '
+        'got ${rawResult.runtimeType}.',
+      );
+    }
+    return TargetEmulator.fromJson(rawResult);
+  }
+
+  @override
+  Future<bool> launchApp({
+    required ExtensionDebuggingOptions debuggingOptions,
+    required String deviceId,
+    required Uri executableUri,
+  }) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient launching app "$executableUri" on "$deviceId" via RPC '
+      '("${DeviceService.launchAppMethod}")...',
+    );
+    try {
+      final Object? rawResult = await connection.sendRequest(
+        DeviceService.launchAppMethod,
+        params: <String, Object?>{
+          DeviceService.debuggingOptionsParam: debuggingOptions.toMap(),
+          DeviceService.deviceIdParam: deviceId,
+          DeviceService.executableUriParam: executableUri.toString(),
+        },
+        // TODO(bkonyi): Support heartbeat / liveness monitoring for long-running RPCs,
+        // https://github.com/flutter/flutter/issues/193955.
+        timeout: null,
+      );
+      if (rawResult case final bool launched) {
+        return launched;
+      }
+      _logger.printError(
+        'ExtensionDeviceClient received invalid response for "${DeviceService.launchAppMethod}": '
+        'expected bool, got ${rawResult.runtimeType}.',
+      );
+    } on ToolExtensionException catch (err) {
+      _logger.printError('Extension "${connection.extensionName}": ${err.message}');
+    } on Object catch (err, stack) {
+      _logger.printError('ExtensionDeviceClient failed to launch app on "$deviceId": $err');
+      _logger.printTrace('$stack');
+    }
+    return false;
+  }
+
+  @override
+  Future<Uri?> getVmServiceUri({required String deviceId}) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient getting VM Service URI for "$deviceId" via RPC '
+      '("${DeviceService.getVmServiceUriMethod}")...',
+    );
+    try {
+      final Object? rawResult = await connection.sendRequest(
+        DeviceService.getVmServiceUriMethod,
+        params: <String, Object?>{DeviceService.deviceIdParam: deviceId},
+        // TODO(bkonyi): Support heartbeat / liveness monitoring for long-running RPCs,
+        // https://github.com/flutter/flutter/issues/193955.
+        timeout: null,
+      );
+      if (rawResult case {DeviceService.vmServiceUriKey: final String uriStr}) {
+        final Uri? parsed = Uri.tryParse(uriStr);
+        if (parsed != null) {
+          return parsed;
+        }
+        _logger.printError(
+          'ExtensionDeviceClient received invalid VM Service URI for "$deviceId": "$uriStr".',
+        );
+        return null;
+      }
+      if (rawResult case {DeviceService.vmServiceUriKey: null}) {
+        return null;
+      }
+      _logger.printError(
+        'ExtensionDeviceClient received invalid response for "${DeviceService.getVmServiceUriMethod}": '
+        'expected Map with String or null "${DeviceService.vmServiceUriKey}", got ${rawResult.runtimeType}.',
+      );
+    } on ToolExtensionException catch (err) {
+      _logger.printWarning('Extension "${connection.extensionName}": ${err.message}');
+    } on Object catch (err, stack) {
+      _logger.printError(
+        'ExtensionDeviceClient failed to get VM Service URI for "$deviceId": $err',
+      );
+      _logger.printTrace('$stack');
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> stopApp({required String deviceId}) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient stopping app on "$deviceId" via RPC '
+      '("${DeviceService.stopAppMethod}")...',
+    );
+    try {
+      final Object? rawResult = await connection.sendRequest(
+        DeviceService.stopAppMethod,
+        params: <String, Object?>{DeviceService.deviceIdParam: deviceId},
+      );
+      if (rawResult case final bool stopped) {
+        return stopped;
+      }
+      _logger.printError(
+        'ExtensionDeviceClient received invalid response for "${DeviceService.stopAppMethod}": '
+        'expected bool, got ${rawResult.runtimeType}.',
+      );
+    } on ToolExtensionException catch (err) {
+      _logger.printError('Extension "${connection.extensionName}": ${err.message}');
+    } on Object catch (err, stack) {
+      _logger.printError('ExtensionDeviceClient failed to stop app on "$deviceId": $err');
+      _logger.printTrace('$stack');
     }
     return false;
   }
@@ -205,15 +393,22 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
             },
           );
       await _deviceService.startLogStream(deviceId: _deviceId);
+    } on ToolExtensionException catch (error) {
+      _logger.printWarning('Extension "${_connection.extensionName}": ${error.message}');
+      await _cleanupOnStartFailure();
     } on Object catch (error) {
       _logger.printWarning('Failed to start log stream for extension device "$_deviceId": $error');
-      if (!_isDisposed) {
-        _isDisposed = true;
-        await _notificationSubscription?.cancel();
-        _notificationSubscription = null;
-        if (!_logLinesController.isClosed) {
-          await _logLinesController.close();
-        }
+      await _cleanupOnStartFailure();
+    }
+  }
+
+  Future<void> _cleanupOnStartFailure() async {
+    if (!_isDisposed) {
+      _isDisposed = true;
+      await _notificationSubscription?.cancel();
+      _notificationSubscription = null;
+      if (!_logLinesController.isClosed) {
+        await _logLinesController.close();
       }
     }
   }
@@ -242,12 +437,25 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
 /// A host-side [DeviceDiscovery] mechanism that discovers devices registered by active extensions.
 class ExtensionDevices extends PollingDeviceDiscovery {
   /// Creates an [ExtensionDevices] instance.
-  ExtensionDevices({required this._extensionManager, required this._logger})
-    : super('tool_extension');
+  ExtensionDevices({
+    required this._extensionBuildManager,
+    required this._extensionManager,
+    required this._fileSystem,
+    required this._logger,
+    this._artifacts,
+    this._cache,
+    this._config,
+  }) : super('tool_extension');
 
+  final Artifacts? _artifacts;
+  final Cache? _cache;
+  final Config? _config;
+  final ExtensionBuildManager _extensionBuildManager;
   final ExtensionManager _extensionManager;
+  final FileSystem _fileSystem;
   final Logger _logger;
   final _devicesByKey = <(ExtensionConnection, String), ExtensionBackedDevice>{};
+  final _diagnosticsByConnection = <ExtensionConnection, String>{};
 
   @override
   bool get supportsPlatform => true;
@@ -272,26 +480,42 @@ class ExtensionDevices extends PollingDeviceDiscovery {
       return <Device>[];
     }
 
-    final List<(ExtensionDeviceClient, List<TargetDevice>?)> devicesPerService = await Future.wait(
-      deviceServices.whereType<ExtensionDeviceClient>().map((ExtensionDeviceClient service) async {
-        try {
-          final List<TargetDevice> devices = await service._fetchDevices();
-          return (service, devices);
-        } on Object catch (e, st) {
-          _logger.printTrace('Error querying device extension service: $e\n$st');
-          return (service, null);
-        }
-      }),
-    );
+    final List<(ExtensionDeviceClient, List<TargetDevice>?, String?)> devicesPerService =
+        await Future.wait(
+          deviceServices.whereType<ExtensionDeviceClient>().map((
+            ExtensionDeviceClient service,
+          ) async {
+            try {
+              final List<TargetDevice> devices = await service._fetchDevices();
+              return (service, devices, null);
+            } on ToolExtensionException catch (e) {
+              final diagnostic = 'Extension "${service.connection.extensionName}": ${e.message}';
+              _logger.printTrace(diagnostic);
+              return (service, null, diagnostic);
+            } on Object catch (e, st) {
+              _logger.printTrace('Error querying device extension service: $e\n$st');
+              return (service, null, null);
+            }
+          }),
+        );
 
+    final activeConnections = <ExtensionConnection>{};
     final failedConnections = <ExtensionConnection>{};
     final seenKeys = <(ExtensionConnection, String)>{};
     final targetDevices = <Device>[];
-    for (final (ExtensionDeviceClient service, List<TargetDevice>? devices) in devicesPerService) {
+    for (final (ExtensionDeviceClient service, List<TargetDevice>? devices, String? diagnostic)
+        in devicesPerService) {
+      activeConnections.add(service.connection);
       if (devices == null) {
         failedConnections.add(service.connection);
+        if (diagnostic != null) {
+          _diagnosticsByConnection[service.connection] = diagnostic;
+        } else {
+          _diagnosticsByConnection.remove(service.connection);
+        }
         continue;
       }
+      _diagnosticsByConnection.remove(service.connection);
       for (final TargetDevice targetDevice in devices) {
         final (ExtensionConnection, String) key = (service.connection, targetDevice.id);
         if (!seenKeys.add(key)) {
@@ -304,8 +528,13 @@ class ExtensionDevices extends PollingDeviceDiscovery {
           device = existing;
         } else {
           device = ExtensionBackedDevice(
+            artifacts: _artifacts,
+            buildManager: _extensionBuildManager,
+            cache: _cache,
+            config: _config,
             connection: service.connection,
             deviceService: service,
+            fileSystem: _fileSystem,
             logger: _logger,
             targetDevice: targetDevice,
           );
@@ -315,6 +544,9 @@ class ExtensionDevices extends PollingDeviceDiscovery {
       }
     }
 
+    _diagnosticsByConnection.removeWhere(
+      (ExtensionConnection connection, _) => !activeConnections.contains(connection),
+    );
     final removedKeys = <(ExtensionConnection, String)>[
       for (final (ExtensionConnection connection, String deviceId) in _devicesByKey.keys)
         if (!seenKeys.contains((connection, deviceId)) && !failedConnections.contains(connection))
@@ -336,6 +568,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
       unawaited(device.dispose());
     }
     _devicesByKey.clear();
+    _diagnosticsByConnection.clear();
   }
 
   @override
@@ -345,29 +578,37 @@ class ExtensionDevices extends PollingDeviceDiscovery {
   }
 
   @override
-  Future<List<String>> getDiagnostics() async => <String>[];
+  Future<List<String>> getDiagnostics() async => _diagnosticsByConnection.values.toList();
 }
 
 /// A host-side [Device] wrapper representing a target device backed by a tool extension.
 class ExtensionBackedDevice extends Device {
   /// Creates an [ExtensionBackedDevice] wrapping a [TargetDevice].
   ExtensionBackedDevice({
+    required this._buildManager,
     required this.connection,
     required this._deviceService,
-    required this._logger,
+    required this._fileSystem,
+    required super.logger,
     required this._targetDevice,
+    this._artifacts,
+    this._cache,
+    this._config,
   }) : super(
          _targetDevice.id,
          category: _targetDevice.category,
          ephemeral: _targetDevice.ephemeral,
-         logger: _logger,
          platformType: PlatformType.custom,
        );
 
-  final DeviceService _deviceService;
-  final Logger _logger;
-  TargetDevice _targetDevice;
+  final Artifacts? _artifacts;
+  final ExtensionBuildManager _buildManager;
+  final Cache? _cache;
+  final Config? _config;
   final ExtensionConnection connection;
+  final DeviceService _deviceService;
+  final FileSystem _fileSystem;
+  TargetDevice _targetDevice;
   Future<ExtensionDeviceLogReader>? _logReader;
   bool _disposed = false;
 
@@ -422,7 +663,7 @@ class ExtensionBackedDevice extends Device {
       connection: connection,
       deviceId: id,
       deviceService: _deviceService,
-      logger: _logger,
+      logger: logger,
       name: name,
     );
   }
@@ -452,23 +693,372 @@ class ExtensionBackedDevice extends Device {
   @override
   Future<LaunchResult> startApp(
     ApplicationPackage? package, {
+    required DebuggingOptions debuggingOptions,
+    bool ipv6 = false,
     String? mainPath,
-    String? route,
-    DebuggingOptions? debuggingOptions,
     Map<String, Object?>? platformArgs,
     bool prebuiltApplication = false,
-    bool ipv6 = false,
+    String? route,
     String? userIdentifier,
   }) async {
-    return LaunchResult.failed();
+    // TODO(bkonyi): Forward additional BuildInfo and DebuggingOptions fields
+    // (e.g. dartDefines, flavor), https://github.com/flutter/flutter/issues/190753.
+    final BuildMode buildMode = debuggingOptions.buildInfo.mode;
+
+    if (prebuiltApplication) {
+      logger.printError(
+        'Prebuilt application bundles are not supported yet for tool extension devices.',
+      );
+      return LaunchResult.failed();
+    }
+
+    final String? buildTargetName = _targetDevice.buildTarget;
+    if (buildTargetName == null) {
+      logger.printError('Device $name does not specify a buildTarget for launching applications.');
+      return LaunchResult.failed();
+    }
+
+    final String targetMainPath = mainPath ?? 'lib/main.dart';
+    logger.printTrace('Building application using extension target "$buildTargetName"...');
+
+    final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
+    final ExtensionBuildTarget? target = targets
+        .where((ExtensionBuildTarget t) => t.name == buildTargetName)
+        .firstOrNull;
+    if (target == null) {
+      logger.printError('No tool extension provides build target "$buildTargetName" for $name.');
+      return LaunchResult.failed();
+    }
+
+    final Directory projectDir = _fileSystem.currentDirectory;
+    final Directory buildOutputDir = projectDir.childDirectory(
+      _config != null ? getBuildDirectory(_config, _fileSystem) : 'build',
+    );
+    final Directory outputDir = target.outputDir.contains('{')
+        ? resolveExtensionOutputDir(
+            buildMode: buildMode,
+            buildOutputDir: buildOutputDir,
+            fileSystem: _fileSystem,
+            projectDir: projectDir,
+            target: target,
+          )
+        : _fileSystem.directory(
+            _fileSystem.path.isRelative(target.outputDir)
+                ? _fileSystem.path.join(projectDir.path, target.outputDir)
+                : target.outputDir,
+          );
+    final Map<String, String> resolvedArtifacts = _artifacts != null
+        ? resolveExtensionBuildTargetArtifacts(
+            artifacts: _artifacts,
+            buildMode: buildMode,
+            target: target,
+          )
+        : const <String, String>{};
+
+    final String flutterRootPath = _cache?.flutterRoot ?? projectDir.path;
+
+    final ExtensionBuildResult result = await _buildManager.build(
+      buildMode: buildMode,
+      flutterRoot: _fileSystem.directory(flutterRootPath).uri,
+      mainPath: targetMainPath,
+      outputDir: outputDir.uri,
+      projectRoot: projectDir.uri,
+      resolvedArtifacts: resolvedArtifacts,
+      targetName: buildTargetName,
+    );
+    if (!result.success) {
+      final String? errorMessage = result.errorMessage;
+      logger.printError(
+        errorMessage != null && errorMessage.isNotEmpty
+            ? 'Build failed: $errorMessage'
+            : 'Build failed.',
+      );
+      return LaunchResult.failed();
+    }
+    final Uri? executableUri = result.executableUri;
+    if (executableUri == null || !executableUri.isValidFileUri) {
+      logger.printError(
+        'Extension build target "$buildTargetName" did not return a valid executableUri.',
+      );
+      return LaunchResult.failed();
+    }
+
+    final bool debuggingEnabled = debuggingOptions.debuggingEnabled;
+    final bool launched = await _deviceService.launchApp(
+      debuggingOptions: ExtensionDebuggingOptions(
+        buildMode: buildMode,
+        debuggingEnabled: debuggingEnabled,
+      ),
+      deviceId: id,
+      executableUri: executableUri,
+    );
+    if (!launched) {
+      logger.printError('Failed to launch application on $name.');
+      return LaunchResult.failed();
+    }
+
+    if (debuggingEnabled) {
+      final Uri? vmServiceUri = await _deviceService.getVmServiceUri(deviceId: id);
+      if (vmServiceUri == null) {
+        logger.printError('Error waiting for a debug connection.');
+        return LaunchResult.failed();
+      }
+      return LaunchResult.succeeded(vmServiceUri: vmServiceUri);
+    }
+
+    return LaunchResult.succeeded();
   }
 
   @override
-  Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async => true;
+  Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async {
+    return _deviceService.stopApp(deviceId: id);
+  }
 
   @override
   Future<bool> uninstallApp(ApplicationPackage app, {String? userIdentifier}) async => true;
 
   @override
   Future<bool> isAppInstalled(ApplicationPackage app, {String? userIdentifier}) async => false;
+}
+
+/// A host-side [Emulator] wrapper representing a target emulator backed by a tool extension.
+@immutable
+class ExtensionEmulator extends Emulator {
+  /// Creates an [ExtensionEmulator] wrapping a [TargetEmulator].
+  ExtensionEmulator({
+    required this._deviceService,
+    required this._logger,
+    required TargetEmulator targetEmulator,
+  }) : _targetEmulator = targetEmulator,
+       super(targetEmulator.id, true);
+
+  final DeviceService _deviceService;
+  final Logger _logger;
+  final TargetEmulator _targetEmulator;
+
+  @override
+  String get name => _targetEmulator.name;
+
+  @override
+  String? get manufacturer => _targetEmulator.manufacturer;
+
+  @override
+  Category get category => _targetEmulator.category ?? Category.other;
+
+  @override
+  PlatformType get platformType => PlatformType.custom;
+
+  @override
+  Future<void> launch({bool coldBoot = false}) async {
+    try {
+      await _deviceService.launchEmulator(emulatorId: id, coldBoot: coldBoot);
+    } on Object catch (err, stack) {
+      _logger.printTrace('$stack');
+      final String prefix = ExtensionEmulators._extensionErrorPrefix(_deviceService);
+      final String detail = ExtensionEmulators._extractErrorDetail(err);
+      throwToolExit(
+        detail.isEmpty
+            ? '${prefix}Failed to launch emulator "$id".'
+            : '${prefix}Failed to launch emulator "$id": $detail',
+      );
+    }
+  }
+}
+
+/// A host-side [EmulatorDiscovery] mechanism that discovers emulators registered by active extensions.
+class ExtensionEmulators extends EmulatorDiscovery {
+  ExtensionEmulators({required this._extensionManager, required this._logger});
+
+  final ExtensionManager _extensionManager;
+  final Logger _logger;
+  Future<Map<String, DeviceService>>? _createProvidersFuture;
+
+  static String? _extensionNameOf(DeviceService service) => switch (service) {
+    ExtensionDeviceClient(connection: ExtensionConnection(:final String extensionName)) =>
+      extensionName,
+    _ => null,
+  };
+
+  static String _describeExtension(DeviceService service) => switch (_extensionNameOf(service)) {
+    final String extensionName => 'tool extension (package:$extensionName)',
+    null => 'tool extension',
+  };
+
+  static String _extensionErrorPrefix(DeviceService service) => switch (_extensionNameOf(service)) {
+    final String extensionName => 'Extension "$extensionName": ',
+    null => '',
+  };
+
+  static String _extractErrorDetail(Object error) => switch (error) {
+    ToolExtensionException(:final String message) ||
+    json_rpc.RpcException(:final String message) => message.trim(),
+    UnsupportedError(:final String? message) => (message ?? '').trim(),
+    _ => '$error'.trim(),
+  };
+
+  List<DeviceService> _sortedDeviceServices() => _extensionManager.deviceExtensions.sortedBy(
+    (DeviceService service) => _extensionNameOf(service) ?? '',
+  );
+
+  void _warnQueryFailure(DeviceService service, String target, Object error, StackTrace stack) {
+    final String prefix = _extensionErrorPrefix(service);
+    _logger.printWarning(switch (error) {
+      ToolExtensionException(:final String message) when prefix.isNotEmpty => '$prefix$message',
+      ToolExtensionException(:final String message) =>
+        'Failed to query $target from ${_describeExtension(service)}: $message',
+      _ => 'Failed to query $target from ${_describeExtension(service)}: $error',
+    });
+    _logger.printTrace('$stack');
+  }
+
+  @override
+  bool get supportsPlatform => true;
+
+  @override
+  bool get canListAnything => true;
+
+  @override
+  bool get canLaunchAnything => true;
+
+  /// Returns whether any active extension supports emulator creation or
+  /// currently provides emulators.
+  Future<bool> hasEmulatorSources() async =>
+      (await getCreatePlatforms()).isNotEmpty || (await _queryEmulators()).isNotEmpty;
+
+  @override
+  Future<List<Emulator>> get emulators => _queryEmulators();
+
+  Future<List<Emulator>> _queryEmulators() async {
+    _logger.printTrace('ExtensionEmulators querying active tool extension emulators...');
+    await _extensionManager.ensureInitialized();
+    final List<DeviceService> deviceServices = _sortedDeviceServices();
+    if (deviceServices.isEmpty) {
+      _logger.printTrace('ExtensionEmulators found 0 active device extensions.');
+      return <Emulator>[];
+    }
+
+    final List<(DeviceService, List<TargetEmulator>)> emulatorsPerService = await Future.wait(
+      deviceServices.map((DeviceService service) async {
+        try {
+          return (service, await service.getEmulators());
+        } on Object catch (e, st) {
+          _warnQueryFailure(service, 'emulators', e, st);
+          return (service, const <TargetEmulator>[]);
+        }
+      }),
+    );
+
+    final seenByEmulatorId = <String, DeviceService>{};
+    final targetEmulators = <Emulator>[];
+    for (final (DeviceService service, List<TargetEmulator> emulators) in emulatorsPerService) {
+      final String description = _describeExtension(service);
+      for (final targetEmulator in emulators) {
+        final DeviceService? existing = seenByEmulatorId[targetEmulator.id];
+        if (existing != null) {
+          _logger.printWarning(
+            identical(existing, service)
+                ? 'Duplicate emulator ID "${targetEmulator.id}" returned by $description; '
+                      'keeping the first entry.'
+                : 'Duplicate emulator ID "${targetEmulator.id}" registered by $description and '
+                      '${_describeExtension(existing)}; keeping ${_describeExtension(existing)}.',
+          );
+          continue;
+        }
+        seenByEmulatorId[targetEmulator.id] = service;
+        targetEmulators.add(
+          ExtensionEmulator(
+            deviceService: service,
+            logger: _logger,
+            targetEmulator: targetEmulator,
+          ),
+        );
+      }
+    }
+
+    _logger.printTrace('ExtensionEmulators retrieved ${targetEmulators.length} emulator(s).');
+    return targetEmulators;
+  }
+
+  /// Returns the validated platform identifiers under which active extensions
+  /// support creating emulators.
+  Future<List<String>> getCreatePlatforms() async =>
+      (await _getCreateProviders()).keys.toList(growable: false);
+
+  /// Creates a new emulator on the extension registered for [platform], or
+  /// returns `null` if no active extension provides [platform].
+  Future<CreateEmulatorResult?> createEmulator({required String platform, String? name}) async {
+    final DeviceService? service = (await _getCreateProviders())[platform];
+    if (service == null) {
+      return null;
+    }
+    try {
+      final TargetEmulator created = await service.createEmulator(name: name);
+      return CreateEmulatorResult(created.id, success: true);
+    } on Object catch (err, stack) {
+      _logger.printTrace(
+        'Failed to create emulator via ${_describeExtension(service)}: $err\n$stack',
+      );
+      final String prefix = _extensionErrorPrefix(service);
+      final String detail = _extractErrorDetail(err);
+      return CreateEmulatorResult(
+        name ?? '',
+        success: false,
+        error: detail.isEmpty ? '${prefix}Failed to create emulator.' : '$prefix$detail',
+      );
+    }
+  }
+
+  Future<Map<String, DeviceService>> _getCreateProviders() =>
+      _createProvidersFuture ??= _loadCreateProviders();
+
+  Future<Map<String, DeviceService>> _loadCreateProviders() async {
+    await _extensionManager.ensureInitialized();
+    final List<DeviceService> deviceServices = _sortedDeviceServices();
+    if (deviceServices.isEmpty) {
+      return const <String, DeviceService>{};
+    }
+
+    final List<(DeviceService, String?)> results = await Future.wait(
+      deviceServices.map((DeviceService service) async {
+        try {
+          return (service, await service.getEmulatorPlatform());
+        } on Object catch (e, st) {
+          _warnQueryFailure(service, 'emulator platform', e, st);
+          return (service, null);
+        }
+      }),
+    );
+
+    final providers = <String, DeviceService>{};
+    for (final (DeviceService service, String? platform) in results) {
+      if (platform == null) {
+        continue;
+      }
+      final String description = _describeExtension(service);
+      if (platform == EmulatorManager.androidPlatform) {
+        _logger.printWarning(
+          'Ignoring emulator platform "$platform" from $description: '
+          '"${EmulatorManager.androidPlatform}" is reserved for built-in Android emulators.',
+        );
+        continue;
+      }
+      if (!DeviceService.isValidPlatformName(platform)) {
+        _logger.printWarning(
+          'Ignoring invalid emulator platform "$platform" from $description: '
+          'platform identifiers must match lowercase ASCII letters, digits, underscores, or hyphens.',
+        );
+        continue;
+      }
+      final DeviceService? existing = providers[platform];
+      if (existing != null) {
+        _logger.printWarning(
+          'Duplicate emulator platform "$platform" registered by $description and '
+          '${_describeExtension(existing)}; keeping ${_describeExtension(existing)}.',
+        );
+        continue;
+      }
+      providers[platform] = service;
+    }
+    return providers;
+  }
 }
