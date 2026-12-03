@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// `FlutterViewController` sets this when its surface appears, and sets it to nil when the surface
 /// is destroyed.
+///
+/// Must only be accessed on the platform thread.
 @property(nonatomic, weak) UIView* _Nullable flutterView;
 
 /// The pixel format of `flutterView`'s Metal layer.
@@ -40,7 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// layer.
 ///
 /// `IOSExternalViewEmbedder` creates overlay layers with this pixel format, so that they match the
-/// Flutter view. Unlike `flutterView`, this may be called on any thread.
+/// Flutter view. This may be called on any thread.
 - (MTLPixelFormat)flutterViewPixelFormat;
 
 /// @brief The flutter view controller.
@@ -70,6 +72,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// @brief Sets the intrinsic content size of the Flutter view to `frameSize`.
 ///
+/// Does nothing if there is no Flutter view.
+///
 /// Must run on the platform thread.
 - (void)performResize:(CGSize)frameSize;
 
@@ -77,6 +81,10 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// This method composites only the platform views whose layers in `frame` differ from the layers
 /// they were last composited with.
+///
+/// If there is no Flutter view, this method submits the frame's surfaces but doesn't add any views
+/// to the view hierarchy. Setting `flutterView` clears the platform views' last composited layers,
+/// so the next frame composites all of them.
 ///
 /// Must run on the platform thread.
 - (void)presentFrame:(FlutterPlatformViewFrame*)frame;
