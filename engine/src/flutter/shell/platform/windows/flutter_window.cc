@@ -523,10 +523,11 @@ void FlutterWindow::SetDirectManipulationNeedsUpdate(bool needs_update) {
     return;
   }
   if (needs_update) {
-    // SetTimer is not precise, if a 16 ms interval is requested, it will instead
-    // often fire in an interval of 32 ms. Providing a value of 14 will ensure it
-    // runs every 16 ms, which will allow for 60 Hz trackpad gesture events, which
-    // is the maximal frequency supported by SetTimer.
+    // SetTimer is not precise, if a 16 ms interval is requested, it will
+    // instead often fire in an interval of 32 ms. Providing a value of 14 will
+    // ensure it runs every 16 ms, which will allow for 60 Hz trackpad gesture
+    // events, which is the maximal frequency supported by SetTimer.
+    //
     // See relevant investigation:
     // https://github.com/flutter-team-archive/engine/pull/37154#issuecomment-1301672538
     direct_manipulation_timer_running_ =
