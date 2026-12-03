@@ -9,6 +9,7 @@
 #include "impeller/playground/playground.h"
 #include "impeller/playground/playground_test.h"
 #include "impeller/typographer/backends/skia/text_frame_skia.h"
+#include "impeller/typographer/backends/skia/typeface_skia.h"
 #include "impeller/typographer/backends/skia/typographer_context_skia.h"
 #include "impeller/typographer/font_glyph_pair.h"
 #include "impeller/typographer/lazy_glyph_atlas.h"
@@ -63,6 +64,149 @@ static std::shared_ptr<GlyphAtlas> CreateGlyphAtlas(
   }
   return typographer_context->CreateGlyphAtlas(context, type, data_host_buffer,
                                                atlas_context, render_frames);
+}
+
+class VerifiedGlyphCollectionTest : public ::testing::Test {
+ protected:
+  class AtlasTexture : public Texture {
+   public:
+    AtlasTexture() : Texture(TextureDescriptor{}) {}
+    void SetLabel(std::string_view) override {}
+    void SetLabel(std::string_view, std::string_view) override {}
+    bool IsValid() const override { return true; }
+    ISize GetSize() const override { return {1, 1}; }
+
+   private:
+    bool OnSetContents(const uint8_t*, size_t, size_t) override {
+      return false;
+    }
+    bool OnSetContents(std::shared_ptr<const fml::Mapping>, size_t) override {
+      return false;
+    }
+  };
+
+  GlyphAtlasContext context_{GlyphAtlas::Type::kAlphaBitmap};
+
+  bool IsVerified(const RenderableText& text) {
+    return context_.SyncVerifiedFrames() &&
+           context_.IsFrameVerified(text.text_frame, text.origin_transform,
+                                    text.properties);
+  }
+
+  void Record(const RenderableText& text) {
+    ASSERT_TRUE(context_.SyncVerifiedFrames());
+    context_.RecordVerifiedFrame(text.text_frame, text.origin_transform,
+                                 text.properties);
+  }
+
+  size_t Collect(const RenderableText& text) {
+    return TypographerContextSkia::CollectNewGlyphs(context_, {text})
+        .first.size();
+  }
+
+  void SetUp() override {
+    context_.GetGlyphAtlas()->SetTexture(std::make_shared<AtlasTexture>());
+  }
+};
+
+TEST_F(VerifiedGlyphCollectionTest, VerifiesOnlyResidentGlyphs) {
+  SkFont sk_font = flutter::testing::CreateTestFontOfSize(12);
+  Font font(std::make_shared<TypefaceSkia>(sk_font.refTypeface()), {},
+            AxisAlignment::kX);
+  Glyph glyph{sk_font.unicharToGlyph('A'), Glyph::Type::kPath};
+  std::vector<TextRun> runs{TextRun(font)};
+  ASSERT_TRUE(runs.front().AddGlyph(glyph, Point{}));
+  auto frame = std::make_shared<TextFrame>(runs, Rect{}, false);
+  RenderableText text{frame, Matrix{}, {}};
+
+  EXPECT_EQ(Collect({nullptr, Matrix{}, {}}), 0u);
+  EXPECT_EQ(Collect(text), 1u);
+  EXPECT_FALSE(IsVerified(text));
+  EXPECT_EQ(Collect(text), 0u);
+  EXPECT_FALSE(IsVerified(text));
+
+  auto atlas = context_.GetGlyphAtlas();
+  atlas->AddTypefaceGlyphPositionAndBounds(
+      {{font, TextFrame::RoundScaledFontSize(1.0f)},
+       {glyph, SubpixelPosition::kSubpixel00, {}}},
+      Rect{}, Rect{});
+  EXPECT_EQ(Collect(text), 0u);
+  ASSERT_TRUE(IsVerified(text));
+
+  const RenderableText scrolled{
+      frame, Matrix::MakeTranslation({0, 0.375f, 0}), {}};
+  EXPECT_TRUE(IsVerified(scrolled));
+  EXPECT_EQ(Collect(scrolled), 0u);
+  const RenderableText shifted{
+      frame, Matrix::MakeTranslation({0.5f, 0, 0}), {}};
+  EXPECT_FALSE(IsVerified(shifted));
+  EXPECT_EQ(Collect(shifted), 1u);
+  EXPECT_FALSE(IsVerified({frame, Matrix::MakeScale({2, 1, 1}), {}}));
+}
+
+TEST_F(VerifiedGlyphCollectionTest, ChecksPropertiesAndAtlasIdentity) {
+  auto frame = std::make_shared<TextFrame>();
+  const RenderableText text{frame, Matrix{}, {}};
+  Record(text);
+  EXPECT_TRUE(IsVerified(text));
+  EXPECT_FALSE(IsVerified(
+      {frame, Matrix{}, {.tone_or_color = GlyphProperties::kLightTone}}));
+  Record({frame, Matrix{}, {.stroke = StrokeParameters{.width = 1}}});
+  EXPECT_FALSE(
+      IsVerified({frame, Matrix{}, {.stroke = StrokeParameters{.width = 2}}}));
+
+  // These colors compare nearly equal in floating point but quantize apart.
+  const Color below{0.4999f, 0, 0, 1};
+  const Color above{0.5001f, 0, 0, 1};
+  Record({frame, Matrix{}, {.tone_or_color = below}});
+  EXPECT_TRUE(IsVerified({frame, Matrix{}, {.tone_or_color = below}}));
+  EXPECT_FALSE(IsVerified({frame, Matrix{}, {.tone_or_color = above}}));
+
+  auto atlas = context_.GetGlyphAtlas();
+  atlas->SetAtlasGeneration(atlas->GetAtlasGeneration() + 1);
+  EXPECT_FALSE(IsVerified({frame, Matrix{}, {.tone_or_color = below}}));
+  Record(text);
+  const auto texture = std::make_shared<AtlasTexture>();
+  atlas->SetTexture(texture);
+  EXPECT_FALSE(IsVerified(text));
+
+  Record(text);
+  auto replacement = std::make_shared<GlyphAtlas>(atlas->GetType(),
+                                                  atlas->GetAtlasGeneration());
+  replacement->SetTexture(texture);
+  context_.UpdateGlyphAtlas(replacement, {}, 0);
+  EXPECT_FALSE(IsVerified(text));
+
+  Record(text);
+  replacement->SetTexture(nullptr);
+  EXPECT_FALSE(IsVerified(text));
+  replacement->SetTexture(texture);
+  EXPECT_FALSE(IsVerified(text));
+}
+
+TEST_F(VerifiedGlyphCollectionTest, ChecksWeakOwnershipAndBoundsTable) {
+  TextFrame storage;
+  {
+    // Use separate control blocks for the same address to model address reuse.
+    const std::shared_ptr<TextFrame> first(&storage, [](TextFrame*) {});
+    Record({first, Matrix{}, {}});
+  }
+  auto reused = std::shared_ptr<TextFrame>(&storage, [](TextFrame*) {});
+  EXPECT_FALSE(IsVerified({reused, Matrix{}, {}}));
+
+  std::vector<std::shared_ptr<TextFrame>> live;
+  for (size_t i = 0; i < 256; ++i) {
+    live.push_back(std::make_shared<TextFrame>());
+    Record({live.back(), Matrix{}, {}});
+  }
+  // Reaching capacity with one expired owner preserves the live entries.
+  EXPECT_TRUE(IsVerified({live.front(), Matrix{}, {}}));
+  EXPECT_TRUE(IsVerified({live.back(), Matrix{}, {}}));
+
+  // Reaching capacity with all owners live clears the table.
+  Record({reused, Matrix{}, {}});
+  EXPECT_FALSE(IsVerified({live.front(), Matrix{}, {}}));
+  EXPECT_TRUE(IsVerified({reused, Matrix{}, {}}));
 }
 
 TEST_P(TypographerTest, CanConvertTextBlob) {

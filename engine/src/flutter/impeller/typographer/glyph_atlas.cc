@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "impeller/typographer/font_glyph_pair.h"
+#include "impeller/typographer/text_frame.h"
 
 namespace impeller {
 
@@ -36,6 +37,9 @@ std::shared_ptr<RectanglePacker> GlyphAtlasContext::GetRectPacker() const {
 void GlyphAtlasContext::UpdateGlyphAtlas(std::shared_ptr<GlyphAtlas> atlas,
                                          ISize size,
                                          int64_t height_adjustment) {
+  if (atlas_ != atlas) {
+    verified_frames_.clear();
+  }
   atlas_ = std::move(atlas);
   atlas_size_ = size;
   height_adjustment_ = height_adjustment;
@@ -44,6 +48,86 @@ void GlyphAtlasContext::UpdateGlyphAtlas(std::shared_ptr<GlyphAtlas> atlas,
 void GlyphAtlasContext::UpdateRectPacker(
     std::shared_ptr<RectanglePacker> rect_packer) {
   rect_packer_ = std::move(rect_packer);
+}
+
+namespace {
+
+Matrix GetGlyphTransform(const TextFrame& frame, Matrix transform) {
+  bool uses_x = false;
+  bool uses_y = false;
+  for (const auto& run : frame.GetRuns()) {
+    const auto axis = run.GetFont().GetAxisAlignment();
+    uses_x |= axis == AxisAlignment::kX || axis == AxisAlignment::kAll;
+    uses_y |= axis == AxisAlignment::kY || axis == AxisAlignment::kAll;
+  }
+  // Keep the basis and perspective used for scale and subpixel positioning.
+  if (!uses_x) {
+    transform.m[12] = 0;
+  }
+  if (!uses_y) {
+    transform.m[13] = 0;
+  }
+  return transform;
+}
+
+bool EqualGlyphProperties(const GlyphProperties& a, const GlyphProperties& b) {
+  // Use atlas key equality too: older atlas keys can distinguish colors that
+  // rasterize to the same ARGB value.
+  if (!GlyphProperties::Equal{}(a, b)) {
+    return false;
+  }
+  const auto* color = std::get_if<Color>(&a.tone_or_color);
+  return !color || color->ToARGB() == std::get<Color>(b.tone_or_color).ToARGB();
+}
+
+}  // namespace
+
+bool GlyphAtlasContext::SyncVerifiedFrames() {
+  const auto& texture = atlas_->GetTexture();
+  const auto generation = atlas_->GetAtlasGeneration();
+  if (!texture || verified_texture_.lock() != texture ||
+      verified_generation_ != generation) {
+    verified_frames_.clear();
+    verified_texture_ = texture;
+    verified_generation_ = generation;
+  }
+  return !!texture;
+}
+
+bool GlyphAtlasContext::IsFrameVerified(
+    const std::shared_ptr<TextFrame>& frame,
+    const Matrix& origin_transform,
+    const GlyphProperties& properties) const {
+  const auto found = verified_frames_.find(frame.get());
+  if (found == verified_frames_.end()) {
+    return false;
+  }
+  const auto& entry = found->second;
+  return !entry.frame.owner_before(frame) && !frame.owner_before(entry.frame) &&
+         entry.transform == GetGlyphTransform(*frame, origin_transform) &&
+         EqualGlyphProperties(entry.properties, properties);
+}
+
+void GlyphAtlasContext::RecordVerifiedFrame(
+    const std::shared_ptr<TextFrame>& frame,
+    const Matrix& origin_transform,
+    const GlyphProperties& properties) {
+  if (!frame) {
+    return;
+  }
+  const auto* key = frame.get();
+  if (verified_frames_.size() >= kMaxVerifiedFrames &&
+      !verified_frames_.contains(key)) {
+    absl::erase_if(verified_frames_, [](const auto& entry) {
+      return entry.second.frame.expired();
+    });
+    if (verified_frames_.size() >= kMaxVerifiedFrames) {
+      verified_frames_.clear();
+    }
+  }
+  verified_frames_.insert_or_assign(
+      key, VerifiedFrame{frame, GetGlyphTransform(*frame, origin_transform),
+                         properties});
 }
 
 GlyphAtlas::GlyphAtlas(Type type, size_t initial_generation)

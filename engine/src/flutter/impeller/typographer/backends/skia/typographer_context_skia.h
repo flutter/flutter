@@ -35,11 +35,12 @@ class TypographerContextSkia : public TypographerContext {
                                   Size size,
                                   bool support_light_glyphs);
 
- private:
+  // Visible for testing.
   static std::pair<std::vector<FontGlyphPair>, std::vector<Rect>>
-  CollectNewGlyphs(const std::shared_ptr<GlyphAtlas>& atlas,
+  CollectNewGlyphs(GlyphAtlasContext& atlas_context,
                    const std::vector<RenderableText>& renderable_texts);
 
+ private:
   TypographerContextSkia(const TypographerContextSkia&) = delete;
 
   TypographerContextSkia& operator=(const TypographerContextSkia&) = delete;

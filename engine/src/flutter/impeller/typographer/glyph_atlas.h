@@ -10,6 +10,7 @@
 #include <optional>
 
 #include "impeller/core/texture.h"
+#include "impeller/geometry/matrix.h"
 #include "impeller/geometry/rect.h"
 #include "impeller/typographer/font_glyph_pair.h"
 #include "impeller/typographer/rectangle_packer.h"
@@ -18,6 +19,7 @@
 namespace impeller {
 
 class FontGlyphAtlas;
+class TextFrame;
 
 struct FrameBounds {
   /// The bounds of the glyph within the glyph atlas texture.
@@ -226,7 +228,32 @@ class GlyphAtlasContext {
 
   void UpdateRectPacker(std::shared_ptr<RectanglePacker> rect_packer);
 
+  // Refresh once per collection. Returns true when the atlas has a texture.
+  bool SyncVerifiedFrames();
+
+  bool IsFrameVerified(const std::shared_ptr<TextFrame>& frame,
+                       const Matrix& origin_transform,
+                       const GlyphProperties& properties) const;
+
+  // The caller has found populated atlas bounds for every glyph in the frame.
+  void RecordVerifiedFrame(const std::shared_ptr<TextFrame>& frame,
+                           const Matrix& origin_transform,
+                           const GlyphProperties& properties);
+
  private:
+  static constexpr size_t kMaxVerifiedFrames = 256;
+  struct VerifiedFrame {
+    std::weak_ptr<const TextFrame> frame;
+    Matrix transform;
+    GlyphProperties properties;
+  };
+
+  // Keep the most recently verified variant of each frame. The pointer indexes
+  // the table and the weak owner must also match on a hit.
+  absl::flat_hash_map<const TextFrame*, VerifiedFrame> verified_frames_;
+  std::weak_ptr<Texture> verified_texture_;
+  size_t verified_generation_ = 0;
+
   std::shared_ptr<GlyphAtlas> atlas_;
   ISize atlas_size_;
   std::shared_ptr<RectanglePacker> rect_packer_;

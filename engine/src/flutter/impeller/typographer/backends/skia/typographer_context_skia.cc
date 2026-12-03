@@ -487,11 +487,20 @@ static Rect ComputeGlyphSize(const SkFont& font,
 
 std::pair<std::vector<FontGlyphPair>, std::vector<Rect>>
 TypographerContextSkia::CollectNewGlyphs(
-    const std::shared_ptr<GlyphAtlas>& atlas,
+    GlyphAtlasContext& atlas_context,
     const std::vector<RenderableText>& renderable_texts) {
+  const auto atlas = atlas_context.GetGlyphAtlas();
+  const bool can_verify = atlas_context.SyncVerifiedFrames();
   std::vector<FontGlyphPair> new_glyphs;
   std::vector<Rect> glyph_sizes;
   for (const auto& frame : renderable_texts) {
+    if (!frame.text_frame ||
+        (can_verify &&
+         atlas_context.IsFrameVerified(frame.text_frame, frame.origin_transform,
+                                       frame.properties))) {
+      continue;
+    }
+    bool all_present = can_verify;
     Rational rounded_scale = TextFrame::RoundScaledFontSize(
         frame.origin_transform.GetMaxBasisLengthXY());
     for (const auto& run : frame.text_frame->GetRuns()) {
@@ -526,6 +535,7 @@ TypographerContextSkia::CollectNewGlyphs(
             font_glyph_atlas->FindGlyphBounds(subpixel_glyph);
 
         if (!font_glyph_bounds.has_value()) {
+          all_present = false;
           new_glyphs.push_back(FontGlyphPair{scaled_font, subpixel_glyph});
           auto glyph_bounds = ComputeGlyphSize(
               sk_font, subpixel_glyph, static_cast<Scalar>(scaled_font.scale));
@@ -538,8 +548,14 @@ TypographerContextSkia::CollectNewGlyphs(
           };
 
           font_glyph_atlas->AppendGlyph(subpixel_glyph, frame_bounds);
+        } else {
+          all_present &= !font_glyph_bounds->is_placeholder;
         }
       }
+    }
+    if (all_present) {
+      atlas_context.RecordVerifiedFrame(
+          frame.text_frame, frame.origin_transform, frame.properties);
     }
   }
   return {std::move(new_glyphs), std::move(glyph_sizes)};
@@ -568,7 +584,7 @@ std::shared_ptr<GlyphAtlas> TypographerContextSkia::CreateGlyphAtlas(
   //         glyph pair, compute the glyph size at scale.
   // ---------------------------------------------------------------------------
   auto [new_glyphs, glyph_sizes] =
-      CollectNewGlyphs(last_atlas, renderable_texts);
+      CollectNewGlyphs(*atlas_context, renderable_texts);
   if (new_glyphs.size() == 0) {
     return last_atlas;
   }
@@ -640,8 +656,9 @@ std::shared_ptr<GlyphAtlas> TypographerContextSkia::CreateGlyphAtlas(
     new_atlas = std::make_shared<GlyphAtlas>(
         type, /*initial_generation=*/last_atlas->GetAtlasGeneration() + 1);
 
+    atlas_context->UpdateGlyphAtlas(new_atlas, {0, 0}, 0);
     auto [update_glyphs, update_sizes] =
-        CollectNewGlyphs(new_atlas, renderable_texts);
+        CollectNewGlyphs(*atlas_context, renderable_texts);
     new_glyphs = std::move(update_glyphs);
     glyph_sizes = std::move(update_sizes);
 
@@ -651,7 +668,6 @@ std::shared_ptr<GlyphAtlas> TypographerContextSkia::CreateGlyphAtlas(
 
     height_adjustment = 0;
     atlas_context->UpdateRectPacker(nullptr);
-    atlas_context->UpdateGlyphAtlas(new_atlas, {0, 0}, 0);
   }
 
   // A new glyph atlas must be created.
