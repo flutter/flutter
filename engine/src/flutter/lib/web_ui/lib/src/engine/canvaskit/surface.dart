@@ -19,7 +19,7 @@ const bool _kUsingMSAA = bool.fromEnvironment('flutter.canvaskit.msaa');
 /// management and Skia object creation.
 abstract class CkSurface extends Surface {
   CkSurface(this._canvasProvider) {
-    _canvas = _acquireCanvas(_initialCanvasSize);
+    _canvas = _canvasProvider.acquireCanvas(_initialCanvasSize, onContextLost: onContextLost);
     _maybeAttachCanvasToDom();
     _initialize();
   }
@@ -90,47 +90,6 @@ abstract class CkSurface extends Surface {
   /// this is true.
   bool _canvasHasWebGlContext = false;
 
-  bool _acquiringCanvas = false;
-  bool _contextLostDuringAcquire = false;
-
-  /// Acquires a canvas of [size], replacing it if `onContextLost` fires
-  /// synchronously before `acquireCanvas` returns.
-  DomEventTarget _acquireCanvas(BitmapSize size) {
-    assert(!_acquiringCanvas);
-    _acquiringCanvas = true;
-    try {
-      _contextLostDuringAcquire = false;
-      final DomEventTarget canvas = _canvasProvider.acquireCanvas(
-        size,
-        onContextLost: onContextLost,
-      );
-      if (!_contextLostDuringAcquire || !supportsWebGl) {
-        return canvas;
-      }
-      // `onContextLost` fired synchronously during `acquireCanvas`, before
-      // [canvas] could be installed on this surface. Release the lost canvas
-      // and acquire a replacement at the same [size].
-      _canvasProvider.releaseCanvas(canvas);
-      _contextLostDuringAcquire = false;
-      final DomEventTarget replacement = _canvasProvider.acquireCanvas(
-        size,
-        onContextLost: onContextLost,
-      );
-      if (!_contextLostDuringAcquire) {
-        return replacement;
-      }
-      // A second synchronous context loss indicates WebGL contexts cannot be
-      // sustained; fall back to software rendering on a fresh untainted canvas.
-      _canvasProvider.releaseCanvas(replacement);
-      _markWebGlFailed('WebGL context was lost during canvas creation.');
-      _contextLostDuringAcquire = false;
-      return _canvasProvider.acquireCanvas(size, onContextLost: onContextLost);
-    } finally {
-      _acquiringCanvas = false;
-      _contextLostDuringAcquire = false;
-    }
-  }
-
   void _maybeAttachCanvasToDom();
 
   /// Returns the WebGL context for [canvas].
@@ -172,16 +131,15 @@ abstract class CkSurface extends Surface {
     if (isDisposed) {
       return;
     }
-    if (_acquiringCanvas) {
-      _contextLostDuringAcquire = true;
-      return;
-    }
     assert(!isSoftware, 'Received a webglcontextlost event while in software rendering mode.');
-    // Recover at the lost canvas's size, which may differ from the last
-    // requested size if a resize failed.
-    final BitmapSize size = _canvasSize;
     try {
-      final DomEventTarget newCanvas = _acquireCanvas(size);
+      // Recover at the lost canvas's size, which may differ from the last
+      // requested size if a resize failed.
+      final BitmapSize size = _canvasSize;
+      final DomEventTarget newCanvas = _canvasProvider.acquireCanvas(
+        size,
+        onContextLost: onContextLost,
+      );
       _replaceCanvas(newCanvas);
     } catch (e, s) {
       printWarning('Error recovering from context loss: $e\n$s');
@@ -344,7 +302,7 @@ abstract class CkSurface extends Surface {
     // Read the size before releasing the current canvas.
     final BitmapSize size = _canvasSize;
     _releaseCanvas();
-    _canvas = _acquireCanvas(size);
+    _canvas = _canvasProvider.acquireCanvas(size, onContextLost: onContextLost);
     _maybeAttachCanvasToDom();
   }
 
@@ -417,9 +375,9 @@ abstract class CkSurface extends Surface {
     try {
       _resizeCanvas(clampedSize, previousSize);
     } catch (e) {
-      // If the failure occurred during resize (and was not rejected upfront as
-      // unsupported before touching any resources), dispose the SkSurface so it
-      // never disagrees with its canvas or retains an invalid handle.
+      // An `UnsupportedError` means `_resizeCanvas` left a usable surface at
+      // the previous size. After any other failure, dispose the SkSurface so
+      // it never disagrees with its canvas or retains an invalid handle.
       if (e is! UnsupportedError) {
         try {
           _disposeSkSurface();
@@ -434,8 +392,9 @@ abstract class CkSurface extends Surface {
 
   /// Resizes the underlying canvas to [size] and recreates the Skia surface.
   ///
-  /// [previousSize] is the size the surface had before this call. If this
-  /// method throws, the surface must be left usable at [previousSize].
+  /// [previousSize] is the size the canvas had before this call. If this
+  /// method throws an [UnsupportedError], the surface must be left usable at
+  /// [previousSize]. After any other error, [setSize] disposes the surface.
   ///
   /// Subclasses in this library may override this if their underlying canvas
   /// type requires re-allocation or context recreation instead of in-place
@@ -556,13 +515,9 @@ abstract class CkSurface extends Surface {
   @override
   Future<void> triggerContextLoss() async {
     _handledContextLostEvent = Completer<void>();
-    try {
-      final WebGLContext gl = _webGlContextOf(canvas);
-      if (!gl.isContextLost()) {
-        gl.loseContextExtension.loseContext();
-      }
-    } catch (_) {
-      // The context may already be lost, destroyed, or lacks WEBGL_lose_context.
+    final WebGLContext gl = _webGlContextOf(canvas);
+    if (!gl.isContextLost()) {
+      gl.loseContextExtension.loseContext();
     }
   }
 
@@ -581,7 +536,7 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
 
   @override
   SkSurface? _createSoftwareSkSurface() {
-    return canvasKit._makeOffscreenSWCanvasSurface(canvas as DomOffscreenCanvas);
+    return canvasKit.MakeOffscreenSWCanvasSurface(canvas as DomOffscreenCanvas);
   }
 
   @override
@@ -717,7 +672,7 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
   void _replaceCanvasWithSize(BitmapSize size) {
     _releaseCanvas();
 
-    _canvas = _acquireCanvas(size);
+    _canvas = _canvasProvider.acquireCanvas(size, onContextLost: onContextLost);
     _maybeAttachCanvasToDom();
     _createSkiaObjects();
   }
@@ -740,7 +695,7 @@ class CkOnscreenSurface extends CkSurface implements OnscreenSurface {
 
   @override
   SkSurface? _createSoftwareSkSurface() {
-    return canvasKit._makeSWCanvasSurface(canvas as DomHTMLCanvasElement);
+    return canvasKit.MakeSWCanvasSurface(canvas as DomHTMLCanvasElement);
   }
 
   final DomElement _hostElement = createDomElement('flt-canvas-container');
@@ -794,15 +749,4 @@ class CkOnscreenSurface extends CkSurface implements OnscreenSurface {
       style.removeProperty('position');
     }
   }
-}
-
-/// Nullable bindings for `CanvasKit.MakeSWCanvasSurface`, which returns `null`
-/// when 2D context acquisition fails despite the non-nullable declaration in
-/// `canvaskit_api.dart`.
-extension _CanvasKitSoftwareSurfaceExtension on CanvasKit {
-  @JS('MakeSWCanvasSurface')
-  external SkSurface? _makeSWCanvasSurface(DomHTMLCanvasElement canvas);
-
-  @JS('MakeSWCanvasSurface')
-  external SkSurface? _makeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
 }
