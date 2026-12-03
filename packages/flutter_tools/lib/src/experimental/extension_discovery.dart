@@ -160,6 +160,8 @@ class ExtensionConnection {
     } on json_rpc.RpcException catch (error) {
       if (error.code == ToolExtensionException.domainErrorCode) {
         throw ToolExtensionException(error.message);
+      } else if (error.code == ToolExtensionException.unsupportedCapabilityErrorCode) {
+        throw UnsupportedError(error.message);
       }
       _logger.printTrace('ExtensionConnection RPC request "$method" failed with error: $error');
       rethrow;
@@ -352,7 +354,9 @@ class ExtensionConnection {
 
       logger.printTrace('ExtensionConnection querying extension.getCapabilities...');
       final Object? responseObj = await Future.any<Object?>([
-        peer.sendRequest(ToolExtensionEntryPoint.getCapabilitiesMethod),
+        peer.sendRequest(ToolExtensionEntryPoint.getCapabilitiesMethod, <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
+        }),
         errorCompleter.future,
       ]).timeout(timeout);
       if (responseObj is! Map<String, Object?>) {
@@ -369,6 +373,14 @@ class ExtensionConnection {
           extensionName ?? capabilities.extensionName ?? defaultExtensionName;
       currentExtensionName = resolvedExtensionName;
       flushPendingLogNotifications();
+      if (capabilities.protocolVersion > kExtensionProtocolVersion) {
+        throw StateError(
+          'Extension "$resolvedExtensionName" requires tool extension protocol version '
+          '${capabilities.protocolVersion}, but this Flutter SDK only supports up to '
+          'version $kExtensionProtocolVersion. Upgrade Flutter or pin a compatible version '
+          'of "$resolvedExtensionName".',
+        );
+      }
       return connection = ExtensionConnection._(
         capabilities: capabilities,
         errorPort: errorPort,

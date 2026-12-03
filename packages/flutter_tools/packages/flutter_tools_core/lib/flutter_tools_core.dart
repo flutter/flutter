@@ -17,4 +17,5 @@ export 'src/diagnostics.dart';
 export 'src/exception.dart';
 export 'src/log.dart';
 export 'src/project.dart';
+export 'src/rpc_methods.dart';
 export 'src/templates.dart';

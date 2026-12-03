@@ -710,25 +710,6 @@ class ToolDependencies {
       featureFlags: finalFeatureFlags,
     );
 
-    final finalEmulatorManager = EmulatorManager(
-      androidWorkflow: finalAndroidWorkflow,
-      iosWorkflow: finalIOSWorkflow,
-      javaBuilder: () => finalAndroidContext.java,
-      toolContext: finalToolContext,
-      xcode: finalXcode,
-      androidSdkBuilder: () => finalAndroidContext.androidSdk,
-    );
-
-    final finalMacOSWorkflow = MacOSWorkflow(
-      featureFlags: finalFeatureFlags,
-      platform: finalPlatform,
-    );
-
-    final finalWindowsWorkflow = WindowsWorkflow(
-      featureFlags: finalFeatureFlags,
-      platform: finalPlatform,
-    );
-
     final projectExtensionFinder = ProjectExtensionFinder(fileSystem: finalFS, logger: finalLogger);
     final extensionKernelCompiler = ExtensionKernelCompiler(
       fileSystem: finalFS,
@@ -745,6 +726,26 @@ class ToolDependencies {
       logger: finalLogger,
     );
     finalShutdownHooks.addShutdownHook(extensionManager.dispose);
+
+    final finalEmulatorManager = EmulatorManager(
+      androidWorkflow: finalAndroidWorkflow,
+      iosWorkflow: finalIOSWorkflow,
+      javaBuilder: () => finalAndroidContext.java,
+      toolContext: finalToolContext,
+      xcode: finalXcode,
+      androidSdkBuilder: () => finalAndroidContext.androidSdk,
+      extensionManager: extensionManager,
+    );
+
+    final finalMacOSWorkflow = MacOSWorkflow(
+      featureFlags: finalFeatureFlags,
+      platform: finalPlatform,
+    );
+
+    final finalWindowsWorkflow = WindowsWorkflow(
+      featureFlags: finalFeatureFlags,
+      platform: finalPlatform,
+    );
 
     final appleContext = AppleContext(
       cocoaPodsBuilder: () => finalCocoaPods,
