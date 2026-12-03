@@ -23,6 +23,14 @@ namespace testing {
 using GetPipelineCacheDataCallback =
     std::function<std::remove_pointer_t<PFN_vkGetPipelineCacheData>>;
 
+/// A replacement implementation of `vkDeviceWaitIdle`.
+using DeviceWaitIdleCallback =
+    std::function<std::remove_pointer_t<PFN_vkDeviceWaitIdle>>;
+
+/// A replacement implementation of `vkQueueSubmit`.
+using QueueSubmitCallback =
+    std::function<std::remove_pointer_t<PFN_vkQueueSubmit>>;
+
 std::shared_ptr<std::vector<std::string>> GetMockVulkanFunctions(
     VkDevice device);
 
@@ -158,6 +166,22 @@ class MockVulkanContextBuilder {
     return *this;
   }
 
+  /// Sets the callback that implements `vkDeviceWaitIdle` for devices created
+  /// by this builder. It is called on whichever thread waits on the device.
+  MockVulkanContextBuilder& SetDeviceWaitIdleCallback(
+      DeviceWaitIdleCallback device_wait_idle_callback) {
+    device_wait_idle_callback_ = std::move(device_wait_idle_callback);
+    return *this;
+  }
+
+  /// Sets the callback that implements `vkQueueSubmit` for queues of devices
+  /// created by this builder. It is called on whichever thread submits.
+  MockVulkanContextBuilder& SetQueueSubmitCallback(
+      QueueSubmitCallback queue_submit_callback) {
+    queue_submit_callback_ = std::move(queue_submit_callback);
+    return *this;
+  }
+
   /// Make the next `count` calls to vkCreateImage for a fixed-rate-compressed
   /// image (one carrying a VkImageCompressionControlEXT in its pNext chain)
   /// fail with VK_ERROR_COMPRESSION_EXHAUSTED_EXT. Also advertises the
@@ -189,6 +213,8 @@ class MockVulkanContextBuilder {
   std::function<std::remove_pointer_t<PFN_vkWaitForFences>>
       wait_for_fences_callback_;
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
+  DeviceWaitIdleCallback device_wait_idle_callback_;
+  QueueSubmitCallback queue_submit_callback_;
   int compression_exhausted_create_image_failures_ = 0;
 };
 
