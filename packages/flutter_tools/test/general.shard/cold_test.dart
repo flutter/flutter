@@ -23,7 +23,7 @@ import 'package:vm_service/vm_service.dart';
 
 import '../src/common.dart';
 import '../src/fakes.dart';
-import 'resident_runner_helpers.dart' show createColdRunner;
+import 'resident_runner_helpers.dart' show TestFlutterDeviceContext, createColdRunner;
 
 void main() {
   test('Exits with code 2 when HttpException is thrown '
@@ -248,7 +248,7 @@ class TestFlutterDevice extends FlutterDevice {
     Future<Uri>? vmServiceUri,
   }) : super(
          device,
-         toolContext: FakeToolContext(artifacts: Artifacts.test()),
+         context: TestFlutterDeviceContext(),
          targetPlatform: .unsupported,
          buildInfo: BuildInfo.debug,
          generator: generator,

@@ -36,6 +36,7 @@ import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
@@ -1262,7 +1263,13 @@ class _TestDriveCommandContext extends TestPubAndTargetDevicesCommandContext
   ProcessManager get processManager => toolContext.processManager;
 
   @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
   ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  Xcode? get xcode => null;
 
   @override
   AnsiTerminal get terminal => toolContext.terminal;

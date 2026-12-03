@@ -19,7 +19,7 @@ import '../src/common.dart';
 import '../src/fakes.dart';
 import '../src/package_config.dart';
 import 'hot_shared.dart';
-import 'resident_runner_helpers.dart' show createHotRunner;
+import 'resident_runner_helpers.dart' show TestFlutterDeviceContext, createHotRunner;
 
 void main() {
   group('validateReloadReport', () {
@@ -231,7 +231,7 @@ name: my_app
         final devices = <FlutterDevice>[
           FlutterDevice(
             device,
-            toolContext: FakeToolContext(artifacts: Artifacts.test()),
+            context: TestFlutterDeviceContext(),
             targetPlatform: .unsupported,
             generator: residentCompiler,
             buildInfo: BuildInfo.debug,
@@ -255,7 +255,7 @@ name: my_app
         final devices = <FlutterDevice>[
           FlutterDevice(
             device,
-            toolContext: FakeToolContext(artifacts: Artifacts.test()),
+            context: TestFlutterDeviceContext(),
             targetPlatform: .unsupported,
             generator: residentCompiler,
             buildInfo: BuildInfo.debug,

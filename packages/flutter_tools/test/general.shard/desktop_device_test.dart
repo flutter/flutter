@@ -8,15 +8,20 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/context/apple_context.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/desktop_device.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/macos/macos_device.dart';
 import 'package:flutter_tools/src/project.dart';
 
@@ -399,7 +404,7 @@ void main() {
   test('macOS devices print warning if Dart VM not found within timeframe in CI', () async {
     final logger = BufferLogger.test();
     final device = FakeMacOSDevice(
-      toolContext: FakeToolContext(
+      context: _TestMacOSDeviceContext(
         botDetector: const FakeBotDetector(true),
         fs: MemoryFileSystem.test(),
         logger: logger,
@@ -710,7 +715,7 @@ FakeDesktopDevice setUpDesktopDevice({
   bool nullExecutablePathForDevice = false,
 }) {
   return FakeDesktopDevice(
-    toolContext: FakeToolContext(
+    context: _TestDesktopDeviceContext(
       fs: fileSystem ?? MemoryFileSystem.test(),
       logger: logger ?? BufferLogger.test(),
       os: operatingSystemUtils ?? FakeOperatingSystemUtils(),
@@ -721,10 +726,70 @@ FakeDesktopDevice setUpDesktopDevice({
   );
 }
 
+class _TestDesktopDeviceContext implements DesktopDeviceContext {
+  _TestDesktopDeviceContext({
+    this.botDetector = const FakeBotDetector(false),
+    required this.fs,
+    required this.logger,
+    required this.os,
+    required this.processManager,
+  });
+
+  @override
+  final BotDetector botDetector;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final OperatingSystemUtils os;
+
+  @override
+  final ProcessManager processManager;
+}
+
+class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOSDeviceContext {
+  _TestMacOSDeviceContext({
+    super.botDetector,
+    required super.fs,
+    required super.logger,
+    required super.os,
+    required super.processManager,
+  });
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  AppleContext get appleContext => FakeAppleContext();
+
+  @override
+  FeatureFlags get featureFlags => TestFeatureFlags();
+
+  @override
+  FlutterProjectFactory get projectFactory =>
+      FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
+
+  @override
+  TemplateRenderer get templateRenderer => FakeTemplateRenderer();
+
+  @override
+  ToolContext get toolContext => FakeToolContext(
+    botDetector: botDetector,
+    fs: fs,
+    logger: logger,
+    os: os,
+    processManager: processManager,
+  );
+}
+
 /// A trivial subclass of DesktopDevice for testing the shared functionality.
-class FakeDesktopDevice extends DesktopDevice {
+class FakeDesktopDevice extends DesktopDevice<DesktopDeviceContext> {
   FakeDesktopDevice({
-    required super.toolContext,
+    required super.context,
     this.portForwarder = const NoOpDevicePortForwarder(),
     this.nullExecutablePathForDevice = false,
   }) : super('dummy', platformType: PlatformType.linux, ephemeral: false);
@@ -799,13 +864,7 @@ class FakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {
 }
 
 class FakeMacOSDevice extends MacOSDevice {
-  FakeMacOSDevice({required super.toolContext})
-    : super(
-        analytics: const NoOpAnalytics(),
-        appleContext: FakeAppleContext(),
-        featureFlags: TestFeatureFlags(),
-        templateRenderer: FakeTemplateRenderer(),
-      );
+  FakeMacOSDevice({required super.context});
 
   @override
   String get name => 'dummy';

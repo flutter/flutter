@@ -26,13 +26,10 @@ import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/flutter_application_package.dart';
-import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/devfs_web.dart';
 import 'package:flutter_tools/src/isolated/resident_web_runner.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compiler_config.dart';
@@ -168,31 +165,19 @@ name: my_app
     );
     return ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: debuggingOptions ?? DebuggingOptions.enabled(BuildInfo.debug),
-      analytics: fakeAnalytics,
-      buildSystem:
-          buildSystem ??
-          FlutterBuildSystem(
-            fileSystem: fileSystem,
-            platform: FakePlatform(),
-            logger: BufferLogger.test(),
-          ),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem:
+            buildSystem ??
+            FlutterBuildSystem(
+              fileSystem: fileSystem,
+              platform: FakePlatform(),
+              logger: BufferLogger.test(),
+            ),
+        toolContext: toolContext,
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: toolContext,
     );
   }
 
@@ -202,25 +187,13 @@ name: my_app
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
     final ResidentRunner profileResidentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
 
     expect(profileResidentWebRunner.debuggingEnabled, true);
@@ -237,25 +210,13 @@ name: my_app
     flutterDevice.device = WebServerDevice(logger: BufferLogger.test());
     final ResidentRunner profileResidentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
 
     expect(profileResidentWebRunner.uri, webDevFS.baseUri);
@@ -264,49 +225,25 @@ name: my_app
   test('profile does not supportsServiceProtocol', () {
     final ResidentRunner residentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
     flutterDevice.device = chromeDevice;
     final ResidentRunner profileResidentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
 
     expect(profileResidentWebRunner.supportsServiceProtocol, false);
@@ -476,26 +413,14 @@ name: my_app
     fileSystem.directory('web').deleteSync(recursive: true);
     final residentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       stayResident: false,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
-      analytics: fakeAnalytics,
     );
 
     expect(await residentWebRunner.run(), 0);
@@ -507,26 +432,14 @@ name: my_app
     setupMocks();
     final ResidentRunner residentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       stayResident: false,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
 
     expect(await residentWebRunner.run(), 0);
@@ -539,25 +452,13 @@ name: my_app
     fileSystem.directory('web').deleteSync(recursive: true);
     final residentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
-      analytics: fakeAnalytics,
     );
 
     expect(mockDevice.isRunning, false);
@@ -579,25 +480,13 @@ name: my_app
     fileSystem.directory('web').deleteSync(recursive: true);
     final residentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
-      analytics: fakeAnalytics,
     );
 
     expect(mockDevice.isRunning, false);
@@ -810,25 +699,13 @@ name: my_app
   test('Does not run main with --start-paused', () async {
     final ResidentRunner residentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
     fakeVmServiceHost = FakeVmServiceHost(requests: kStartPausedAndAttachExpectations.toList());
     setupMocks();
@@ -1369,26 +1246,14 @@ name: my_app
     setupMocks();
     final ResidentRunner runner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       platformArgs: <String, Object?>{'no-launch-chrome': true},
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
 
     final connectionInfoCompleter = Completer<DebugConnectionInfo>();
@@ -1411,26 +1276,14 @@ name: my_app
       flutterDevice.device = chromeDevice;
       final runner = ResidentWebRunner(
         flutterDevice,
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         platformArgs: <String, Object?>{'no-launch-chrome': true},
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: '',
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
+        context: TestWebRunnerContext(
+          analytics: fakeAnalytics,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: test_fakes.TestFeatureFlags(),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        analytics: fakeAnalytics,
       );
 
       final appStartedCompleter = Completer<void>();
@@ -1455,25 +1308,13 @@ name: my_app
     flutterDevice.device = chromeDevice;
     final runner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
 
     expect(runner.useDwdsWebSocketConnection, isFalse);
@@ -1684,25 +1525,13 @@ name: my_app
 
     final runner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
-      analytics: fakeAnalytics,
     );
 
     final connectionInfoCompleter = Completer<DebugConnectionInfo>();
@@ -1731,25 +1560,13 @@ name: my_app
 
     final runner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
       ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
-      analytics: fakeAnalytics,
     );
 
     final connectionInfoCompleter = Completer<DebugConnectionInfo>();
@@ -1774,30 +1591,18 @@ name: my_app
     setupMocks();
     final ResidentRunner residentWebRunner = ResidentWebRunner(
       flutterDevice,
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       stayResident: false,
-      buildSystem: FlutterBuildSystem(
-        fileSystem: fileSystem,
-        platform: FakePlatform(),
-        logger: BufferLogger.test(),
+      context: TestWebRunnerContext(
+        analytics: fakeAnalytics,
+        buildSystem: FlutterBuildSystem(
+          fileSystem: fileSystem,
+          platform: FakePlatform(),
+          logger: BufferLogger.test(),
+        ),
+        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: FakePlatform(),
-      ),
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: test_fakes.TestFeatureFlags(),
-      toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-      analytics: fakeAnalytics,
     );
 
     // Create necessary files.
@@ -2019,12 +1824,6 @@ flutter:
       setupMocks();
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.profile,
@@ -2033,22 +1832,16 @@ flutter:
           ],
         ),
         stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
-        }),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: '',
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
+        context: TestWebRunnerContext(
+          analytics: fakeAnalytics,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
+          }),
+          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: test_fakes.TestFeatureFlags(),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        analytics: fakeAnalytics,
       );
 
       expect(await residentWebRunner.run(), 0);
@@ -2059,12 +1852,6 @@ flutter:
       setupMocks();
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.release,
@@ -2072,22 +1859,16 @@ flutter:
             WebDebugConfig(webDefines: <String, String>{'VERSION': 'v1.2.3'}),
           ],
         ),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
-        }),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: '',
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
+        context: TestWebRunnerContext(
+          analytics: fakeAnalytics,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
+          }),
+          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: test_fakes.TestFeatureFlags(),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        analytics: fakeAnalytics,
       );
 
       final connectionInfoCompleter = Completer<DebugConnectionInfo>();
@@ -2103,12 +1884,6 @@ flutter:
       setupMocks();
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.debug,
@@ -2117,22 +1892,16 @@ flutter:
           ],
         ),
         stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
-        }),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: '',
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
+        context: TestWebRunnerContext(
+          analytics: fakeAnalytics,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
+          }),
+          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: test_fakes.TestFeatureFlags(),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        analytics: fakeAnalytics,
       );
 
       expect(await residentWebRunner.run(), 0);
@@ -2149,39 +1918,27 @@ flutter:
 
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.release,
           platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],
         ),
         stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          if (target is WebServiceWorker) {
-            capturedConfig = target.compileConfigs.first;
-          }
-        }),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: '',
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
+        context: TestWebRunnerContext(
+          analytics: fakeAnalytics,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            if (target is WebServiceWorker) {
+              capturedConfig = target.compileConfigs.first;
+            }
+          }),
+          toolContext: test_fakes.FakeToolContext(
+            fs: fileSystem,
+            systemClock: SystemClock.fixed(DateTime(2001)),
+          ),
         ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: test_fakes.TestFeatureFlags(),
-        toolContext: test_fakes.FakeToolContext(
-          fs: fileSystem,
-          systemClock: SystemClock.fixed(DateTime(2001)),
-        ),
-        analytics: fakeAnalytics,
       );
 
       expect(await residentWebRunner.run(), 0);
@@ -2205,39 +1962,27 @@ flutter:
 
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.debug,
           platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],
         ),
         stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          if (target is WebServiceWorker) {
-            capturedConfig = target.compileConfigs.first;
-          }
-        }),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fileSystem,
-          flutterRoot: '',
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
+        context: TestWebRunnerContext(
+          analytics: fakeAnalytics,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            if (target is WebServiceWorker) {
+              capturedConfig = target.compileConfigs.first;
+            }
+          }),
+          toolContext: test_fakes.FakeToolContext(
+            fs: fileSystem,
+            systemClock: SystemClock.fixed(DateTime(2001)),
+          ),
         ),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: test_fakes.TestFeatureFlags(),
-        toolContext: test_fakes.FakeToolContext(
-          fs: fileSystem,
-          systemClock: SystemClock.fixed(DateTime(2001)),
-        ),
-        analytics: fakeAnalytics,
       );
 
       expect(await residentWebRunner.run(), 0);
@@ -2267,12 +2012,6 @@ flutter:
 
         final residentWebRunner = ResidentWebRunner(
           flutterDevice,
-          applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: test_fakes.FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-          ),
           flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
           debuggingOptions: DebuggingOptions.enabled(
             BuildInfo(
@@ -2284,27 +2023,21 @@ flutter:
             ),
           ),
           stayResident: false,
-          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-            Target target,
-            Environment environment,
-          ) {
-            if (target is WebServiceWorker) {
-              capturedConfig = target.compileConfigs.first;
-            }
-          }),
-          assetBundleFactory: AssetBundleFactory.defaultInstance(
-            fileSystem: fileSystem,
-            flutterRoot: '',
-            logger: BufferLogger.test(),
-            platform: FakePlatform(),
+          context: TestWebRunnerContext(
+            analytics: fakeAnalytics,
+            buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+              Target target,
+              Environment environment,
+            ) {
+              if (target is WebServiceWorker) {
+                capturedConfig = target.compileConfigs.first;
+              }
+            }),
+            toolContext: test_fakes.FakeToolContext(
+              fs: fileSystem,
+              systemClock: SystemClock.fixed(DateTime(2001)),
+            ),
           ),
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: test_fakes.TestFeatureFlags(),
-          toolContext: test_fakes.FakeToolContext(
-            fs: fileSystem,
-            systemClock: SystemClock.fixed(DateTime(2001)),
-          ),
-          analytics: fakeAnalytics,
         );
 
         expect(await residentWebRunner.run(), 0);
@@ -2419,12 +2152,6 @@ flutter:
 
       final ResidentRunner residentWebRunner = ResidentWebRunner(
         flutterDevice,
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
-        ),
         flutterProject: project,
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo(
@@ -2438,15 +2165,15 @@ flutter:
           ),
         ),
         stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: test_fakes.TestFeatureFlags(),
-        toolContext: test_fakes.FakeToolContext(
-          fs: fileSystem,
-          systemClock: SystemClock.fixed(DateTime(2001)),
+        context: TestWebRunnerContext(
+          analytics: fakeAnalytics,
+          assetBundleFactory: FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          toolContext: test_fakes.FakeToolContext(
+            fs: fileSystem,
+            systemClock: SystemClock.fixed(DateTime(2001)),
+          ),
         ),
-        analytics: fakeAnalytics,
       );
 
       expect(fileSystem.currentDirectory.path, isNot(projectDir.path));

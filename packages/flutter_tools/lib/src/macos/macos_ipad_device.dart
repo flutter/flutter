@@ -7,8 +7,8 @@ import 'dart:async';
 import '../application_package.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
+import '../base/platform.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../device.dart';
 import '../device_vm_service_discovery_for_attach.dart';
@@ -16,14 +16,20 @@ import '../ios/ios_workflow.dart';
 import '../mdns_discovery.dart';
 import '../project.dart';
 
+/// Dependencies required by [MacOSDesignedForIPadDevice].
+abstract interface class MacOSDesignedForIPadDeviceContext
+    implements DesktopDeviceContext, MDnsVmServiceDiscoveryProvider {}
+
+/// Dependencies required by [MacOSDesignedForIPadDevices].
+abstract interface class MacOSDesignedForIPadDevicesContext
+    implements IOSWorkflowProvider, MacOSDesignedForIPadDeviceContext, PlatformProvider {}
+
 /// Represents an ARM macOS target that can run iPad apps.
 ///
 /// https://developer.apple.com/documentation/apple-silicon/running-your-ios-apps-on-macos
-class MacOSDesignedForIPadDevice extends DesktopDevice {
-  MacOSDesignedForIPadDevice({required this._mdnsVmServiceDiscovery, required super.toolContext})
+class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDeviceContext> {
+  MacOSDesignedForIPadDevice({required super.context})
     : super('mac-designed-for-ipad', platformType: PlatformType.macos, ephemeral: false);
-
-  final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
 
   @override
   String get name => 'Mac Designed for iPad';
@@ -36,15 +42,14 @@ class MacOSDesignedForIPadDevice extends DesktopDevice {
   Future<CpuArch> get cpuArch async => CpuArch.arm64;
 
   @override
-  Future<bool> isSupported() async => toolContext.os.hostPlatform == HostPlatform.darwin_arm64;
+  Future<bool> isSupported() async => context.os.hostPlatform == HostPlatform.darwin_arm64;
 
   @override
   bool get supportsFlavors => true;
 
   @override
   bool isSupportedForProject(FlutterProject flutterProject) {
-    return flutterProject.ios.existsSync() &&
-        toolContext.os.hostPlatform == HostPlatform.darwin_arm64;
+    return flutterProject.ios.existsSync() && context.os.hostPlatform == HostPlatform.darwin_arm64;
   }
 
   @override
@@ -61,7 +66,7 @@ class MacOSDesignedForIPadDevice extends DesktopDevice {
   }) {
     final mdnsVMServiceDiscoveryForAttach = MdnsVMServiceDiscoveryForAttach(
       device: this,
-      mdnsVmServiceDiscovery: _mdnsVmServiceDiscovery,
+      mdnsVmServiceDiscovery: context.mdnsVmServiceDiscovery,
       appId: appId,
       deviceVmservicePort: filterDevicePort,
       hostVmservicePort: expectedHostPort,
@@ -114,26 +119,19 @@ class MacOSDesignedForIPadDevice extends DesktopDevice {
 }
 
 class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery {
-  MacOSDesignedForIPadDevices({
-    required this._iosWorkflow,
-    required this._mdnsVmServiceDiscovery,
-    required this._toolContext,
-  }) : super('Mac designed for iPad devices');
+  MacOSDesignedForIPadDevices({required this._context}) : super('Mac designed for iPad devices');
 
-  final IOSWorkflow _iosWorkflow;
-  final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
+  final MacOSDesignedForIPadDevicesContext _context;
 
   @override
-  bool get supportsPlatform => toolContext.platform.isMacOS;
+  bool get supportsPlatform => _context.platform.isMacOS;
 
   /// iOS (not desktop macOS) development is enabled, the host is an ARM Mac,
   /// and discovery is allowed for this command.
   @override
   bool get canListAnything =>
-      _iosWorkflow.canListDevices &&
-      toolContext.os.hostPlatform == HostPlatform.darwin_arm64 &&
+      _context.iosWorkflow.canListDevices &&
+      _context.os.hostPlatform == HostPlatform.darwin_arm64 &&
       allowDiscovery;
 
   /// Set to show ARM macOS as an iOS device target.
@@ -147,12 +145,7 @@ class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery {
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[
-      MacOSDesignedForIPadDevice(
-        mdnsVmServiceDiscovery: _mdnsVmServiceDiscovery,
-        toolContext: toolContext,
-      ),
-    ];
+    return <Device>[MacOSDesignedForIPadDevice(context: _context)];
   }
 
   @override

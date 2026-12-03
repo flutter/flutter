@@ -8,51 +8,27 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 
 import '../android/android_device.dart';
-import '../application_package.dart';
-import '../artifacts.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/process.dart';
 import '../base/signals.dart';
-import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../dart/package_map.dart';
 import '../device.dart';
 import '../drive/drive_service.dart';
 import '../drive/import_validator.dart';
 import '../drive/web_driver_service.dart' show Browser;
-import '../hook_runner.dart' show FlutterHookRunnerProvider;
 import '../ios/devices.dart';
-import '../resident_runner.dart';
 import '../runner/flutter_command.dart';
 import '../web/devfs_config.dart';
 import '../web/web_device.dart';
 import '../web/web_options.dart';
-import '../web/web_runner.dart';
-import '../windows/visual_studio.dart';
 import 'run.dart';
 
 /// Dependencies required by [DriveCommand].
 abstract interface class DriveCommandContext
-    implements
-        ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
-        AssetBundleFactoryProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
-        DevtoolsLauncherProvider,
-        FlutterHookRunnerProvider,
-        ProcessManagerProvider,
-        RunCommandBaseContext,
-        ShutdownHooksProvider,
-        TerminalProvider,
-        VisualStudioProvider,
-        WebRunnerFactoryProvider {}
+    implements FlutterDriverFactoryContext, RunCommandBaseContext {}
 
 /// Runs integration (a.k.a. end-to-end) tests.
 ///
@@ -382,17 +358,8 @@ class DriveCommand extends RunCommandBase<DriveCommandContext> {
     final web = webDevServerConfig != null;
 
     _flutterDriverFactory ??= FlutterDriverFactory(
-      analytics: context.analytics,
-      applicationPackageFactory: context.applicationPackageFactory,
-      assetBundleFactory: context.assetBundleFactory,
-      buildSystem: context.buildSystem,
-      buildTargets: context.buildTargets,
+      context: context,
       dartSdkPath: context.artifacts.getArtifactPath(.engineDartBinary),
-      devtoolsLauncher: context.devtoolsLauncher,
-      featureFlags: context.featureFlags,
-      flutterHookRunner: context.flutterHookRunner,
-      toolContext: context.toolContext,
-      webRunnerFactory: context.webRunnerFactory,
     );
     final File packageConfigFile = findPackageConfigFileOrDefault(fs.currentDirectory);
 

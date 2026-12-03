@@ -63,19 +63,12 @@ class DeviceReloadReport {
   List<vm_service.ReloadReport> reports; // List has one report per Flutter view.
 }
 
-class HotRunner extends ResidentRunner {
+class HotRunner extends ResidentRunner<ResidentRunnerContext> {
   HotRunner(
     super.flutterDevices, {
-    required super.analytics,
-    required super.applicationPackageFactory,
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
+    required super.context,
     required super.debuggingOptions,
-    required super.featureFlags,
     required super.target,
-    required super.toolContext,
-    required super.xcode,
     this.applicationBinary,
     this.benchmarkMode = false,
     super.dartBuilder,
@@ -94,9 +87,9 @@ class HotRunner extends ResidentRunner {
        projectFileInvalidator =
            projectFileInvalidator ??
            ProjectFileInvalidator(
-             fileSystem: toolContext.fs,
-             platform: toolContext.platform,
-             logger: toolContext.logger,
+             fileSystem: context.fs,
+             platform: context.platform,
+             logger: context.logger,
            ),
        super(hotMode: true);
 
@@ -406,7 +399,7 @@ class HotRunner extends ResidentRunner {
                 // should only be displayed once.
                 suppressErrors: applicationBinary == null,
                 checkDartPluginRegistry: true,
-                dartPluginRegistrant: toolContext.projectFactory
+                dartPluginRegistrant: context.projectFactory
                     .fromDirectory(fileSystem.currentDirectory)
                     .dartPluginRegistrant,
                 outputPath: dillOutputPath,

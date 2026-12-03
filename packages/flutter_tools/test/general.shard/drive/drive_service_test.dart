@@ -13,7 +13,9 @@ import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -456,10 +458,12 @@ void main() {
     final processManager = FakeProcessManager.empty();
     final logReader = FakeDeviceLogReader();
     final DriverService driverService = FlutterDriverService(
-      applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
+      context: _TestFlutterDriverServiceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
+      ),
       dartSdkPath: 'dart',
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
       logFlushDelay: Duration.zero,
       vmServiceConnector:
           (
@@ -533,16 +537,18 @@ FlutterDriverService setUpDriverService({
   FlutterVmService? vmService,
 }) {
   return FlutterDriverService(
-    applicationPackageFactory:
-        applicationPackageFactory ?? FakeApplicationPackageFactory(FakeApplicationPackage()),
-    dartSdkPath: 'dart',
-    devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
-    toolContext: FakeToolContext(
-      artifacts: Artifacts.test(),
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
+    context: _TestFlutterDriverServiceContext(
+      applicationPackageFactory:
+          applicationPackageFactory ?? FakeApplicationPackageFactory(FakeApplicationPackage()),
+      devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
+      toolContext: FakeToolContext(
+        artifacts: Artifacts.test(),
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+      ),
     ),
+    dartSdkPath: 'dart',
     vmServiceConnector:
         (
           Uri httpUri, {
@@ -578,6 +584,43 @@ class FakeApplicationPackageFactory extends Fake implements ApplicationPackageFa
     BuildInfo? buildInfo,
     File? applicationBinary,
   }) async => applicationPackage;
+}
+
+class _TestFlutterDriverServiceContext implements FlutterDriverServiceContext {
+  _TestFlutterDriverServiceContext({
+    required this.applicationPackageFactory,
+    required this.devtoolsLauncher,
+    required this._toolContext,
+  });
+
+  final ToolContext _toolContext;
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  final DevtoolsLauncher devtoolsLauncher;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
 }
 
 class FakeApplicationPackage extends Fake implements ApplicationPackage {

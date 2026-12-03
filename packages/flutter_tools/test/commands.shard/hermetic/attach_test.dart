@@ -29,7 +29,6 @@ import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
@@ -1298,16 +1297,9 @@ class FakeHotRunnerFactory extends Fake implements HotRunnerFactory {
   @override
   HotRunner build(
     List<FlutterDevice> devices, {
-    required Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
+    required ResidentRunnerContext context,
     required DebuggingOptions debuggingOptions,
-    required FeatureFlags featureFlags,
     required String target,
-    required ToolContext toolContext,
-    required Xcode? xcode,
     File? applicationBinary,
     bool benchmarkMode = false,
     FlutterHookRunner? dartBuilder,

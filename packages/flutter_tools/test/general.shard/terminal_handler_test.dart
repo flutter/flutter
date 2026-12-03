@@ -27,6 +27,7 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../src/common.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
+import 'resident_runner_helpers.dart' show TestFlutterDeviceContext;
 
 final fakeUnpausedIsolate = vm_service.Isolate(
   id: '1',
@@ -1339,11 +1340,13 @@ void main() {
     final residentRunner = FakeResidentRunner(
       FlutterDevice(
         FakeDevice(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          fs: fs,
-          logger: testLogger,
-          processInfo: processInfo,
+        context: TestFlutterDeviceContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(),
+            fs: fs,
+            logger: testLogger,
+            processInfo: processInfo,
+          ),
         ),
         targetPlatform: .unsupported,
         buildInfo: BuildInfo.debug,
@@ -1718,11 +1721,13 @@ TerminalHandler setUpTerminalHandler(
   final processInfo = ProcessInfo.test(MemoryFileSystem.test());
   final device = FlutterDevice(
     FakeDevice()..supportsScreenshot = supportsScreenshot,
-    toolContext: FakeToolContext(
-      artifacts: Artifacts.test(),
-      fs: localFileSystem,
-      logger: testLogger,
-      processInfo: processInfo,
+    context: TestFlutterDeviceContext(
+      toolContext: FakeToolContext(
+        artifacts: Artifacts.test(),
+        fs: localFileSystem,
+        logger: testLogger,
+        processInfo: processInfo,
+      ),
     ),
     buildInfo: BuildInfo(
       buildMode,

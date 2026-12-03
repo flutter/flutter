@@ -10,9 +10,7 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
 
-import '../application_package.dart';
 import '../artifacts.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -22,15 +20,12 @@ import '../base/process.dart';
 import '../base/template.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../cache.dart';
 import '../convert.dart';
 import '../dart/analysis.dart';
 import '../dart/pub.dart';
 import '../device.dart';
 import '../features.dart';
-import '../hook_runner.dart';
 import '../isolated/resident_web_runner.dart';
 import '../migrations/widget_preview_gitignore_migration.dart';
 import '../project.dart';
@@ -39,6 +34,7 @@ import '../runner/flutter_command.dart';
 import '../template.dart';
 import '../web/web_debug_config.dart';
 import '../web/web_device.dart';
+import '../web/web_runner.dart';
 import '../widget_preview/analytics.dart';
 import '../widget_preview/dependency_graph.dart';
 import '../widget_preview/dtd_services.dart';
@@ -49,27 +45,18 @@ import '../widget_preview/preview_detector.dart';
 import '../widget_preview/preview_manifest.dart';
 import '../widget_preview/preview_pubspec_builder.dart';
 import '../widget_preview/utils.dart';
-import '../windows/visual_studio.dart';
 import 'create_base.dart';
 
 /// Dependencies required by [WidgetPreviewCommand] and its subcommands.
 abstract interface class WidgetPreviewCommandContext
     implements
-        ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
-        AssetBundleFactoryProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
         DeviceManagerProvider,
         FlutterCommandContext,
-        FlutterHookRunnerProvider,
-        ProcessManagerProvider,
+        FlutterDeviceContext,
         PubProvider,
-        ShutdownHooksProvider,
         TemplatePathProviderProvider,
         TemplateRendererProvider,
-        TerminalProvider,
-        VisualStudioProvider {}
+        WebRunnerContext {}
 
 typedef ResidentRunnerFactory = ResidentRunner Function(
   FlutterDevice device, {
@@ -682,7 +669,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase
             .path;
         final FlutterDevice flutterDevice = await FlutterDevice.create(
           device,
-          toolContext: context.toolContext,
+          context: context,
           buildInfo: debuggingOptions.buildInfo,
           target: target,
         );
@@ -700,16 +687,10 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase
                 )
               : ResidentWebRunner(
                   flutterDevice,
-                  applicationPackageFactory: context.applicationPackageFactory,
-                  assetBundleFactory: context.assetBundleFactory,
-                  buildSystem: context.buildSystem,
-                  buildTargets: context.buildTargets,
+                  context: context,
                   dartBuilder: context.flutterHookRunner,
-                  featureFlags: featureFlags,
-                  toolContext: context.toolContext,
                   target: target,
                   debuggingOptions: debuggingOptions,
-                  analytics: context.analytics,
                   flutterProject: widgetPreviewScaffoldProject,
                   // Explicitly provide the project root path rather than relying on the current directory
                   // as the current directory exists within $TMP. At least on MacOS, when setting the

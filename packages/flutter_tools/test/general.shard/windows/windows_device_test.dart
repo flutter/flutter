@@ -3,13 +3,17 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/windows/application_package.dart';
 import 'package:flutter_tools/src/windows/windows_device.dart';
@@ -45,17 +49,12 @@ void main() {
   test('WindowsDevices does not list devices if the workflow is unsupported', () async {
     expect(
       await WindowsDevices(
-        analytics: const NoOpAnalytics(),
-        featureFlags: TestFeatureFlags(),
-        windowsWorkflow: WindowsWorkflow(
+        context: _TestWindowsDevicesContext(
           featureFlags: TestFeatureFlags(),
-          platform: FakePlatform(operatingSystem: 'windows'),
-        ),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(),
-          processManager: FakeProcessManager.any(),
+          windowsWorkflow: WindowsWorkflow(
+            featureFlags: TestFeatureFlags(),
+            platform: FakePlatform(operatingSystem: 'windows'),
+          ),
         ),
       ).devices(),
       <Device>[],
@@ -65,17 +64,12 @@ void main() {
   test('WindowsDevices lists a devices if the workflow is supported', () async {
     expect(
       await WindowsDevices(
-        analytics: const NoOpAnalytics(),
-        featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-        windowsWorkflow: WindowsWorkflow(
+        context: _TestWindowsDevicesContext(
           featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-          platform: FakePlatform(operatingSystem: 'windows'),
-        ),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(),
-          processManager: FakeProcessManager.any(),
+          windowsWorkflow: WindowsWorkflow(
+            featureFlags: TestFeatureFlags(isWindowsEnabled: true),
+            platform: FakePlatform(operatingSystem: 'windows'),
+          ),
         ),
       ).devices(),
       hasLength(1),
@@ -190,13 +184,10 @@ void main() {
         ),
       ]);
       final device = WindowsDevice(
-        analytics: fakeAnalytics,
-        featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-        toolContext: FakeToolContext(
+        context: _TestWindowsDevicesContext(
+          analytics: fakeAnalytics,
           cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: r'C:\flutter'),
           fs: fileSystem,
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(),
           platform: FakePlatform(
             operatingSystem: 'windows',
             environment: <String, String>{
@@ -246,15 +237,76 @@ WindowsDevice setUpWindowsDevice({
   ProcessManager? processManager,
 }) {
   return WindowsDevice(
-    analytics: const NoOpAnalytics(),
-    featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-    toolContext: FakeToolContext(
-      fs: fileSystem ?? MemoryFileSystem.test(),
-      logger: logger ?? BufferLogger.test(),
-      os: FakeOperatingSystemUtils(),
-      processManager: processManager ?? FakeProcessManager.any(),
+    context: _TestWindowsDevicesContext(
+      fs: fileSystem,
+      logger: logger,
+      processManager: processManager,
     ),
   );
+}
+
+class _TestWindowsDevicesContext implements WindowsDevicesContext {
+  _TestWindowsDevicesContext({
+    this.analytics = const NoOpAnalytics(),
+    this._cache,
+    FeatureFlags? featureFlags,
+    FileSystem? fs,
+    Logger? logger,
+    Platform? platform,
+    ProcessManager? processManager,
+    WindowsWorkflow? windowsWorkflow,
+  }) : featureFlags = featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
+       fs = fs ?? MemoryFileSystem.test(),
+       logger = logger ?? BufferLogger.test(),
+       processManager = processManager ?? FakeProcessManager.any(),
+       windowsWorkflow =
+           windowsWorkflow ??
+           WindowsWorkflow(
+             featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
+             platform: platform ?? FakePlatform(operatingSystem: 'windows'),
+           ),
+       _platform = platform;
+
+  final Cache? _cache;
+  final Platform? _platform;
+
+  @override
+  final Analytics analytics;
+
+  @override
+  BotDetector get botDetector => const FakeBotDetector(false);
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final OperatingSystemUtils os = FakeOperatingSystemUtils();
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  FlutterProjectFactory get projectFactory =>
+      FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
+
+  @override
+  late final ToolContext toolContext = FakeToolContext(
+    cache: _cache,
+    fs: fs,
+    logger: logger,
+    os: os,
+    platform: _platform,
+    processManager: processManager,
+  );
+
+  @override
+  final WindowsWorkflow windowsWorkflow;
 }
 
 class FakeWindowsApp extends Fake implements WindowsApp {

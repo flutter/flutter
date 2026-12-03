@@ -22,7 +22,6 @@ import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -1234,7 +1233,7 @@ flutter:
   test('ResidentRunner printHelpDetails hides v on web in profile mode', () async {
     final FlutterDevice flutterDevice = await FlutterDevice.create(
       FakeDevice(targetPlatform: TargetPlatform.web_javascript),
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: TestFlutterDeviceContext(),
       buildInfo: BuildInfo.profile,
       target: 'lib/main.dart',
     );
@@ -1595,7 +1594,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: toolContext,
+              context: TestFlutterDeviceContext(toolContext: toolContext),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1637,7 +1636,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: FakeToolContext(),
+              context: TestFlutterDeviceContext(toolContext: FakeToolContext()),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1662,7 +1661,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: FakeToolContext(),
+              context: TestFlutterDeviceContext(toolContext: FakeToolContext()),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1686,7 +1685,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: FakeToolContext(),
+              context: TestFlutterDeviceContext(toolContext: FakeToolContext()),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1709,7 +1708,7 @@ flutter:
     final residentCompiler =
         (await FlutterDevice.create(
               device,
-              toolContext: FakeToolContext(),
+              context: TestFlutterDeviceContext(toolContext: FakeToolContext()),
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1747,7 +1746,7 @@ flutter:
         };
     final flutterDevice = FlutterDevice(
       device,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: TestFlutterDeviceContext(),
       generator: FakeResidentCompiler(),
       targetPlatform: .unsupported,
       buildInfo: BuildInfo.debug,
@@ -1824,7 +1823,7 @@ flutter:
         };
     final flutterDevice = FlutterDevice(
       device,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: TestFlutterDeviceContext(),
       generator: FakeResidentCompiler(),
       targetPlatform: .unsupported,
       buildInfo: BuildInfo.debug,
@@ -2109,26 +2108,27 @@ flutter:
         ..fakeDevFS = devFS;
       residentRunner = TestHotRunner(
         <FlutterDevice>[flutterDevice],
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        context: TestResidentRunnerContext(
+          applicationPackageFactory: FlutterApplicationPackageFactory(
+            androidSdkBuilder: () => null,
+            plistParserBuilder: FakePlistParser.new,
+            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            toolContext: FakeToolContext(config: localConfig, fs: localFs),
+          ),
+          assetBundleFactory: AssetBundleFactory.defaultInstance(
+            fileSystem: localFs,
+            flutterRoot: getFlutterRoot(),
+            logger: BufferLogger.test(),
+            platform: FakePlatform(),
+          ),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
           toolContext: FakeToolContext(config: localConfig, fs: localFs),
+          analytics: localAnalytics,
         ),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: localFs,
-          flutterRoot: getFlutterRoot(),
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-        ),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
         stayResident: false,
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(config: localConfig, fs: localFs),
-        xcode: null,
-        analytics: localAnalytics,
       );
       // Write the source dill file
       localFs.file(residentRunner.dillOutputPath)
@@ -2194,11 +2194,13 @@ flutter:
     final device = FakeDevice();
     final FlutterDevice flutterDevice = await FlutterDevice.create(
       device,
-      toolContext: FakeToolContext(
-        artifacts: Artifacts.test(),
-        config: config,
-        fs: fs,
-        processManager: FakeProcessManager.any(),
+      context: TestFlutterDeviceContext(
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          config: config,
+          fs: fs,
+          processManager: FakeProcessManager.any(),
+        ),
       ),
       buildInfo: BuildInfo.debug,
       target: null,
@@ -2242,18 +2244,11 @@ class _FakeResidentCompilerFactory implements ResidentCompilerFactory {
 class TestHotRunner extends HotRunner {
   TestHotRunner(
     super.flutterDevices, {
-    required super.analytics,
-    required super.applicationPackageFactory,
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
+    required super.context,
     required super.debuggingOptions,
     required super.stayResident,
     required super.target,
-    required super.toolContext,
-    required super.xcode,
-    FeatureFlags? featureFlags,
-  }) : super(featureFlags: featureFlags ?? TestFeatureFlags());
+  });
 
   void testCacheInitialDillCompilation() {
     cacheInitialDillCompilation();

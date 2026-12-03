@@ -6,12 +6,12 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
+import '../base/platform.dart';
 import '../base/template.dart';
 import '../build_info.dart';
 import '../context/apple_context.dart';
@@ -21,19 +21,30 @@ import '../desktop_device.dart';
 import '../device.dart';
 import '../features.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import 'application_package.dart';
 import 'build_macos.dart';
 import 'macos_workflow.dart';
 
+/// Dependencies required by [MacOSDevice].
+abstract interface class MacOSDeviceContext
+    implements
+        AnalyticsProvider,
+        AppleContextProvider,
+        DesktopDeviceContext,
+        FeatureFlagsProvider,
+        FlutterProjectFactoryProvider,
+        TemplateRendererProvider,
+        ToolContextProvider {}
+
+/// Dependencies required by [MacOSDevices].
+abstract interface class MacOSDevicesContext
+    implements MacOSDeviceContext, MacOSWorkflowProvider, PlatformProvider {}
+
 /// A device that represents a desktop MacOS target.
-class MacOSDevice extends DesktopDevice {
-  MacOSDevice({
-    required this._analytics,
-    required this._appleContext,
-    required this._featureFlags,
-    required this._templateRenderer,
-    required super.toolContext,
-  }) : super('macos', platformType: PlatformType.macos, ephemeral: false);
+class MacOSDevice extends DesktopDevice<MacOSDeviceContext> {
+  MacOSDevice({required super.context})
+    : super('macos', platformType: PlatformType.macos, ephemeral: false);
 
   /// The process exit code when terminated by `SIGABRT` (`-SIGABRT`).
   @visibleForTesting
@@ -62,11 +73,6 @@ class MacOSDevice extends DesktopDevice {
   static const _kEventMessageKey = 'eventMessage';
   static const _kProcessIdKey = 'processID';
 
-  final Analytics _analytics;
-  final AppleContext _appleContext;
-  final FeatureFlags _featureFlags;
-  final TemplateRenderer _templateRenderer;
-
   @override
   Future<bool> isSupported() async => true;
 
@@ -80,11 +86,11 @@ class MacOSDevice extends DesktopDevice {
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.darwin;
 
   @override
-  Future<CpuArch> get cpuArch async => toolContext.os.hostPlatform.cpuArch;
+  Future<CpuArch> get cpuArch async => context.os.hostPlatform.cpuArch;
 
   @override
   Future<String> get targetPlatformDisplayName async {
-    if (toolContext.os.hostPlatform == HostPlatform.darwin_arm64) {
+    if (context.os.hostPlatform == HostPlatform.darwin_arm64) {
       return 'darwin-arm64';
     }
     return 'darwin-x64';
@@ -101,17 +107,20 @@ class MacOSDevice extends DesktopDevice {
     String? mainPath,
     bool usingCISystem = false,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+    final MacOSDeviceContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
     await buildMacOS(
-      analytics: _analytics,
-      appleContext: _appleContext,
+      analytics: context.analytics,
+      appleContext: context.appleContext,
       buildInfo: buildInfo,
-      featureFlags: _featureFlags,
+      featureFlags: context.featureFlags,
       flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       targetOverride: mainPath,
-      templateRenderer: _templateRenderer,
-      toolContext: toolContext,
+      templateRenderer: context.templateRenderer,
+      toolContext: context.toolContext,
       usingCISystem: usingCISystem,
       verboseLogging: logger.isVerbose,
     );
@@ -124,7 +133,7 @@ class MacOSDevice extends DesktopDevice {
 
   @override
   void onAttached(covariant MacOSApp package, BuildInfo buildInfo, Process process) {
-    final ToolContext(:Logger logger, :ProcessManager processManager) = toolContext;
+    final MacOSDeviceContext(:Logger logger, :ProcessManager processManager) = context;
     // Bring app to foreground. Ideally this would be done post-launch rather
     // than post-attach, since this won't run for release builds, but there's
     // no general-purpose way of knowing when a process is far enough along in
@@ -153,7 +162,7 @@ class MacOSDevice extends DesktopDevice {
   }
 
   Future<String?> _querySystemLogsForPrivacyCrash(int pid) async {
-    final ProcessManager processManager = toolContext.processManager;
+    final ProcessManager processManager = context.processManager;
     if (!processManager.canRun(_kLogCommand)) {
       return null;
     }
@@ -206,7 +215,7 @@ class MacOSDevice extends DesktopDevice {
               'macos/Runner/Info.plist, ';
     final String requiredKeyDescription = key ?? 'the required usage description key';
 
-    toolContext.logger.printError('''
+    context.logger.printError('''
 
 ════════════════════════════════════════════════════════════════════════════════
 macOS Privacy Permission Crash Detected
@@ -231,28 +240,15 @@ See https://github.com/flutter/flutter/issues/70374 for more details.
 }
 
 class MacOSDevices extends PollingDeviceDiscovery {
-  MacOSDevices({
-    required this._analytics,
-    required this._appleContext,
-    required this._featureFlags,
-    required this._macOSWorkflow,
-    required this._templateRenderer,
-    required this._toolContext,
-  }) : super('macOS devices');
+  MacOSDevices({required this._context}) : super('macOS devices');
 
-  final Analytics _analytics;
-  final AppleContext _appleContext;
-  final FeatureFlags _featureFlags;
-  final MacOSWorkflow _macOSWorkflow;
-  final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
+  final MacOSDevicesContext _context;
 
   @override
-  bool get supportsPlatform => toolContext.platform.isMacOS;
+  bool get supportsPlatform => _context.platform.isMacOS;
 
   @override
-  bool get canListAnything => _macOSWorkflow.canListDevices;
+  bool get canListAnything => _context.macOSWorkflow.canListDevices;
 
   @override
   Future<List<Device>> pollingGetDevices({
@@ -262,15 +258,7 @@ class MacOSDevices extends PollingDeviceDiscovery {
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[
-      MacOSDevice(
-        analytics: _analytics,
-        appleContext: _appleContext,
-        featureFlags: _featureFlags,
-        templateRenderer: _templateRenderer,
-        toolContext: toolContext,
-      ),
-    ];
+    return <Device>[MacOSDevice(context: _context)];
   }
 
   @override

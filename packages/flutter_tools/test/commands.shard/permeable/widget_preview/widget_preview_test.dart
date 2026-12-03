@@ -33,6 +33,7 @@ import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
@@ -1116,6 +1117,9 @@ class _TestWidgetPreviewCommandContext extends TestFlutterCommandContext
 
   @override
   final AnsiTerminal terminal;
+
+  @override
+  Xcode? get xcode => null;
 
   @override
   VisualStudio get visualStudio => _FakeVisualStudio();

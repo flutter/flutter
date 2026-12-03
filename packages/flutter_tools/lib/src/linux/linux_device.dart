@@ -2,27 +2,36 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:unified_analytics/unified_analytics.dart';
-
 import '../base/file_system.dart';
 import '../base/os.dart';
+import '../base/platform.dart';
 import '../build_info.dart';
 import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../device.dart';
 import '../features.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import 'application_package.dart';
 import 'build_linux.dart';
 import 'linux_workflow.dart';
 
-/// A device that represents a desktop Linux target.
-class LinuxDevice extends DesktopDevice {
-  LinuxDevice({required this._analytics, required this._featureFlags, required super.toolContext})
-    : super('linux', platformType: PlatformType.linux, ephemeral: false);
+/// Dependencies required by [LinuxDevice].
+abstract interface class LinuxDeviceContext
+    implements
+        AnalyticsProvider,
+        DesktopDeviceContext,
+        FeatureFlagsProvider,
+        FlutterProjectFactoryProvider,
+        ToolContextProvider {}
 
-  final Analytics _analytics;
-  final FeatureFlags _featureFlags;
+/// Dependencies required by [LinuxDevices].
+abstract interface class LinuxDevicesContext implements LinuxDeviceContext, PlatformProvider {}
+
+/// A device that represents a desktop Linux target.
+class LinuxDevice extends DesktopDevice<LinuxDeviceContext> {
+  LinuxDevice({required super.context})
+    : super('linux', platformType: PlatformType.linux, ephemeral: false);
 
   @override
   Future<bool> isSupported() async => true;
@@ -35,7 +44,7 @@ class LinuxDevice extends DesktopDevice {
 
   @override
   late final Future<TargetPlatform> targetPlatform = () async {
-    final HostPlatform hostPlatform = toolContext.os.hostPlatform;
+    final HostPlatform hostPlatform = context.os.hostPlatform;
     if (hostPlatform == HostPlatform.linux_x64) {
       return TargetPlatform.linux_x64;
     } else if (hostPlatform == HostPlatform.linux_riscv64) {
@@ -45,7 +54,7 @@ class LinuxDevice extends DesktopDevice {
   }();
 
   @override
-  Future<CpuArch> get cpuArch async => toolContext.os.hostPlatform.cpuArch;
+  Future<CpuArch> get cpuArch async => context.os.hostPlatform.cpuArch;
 
   @override
   bool isSupportedForProject(FlutterProject flutterProject) {
@@ -58,15 +67,15 @@ class LinuxDevice extends DesktopDevice {
     required BuildInfo buildInfo,
     bool usingCISystem = false,
   }) async {
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+    final LinuxDeviceContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = context;
     await buildLinux(
       projectFactory.fromDirectory(fs.currentDirectory).linux,
       buildInfo,
-      analytics: _analytics,
-      featureFlags: _featureFlags,
+      analytics: context.analytics,
+      featureFlags: context.featureFlags,
       target: mainPath,
       targetPlatform: await targetPlatform,
-      toolContext: toolContext,
+      toolContext: context.toolContext,
     );
   }
 
@@ -77,18 +86,19 @@ class LinuxDevice extends DesktopDevice {
 }
 
 class LinuxDevices extends PollingDeviceDiscovery {
-  LinuxDevices({required this._analytics, required this._featureFlags, required this._toolContext})
-    : _linuxWorkflow = LinuxWorkflow(platform: _toolContext.platform, featureFlags: _featureFlags),
+  LinuxDevices({required LinuxDevicesContext context})
+    : _context = context,
+      _linuxWorkflow = LinuxWorkflow(
+        platform: context.platform,
+        featureFlags: context.featureFlags,
+      ),
       super('linux devices');
 
-  final Analytics _analytics;
-  final FeatureFlags _featureFlags;
+  final LinuxDevicesContext _context;
   final LinuxWorkflow _linuxWorkflow;
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
 
   @override
-  bool get supportsPlatform => toolContext.platform.isLinux;
+  bool get supportsPlatform => _context.platform.isLinux;
 
   @override
   bool get canListAnything => _linuxWorkflow.canListDevices;
@@ -101,9 +111,7 @@ class LinuxDevices extends PollingDeviceDiscovery {
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[
-      LinuxDevice(analytics: _analytics, featureFlags: _featureFlags, toolContext: toolContext),
-    ];
+    return <Device>[LinuxDevice(context: _context)];
   }
 
   @override

@@ -660,6 +660,7 @@ class RunCommand extends RunCommandBase<RunCommandContext> {
     if (hotMode && !webMode) {
       return HotRunner(
         flutterDevices,
+        context: context,
         target: targetFile,
         debuggingOptions: debuggingOptions,
         benchmarkMode: getValue(_benchmark),
@@ -667,36 +668,22 @@ class RunCommand extends RunCommandBase<RunCommandContext> {
         projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
         dillOutputPath: getValue(BuildInfoOptions.outputDill),
         stayResident: stayResident,
-        analytics: context.analytics,
-        applicationPackageFactory: context.applicationPackageFactory,
-        assetBundleFactory: context.assetBundleFactory,
         nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
         dartBuilder: context.flutterHookRunner,
-        buildSystem: context.buildSystem,
-        buildTargets: context.buildTargets,
-        featureFlags: context.featureFlags,
-        toolContext: context.toolContext,
-        xcode: context.xcode,
       );
     } else if (webMode) {
       return context.webRunnerFactory!.createWebRunner(
         flutterDevices.single,
+        context: context,
         target: targetFile,
         flutterProject: flutterProject,
         debuggingOptions: debuggingOptions,
         stayResident: stayResident,
-        analytics: context.analytics,
-        applicationPackageFactory: context.applicationPackageFactory,
-        assetBundleFactory: context.assetBundleFactory,
-        buildSystem: context.buildSystem,
-        buildTargets: context.buildTargets,
-        featureFlags: context.featureFlags,
-        flutterHookRunner: context.flutterHookRunner,
-        toolContext: context.toolContext,
       );
     }
     return ColdRunner(
       flutterDevices,
+      context: context,
       target: targetFile,
       debuggingOptions: debuggingOptions,
       traceStartup: traceStartup,
@@ -704,14 +691,6 @@ class RunCommand extends RunCommandBase<RunCommandContext> {
       applicationBinary: applicationBinaryPath == null ? null : fs.file(applicationBinaryPath),
       stayResident: stayResident,
       dartBuilder: context.flutterHookRunner,
-      analytics: context.analytics,
-      applicationPackageFactory: context.applicationPackageFactory,
-      assetBundleFactory: context.assetBundleFactory,
-      buildSystem: context.buildSystem,
-      buildTargets: context.buildTargets,
-      featureFlags: context.featureFlags,
-      toolContext: context.toolContext,
-      xcode: context.xcode,
     );
   }
 
@@ -801,10 +780,10 @@ class RunCommand extends RunCommandBase<RunCommandContext> {
       for (final Device device in devices!)
         await FlutterDevice.create(
           device,
+          context: context,
           buildInfo: buildInfo,
           residentCompilerFactory: residentCompilerFactory,
           target: targetFile,
-          toolContext: context.toolContext,
           userIdentifier: userIdentifier,
         ),
     ];

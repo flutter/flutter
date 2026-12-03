@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:async/async.dart';
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:uuid/uuid.dart';
 
 import '../android/android_sdk.dart';
@@ -14,21 +13,14 @@ import '../android/android_workflow.dart';
 import '../android/java.dart';
 import '../application_package.dart';
 import '../artifacts.dart';
-import '../asset.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/os.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../cache.dart';
 import '../context/android_context.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
@@ -38,54 +30,25 @@ import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
 import '../emulator.dart';
 import '../features.dart';
-import '../hook_runner.dart' show FlutterHookRunner, FlutterHookRunnerProvider;
 import '../ios/ios_workflow.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import '../proxied_devices/debounce_data_stream.dart';
 import '../proxied_devices/file_transfer.dart';
-import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
 import '../run_cold.dart';
 import '../run_hot.dart';
 import '../runner/flutter_command.dart';
-import '../version.dart';
 import '../vmservice.dart';
 import '../web/web_debug_config.dart';
 import '../web/web_runner.dart';
-import '../windows/visual_studio.dart';
 
 const protocolVersion = '0.6.1';
 
 /// Lean dependencies required by [Daemon] for app lifecycle (`AppDomain`) and
 /// shared daemon domains used by `flutter attach` and `flutter run`.
 abstract interface class AppDaemonContext
-    implements
-        AnalyticsProvider,
-        ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
-        AssetBundleFactoryProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
-        CacheProvider,
-        ConfigProvider,
-        DevtoolsLauncherProvider,
-        FeatureFlagsProvider,
-        FileSystemProvider,
-        FlutterHookRunnerProvider,
-        FlutterProjectFactoryProvider,
-        FlutterVersionProvider,
-        LoggerProvider,
-        OperatingSystemUtilsProvider,
-        OptionalXcodeProvider,
-        OutputPreferencesProvider,
-        PlatformProvider,
-        ProcessManagerProvider,
-        ShutdownHooksProvider,
-        StdioProvider,
-        TerminalProvider,
-        ToolContextProvider,
-        VisualStudioProvider {}
+    implements DevtoolsLauncherProvider, FlutterDeviceContext, StdioProvider, WebRunnerContext {}
 
 /// Dependencies required by [DaemonCommand].
 abstract interface class DaemonCommandContext
@@ -305,20 +268,7 @@ class Daemon {
 
     // Set up domains.
     registerDomain(daemonDomain = DaemonDomain(this, featureFlags: featureFlags));
-    registerDomain(
-      appDomain = AppDomain(
-        this,
-        analytics: _context.analytics,
-        applicationPackageFactory: _context.applicationPackageFactory,
-        assetBundleFactory: _context.assetBundleFactory,
-        buildSystem: _context.buildSystem,
-        buildTargets: _context.buildTargets,
-        featureFlags: featureFlags,
-        flutterHookRunner: _context.flutterHookRunner,
-        webRunnerFactory: webRunnerFactory,
-        xcode: xcode,
-      ),
-    );
+    registerDomain(appDomain = AppDomain(this, webRunnerFactory: webRunnerFactory));
     registerDomain(
       deviceDomain = DeviceDomain(
         this,
@@ -819,33 +769,14 @@ typedef RunOrAttach = Future<void> Function({
 ///
 /// It fires events for application start, stop, and stdout and stderr.
 class AppDomain extends Domain {
-  AppDomain(
-    Daemon daemon, {
-    required this._analytics,
-    required this._applicationPackageFactory,
-    required this._assetBundleFactory,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._featureFlags,
-    required this._xcode,
-    this._flutterHookRunner,
-    this._webRunnerFactory,
-  }) : super(daemon, 'app') {
+  AppDomain(Daemon daemon, {this._webRunnerFactory}) : super(daemon, 'app') {
     registerHandler('restart', restart);
     registerHandler('callServiceExtension', callServiceExtension);
     registerHandler('stop', stop);
     registerHandler('detach', detach);
   }
 
-  final Analytics _analytics;
-  final ApplicationPackageFactory _applicationPackageFactory;
-  final AssetBundleFactory _assetBundleFactory;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
-  final FlutterHookRunner? _flutterHookRunner;
   final WebRunnerFactory? _webRunnerFactory;
-  final Xcode? _xcode;
 
   static const _uuidGenerator = Uuid();
 
@@ -878,8 +809,9 @@ class AppDomain extends Domain {
       );
     }
 
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+    final AppDaemonContext context = daemon._context;
+    final AppDaemonContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
+        context;
 
     // We change the current working directory for the duration of the `start` command.
     final Directory cwd = fs.currentDirectory;
@@ -888,7 +820,7 @@ class AppDomain extends Domain {
 
     final FlutterDevice flutterDevice = await FlutterDevice.create(
       device,
-      toolContext: toolContext,
+      context: context,
       buildInfo: options.buildInfo,
       target: target,
       userIdentifier: userIdentifier,
@@ -899,57 +831,36 @@ class AppDomain extends Domain {
     if (await device.targetPlatform == TargetPlatform.web_javascript) {
       runner = _webRunnerFactory!.createWebRunner(
         flutterDevice,
-        analytics: _analytics,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
+        context: context,
         debuggingOptions: options,
-        featureFlags: _featureFlags,
-        flutterHookRunner: _flutterHookRunner,
         flutterProject: flutterProject,
         machine: machine,
         stayResident: true,
         target: target,
-        toolContext: toolContext,
         urlTunneller: options.webConfig.enableExposeUrl ? daemon.daemonDomain.exposeUrl : null,
       );
     } else if (enableHotReload) {
       runner = HotRunner(
         <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
+        context: context,
         applicationBinary: applicationBinary,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
-        dartBuilder: _flutterHookRunner,
+        dartBuilder: context.flutterHookRunner,
         debuggingOptions: options,
         dillOutputPath: dillOutputPath,
-        featureFlags: _featureFlags,
         hostIsIde: true,
         machine: machine,
         projectRootPath: projectRootPath,
         target: target,
-        toolContext: toolContext,
-        xcode: _xcode,
       );
     } else {
       runner = ColdRunner(
         <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
+        context: context,
         applicationBinary: applicationBinary,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
-        dartBuilder: _flutterHookRunner,
+        dartBuilder: context.flutterHookRunner,
         debuggingOptions: options,
-        featureFlags: _featureFlags,
         machine: machine,
         target: target,
-        toolContext: toolContext,
-        xcode: _xcode,
       );
     }
 

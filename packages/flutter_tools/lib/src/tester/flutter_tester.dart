@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:process/process.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
@@ -13,6 +12,7 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
@@ -23,10 +23,29 @@ import '../desktop_device.dart';
 import '../devfs.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
-import '../features.dart' show FeatureFlags;
+import '../features.dart';
 import '../native_assets.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
+import '../reporting/analytics_provider.dart';
+import '../version.dart';
+
+/// Dependencies required by [FlutterTesterDevice] and [FlutterTesterDevices].
+abstract interface class FlutterTesterDeviceContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        NativeAssetsBuilderProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ToolContextProvider {}
 
 class FlutterTesterApp extends ApplicationPackage {
   factory FlutterTesterApp.fromCurrentDirectory(FileSystem fileSystem) {
@@ -47,21 +66,11 @@ class FlutterTesterApp extends ApplicationPackage {
 /// also be used as a regular device when `--show-test-device` is provided
 /// to the flutter command.
 class FlutterTesterDevice extends Device {
-  FlutterTesterDevice(
-    super.id, {
-    required this._analytics,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._featureFlags,
-    required this._toolContext,
-  }) : super(logger: _toolContext.logger, platformType: null, category: null, ephemeral: false);
+  FlutterTesterDevice(super.id, {required FlutterTesterDeviceContext context})
+    : _context = context,
+      super(logger: context.logger, platformType: null, category: null, ephemeral: false);
 
-  final Analytics _analytics;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
+  final FlutterTesterDeviceContext _context;
 
   Process? _process;
   final DevicePortForwarder _portForwarder = const NoOpDevicePortForwarder();
@@ -80,7 +89,7 @@ class FlutterTesterDevice extends Device {
 
   @override
   Future<String> get sdkNameAndVersion async =>
-      'Flutter ${toolContext.flutterVersion.frameworkRevisionShort}';
+      'Flutter ${_context.flutterVersion.frameworkRevisionShort}';
 
   @override
   bool supportsRuntimeMode(BuildMode buildMode) => buildMode == BuildMode.debug;
@@ -126,7 +135,7 @@ class FlutterTesterDevice extends Device {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
-    final ToolContext(
+    final FlutterTesterDeviceContext(
       :Artifacts artifacts,
       :FileSystem fs,
       :FlutterProjectFactory projectFactory,
@@ -134,7 +143,7 @@ class FlutterTesterDevice extends Device {
       :TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
       :Platform platform,
       :ProcessManager processManager,
-    ) = toolContext;
+    ) = _context;
     final BuildInfo buildInfo = debuggingOptions.buildInfo;
     if (!buildInfo.isDebug) {
       logger.printError('This device only supports debug mode.');
@@ -150,11 +159,11 @@ class FlutterTesterDevice extends Device {
     // Build assets and perform initial compilation.
     final FlutterProject project = projectFactory.fromDirectory(fs.currentDirectory);
     await BundleBuilder(
-      analytics: _analytics,
-      buildSystem: _buildSystem,
-      buildTargets: _buildTargets,
-      featureFlags: _featureFlags,
-      toolContext: toolContext,
+      analytics: _context.analytics,
+      buildSystem: _context.buildSystem,
+      buildTargets: _context.buildTargets,
+      featureFlags: _context.featureFlags,
+      toolContext: _context.toolContext,
     ).build(
       project: project,
       buildInfo: buildInfo,
@@ -188,7 +197,7 @@ class FlutterTesterDevice extends Device {
           'FLUTTER_TEST': 'true',
           if (platform.isWindows && nativeAssetsBuilder != null)
             'PATH':
-                '${nativeAssetsBuilder.windowsBuildDirectory(project, toolContext: toolContext)};${platform.environment['PATH']}',
+                '${nativeAssetsBuilder.windowsBuildDirectory(project, toolContext: _context.toolContext)};${platform.environment['PATH']}',
         },
       );
       if (!debuggingOptions.debuggingEnabled) {
@@ -235,7 +244,7 @@ class FlutterTesterDevice extends Device {
 
   @override
   DevFSWriter createDevFSWriter(ApplicationPackage? app, String? userIdentifier) =>
-      LocalDevFSWriter(fileSystem: toolContext.fs);
+      LocalDevFSWriter(fileSystem: _context.fs);
 
   @override
   Future<void> dispose() async {
@@ -244,21 +253,9 @@ class FlutterTesterDevice extends Device {
 }
 
 class FlutterTesterDevices extends PollingDeviceDiscovery {
-  FlutterTesterDevices({
-    required Analytics analytics,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-  }) : _testerDevice = FlutterTesterDevice(
-         kTesterDeviceId,
-         analytics: analytics,
-         buildSystem: buildSystem,
-         buildTargets: buildTargets,
-         featureFlags: featureFlags,
-         toolContext: toolContext,
-       ),
-       super('Flutter tester');
+  FlutterTesterDevices({required FlutterTesterDeviceContext context})
+    : _testerDevice = FlutterTesterDevice(kTesterDeviceId, context: context),
+      super('Flutter tester');
 
   static const kTesterDeviceId = 'flutter-tester';
 

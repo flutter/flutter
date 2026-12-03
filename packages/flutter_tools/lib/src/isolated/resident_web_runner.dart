@@ -12,7 +12,6 @@ import 'package:vm_service/vm_service.dart' as vmservice;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide StackTrace;
 
 import '../application_package.dart';
-import '../asset.dart';
 import '../base/async_guard.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
@@ -22,16 +21,11 @@ import '../base/net.dart';
 import '../base/time.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../context/tool_context.dart';
 import '../dart/language_version.dart';
 import '../dart/package_map.dart';
 import '../devfs.dart';
 import '../device.dart';
-import '../features.dart' show FeatureFlags;
 import '../flutter_plugins.dart';
-import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
 import '../resident_runner.dart';
 import '../run_hot.dart';
@@ -52,17 +46,10 @@ class DwdsWebRunnerFactory extends WebRunnerFactory {
   @override
   ResidentRunner createWebRunner(
     FlutterDevice device, {
-    required Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
+    required WebRunnerContext context,
     required DebuggingOptions debuggingOptions,
-    required FeatureFlags featureFlags,
     required FlutterProject flutterProject,
     required bool stayResident,
-    required ToolContext toolContext,
-    FlutterHookRunner? flutterHookRunner,
     bool machine = false,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     String? target,
@@ -70,20 +57,14 @@ class DwdsWebRunnerFactory extends WebRunnerFactory {
   }) {
     return ResidentWebRunner(
       device,
-      analytics: analytics,
-      applicationPackageFactory: applicationPackageFactory,
-      assetBundleFactory: assetBundleFactory,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      dartBuilder: flutterHookRunner,
+      context: context,
+      dartBuilder: context.flutterHookRunner,
       debuggingOptions: debuggingOptions,
-      featureFlags: featureFlags,
       flutterProject: flutterProject,
       machine: machine,
       platformArgs: platformArgs,
       stayResident: stayResident,
       target: target,
-      toolContext: toolContext,
       urlTunneller: urlTunneller,
     );
   }
@@ -96,18 +77,12 @@ const kExitMessage =
 
 const kNoClientConnectedMessage = 'Recompile complete. No client connected.';
 
-class ResidentWebRunner extends ResidentRunner {
+class ResidentWebRunner extends ResidentRunner<WebRunnerContext> {
   ResidentWebRunner(
     FlutterDevice device, {
-    required super.analytics,
-    required super.applicationPackageFactory,
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
+    required super.context,
     required super.debuggingOptions,
-    required super.featureFlags,
     required this.flutterProject,
-    required super.toolContext,
     super.dartBuilder,
     super.machine = false,
     this.platformArgs = const <String, Object?>{},
@@ -115,11 +90,7 @@ class ResidentWebRunner extends ResidentRunner {
     super.stayResident = true,
     String? target,
     this._urlTunneller,
-  }) : super(
-         <FlutterDevice>[device],
-         target: target ?? toolContext.fs.path.join('lib', 'main.dart'),
-         xcode: null,
-       );
+  }) : super(<FlutterDevice>[device], target: target ?? context.fs.path.join('lib', 'main.dart'));
 
   final UrlTunneller? _urlTunneller;
   final Map<String, Object?> platformArgs;
@@ -290,7 +261,7 @@ class ResidentWebRunner extends ResidentRunner {
           useLocalCanvasKit: debuggingOptions.buildInfo.useLocalCanvasKit,
           rootDirectory: fileSystem.directory(projectRootPath),
           useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-          toolContext: toolContext,
+          context: context,
           webConfig: webConfig,
         );
         Uri url = await flutterDevice!.devFS!.create();
@@ -319,7 +290,7 @@ class ResidentWebRunner extends ResidentRunner {
             buildSystem: buildSystem,
             buildTargets: buildTargets,
             featureFlags: featureFlags,
-            toolContext: toolContext,
+            toolContext: context.toolContext,
           );
           await webBuilder.buildWeb(
             flutterProject,
@@ -428,7 +399,7 @@ class ResidentWebRunner extends ResidentRunner {
       return OperationResult(1, 'A restart is already in progress.');
     }
     _isRestarting = true;
-    final SystemClock systemClock = toolContext.systemClock;
+    final SystemClock systemClock = context.systemClock;
     final DateTime start = systemClock.now();
     final Status status;
     if (fullRestart) {
@@ -479,7 +450,7 @@ class ResidentWebRunner extends ResidentRunner {
             buildSystem: buildSystem,
             buildTargets: buildTargets,
             featureFlags: featureFlags,
-            toolContext: toolContext,
+            toolContext: context.toolContext,
           );
           await webBuilder.buildWeb(
             flutterProject,
