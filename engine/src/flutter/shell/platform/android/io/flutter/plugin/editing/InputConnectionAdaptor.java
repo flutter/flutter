@@ -177,8 +177,8 @@ public class InputConnectionAdaptor extends BaseInputConnection
   }
 
   /**
-   * Whether the text in the composing region is a conversion suggestion the user selected, e.g. 漢字
-   * picked from the IME's candidate list for かんじ.
+   * Whether the text in the composing region is a conversion suggestion the user picked from the
+   * IME's candidate list.
    *
    * <p>This is set when the composing text is set and read when that text is later committed.
    */

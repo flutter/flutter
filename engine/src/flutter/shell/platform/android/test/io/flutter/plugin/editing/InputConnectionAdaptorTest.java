@@ -10,11 +10,13 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import android.content.ClipDescription;
@@ -61,6 +63,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.robolectric.annotation.Config;
@@ -1351,11 +1354,6 @@ public class InputConnectionAdaptorTest {
         mockFlutterJNI);
   }
 
-  private static final int IN_COMPOSITION = AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION;
-  private static final int COMMITTED_BY_IME = AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME;
-  private static final int SUGGESTION_SELECTED =
-      AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
-
   private static TextAttribute textAttribute(boolean suggestionSelected) {
     return new TextAttribute.Builder().setTextSuggestionSelected(suggestionSelected).build();
   }
@@ -1375,8 +1373,9 @@ public class InputConnectionAdaptorTest {
 
     adaptor.commitText("hello", 1, textAttribute(false));
 
-    verify(mockBridge, times(1)).addImeTextChange(anyString(), anyInt());
-    verify(mockBridge).addImeTextChange("hello", COMMITTED_BY_IME);
+    verify(mockBridge)
+        .addImeTextChange("hello", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1388,7 +1387,9 @@ public class InputConnectionAdaptorTest {
 
     adaptor.commitText("hello", 1, null);
 
-    verify(mockBridge).addImeTextChange("hello", COMMITTED_BY_IME);
+    verify(mockBridge)
+        .addImeTextChange("hello", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1400,7 +1401,9 @@ public class InputConnectionAdaptorTest {
 
     adaptor.commitText("hello", 1);
 
-    verify(mockBridge).addImeTextChange("hello", COMMITTED_BY_IME);
+    verify(mockBridge)
+        .addImeTextChange("hello", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1412,8 +1415,8 @@ public class InputConnectionAdaptorTest {
 
     adaptor.setComposingText("test", 1, textAttribute(false));
 
-    verify(mockBridge, times(1)).addImeTextChange(anyString(), anyInt());
-    verify(mockBridge).addImeTextChange("test", IN_COMPOSITION);
+    verify(mockBridge).addImeTextChange("test", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1425,7 +1428,12 @@ public class InputConnectionAdaptorTest {
 
     adaptor.setComposingText("漢字", 1, textAttribute(true));
 
-    verify(mockBridge).addImeTextChange("漢字", IN_COMPOSITION | SUGGESTION_SELECTED);
+    verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1438,13 +1446,24 @@ public class InputConnectionAdaptorTest {
     adaptor.setComposingText("漢字", 1, textAttribute(true));
     adaptor.setComposingText("漢字の", 1);
 
-    verify(mockBridge).addImeTextChange("漢字の", IN_COMPOSITION);
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange("漢字の", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
   public void commitText_withoutTextAttribute_keepsSuggestionSelectedFromComposingText() {
     // Gboard composes with setComposingText(..., TextAttribute) and commits with the 2-arg
-    // commitText. A platform EditText reports that commit as COMMITTED | SUGGESTION_SELECTED.
+    // commitText. A platform EditText reports that commit as COMMITTED |
+    // AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME.
     View mockView = mock(View.class);
     AccessibilityBridge mockBridge = mockBridgeFor(mockView);
     InputConnectionAdaptor adaptor =
@@ -1453,7 +1472,20 @@ public class InputConnectionAdaptorTest {
     adaptor.setComposingText("漢字", 1, textAttribute(true));
     adaptor.commitText("漢字", 1);
 
-    verify(mockBridge).addImeTextChange("漢字", COMMITTED_BY_IME | SUGGESTION_SELECTED);
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1466,7 +1498,20 @@ public class InputConnectionAdaptorTest {
     adaptor.setComposingText("漢字", 1, textAttribute(true));
     adaptor.commitText("漢字", 1, null);
 
-    verify(mockBridge).addImeTextChange("漢字", COMMITTED_BY_IME | SUGGESTION_SELECTED);
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1479,7 +1524,17 @@ public class InputConnectionAdaptorTest {
     adaptor.setComposingText("漢字", 1, textAttribute(true));
     adaptor.commitText("漢字", 1, textAttribute(false));
 
-    verify(mockBridge).addImeTextChange("漢字", COMMITTED_BY_IME);
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange("漢字", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1491,7 +1546,8 @@ public class InputConnectionAdaptorTest {
 
     adaptor.setComposingText("ねこ", 1);
 
-    verify(mockBridge).addImeTextChange("ねこ", IN_COMPOSITION);
+    verify(mockBridge).addImeTextChange("ねこ", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test
@@ -1503,7 +1559,9 @@ public class InputConnectionAdaptorTest {
 
     adaptor.setComposingText("", 1, textAttribute(false));
 
-    verify(mockBridge).addImeTextChange("initial", COMMITTED_BY_IME);
+    verify(mockBridge)
+        .addImeTextChange("initial", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
   }
 
   @Test

@@ -163,8 +163,8 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
   }
 
   /**
-   * Called when the input-focused text field's text is overwritten by something other than the IME,
-   * e.g. the framework (a text formatter, {@code maxLength}, or the app) or autofill.
+   * Called when the input-focused text field's text is overwritten by something other than the IME:
+   * the framework (a text formatter, {@code maxLength}, or the app) or autofill.
    *
    * <p>The next semantics update will report {@code text}, so queued IME changes with different
    * text can never match. Removing them keeps them from being attached to an unrelated change

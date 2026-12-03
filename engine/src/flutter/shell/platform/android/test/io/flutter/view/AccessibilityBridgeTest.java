@@ -49,6 +49,7 @@ import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import androidx.annotation.Nullable;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
@@ -3369,508 +3370,299 @@ public class AccessibilityBridgeTest {
     assertFalse(nonHeadingInfo.isHeading());
   }
 
-  private static final int TEXT_CHANGE_TYPE_COMMITTED_BY_IME =
-      AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME;
-  private static final int TEXT_CHANGE_TYPE_IN_COMPOSITION =
-      AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION;
-  private static final int TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME =
-      AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
-
-  @Test
-  public void itSetsTextChangeTypesOnAPI37ForImeTextChange() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
-
-    TestSemanticsNode node = new TestSemanticsNode();
-    node.id = 0;
-    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.value = "initial";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    accessibilityBridge.addImeTextChange("updated text", TEXT_CHANGE_TYPE_IN_COMPOSITION);
-
-    node.value = "updated text";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    ArgumentCaptor<AccessibilityEvent> eventCaptor =
-        ArgumentCaptor.forClass(AccessibilityEvent.class);
-    verify(mockParent, atLeastOnce())
-        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
-
-    AccessibilityEvent textChangedEvent = null;
-    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
-      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-        textChangedEvent = event;
-        break;
-      }
-    }
-    assertNotNull("Expected TYPE_VIEW_TEXT_CHANGED event", textChangedEvent);
-    assertEquals("initial", textChangedEvent.getBeforeText());
-    assertEquals(1, textChangedEvent.getText().size());
-    assertEquals("updated text", textChangedEvent.getText().get(0).toString());
-    assertEquals(TEXT_CHANGE_TYPE_IN_COMPOSITION, textChangedEvent.getTextChangeTypes());
-  }
-
-  @Test
-  public void itSendsTextChangedEventImmediatelyWhenImeFinalizesUnchangedTextOnAPI37() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
-
-    TestSemanticsNode node = new TestSemanticsNode();
-    node.id = 0;
-    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.value = "same";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    accessibilityBridge.addImeTextChange(
-        "same", TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
-
-    // No semantics update follows: the framework does not send one when the text is unchanged.
-
-    ArgumentCaptor<AccessibilityEvent> eventCaptor =
-        ArgumentCaptor.forClass(AccessibilityEvent.class);
-    verify(mockParent, atLeastOnce())
-        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
-
-    AccessibilityEvent textChangedEvent = null;
-    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
-      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-        textChangedEvent = event;
-        break;
-      }
-    }
-    assertNotNull(
-        "Expected TYPE_VIEW_TEXT_CHANGED event even when text is unchanged because changeType exists",
-        textChangedEvent);
-    assertEquals(
-        TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
-        textChangedEvent.getTextChangeTypes());
-  }
-
-  @Test
-  public void itClearsImeTextChangesOnFocusShiftOnAPI37() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
-
-    // Set up root node with two text fields
-    TestSemanticsNode root = new TestSemanticsNode();
-    root.id = 0;
-    TestSemanticsNode node1 = new TestSemanticsNode();
-    node1.id = 1;
-    node1.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node1.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node1.value = "initial1";
-
-    TestSemanticsNode node2 = new TestSemanticsNode();
-    node2.id = 2;
-    node2.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node2.value = "initial2";
-
-    root.children.add(node1);
-    root.children.add(node2);
-    root.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    // Add IME text change destined for node 1
-    accessibilityBridge.addImeTextChange("stale", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-
-    // Focus shifts to node 2
-    node1.flags &= ~AccessibilityBridge.Flag.IS_FOCUSED.value;
-    node2.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    root.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    reset(mockParent);
-
-    // Node 2 changes value to "stale", but without adding IME text change
-    node2.value = "stale";
-    root.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    ArgumentCaptor<AccessibilityEvent> eventCaptor =
-        ArgumentCaptor.forClass(AccessibilityEvent.class);
-    verify(mockParent, atLeastOnce())
-        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
-
-    AccessibilityEvent textChangedEvent = null;
-    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
-      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-        textChangedEvent = event;
-        break;
-      }
-    }
-    assertNotNull(textChangedEvent);
-    assertEquals(
-        "ImeTextChanges queue should have been cleared on focus shift",
-        0,
-        textChangedEvent.getTextChangeTypes());
-  }
-
-  @Test
-  public void itClearsImeTextChangesWhenFocusLostOnAPI37() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
-
-    TestSemanticsNode node = new TestSemanticsNode();
-    node.id = 0;
-    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.value = "initial";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    // Add IME text change
-    accessibilityBridge.addImeTextChange("pending", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-
-    // Node loses focus
-    node.flags &= ~AccessibilityBridge.Flag.IS_FOCUSED.value;
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    // Node regains focus
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    reset(mockParent);
-
-    // Value changes to "pending"
-    node.value = "pending";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    ArgumentCaptor<AccessibilityEvent> eventCaptor =
-        ArgumentCaptor.forClass(AccessibilityEvent.class);
-    verify(mockParent, atLeastOnce())
-        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
-
-    AccessibilityEvent textChangedEvent = null;
-    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
-      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-        textChangedEvent = event;
-        break;
-      }
-    }
-    assertNotNull(textChangedEvent);
-    assertEquals(
-        "ImeTextChanges queue should have been cleared when focus was lost",
-        0,
-        textChangedEvent.getTextChangeTypes());
-  }
-
-  @Test
-  public void itCombinesTextChangeTypesFoldedIntoOneSemanticsUpdateOnAPI37() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
-
-    TestSemanticsNode node = new TestSemanticsNode();
-    node.id = 0;
-    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.value = "";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    // A Korean IME commits one syllable and starts composing the next in a single batch edit.
-    accessibilityBridge.addImeTextChange("가", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-    accessibilityBridge.addImeTextChange("가나", TEXT_CHANGE_TYPE_IN_COMPOSITION);
-    reset(mockParent);
-
-    node.value = "가나";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-
-    ArgumentCaptor<AccessibilityEvent> eventCaptor =
-        ArgumentCaptor.forClass(AccessibilityEvent.class);
-    verify(mockParent, atLeastOnce())
-        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
-    AccessibilityEvent textChangedEvent = null;
-    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
-      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-        textChangedEvent = event;
-        break;
-      }
-    }
-    assertNotNull(textChangedEvent);
-    assertEquals(
-        TEXT_CHANGE_TYPE_COMMITTED_BY_IME | TEXT_CHANGE_TYPE_IN_COMPOSITION,
-        textChangedEvent.getTextChangeTypes());
-  }
-
-  private static boolean sentTextChangedEvent(ViewParent mockParent, View mockRootView) {
-    ArgumentCaptor<AccessibilityEvent> eventCaptor =
-        ArgumentCaptor.forClass(AccessibilityEvent.class);
-    verify(mockParent, atLeast(0))
-        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
-    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
-      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  @Test
-  public void itQueuesUnchangedFinalizedTextWhileAnEarlierChangeIsPendingOnAPI37() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
-
-    TestSemanticsNode node = new TestSemanticsNode();
-    node.id = 0;
-    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.value = "a";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-    reset(mockParent);
-
-    // The semantics update for "ab" has not arrived yet, so "a" is not known to be unchanged.
-    accessibilityBridge.addImeTextChange("ab", TEXT_CHANGE_TYPE_IN_COMPOSITION);
-    accessibilityBridge.addImeTextChange("a", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-
-    assertFalse(sentTextChangedEvent(mockParent, mockRootView));
-  }
-
-  @Test
-  public void itDoesNotSendUnchangedFinalizedTextWhileAnotherNodeHasAccessibilityFocusOnAPI37() {
-    BasicMessageChannel mockChannel = mock(BasicMessageChannel.class);
-    AccessibilityChannel accessibilityChannel =
-        new AccessibilityChannel(mockChannel, mock(FlutterJNI.class));
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge =
-        setUpBridge(
-            /* rootAccessibilityView= */ mockRootView,
-            /* accessibilityChannel= */ accessibilityChannel,
-            /* accessibilityManager= */ mockManager,
-            /* contentResolver= */ null,
-            /* accessibilityViewEmbedder= */ mock(AccessibilityViewEmbedder.class),
-            /* platformViewsAccessibilityDelegate= */ null);
-
-    TestSemanticsNode root = new TestSemanticsNode();
-    root.id = 0;
-    TestSemanticsNode textField = new TestSemanticsNode();
-    textField.id = 1;
-    textField.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    textField.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    textField.value = "same";
-    TestSemanticsNode button = new TestSemanticsNode();
-    button.id = 2;
-    button.label = "button";
-    root.children.add(textField);
-    root.children.add(button);
-    root.toUpdate().sendUpdateToBridge(accessibilityBridge);
-    accessibilityBridge.performAction(2, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
-    reset(mockParent);
-
-    accessibilityBridge.addImeTextChange("same", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-
-    assertFalse(sentTextChangedEvent(mockParent, mockRootView));
-  }
-
-  private static AccessibilityEvent lastTextChangedEvent(ViewParent mockParent, View mockRootView) {
-    ArgumentCaptor<AccessibilityEvent> eventCaptor =
-        ArgumentCaptor.forClass(AccessibilityEvent.class);
-    verify(mockParent, atLeastOnce())
-        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
-    AccessibilityEvent textChangedEvent = null;
-    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
-      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-        textChangedEvent = event;
-      }
-    }
-    return textChangedEvent;
-  }
-
-  private class ImeTestSetup {
+  /**
+   * A bridge with a root node (id 0) and one input-focused text field (id 1), for testing how IME
+   * text change types are attached to accessibility events.
+   */
+  private class ImeTestHarness {
     final View rootView = mock(View.class);
     final ViewParent parent = mock(ViewParent.class);
     final AccessibilityBridge bridge;
-    final TestSemanticsNode node = new TestSemanticsNode();
+    final TestSemanticsNode root = new TestSemanticsNode();
+    final TestSemanticsNode field = new TestSemanticsNode();
 
-    ImeTestSetup(String initialValue) {
+    ImeTestHarness(String initialValue) {
       Context context = mock(Context.class);
       when(rootView.getContext()).thenReturn(context);
       when(context.getPackageName()).thenReturn("test");
       when(rootView.getParent()).thenReturn(parent);
       AccessibilityManager manager = mock(AccessibilityManager.class);
       when(manager.isEnabled()).thenReturn(true);
-      bridge = setUpBridge(rootView, manager, null);
-      node.id = 0;
-      node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-      node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-      node.value = initialValue;
-      node.toUpdate().sendUpdateToBridge(bridge);
+      // A real channel so that performAction(ACTION_ACCESSIBILITY_FOCUS) can be used.
+      AccessibilityChannel channel =
+          new AccessibilityChannel(mock(BasicMessageChannel.class), mock(FlutterJNI.class));
+      bridge =
+          setUpBridge(
+              /* rootAccessibilityView= */ rootView,
+              /* accessibilityChannel= */ channel,
+              /* accessibilityManager= */ manager,
+              /* contentResolver= */ null,
+              /* accessibilityViewEmbedder= */ mock(AccessibilityViewEmbedder.class),
+              /* platformViewsAccessibilityDelegate= */ null);
+
+      root.id = 0;
+      field.id = 1;
+      field.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
+      field.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+      field.value = initialValue;
+      root.children.add(field);
+      sendUpdate();
     }
 
-    void sendValue(String value) {
-      node.value = value;
-      node.toUpdate().sendUpdateToBridge(bridge);
+    void sendUpdate() {
+      root.toUpdate().sendUpdateToBridge(bridge);
+    }
+
+    void setFieldValue(String value) {
+      field.value = value;
+      sendUpdate();
+    }
+
+    /** Forgets the events sent so far. */
+    void clearSentEvents() {
+      reset(parent);
+    }
+
+    /** Returns the last TYPE_VIEW_TEXT_CHANGED event sent, or null if there was none. */
+    @Nullable
+    AccessibilityEvent lastTextChangedEvent() {
+      ArgumentCaptor<AccessibilityEvent> eventCaptor =
+          ArgumentCaptor.forClass(AccessibilityEvent.class);
+      verify(parent, atLeast(0)).requestSendAccessibilityEvent(eq(rootView), eventCaptor.capture());
+      AccessibilityEvent textChangedEvent = null;
+      for (AccessibilityEvent event : eventCaptor.getAllValues()) {
+        if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+          textChangedEvent = event;
+        }
+      }
+      return textChangedEvent;
     }
   }
 
   @Test
-  public void itDropsImeTextChangesOverwrittenByTheFrameworkOnAPI37() {
-    ImeTestSetup setup = new ImeTestSetup("initial");
+  public void addImeTextChange_typesAreAttachedToTheMatchingSemanticsUpdateOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial");
 
-    // E.g. a maxLength formatter turns the IME's "abcd" into "abc" and sets it on the engine.
-    setup.bridge.addImeTextChange("abcd", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-    setup.bridge.onTextOverwritten("abc");
-    setup.sendValue("abc");
-    reset(setup.parent);
+    harness.bridge.addImeTextChange(
+        "updated text", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.clearSentEvents();
+    harness.setFieldValue("updated text");
 
-    // A later, unrelated change that happens to produce the IME's old text is not tagged.
-    setup.sendValue("abcd");
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals("initial", event.getBeforeText());
+    assertEquals("updated text", event.getText().get(0).toString());
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
+  }
 
-    AccessibilityEvent event = lastTextChangedEvent(setup.parent, setup.rootView);
+  @Test
+  public void addImeTextChange_sendsEventImmediatelyWhenImeFinalizesUnchangedTextOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("same");
+    harness.clearSentEvents();
+
+    // The framework sends no semantics update for unchanged text.
+    harness.bridge.addImeTextChange(
+        "same", AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals("same", event.getBeforeText());
+    assertEquals("same", event.getText().get(0).toString());
+    assertEquals(
+        AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+        event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_queuesUnchangedFinalizedTextWhileAnEarlierChangeIsPendingOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("a");
+    harness.clearSentEvents();
+
+    // The semantics update for "ab" has not arrived yet, so "a" is not known to be unchanged.
+    harness.bridge.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.bridge.addImeTextChange("a", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    assertNull(harness.lastTextChangedEvent());
+  }
+
+  @Test
+  public void addImeTextChange_doesNotSendWhileAnotherNodeHasAccessibilityFocusOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("same");
+    TestSemanticsNode button = new TestSemanticsNode();
+    button.id = 2;
+    button.label = "button";
+    harness.root.children.add(button);
+    harness.sendUpdate();
+    harness.bridge.performAction(2, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+    harness.clearSentEvents();
+
+    harness.bridge.addImeTextChange("same", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    assertNull(harness.lastTextChangedEvent());
+  }
+
+  @Test
+  public void addImeTextChange_ignoresObscuredFieldsOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("••");
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
+    harness.sendUpdate();
+    harness.clearSentEvents();
+
+    harness.bridge.addImeTextChange("••", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    verify(harness.parent, never()).requestSendAccessibilityEvent(any(), any());
+  }
+
+  @Test
+  public void addImeTextChange_dropsTheOldestChangeWhenTheQueueIsFullOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // One more change than the queue holds, none of which have been reported yet.
+    for (int i = 0; i <= 20; i++) {
+      harness.bridge.addImeTextChange(
+          "text" + i, AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    }
+    harness.clearSentEvents();
+    harness.setFieldValue("text0");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
     assertNotNull(event);
     assertEquals(0, event.getTextChangeTypes());
-  }
 
-  @Test
-  public void itKeepsImeTextChangesMatchingTheFrameworkTextOnAPI37() {
-    ImeTestSetup setup = new ImeTestSetup("");
+    harness.clearSentEvents();
+    harness.setFieldValue("text20");
 
-    setup.bridge.addImeTextChange("ab", TEXT_CHANGE_TYPE_IN_COMPOSITION);
-    setup.bridge.onTextOverwritten("ab");
-    reset(setup.parent);
-    setup.sendValue("ab");
-
-    AccessibilityEvent event = lastTextChangedEvent(setup.parent, setup.rootView);
+    event = harness.lastTextChangedEvent();
     assertNotNull(event);
-    assertEquals(TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
-  }
-
-  @Test
-  public void itKeepsImeTextChangesWhenTheSemanticsUpdateIsSlowOnAPI37() {
-    ImeTestSetup setup = new ImeTestSetup("");
-
-    setup.bridge.addImeTextChange("か", TEXT_CHANGE_TYPE_IN_COMPOSITION);
-    // E.g. a long frame on a slow device delays the semantics update.
-    ShadowSystemClock.advanceBy(Duration.ofSeconds(5));
-    reset(setup.parent);
-    setup.sendValue("か");
-
-    AccessibilityEvent event = lastTextChangedEvent(setup.parent, setup.rootView);
-    assertNotNull(event);
-    assertEquals(TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
-  }
-
-  @Test
-  public void itIgnoresImeTextChangesForObscuredFieldsOnAPI37() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
-
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
-
-    TestSemanticsNode node = new TestSemanticsNode();
-    node.id = 0;
-    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
-    node.value = "••";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
-    reset(mockParent);
-
-    accessibilityBridge.addImeTextChange("••", TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
-
-    verify(mockParent, never()).requestSendAccessibilityEvent(any(), any());
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
   }
 
   @Config(sdk = API_LEVELS.API_36)
   @TargetApi(API_LEVELS.API_36)
   @Test
-  public void itDoesNotSetTextChangeTypesPreAPI37() {
-    View mockRootView = mock(View.class);
-    Context mockContext = mock(Context.class);
-    when(mockRootView.getContext()).thenReturn(mockContext);
-    when(mockContext.getPackageName()).thenReturn("test");
-    ViewParent mockParent = mock(ViewParent.class);
-    when(mockRootView.getParent()).thenReturn(mockParent);
-    AccessibilityManager mockManager = mock(AccessibilityManager.class);
-    when(mockManager.isEnabled()).thenReturn(true);
+  public void addImeTextChange_doesNotThrowPreAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial");
 
-    AccessibilityBridge accessibilityBridge = setUpBridge(mockRootView, mockManager, null);
+    harness.bridge.addImeTextChange(
+        "updated text", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.clearSentEvents();
+    harness.setFieldValue("updated text");
 
-    TestSemanticsNode node = new TestSemanticsNode();
-    node.id = 0;
-    node.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
-    node.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
-    node.value = "initial";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
+    // getTextChangeTypes() does not exist before API 37, so only check the event is still sent.
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals("initial", event.getBeforeText());
+  }
 
-    accessibilityBridge.addImeTextChange("updated text", TEXT_CHANGE_TYPE_IN_COMPOSITION);
+  @Test
+  public void updateSemantics_combinesTypesOfChangesFoldedIntoOneUpdateOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
 
-    node.value = "updated text";
-    node.toUpdate().sendUpdateToBridge(accessibilityBridge);
+    // An IME commits one syllable and starts composing the next in a single batch edit, so the
+    // framework sends one semantics update for both changes.
+    harness.bridge.addImeTextChange("가", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.bridge.addImeTextChange("가나", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.clearSentEvents();
+    harness.setFieldValue("가나");
 
-    ArgumentCaptor<AccessibilityEvent> eventCaptor =
-        ArgumentCaptor.forClass(AccessibilityEvent.class);
-    verify(mockParent, atLeastOnce())
-        .requestSendAccessibilityEvent(eq(mockRootView), eventCaptor.capture());
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(
+        AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
+            | AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION,
+        event.getTextChangeTypes());
+  }
 
-    AccessibilityEvent textChangedEvent = null;
-    for (AccessibilityEvent event : eventCaptor.getAllValues()) {
-      if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-        textChangedEvent = event;
-        break;
-      }
-    }
-    assertNotNull(textChangedEvent);
-    assertEquals("initial", textChangedEvent.getBeforeText());
+  @Test
+  public void updateSemantics_clearsImeTextChangesWhenFocusMovesToAnotherFieldOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial1");
+    TestSemanticsNode otherField = new TestSemanticsNode();
+    otherField.id = 2;
+    otherField.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
+    otherField.value = "initial2";
+    harness.root.children.add(otherField);
+    harness.sendUpdate();
+
+    harness.bridge.addImeTextChange("stale", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.field.flags &= ~AccessibilityBridge.Flag.IS_FOCUSED.value;
+    otherField.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+    harness.sendUpdate();
+    harness.clearSentEvents();
+    otherField.value = "stale";
+    harness.sendUpdate();
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_clearsImeTextChangesWhenTheFieldLosesFocusOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial");
+
+    harness.bridge.addImeTextChange(
+        "pending", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.field.flags &= ~AccessibilityBridge.Flag.IS_FOCUSED.value;
+    harness.sendUpdate();
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+    harness.sendUpdate();
+    harness.clearSentEvents();
+    harness.setFieldValue("pending");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_keepsImeTextChangesWhenTheUpdateIsSlowOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    harness.bridge.addImeTextChange("か", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    // A long frame on a slow device delays the semantics update.
+    ShadowSystemClock.advanceBy(Duration.ofSeconds(5));
+    harness.clearSentEvents();
+    harness.setFieldValue("か");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void onTextOverwritten_dropsImeTextChangesWithDifferentTextOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial");
+
+    // The IME commits "abcd" into a maxLength 3 field. InputConnectionAdaptor queues "abcd". The
+    // framework's formatter truncates it to "abc" and sends it back with TextInput.setEditingState,
+    // so TextInputPlugin.setTextInputEditingState calls onTextOverwritten("abc"). The framework
+    // then sends a semantics update for "abc".
+    harness.bridge.addImeTextChange("abcd", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.bridge.onTextOverwritten("abc");
+    harness.setFieldValue("abc");
+    harness.clearSentEvents();
+
+    // A later, unrelated change that happens to produce the IME's old text is not tagged.
+    harness.setFieldValue("abcd");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void onTextOverwritten_keepsImeTextChangesWithTheSameTextOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // The framework sends back the IME's own text after changing only the selection.
+    harness.bridge.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.bridge.onTextOverwritten("ab");
+    harness.clearSentEvents();
+    harness.setFieldValue("ab");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
   }
 
   AccessibilityBridge setUpBridge() {

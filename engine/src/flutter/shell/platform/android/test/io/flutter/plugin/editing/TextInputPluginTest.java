@@ -3352,15 +3352,13 @@ public class TextInputPluginTest {
         editorInfo.inputType);
   }
 
-  private static final int TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED = 0x00200000;
-
   @Test
   public void testTextInputPlugin_createInputConnection_enablesTextSuggestionSelectedOnAPI37() {
     EditorInfo editorInfo = createEditorInfoFor(TextInputChannel.TextInputType.TEXT);
 
     assertEquals(
-        TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED,
-        editorInfo.inputType & TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
+        InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED,
+        editorInfo.inputType & InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
   }
 
   @Test
@@ -3377,7 +3375,7 @@ public class TextInputPluginTest {
       assertEquals(
           "inputType for " + type,
           0,
-          editorInfo.inputType & TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
+          editorInfo.inputType & InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
     }
   }
 
@@ -3418,38 +3416,10 @@ public class TextInputPluginTest {
   @Test
   public void
       testTextInputPlugin_createInputConnection_doesNotEnableTextSuggestionSelectedPreAPI37() {
-    View testView = new View(ctx);
-    TextInputChannel textInputChannel = new TextInputChannel(mock(DartExecutor.class));
-    ScribeChannel scribeChannel = new ScribeChannel(mock(DartExecutor.class));
-    TextInputPlugin textInputPlugin =
-        new TextInputPlugin(
-            testView,
-            textInputChannel,
-            scribeChannel,
-            mock(PlatformViewsController.class),
-            mock(PlatformViewsController2.class));
-    TextInputChannel.Configuration configuration =
-        new TextInputChannel.Configuration(
-            false,
-            false,
-            false,
-            false,
-            false,
-            TextInputChannel.TextCapitalization.NONE,
-            new TextInputChannel.InputType(
-                TextInputChannel.TextInputType.TEXT, false, false, false),
-            null,
-            null,
-            null,
-            null,
-            null,
-            null);
-    textInputPlugin.setTextInputClient(0, configuration);
+    EditorInfo editorInfo = createEditorInfoFor(TextInputChannel.TextInputType.TEXT);
 
-    EditorInfo editorInfo = new EditorInfo();
-    textInputPlugin.createInputConnection(testView, mock(KeyboardManager.class), editorInfo);
-
-    assertEquals(0, editorInfo.inputType & TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
+    assertEquals(
+        0, editorInfo.inputType & InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
   }
 
   interface EventHandler {
