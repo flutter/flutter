@@ -1331,11 +1331,13 @@ flutter:
 
         final testDevice = IntegrationTestTestDevice(
           applicationPackageFactory: _FakeApplicationPackageFactory(),
+          artifacts: toolContext.artifacts,
           compileExpression: null,
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, enableDds: false),
           device: device,
+          flutterVersion: toolContext.flutterVersion,
           id: 1,
-          toolContext: toolContext,
+          logger: toolContext.logger,
           userIdentifier: null,
           vmServiceConnector:
               (
