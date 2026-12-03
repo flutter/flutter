@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
@@ -1231,7 +1232,6 @@ class _TestFlutterApplicationPackageFactoryContext
   @override
   final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
 
-  @override
   final ToolContext toolContext;
 
   @override
@@ -1251,6 +1251,12 @@ class _TestFlutterApplicationPackageFactoryContext
 
   @override
   Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;

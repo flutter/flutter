@@ -160,7 +160,6 @@ class _TestFlutterApplicationPackageFactoryContext
   @override
   final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
 
-  @override
   final ToolContext toolContext;
 
   @override
@@ -180,6 +179,12 @@ class _TestFlutterApplicationPackageFactoryContext
 
   @override
   Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;

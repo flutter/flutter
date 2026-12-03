@@ -2,12 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'android/android_sdk.dart';
 import 'android/application_package.dart';
 import 'application_package.dart';
 import 'base/file_system.dart';
 import 'build_info.dart';
-import 'context/tool_context.dart';
 import 'ios/application_package.dart';
 import 'linux/application_package.dart';
 import 'macos/application_package.dart';
@@ -19,11 +17,10 @@ import 'windows/application_package.dart';
 /// Dependencies required by [FlutterApplicationPackageFactory].
 abstract interface class FlutterApplicationPackageFactoryContext
     implements
-        AndroidSdkProvider,
+        AndroidApkContext,
         BuildableIOSAppContext,
         BuildableMacOSAppContext,
-        FlutterProjectFactoryProvider,
-        ToolContextProvider {}
+        FlutterProjectFactoryProvider {}
 
 /// A package factory that supports all Flutter target platforms.
 class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
@@ -46,15 +43,16 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
         if (applicationBinary == null) {
           return AndroidApk.fromAndroidProject(
             _currentProject().android,
-            androidSdk: _context.androidSdk,
             buildInfo: buildInfo,
-            toolContext: _context.toolContext,
+            context: _context,
           );
         }
         return AndroidApk.fromApk(
           applicationBinary,
           androidSdk: _context.androidSdk!,
-          toolContext: _context.toolContext,
+          logger: _context.logger,
+          processManager: _context.processManager,
+          processUtils: _context.processUtils,
         );
       case .ios:
         return applicationBinary == null

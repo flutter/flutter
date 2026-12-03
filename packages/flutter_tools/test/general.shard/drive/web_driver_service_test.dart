@@ -580,7 +580,6 @@ class _TestWebDriverServiceContext
 
   final String _flutterRoot;
 
-  @override
   final ToolContext toolContext = FakeToolContext();
 
   @override

@@ -5,15 +5,50 @@
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/deferred_components_prebuild_validator.dart';
 import 'package:flutter_tools/src/android/deferred_components_validator.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/deferred_component.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart';
+
+class _TestDeferredComponentsPrebuildValidatorContext
+    implements DeferredComponentsPrebuildValidatorContext {
+  _TestDeferredComponentsPrebuildValidatorContext({
+    required this.fs,
+    required this.logger,
+    required this.platform,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    config: Config.test(),
+    fileSystem: fs,
+    logger: logger,
+  );
+
+  @override
+  final TemplatePathProvider templatePathProvider = const TemplatePathProvider(
+    flutterRoot: '/flutter_root',
+  );
+
+  @override
+  final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
+}
 
 void main() {
   late FileSystem fileSystem;
@@ -33,9 +68,11 @@ void main() {
   test('No checks passes', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+      context: _TestDeferredComponentsPrebuildValidatorContext(
+        fs: fileSystem,
+        logger: logger,
+        platform: platform,
+      ),
       exitOnFail: false,
       title: 'test check',
     );
@@ -47,9 +84,11 @@ void main() {
   test('clearTempDir passes', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+      context: _TestDeferredComponentsPrebuildValidatorContext(
+        fs: fileSystem,
+        logger: logger,
+        platform: platform,
+      ),
       exitOnFail: false,
       title: 'test check',
     );
@@ -87,9 +126,11 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+      context: _TestDeferredComponentsPrebuildValidatorContext(
+        fs: fileSystem,
+        logger: logger,
+        platform: platform,
+      ),
       exitOnFail: false,
       title: 'test check',
       templatesDir: templatesDir,
@@ -160,9 +201,11 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+      context: _TestDeferredComponentsPrebuildValidatorContext(
+        fs: fileSystem,
+        logger: logger,
+        platform: platform,
+      ),
       exitOnFail: false,
       title: 'test check',
       templatesDir: templatesDir,
@@ -218,9 +261,11 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+      context: _TestDeferredComponentsPrebuildValidatorContext(
+        fs: fileSystem,
+        logger: logger,
+        platform: platform,
+      ),
       exitOnFail: false,
       title: 'test check',
       templatesDir: templatesDir,
@@ -255,9 +300,11 @@ void main() {
   test('androidStringMapping creates new file', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+      context: _TestDeferredComponentsPrebuildValidatorContext(
+        fs: fileSystem,
+        logger: logger,
+        platform: platform,
+      ),
       exitOnFail: false,
       title: 'test check',
     );
@@ -349,9 +396,11 @@ void main() {
   test('androidStringMapping modifies strings file', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+      context: _TestDeferredComponentsPrebuildValidatorContext(
+        fs: fileSystem,
+        logger: logger,
+        platform: platform,
+      ),
       exitOnFail: false,
       title: 'test check',
     );

@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
@@ -27,6 +28,7 @@ import 'package:flutter_tools/src/test/integration_test_device.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
+import 'package:process/process.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
@@ -467,7 +469,6 @@ class _TestFlutterApplicationPackageFactoryContext
   @override
   final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
 
-  @override
   final ToolContext toolContext;
 
   @override
@@ -487,6 +488,12 @@ class _TestFlutterApplicationPackageFactoryContext
 
   @override
   Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;

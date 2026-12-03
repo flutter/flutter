@@ -108,7 +108,10 @@ class ToolDependencies
         AnalyticsProvider,
         AndroidBuilderProvider,
         AndroidContextProvider,
+        AndroidGradleBuilderContext,
+        AndroidSdkContext,
         AndroidSdkProvider,
+        AndroidStudioContext,
         AndroidStudioProvider,
         AndroidWorkflowProvider,
         AppleContextProvider,
@@ -1029,21 +1032,11 @@ class ToolDependencies
     toolDependencies = ToolDependencies._(
       analytics: finalAnalytics,
       androidBuilderBuilder: () =>
-          androidBuilder ??
-          AndroidGradleBuilder.fromContexts(
-            analytics: finalAnalytics,
-            androidContext: finalAndroidContext,
-            toolContext: finalToolContext,
-          ),
+          androidBuilder ?? AndroidGradleBuilder(context: toolDependencies),
       androidContext: finalAndroidContext,
-      androidSdkBuilder: () =>
-          androidSdk ?? AndroidSdk.locateAndroidSdk(toolContext: finalToolContext),
+      androidSdkBuilder: () => androidSdk ?? AndroidSdk.locateAndroidSdk(context: toolDependencies),
       androidStudioBuilder: () =>
-          androidStudio ??
-          AndroidStudio.latestValid(
-            plistParser: toolDependencies.plistParser,
-            toolContext: finalToolContext,
-          ),
+          androidStudio ?? AndroidStudio.latestValid(context: toolDependencies),
       androidWorkflow: finalAndroidWorkflow,
       appleContext: finalAppleContext,
       applicationPackageFactoryBuilder: () =>

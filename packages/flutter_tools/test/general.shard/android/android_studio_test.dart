@@ -9,13 +9,13 @@ import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
 
 void main() {
   group('installation detection on MacOS', () {
@@ -137,8 +137,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -195,8 +195,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -254,8 +254,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -277,7 +277,7 @@ void main() {
       fileSystem.directory(installPath).createSync(recursive: true);
       final studio = AndroidStudio(
         installPath,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -320,8 +320,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -378,8 +378,8 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          plistParser: plistUtils,
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -447,8 +447,8 @@ void main() {
       // Results are de-duplicated, only 3 installed.
       expect(
         AndroidStudio.allInstalled(
-          plistParser: plistUtils,
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -468,8 +468,8 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          plistParser: plistUtils,
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -513,8 +513,8 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          plistParser: plistUtils,
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -526,8 +526,8 @@ void main() {
       );
       expect(
         AndroidStudio.latestValid(
-          plistParser: plistUtils,
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
+            plistParser: plistUtils,
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -555,8 +555,8 @@ void main() {
       plistUtils.fileContents[plistFilePath] = macStudioInfoPlist3_3;
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -602,8 +602,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -649,8 +649,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -696,8 +696,8 @@ void main() {
       );
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -735,8 +735,8 @@ void main() {
 
       final AndroidStudio studio = AndroidStudio.fromMacOSBundle(
         fileSystem.directory(studioInApplicationPlistFolder).parent.path,
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -776,8 +776,8 @@ void main() {
       ]);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        plistParser: plistUtils,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
+          plistParser: plistUtils,
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -814,7 +814,7 @@ void main() {
       fileSystem.directory(r'C:\Program Files\AndroidStudio').createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -834,7 +834,7 @@ void main() {
       fileSystem.directory(r'C:\Program Files\AndroidStudio').createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -854,7 +854,7 @@ void main() {
       fileSystem.directory(r'C:\Program Files\AndroidStudio').createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -875,7 +875,7 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -898,7 +898,7 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -921,7 +921,7 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -943,7 +943,7 @@ void main() {
       fileSystem.directory(r'C:\Program Files\AndroidStudio').createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -962,7 +962,7 @@ void main() {
       fileSystem.directory(r'C:\Program Files\AndroidStudio').createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -983,7 +983,7 @@ void main() {
       fileSystem.file(r'C:\Program Files\AndroidStudio\jbr\bin\java').createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1005,7 +1005,7 @@ void main() {
       fileSystem.file(r'C:\Program Files\AndroidStudio\jbr\bin\java').createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1028,7 +1028,7 @@ void main() {
       fileSystem.directory(androidStudioDir).createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1069,7 +1069,7 @@ void main() {
       fileSystem.directory(studioInstallPath).createSync();
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1094,7 +1094,7 @@ void main() {
       fileSystem.directory(studioInstallPath).createSync();
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1122,7 +1122,7 @@ void main() {
       fileSystem.directory(pluginsInstallPath).createSync();
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1147,7 +1147,7 @@ void main() {
       fileSystem.directory(studioInstallPath).createSync();
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1170,7 +1170,7 @@ void main() {
       fileSystem.directory(studioInstallPath).createSync();
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1195,7 +1195,7 @@ void main() {
           .createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1227,7 +1227,7 @@ void main() {
       fileSystem.file(expectedJdkLocationFor2022).createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1250,7 +1250,7 @@ void main() {
 
       final AndroidStudio studio = AndroidStudio.fromHomeDot(
         fileSystem.directory(studioHome),
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -1268,7 +1268,7 @@ void main() {
         fileSystem.directory(installPath).createSync(recursive: true);
         final studio = AndroidStudio(
           installPath,
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             fs: fileSystem,
             logger: logger,
             platform: platform,
@@ -1287,7 +1287,7 @@ void main() {
       fileSystem.directory(toolboxPluginsPath).createSync(recursive: true);
       final studio = AndroidStudio(
         installPath,
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           fs: fileSystem,
           logger: logger,
           platform: platform,
@@ -1308,7 +1308,7 @@ void main() {
       fileSystem.directory(androidStudioDir).createSync(recursive: true);
 
       final AndroidStudio studio = AndroidStudio.allInstalled(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1353,7 +1353,7 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1365,7 +1365,7 @@ void main() {
       );
       expect(
         AndroidStudio.latestValid(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1391,7 +1391,7 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1403,7 +1403,7 @@ void main() {
       );
       expect(
         AndroidStudio.latestValid(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1429,7 +1429,7 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1441,7 +1441,7 @@ void main() {
       );
       expect(
         AndroidStudio.latestValid(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1466,7 +1466,7 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1478,7 +1478,7 @@ void main() {
       );
       expect(
         AndroidStudio.latestValid(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1514,7 +1514,7 @@ void main() {
 
       expect(
         AndroidStudio.allInstalled(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -1526,7 +1526,7 @@ void main() {
       );
 
       final AndroidStudio chosenInstall = AndroidStudio.latestValid(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1548,7 +1548,7 @@ void main() {
         expect(fileSystem.directory(configuredAndroidStudioDir).existsSync(), false);
         expect(
           () => AndroidStudio.latestValid(
-            toolContext: FakeToolContext(
+            context: _TestAndroidStudioContext(
               config: config,
               fs: fileSystem,
               logger: logger,
@@ -1573,7 +1573,7 @@ void main() {
 
       expect(
         () => AndroidStudio.latestValid(
-          toolContext: FakeToolContext(
+          context: _TestAndroidStudioContext(
             config: config,
             fs: _FakeFileSystem(),
             logger: logger,
@@ -1591,7 +1591,7 @@ void main() {
       final processManager = FakeProcessManager.empty();
       final studio = AndroidStudio(
         r'C:\Program Files\AndroidStudio',
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1612,7 +1612,7 @@ void main() {
       final String javaBinary = fileSystem.path.join(studioDir, 'jre', 'bin', 'java');
       fileSystem.file(javaBinary).createSync(recursive: true);
 
-      final toolContext = FakeToolContext(
+      final context = _TestAndroidStudioContext(
         config: config,
         fs: fileSystem,
         logger: logger,
@@ -1621,7 +1621,7 @@ void main() {
       );
 
       // Accessing isValid triggers validation.
-      final studio1 = AndroidStudio(studioDir, toolContext: toolContext, version: Version(4, 0, 0));
+      final studio1 = AndroidStudio(studioDir, context: context, version: Version(4, 0, 0));
       expect(processManager, hasNoRemainingExpectations);
       processManager.addCommand(
         FakeCommand(command: <String>[fileSystem.path.join(javaBinary), '-version']),
@@ -1630,7 +1630,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
 
       // Accessing javaPath triggers validation.
-      final studio2 = AndroidStudio(studioDir, toolContext: toolContext, version: Version(4, 0, 0));
+      final studio2 = AndroidStudio(studioDir, context: context, version: Version(4, 0, 0));
       expect(processManager, hasNoRemainingExpectations);
       processManager.addCommand(
         FakeCommand(command: <String>[fileSystem.path.join(javaBinary), '-version']),
@@ -1639,7 +1639,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
 
       // Accessing validationMessages triggers validation.
-      final studio3 = AndroidStudio(studioDir, toolContext: toolContext, version: Version(4, 0, 0));
+      final studio3 = AndroidStudio(studioDir, context: context, version: Version(4, 0, 0));
       expect(processManager, hasNoRemainingExpectations);
       processManager.addCommand(
         FakeCommand(command: <String>[fileSystem.path.join(javaBinary), '-version']),
@@ -1676,7 +1676,7 @@ void main() {
       );
 
       final AndroidStudio? latest = AndroidStudio.latestValid(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1725,7 +1725,7 @@ void main() {
       ]);
 
       final AndroidStudio? latest = AndroidStudio.latestValid(
-        toolContext: FakeToolContext(
+        context: _TestAndroidStudioContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -1739,6 +1739,45 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
   });
+}
+
+class _TestAndroidStudioContext implements AndroidStudioContext {
+  _TestAndroidStudioContext({
+    Config? config,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    PlistParser? plistParser,
+    required this.processManager,
+  }) : config = config ?? Config.test(),
+       plistParser = plistParser ?? FakePlistUtils();
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final PlistParser plistParser;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 }
 
 class FakePlistUtils extends Fake implements PlistParser {

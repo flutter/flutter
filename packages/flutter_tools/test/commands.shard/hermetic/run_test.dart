@@ -2359,6 +2359,9 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   ProcessManager get processManager => toolContext.processManager;
 
   @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
   ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
 
   @override

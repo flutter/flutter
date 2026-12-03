@@ -25,6 +25,7 @@ abstract interface class BuildAppBundleCommandContext
     implements
         AndroidBuilderProvider,
         AndroidSdkProvider,
+        DeferredComponentsPrebuildValidatorContext,
         ProcessManagerProvider,
         PubAndToolingCommandContext,
         TerminalProvider {}
@@ -142,9 +143,7 @@ class BuildAppBundleCommand extends BuildSubCommand<BuildAppBundleCommandContext
         !getValue(CommonOptions.debugMode)) {
       final validator = DeferredComponentsPrebuildValidator(
         project.directory,
-        templatePathProvider: context.templatePathProvider,
-        templateRenderer: context.templateRenderer,
-        toolContext: context.toolContext,
+        context: context,
         title: 'Deferred components prebuild validation',
         outputDir: project.buildDirectory.childDirectory(
           DeferredComponentsValidator.kDeferredComponentsTempDirectory,

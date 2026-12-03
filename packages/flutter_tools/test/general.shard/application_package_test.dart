@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
@@ -105,14 +104,11 @@ void main() {
       apkDebugFile.createSync(recursive: true);
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
-        toolContext: FakeToolContext(
-          config: Config.test(),
+        context: _TestAndroidApkContext(
+          androidSdk: sdk,
           fs: fs,
           logger: logger,
           processManager: fakeProcessManager,
-          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
-          userMessages: UserMessages(),
         ),
       );
       expect(androidApk, isNotNull);
@@ -179,20 +175,17 @@ void main() {
       apkDebugFile.createSync(recursive: true);
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
         buildInfo: const BuildInfo(
           BuildMode.debug,
           null,
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),
-        toolContext: FakeToolContext(
-          config: Config.test(),
+        context: _TestAndroidApkContext(
+          androidSdk: sdk,
           fs: fs,
           logger: logger,
           processManager: fakeProcessManager,
-          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
-          userMessages: UserMessages(),
         ),
       );
       expect(androidApk, isNotNull);
@@ -232,20 +225,17 @@ void main() {
 
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
         buildInfo: const BuildInfo(
           BuildMode.debug,
           null,
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),
-        toolContext: FakeToolContext(
-          config: Config.test(),
+        context: _TestAndroidApkContext(
+          androidSdk: sdk,
           fs: fs,
           logger: logger,
           processManager: fakeProcessManager,
-          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
-          userMessages: UserMessages(),
         ),
       );
 
@@ -286,20 +276,17 @@ void main() {
 
         final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
           project.android,
-          androidSdk: sdk,
           buildInfo: const BuildInfo(
             BuildMode.debug,
             null,
             treeShakeIcons: false,
             packageConfigPath: '.dart_tool/package_config.json',
           ),
-          toolContext: FakeToolContext(
-            config: Config.test(),
+          context: _TestAndroidApkContext(
+            androidSdk: sdk,
             fs: fs,
             logger: logger,
             processManager: fakeProcessManager,
-            processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
-            userMessages: UserMessages(),
           ),
         );
 
@@ -383,11 +370,9 @@ void main() {
       final AndroidApk? androidApk = AndroidApk.fromApk(
         fs.file(''),
         androidSdk: sdk,
-        toolContext: FakeToolContext(
-          logger: logger,
-          processManager: fakeProcessManager,
-          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
-        ),
+        logger: logger,
+        processManager: fakeProcessManager,
+        processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
       );
 
       expect(androidApk, isNull);
@@ -449,14 +434,11 @@ void main() {
 
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
-        toolContext: FakeToolContext(
-          config: Config.test(),
+        context: _TestAndroidApkContext(
+          androidSdk: sdk,
           fs: fs,
           logger: logger,
           processManager: fakeProcessManager,
-          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
-          userMessages: UserMessages(),
         ),
       );
       expect(androidApk, isNotNull);
@@ -524,14 +506,11 @@ void main() {
 
       final AndroidApk? androidApk = await AndroidApk.fromAndroidProject(
         project.android,
-        androidSdk: sdk,
-        toolContext: FakeToolContext(
-          config: Config.test(),
+        context: _TestAndroidApkContext(
+          androidSdk: sdk,
           fs: fs,
           logger: logger,
           processManager: fakeProcessManager,
-          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
-          userMessages: UserMessages(),
         ),
       );
       expect(androidApk, isNotNull);
@@ -1373,6 +1352,36 @@ class FakeAndroidSdk extends Fake implements AndroidSdk {
   AndroidSdkVersion? latestVersion;
 }
 
+class _TestAndroidApkContext implements AndroidApkContext {
+  _TestAndroidApkContext({
+    this.androidSdk,
+    Config? config,
+    required this.fs,
+    required this.logger,
+    required this.processManager,
+    ProcessUtils? processUtils,
+  }) : config = config ?? Config.test(),
+       processUtils = processUtils ?? ProcessUtils(processManager: processManager, logger: logger);
+
+  @override
+  final AndroidSdk? androidSdk;
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final ProcessUtils processUtils;
+}
+
 class _TestFlutterApplicationPackageFactoryContext
     implements FlutterApplicationPackageFactoryContext {
   _TestFlutterApplicationPackageFactoryContext({
@@ -1390,7 +1399,6 @@ class _TestFlutterApplicationPackageFactoryContext
   @override
   final TemplatePathProvider templatePathProvider;
 
-  @override
   final ToolContext toolContext;
 
   @override
@@ -1410,6 +1418,12 @@ class _TestFlutterApplicationPackageFactoryContext
 
   @override
   Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;

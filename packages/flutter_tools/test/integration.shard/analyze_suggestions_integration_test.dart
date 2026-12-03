@@ -62,7 +62,8 @@ void main() {
         terminal: AnsiTerminal(stdio: Stdio(), platform: platform),
       );
       final Java? java = Java.find(
-        androidStudioBuilder: () => AndroidStudio.latestValid(toolContext: toolContext),
+        androidStudioBuilder: () =>
+            AndroidStudio.latestValid(context: FakeToolDependencies(toolContext: toolContext)),
         config: config,
         fileSystem: fileSystem,
         logger: loggerTest,

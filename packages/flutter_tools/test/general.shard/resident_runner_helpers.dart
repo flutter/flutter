@@ -176,7 +176,6 @@ class TestFlutterApplicationPackageFactoryContext
   @override
   final TemplatePathProvider templatePathProvider;
 
-  @override
   final ToolContext toolContext;
 
   @override
@@ -196,6 +195,12 @@ class TestFlutterApplicationPackageFactoryContext
 
   @override
   Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   FlutterProjectFactory get projectFactory => toolContext.projectFactory;

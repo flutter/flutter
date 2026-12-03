@@ -4,17 +4,128 @@
 
 import 'dart:io' hide Platform;
 
+import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_builder.dart';
+import 'package:flutter_tools/src/android/android_sdk.dart';
+import 'package:flutter_tools/src/android/android_studio.dart';
+import 'package:flutter_tools/src/android/application_package.dart';
+import 'package:flutter_tools/src/android/gradle.dart';
+import 'package:flutter_tools/src/android/gradle_errors.dart';
+import 'package:flutter_tools/src/android/gradle_utils.dart';
+import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart' as file_system;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../integration.shard/test_utils.dart';
 import 'common.dart';
+import 'fake_process_manager.dart';
+import 'fakes.dart' show FakeBotDetector, FakeGradleUtils, FakeOperatingSystemUtils;
+
+/// Strict test implementation of [AndroidGradleBuilderContext].
+///
+/// Also satisfies [AndroidApkContext], [AndroidSdkContext], and
+/// [GradleErrorHandlerContext] so tests can share one context across Gradle
+/// builder, error handler, APK, and SDK setups.
+class TestAndroidGradleBuilderContext
+    implements AndroidApkContext, AndroidGradleBuilderContext, AndroidSdkContext {
+  TestAndroidGradleBuilderContext({
+    Analytics? analytics,
+    this.androidSdk,
+    this.androidStudio,
+    this._artifacts,
+    BotDetector? botDetector,
+    this._cache,
+    Config? config,
+    file_system.FileSystem? fs,
+    this._fileSystemUtils,
+    this._gradleUtils,
+    this.java,
+    Logger? logger,
+    this._os,
+    Platform? platform,
+    ProcessManager? processManager,
+    this._processUtils,
+  }) : analytics = analytics ?? const NoOpAnalytics(),
+       botDetector = botDetector ?? const FakeBotDetector(false),
+       config = config ?? Config.test(),
+       fs = fs ?? MemoryFileSystem.test(),
+       logger = logger ?? BufferLogger.test(),
+       platform = platform ?? FakePlatform(),
+       processManager = processManager ?? FakeProcessManager.any();
+
+  @override
+  final Analytics analytics;
+
+  @override
+  final AndroidSdk? androidSdk;
+
+  @override
+  final AndroidStudio? androidStudio;
+
+  final Artifacts? _artifacts;
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test(fileSystem: fs);
+
+  @override
+  final BotDetector botDetector;
+
+  final Cache? _cache;
+
+  @override
+  late final Cache cache = _cache ?? Cache.test(fileSystem: fs, processManager: processManager);
+
+  @override
+  final Config config;
+
+  @override
+  final file_system.FileSystem fs;
+
+  final file_system.FileSystemUtils? _fileSystemUtils;
+
+  @override
+  late final file_system.FileSystemUtils fileSystemUtils =
+      _fileSystemUtils ?? file_system.FileSystemUtils(fileSystem: fs, platform: platform);
+
+  final GradleUtils? _gradleUtils;
+
+  @override
+  late final GradleUtils gradleUtils = _gradleUtils ?? FakeGradleUtils();
+
+  @override
+  final Java? java;
+
+  @override
+  final Logger logger;
+
+  final OperatingSystemUtils? _os;
+
+  @override
+  late final OperatingSystemUtils os = _os ?? FakeOperatingSystemUtils();
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  final ProcessUtils? _processUtils;
+
+  @override
+  late final ProcessUtils processUtils =
+      _processUtils ?? ProcessUtils(processManager: processManager, logger: logger);
+}
 
 /// A fake implementation of [AndroidBuilder].
 class FakeAndroidBuilder implements AndroidBuilder {

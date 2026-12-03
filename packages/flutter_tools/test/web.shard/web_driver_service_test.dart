@@ -70,7 +70,6 @@ void main() {
 
 class _TestWebDriverServiceContext
     implements FlutterApplicationPackageFactoryContext, WebDriverServiceContext {
-  @override
   final ToolContext toolContext = FakeToolContext();
 
   @override

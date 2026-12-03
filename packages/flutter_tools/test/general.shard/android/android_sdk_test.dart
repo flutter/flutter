@@ -9,9 +9,9 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 
+import '../../src/android_common.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
 
 void main() {
   late MemoryFileSystem fileSystem;
@@ -38,7 +38,7 @@ void main() {
 
       try {
         final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-          toolContext: FakeToolContext(
+          context: TestAndroidGradleBuilderContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -56,7 +56,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -72,7 +72,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -89,7 +89,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -125,7 +125,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -164,7 +164,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -189,7 +189,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -213,7 +213,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -238,7 +238,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -284,7 +284,7 @@ void main() {
         ),
       );
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -309,7 +309,7 @@ void main() {
       );
       config.setValue('android-sdk', sdkDir.path);
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -347,7 +347,7 @@ void main() {
 
       final validationIssues = <String>[
         ...AndroidSdk.locateAndroidSdk(
-          toolContext: FakeToolContext(
+          context: TestAndroidGradleBuilderContext(
             config: config,
             fs: fileSystem,
             logger: logger,
@@ -376,7 +376,7 @@ void main() {
       );
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -400,7 +400,7 @@ void main() {
         '/.tmp_rand0/flutter_mock_android_sdk.rand0/cmdline-tools/latest/bin/sdkmanager',
       );
       final AndroidSdk? sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -418,7 +418,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -450,7 +450,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -488,7 +488,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -512,7 +512,7 @@ void main() {
       config.setValue('android-sdk', sdkDir.path);
 
       final AndroidSdk sdk = AndroidSdk.locateAndroidSdk(
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -534,7 +534,7 @@ void main() {
       final Directory sdkDir = createSdkDirectory(fileSystem: fileSystem);
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -560,7 +560,7 @@ void main() {
       // Accessing latestVersion triggers initialization.
       final sdk1 = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -574,7 +574,7 @@ void main() {
       // Accessing sdkVersions triggers initialization independently.
       final sdk2 = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -590,7 +590,7 @@ void main() {
       final Directory sdkDir = createSdkDirectory(fileSystem: fileSystem);
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(
+        context: TestAndroidGradleBuilderContext(
           config: config,
           fs: fileSystem,
           logger: logger,
@@ -635,7 +635,11 @@ void main() {
 
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(config: config, fs: fileSystem, platform: platform),
+        context: TestAndroidGradleBuilderContext(
+          config: config,
+          fs: fileSystem,
+          platform: platform,
+        ),
       );
       late File clang;
       late File ar;
@@ -689,7 +693,11 @@ void main() {
 
         final sdk = AndroidSdk(
           sdkDir,
-          toolContext: FakeToolContext(config: config, fs: fileSystem, platform: platform),
+          context: TestAndroidGradleBuilderContext(
+            config: config,
+            fs: fileSystem,
+            platform: platform,
+          ),
         );
         expect(sdk.getNdkClangPath(), clang.path);
         expect(sdk.getNdkArPath(), ar.path);
@@ -720,7 +728,11 @@ void main() {
 
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(config: config, fs: fileSystem, platform: platform),
+        context: TestAndroidGradleBuilderContext(
+          config: config,
+          fs: fileSystem,
+          platform: platform,
+        ),
       );
       expect(sdk.getNdkClangPath(), clang.path);
       expect(sdk.getNdkArPath(), ar.path);
@@ -752,7 +764,11 @@ void main() {
 
       final sdk = AndroidSdk(
         sdkDir,
-        toolContext: FakeToolContext(config: config, fs: fileSystem, platform: platform),
+        context: TestAndroidGradleBuilderContext(
+          config: config,
+          fs: fileSystem,
+          platform: platform,
+        ),
       );
       expect(sdk.getNdkClangPath(), clang.path);
       expect(sdk.getNdkArPath(), ar.path);
