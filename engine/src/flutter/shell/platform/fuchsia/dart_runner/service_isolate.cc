@@ -4,6 +4,8 @@
 
 #include "flutter/shell/platform/fuchsia/dart_runner/service_isolate.h"
 
+#include <memory>
+
 #include "flutter/fml/logging.h"
 #include "flutter/shell/platform/fuchsia/dart_runner/builtin_libraries.h"
 #include "flutter/shell/platform/fuchsia/dart_runner/dart_component_controller.h"
@@ -122,17 +124,18 @@ Dart_Isolate CreateServiceIsolate(const char* uri,
   isolate_flags.is_service_isolate = true;
   isolate_flags.null_safety = true;
 
-  auto state = new std::shared_ptr<tonic::DartState>(new tonic::DartState());
+  auto state = std::make_unique<std::shared_ptr<tonic::DartState>>(
+      std::make_shared<tonic::DartState>());
   Dart_Isolate isolate = Dart_CreateIsolateGroup(
       uri, DART_VM_SERVICE_ISOLATE_NAME, vmservice_data, vmservice_instructions,
-      &isolate_flags, state, state, error);
+      &isolate_flags, state.get(), state.get(), error);
   if (!isolate) {
-    delete state;
     FML_LOG(ERROR) << "Dart_CreateIsolateGroup failed: " << *error;
     return nullptr;
   }
 
-  state->get()->SetIsolate(isolate);
+  // Ownership transfers to the Dart VM (freed by IsolateGroupCleanupCallback).
+  state.release()->get()->SetIsolate(isolate);
 
   // Setup native entries.
   if (!service_natives) {
