@@ -27,6 +27,9 @@ class WaitSetEntry {
   ~WaitSetEntry() { callback_(is_signalled_); }
 
   vk::Result UpdateSignalledStatus(const vk::Device& device) {
+    if (is_signalled_) {
+      return vk::Result::eSuccess;
+    }
     const auto result = device.getFenceStatus(fence_.get());
     is_signalled_ = result == vk::Result::eSuccess;
     return result;
@@ -53,10 +56,8 @@ class WaitSetEntry {
   WaitSetEntry& operator=(WaitSetEntry&&) = delete;
 };
 
-FenceWaiterVK::FenceWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder,
-                             std::function<void()> on_device_lost)
-    : device_holder_(std::move(device_holder)),
-      on_device_lost_(std::move(on_device_lost)) {
+FenceWaiterVK::FenceWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder)
+    : device_holder_(std::move(device_holder)) {
   waiter_thread_ = std::make_unique<std::thread>([&]() { Main(); });
 }
 
@@ -225,7 +226,6 @@ void FenceWaiterVK::DrainAfterDeviceLoss(const vk::Device& device) {
   {
     std::scoped_lock lock(wait_set_mutex_);
     device_lost_ = true;
-    on_device_lost_();
     pending.swap(wait_set_);
   }
   FML_LOG(ERROR) << "Vulkan device lost while waiting for submission fences.";
@@ -237,14 +237,14 @@ void FenceWaiterVK::DrainAfterDeviceLoss(const vk::Device& device) {
   if (fences.empty()) {
     return;
   }
-  for (;;) {
-    const auto result = device.waitForFences(fences.size(), fences.data(),
-                                             /*waitAll=*/true, UINT64_MAX);
-    if (result == vk::Result::eSuccess ||
-        result == vk::Result::eErrorDeviceLost) {
-      return;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto result = device.waitForFences(fences.size(), fences.data(),
+                                           /*waitAll=*/true, UINT64_MAX);
+  if (result != vk::Result::eSuccess &&
+      result != vk::Result::eErrorDeviceLost) {
+    FML_LOG(ERROR) << "Failed to drain submission fences after Vulkan device "
+                      "loss: "
+                   << vk::to_string(result);
+    return;
   }
 }
 

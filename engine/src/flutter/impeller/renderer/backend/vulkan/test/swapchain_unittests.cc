@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include <atomic>
-
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "gtest/gtest.h"
 #include "impeller/core/formats.h"
@@ -142,7 +140,7 @@ TEST(SwapchainTest, CachesRenderPassOnSwapchainImage) {
 }
 
 TEST(SwapchainTest, NoFenceWaitAfterAcquireNextImageFailure) {
-  std::atomic_bool wait_for_fences_called = false;
+  bool wait_for_fences_called = false;
   auto const context =
       MockVulkanContextBuilder()
           .SetAcquireNextImageCallback(
@@ -164,7 +162,7 @@ TEST(SwapchainTest, NoFenceWaitAfterAcquireNextImageFailure) {
   EXPECT_FALSE(image);
 
   swapchain->AcquireNextDrawable();
-  EXPECT_FALSE(wait_for_fences_called.load());
+  EXPECT_FALSE(wait_for_fences_called);
 }
 
 TEST(SwapchainTest, SwapchainSizeChangeDoesNotAcquireDrawable) {

@@ -43,7 +43,6 @@ class FenceWaiterVK {
   friend class ContextVK;
 
   std::weak_ptr<DeviceHolderVK> device_holder_;
-  std::function<void()> on_device_lost_;
   std::unique_ptr<std::thread> waiter_thread_;
   std::mutex wait_set_mutex_;
   std::condition_variable wait_set_cv_;
@@ -51,8 +50,7 @@ class FenceWaiterVK {
   bool terminate_ = false;
   bool device_lost_ = false;
 
-  FenceWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder,
-                std::function<void()> on_device_lost);
+  explicit FenceWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder);
 
   void Main();
 
