@@ -216,7 +216,7 @@ Future<void> testMain() async {
   });
 
   const expectedFallbackRobotoUrl =
-      'assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf';
+      'assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2';
 
   void scheduleFontCollectionReset(EngineFontCollection collection) {
     addTearDown(() async {
@@ -384,7 +384,7 @@ Future<void> testMain() async {
         MockHttpFetchResponse(
           url: expectedFallbackRobotoUrl,
           status: 200,
-          payload: MockHttpFetchPayload(byteBuffer: stringAsUtf8Data('not a valid ttf').buffer),
+          payload: MockHttpFetchPayload(byteBuffer: stringAsUtf8Data('not a valid font').buffer),
         ),
       );
       expect(invalidDataResult.loadedFonts, <String>[ahemFontUrl]);

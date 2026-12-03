@@ -13,7 +13,7 @@ import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 // found via the Google Fonts developer API.
 String get _robotoUrl =>
     Uri.parse(configuration.fontFallbackBaseUrl)
-        .resolve('roboto/v51/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf')
+        .resolve('roboto/v51/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2')
         .toString();
 
 /// A font that has been parsed and registered with the backend.
