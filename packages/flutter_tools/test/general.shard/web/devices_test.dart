@@ -191,7 +191,7 @@ void main() {
 
   test('Chrome device is not listed when Chrome cannot be run', () async {
     final processManager = FakeProcessManager.empty();
-    processManager.excludedExecutables = <String>{kLinuxExecutable};
+    processManager.excludedExecutables = <String>{kLinuxExecutable, ...kLinuxChromiumExecutables};
     final webDevices = WebDevices(
       featureFlags: TestFeatureFlags(isWebEnabled: true),
       fileSystem: MemoryFileSystem.test(),
@@ -250,6 +250,31 @@ void main() {
 
     // Verify caching works correctly.
     expect(await chromeDevice.sdkNameAndVersion, 'ABC');
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Chrome uses chromium on linux when google-chrome cannot be run', () async {
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>['chromium', '--version'],
+        stdout: 'Chromium 120.0.6099.224',
+      ),
+    ]);
+    processManager.excludedExecutables = <String>{kLinuxExecutable};
+    final webDevices = WebDevices(
+      featureFlags: TestFeatureFlags(isWebEnabled: true),
+      fileSystem: MemoryFileSystem.test(),
+      logger: BufferLogger.test(),
+      platform: FakePlatform(environment: <String, String>{}),
+      processManager: processManager,
+    );
+
+    final GoogleChromeDevice chromeDevice = (await webDevices.pollingGetDevices())
+        .whereType<GoogleChromeDevice>()
+        .first;
+
+    expect(await chromeDevice.isSupported(), true);
+    expect(await chromeDevice.sdkNameAndVersion, 'Chromium 120.0.6099.224');
     expect(processManager, hasNoRemainingExpectations);
   });
 
@@ -332,6 +357,69 @@ void main() {
 
     expect(await chromeDevice.isSupported(), true);
     expect(await chromeDevice.sdkNameAndVersion, 'unknown');
+  });
+
+  test(
+    'Chrome and Edge resolve Windows version from install directory without invoking reg',
+    () async {
+      final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final Directory chromeDir = fs.directory(r'C:\Program Files\Google\Chrome\Application')
+        ..createSync(recursive: true);
+      chromeDir.childFile('chrome.exe').createSync();
+      chromeDir.childDirectory('99.0.4844.51').createSync();
+      chromeDir.childDirectory('131.0.6778.109').createSync();
+      chromeDir.childDirectory('131.0.6778.99').createSync();
+      chromeDir.childDirectory('200.0.6778').createSync();
+      chromeDir.childDirectory('SetupMetrics').createSync();
+
+      final Directory edgeDir = fs.directory(r'C:\Program Files (x86)\Microsoft\Edge\Application')
+        ..createSync(recursive: true);
+      edgeDir.childFile('msedge.exe').createSync();
+      edgeDir.childDirectory('131.0.2903.70').createSync();
+
+      final platform = FakePlatform(
+        operatingSystem: 'windows',
+        environment: <String, String>{
+          'PROGRAMFILES': r'C:\Program Files',
+          'PROGRAMFILES(X86)': r'C:\Program Files (x86)',
+        },
+      );
+      final processManager = FakeProcessManager.empty();
+
+      final webDevices = WebDevices(
+        featureFlags: TestFeatureFlags(isWebEnabled: true),
+        fileSystem: fs,
+        logger: BufferLogger.test(),
+        platform: platform,
+        processManager: processManager,
+      );
+
+      final List<Device> devices = await webDevices.pollingGetDevices();
+      final GoogleChromeDevice chromeDevice = devices.whereType<GoogleChromeDevice>().single;
+      final MicrosoftEdgeDevice edgeDevice = devices.whereType<MicrosoftEdgeDevice>().single;
+
+      expect(await chromeDevice.sdkNameAndVersion, 'Google Chrome 131.0.6778.109');
+      expect(await edgeDevice.sdkNameAndVersion, 'Microsoft Edge 131.0.2903.70');
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+
+  test('Edge does not invoke reg when Edge executable is unsupported on Windows', () async {
+    final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+    final platform = FakePlatform(operatingSystem: 'windows', environment: <String, String>{});
+    final processManager = FakeProcessManager.empty()
+      ..excludedExecutables.add(r'.\Microsoft\Edge\Application\msedge.exe');
+
+    final webDevices = WebDevices(
+      featureFlags: TestFeatureFlags(isWebEnabled: true),
+      fileSystem: fs,
+      logger: BufferLogger.test(),
+      platform: platform,
+      processManager: processManager,
+    );
+
+    expect((await webDevices.pollingGetDevices()).whereType<MicrosoftEdgeDevice>(), isEmpty);
+    expect(processManager, hasNoRemainingExpectations);
   });
 
   test('Edge is not supported on versions less than 73', () async {
