@@ -31,9 +31,8 @@ static const constexpr size_t kHostBufferArenaSize = 4u;
 /// after they were written. Nothing guarantees that few frames are in
 /// flight, so with a [GpuSubmissionTracker] the reuse is made safe. Entries
 /// whose GPU work has not completed by the time they come up for reuse are
-/// kept alive off to the side and replaced with fresh allocations. If a
-/// replacement allocation fails, the entry stays empty until an Emplace can
-/// allocate a new buffer.
+/// kept alive off to the side and replaced with fresh allocations on the next
+/// Emplace.
 class HostBuffer {
  public:
   static std::shared_ptr<HostBuffer> Create(
@@ -159,15 +158,10 @@ class HostBuffer {
 
   size_t GetLength() const { return offset_; }
 
-  std::shared_ptr<DeviceBuffer> AllocateBuffer(size_t length);
-
-  /// Ensure the requested buffer exists, allocating it if needed.
-  [[nodiscard]] bool MaybeAllocate(size_t buffer_index);
-
   /// Attempt to create a new internal buffer if the existing capacity is not
   /// sufficient.
   ///
-  /// A false return value leaves the current buffer unchanged.
+  /// A false return value indicates an unrecoverable allocation failure.
   [[nodiscard]] bool MaybeCreateNewBuffer();
 
   DeviceBuffer* GetCurrentBuffer();

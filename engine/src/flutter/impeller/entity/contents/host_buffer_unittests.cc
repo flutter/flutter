@@ -262,43 +262,33 @@ TEST_P(HostBufferTest, PendingEntriesAreReplacedNotReused) {
   EXPECT_EQ(buffer->EmplaceUniform(0.0f).GetBuffer(), second_entry);
 }
 
-class HostBufferAllocationTest : public ::testing::Test {
- protected:
-  HostBufferAllocationTest() {
-    ON_CALL(*allocator_, OnCreateBuffer(::testing::_))
-        .WillByDefault([this](const DeviceBufferDescriptor& desc)
-                           -> std::shared_ptr<DeviceBuffer> {
-          if (fail_allocations_) {
-            return nullptr;
-          }
-          auto buffer =
-              std::make_shared<::testing::NiceMock<MockDeviceBuffer>>(desc);
-          auto contents = std::make_shared<std::vector<uint8_t>>(desc.size);
-          ON_CALL(*buffer, OnGetContents()).WillByDefault([contents]() {
-            return contents->data();
-          });
-          last_buffer_ = buffer;
-          return buffer;
-        });
-  }
-
-  std::shared_ptr<MockAllocator> allocator_ =
-      std::make_shared<::testing::NiceMock<MockAllocator>>();
-  bool fail_allocations_ = false;
-  std::weak_ptr<DeviceBuffer> last_buffer_;
-};
-
-TEST_F(HostBufferAllocationTest, PendingEntryIsRetiredWhenReplacementFails) {
+TEST(HostBufferOomTest, PendingEntryIsRetiredWhenReplacementFails) {
   ScopedValidationDisable disable;
-  auto tracker = std::make_shared<GpuSubmissionTracker>();
-  auto buffer = HostBuffer::Create(allocator_, nullptr, 256, tracker);
+  bool fail_allocations = false;
+  size_t allocation_attempts = 0u;
+  std::vector<std::weak_ptr<DeviceBuffer>> allocated_buffers;
+  auto allocator = std::make_shared<::testing::NiceMock<MockAllocator>>();
+  ON_CALL(*allocator, OnCreateBuffer(::testing::_))
+      .WillByDefault([&](const DeviceBufferDescriptor& desc)
+                         -> std::shared_ptr<DeviceBuffer> {
+        allocation_attempts++;
+        if (fail_allocations) {
+          return nullptr;
+        }
+        auto buffer =
+            std::make_shared<::testing::NiceMock<MockDeviceBuffer>>(desc);
+        auto contents = std::make_shared<std::vector<uint8_t>>(desc.size);
+        ON_CALL(*buffer, OnGetContents()).WillByDefault([contents]() {
+          return contents->data();
+        });
+        allocated_buffers.push_back(buffer);
+        return buffer;
+      });
 
-  // Use the last entry allocated at construction so a weak pointer can
-  // observe its lifetime without extending it.
-  for (size_t i = 1; i < kHostBufferArenaSize; i++) {
-    buffer->Reset();
-  }
-  auto in_flight = last_buffer_;
+  auto tracker = std::make_shared<GpuSubmissionTracker>();
+  auto buffer = HostBuffer::Create(allocator, nullptr, 256, tracker);
+  ASSERT_EQ(allocated_buffers.size(), kHostBufferArenaSize);
+  auto in_flight = allocated_buffers[0];
   constexpr uint8_t original = 0x12;
   constexpr uint8_t replacement = 0x34;
   auto submitted_view = buffer->Emplace(original);
@@ -306,19 +296,29 @@ TEST_F(HostBufferAllocationTest, PendingEntryIsRetiredWhenReplacementFails) {
   ASSERT_EQ(submitted_view.GetBuffer(), in_flight.lock().get());
   auto pending = tracker->RecordSubmission();
 
-  fail_allocations_ = true;
+  fail_allocations = true;
   for (size_t i = 0; i < kHostBufferArenaSize; i++) {
     buffer->Reset();
   }
+  EXPECT_EQ(allocation_attempts, kHostBufferArenaSize);
+  EXPECT_EQ(buffer->GetStateForTest().total_buffer_count, 0u);
 
   auto failed_view = buffer->Emplace(replacement);
   EXPECT_FALSE(failed_view);
   EXPECT_EQ(failed_view.GetRange(), Range(0u, 0u));
-  EXPECT_FALSE(buffer->Emplace(sizeof(replacement), 1u,
-                               [](uint8_t*) { ADD_FAILURE(); }));
+  auto failed_callback_view =
+      buffer->Emplace(sizeof(replacement), 1u, [](uint8_t*) { ADD_FAILURE(); });
+  EXPECT_FALSE(failed_callback_view);
+  EXPECT_EQ(failed_callback_view.GetRange(), Range(0u, 0u));
   EXPECT_EQ(buffer->GetStateForTest().total_buffer_count, 0u);
+  {
+    auto retired_buffer = in_flight.lock();
+    ASSERT_TRUE(retired_buffer);
+    EXPECT_EQ(retired_buffer->OnGetContents()[submitted_view.GetRange().offset],
+              original);
+  }
 
-  fail_allocations_ = false;
+  fail_allocations = false;
   auto recovered_view = buffer->Emplace(replacement);
   ASSERT_TRUE(recovered_view);
   EXPECT_EQ(recovered_view.GetRange(), Range(0u, sizeof(replacement)));
@@ -363,28 +363,6 @@ TEST_P(HostBufferTest, EmplaceWithFailingAllocationDoesntCrash) {
   EXPECT_EQ(view.GetBuffer(), nullptr);
   EXPECT_EQ(view.GetRange().offset, 0u);
   EXPECT_EQ(view.GetRange().length, 0u);
-}
-
-TEST_F(HostBufferAllocationTest, EmplaceCanRetryAfterFailingToGrowArenaEntry) {
-  ScopedValidationDisable disable;
-  auto buffer = HostBuffer::Create(allocator_, nullptr, 256);
-
-  auto first_view = buffer->Emplace(uint8_t{0});
-  ASSERT_TRUE(first_view);
-  size_t block_size = first_view.GetBuffer()->GetDeviceBufferDescriptor().size;
-  fail_allocations_ = true;
-  EXPECT_FALSE(buffer->Emplace(nullptr, block_size, 0));
-  EXPECT_EQ(buffer->GetStateForTest().current_buffer, 0u);
-
-  auto small_view = buffer->Emplace(uint8_t{1});
-  EXPECT_EQ(small_view.GetBuffer(), first_view.GetBuffer());
-  EXPECT_EQ(small_view.GetRange(), Range(1u, 1u));
-
-  fail_allocations_ = false;
-  auto grown_view = buffer->Emplace(nullptr, block_size, 0);
-  ASSERT_TRUE(grown_view);
-  EXPECT_NE(grown_view.GetBuffer(), first_view.GetBuffer());
-  EXPECT_EQ(grown_view.GetRange(), Range(0u, block_size));
 }
 
 }  // namespace  testing

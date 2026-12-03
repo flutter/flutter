@@ -37,10 +37,13 @@ HostBuffer::HostBuffer(
       idle_waiter_(idle_waiter),
       submission_tracker_(std::move(submission_tracker)),
       minimum_uniform_alignment_(minimum_uniform_alignment) {
+  DeviceBufferDescriptor desc;
+  desc.size = kAllocatorBlockSize;
+  desc.storage_mode = StorageMode::kHostVisible;
   for (auto i = 0u; i < kHostBufferArenaSize; i++) {
-    auto device_buffer = AllocateBuffer(kAllocatorBlockSize);
+    std::shared_ptr<DeviceBuffer> device_buffer = allocator->CreateBuffer(desc);
     FML_CHECK(device_buffer) << "Failed to allocate device buffer.";
-    device_buffers_[i].push_back(std::move(device_buffer));
+    device_buffers_[i].push_back(device_buffer);
   }
 }
 
@@ -100,34 +103,19 @@ HostBuffer::TestStateQuery HostBuffer::GetStateForTest() {
   };
 }
 
-std::shared_ptr<DeviceBuffer> HostBuffer::AllocateBuffer(size_t length) {
-  DeviceBufferDescriptor desc;
-  desc.size = length;
-  desc.storage_mode = StorageMode::kHostVisible;
-  return allocator_->CreateBuffer(desc);
-}
-
-bool HostBuffer::MaybeAllocate(size_t buffer_index) {
-  auto& buffers = device_buffers_[frame_index_];
-  if (buffer_index < buffers.size()) {
-    return true;
-  }
-
-  auto buffer = AllocateBuffer(kAllocatorBlockSize);
-  if (!buffer) {
-    VALIDATION_LOG << "Failed to allocate host buffer of size "
-                   << kAllocatorBlockSize;
-    return false;
-  }
-  buffers.push_back(std::move(buffer));
-  return true;
-}
-
 bool HostBuffer::MaybeCreateNewBuffer() {
-  if (!MaybeAllocate(current_buffer_ + 1)) {
-    return false;
-  }
   current_buffer_++;
+  if (current_buffer_ >= device_buffers_[frame_index_].size()) {
+    DeviceBufferDescriptor desc;
+    desc.size = kAllocatorBlockSize;
+    desc.storage_mode = StorageMode::kHostVisible;
+    std::shared_ptr<DeviceBuffer> buffer = allocator_->CreateBuffer(desc);
+    if (!buffer) {
+      VALIDATION_LOG << "Failed to allocate host buffer of size " << desc.size;
+      return false;
+    }
+    device_buffers_[frame_index_].push_back(std::move(buffer));
+  }
   offset_ = 0;
   return true;
 }
@@ -143,7 +131,11 @@ HostBuffer::EmplaceInternal(size_t length,
   // If the requested allocation is bigger than the block size, create a one-off
   // device buffer and write to that.
   if (length > kAllocatorBlockSize) {
-    auto device_buffer = AllocateBuffer(length);
+    DeviceBufferDescriptor desc;
+    desc.size = length;
+    desc.storage_mode = StorageMode::kHostVisible;
+    std::shared_ptr<DeviceBuffer> device_buffer =
+        allocator_->CreateBuffer(desc);
     if (!device_buffer) {
       return {};
     }
@@ -166,7 +158,7 @@ HostBuffer::EmplaceInternal(size_t length,
     offset_ += padding;
   }
 
-  auto* current_buffer = GetCurrentBuffer();
+  DeviceBuffer* current_buffer = GetCurrentBuffer();
   if (!current_buffer) {
     return {};
   }
@@ -184,7 +176,11 @@ HostBuffer::EmplaceInternal(const void* buffer, size_t length) {
   // If the requested allocation is bigger than the block size, create a one-off
   // device buffer and write to that.
   if (length > kAllocatorBlockSize) {
-    auto device_buffer = AllocateBuffer(length);
+    DeviceBufferDescriptor desc;
+    desc.size = length;
+    desc.storage_mode = StorageMode::kHostVisible;
+    std::shared_ptr<DeviceBuffer> device_buffer =
+        allocator_->CreateBuffer(desc);
     if (!device_buffer) {
       return {};
     }
@@ -205,7 +201,7 @@ HostBuffer::EmplaceInternal(const void* buffer, size_t length) {
   }
   old_length = GetLength();
 
-  auto* current_buffer = GetCurrentBuffer();
+  DeviceBuffer* current_buffer = GetCurrentBuffer();
   if (!current_buffer) {
     return {};
   }
@@ -237,10 +233,19 @@ HostBuffer::EmplaceInternal(const void* buffer, size_t length, size_t align) {
 }
 
 DeviceBuffer* HostBuffer::GetCurrentBuffer() {
-  if (!MaybeAllocate(current_buffer_)) {
-    return nullptr;
+  auto& buffers = device_buffers_[frame_index_];
+  if (buffers.empty()) {
+    DeviceBufferDescriptor desc;
+    desc.size = kAllocatorBlockSize;
+    desc.storage_mode = StorageMode::kHostVisible;
+    std::shared_ptr<DeviceBuffer> buffer = allocator_->CreateBuffer(desc);
+    if (!buffer) {
+      VALIDATION_LOG << "Failed to allocate host buffer of size " << desc.size;
+      return nullptr;
+    }
+    buffers.push_back(std::move(buffer));
   }
-  return device_buffers_[frame_index_][current_buffer_].get();
+  return buffers[current_buffer_].get();
 }
 
 void HostBuffer::Reset() {
@@ -273,20 +278,12 @@ void HostBuffer::Reset() {
     return;
   }
 
-  // The GPU may still be reading the next entry's buffers. Retire them and
-  // start the entry over with a fresh allocation, since reusing them would
-  // race the reads of an incomplete earlier frame.
-  auto& buffers = device_buffers_[frame_index_];
-  retired_buffers_.emplace_back(entry_stamps_[frame_index_],
-                                std::exchange(buffers, {}));
+  // The GPU may still be reading the next entry's buffers. Retire them rather
+  // than reusing them; the next Emplace will allocate a fresh buffer.
+  retired_buffers_.emplace_back(
+      entry_stamps_[frame_index_],
+      std::exchange(device_buffers_[frame_index_], {}));
   entry_stamps_[frame_index_] = 0;
-
-  auto buffer = AllocateBuffer(kAllocatorBlockSize);
-  if (!buffer) {
-    VALIDATION_LOG << "Failed to replace an in-flight host buffer entry.";
-    return;
-  }
-  buffers.push_back(std::move(buffer));
 }
 
 size_t HostBuffer::GetMinimumUniformAlignment() const {
