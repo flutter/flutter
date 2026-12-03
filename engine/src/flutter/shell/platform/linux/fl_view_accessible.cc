@@ -312,7 +312,8 @@ void fl_view_accessible_handle_update_semantics(
           if (child == nullptr) {
             continue;
           }
-          fl_accessible_node_set_parent(child, ATK_OBJECT(parent), i);
+          fl_accessible_node_set_parent(child, ATK_OBJECT(parent),
+                                        children->len);
           g_ptr_array_add(children, child);
         }
         if (has_removed_children(parent, children)) {
