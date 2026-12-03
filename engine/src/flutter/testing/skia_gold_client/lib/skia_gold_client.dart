@@ -79,6 +79,9 @@ interface class SkiaGoldClient {
   /// Similar to the default constructor, but allows for dependency injection
   /// for testing purposes:
   ///
+  /// - [goldctlTimeoutPolicy] limits the duration and number of attempts for
+  ///   each `goldctl` invocation; when provided, `timeout` must be greater
+  ///   than [Duration.zero] and `maxAttempts` must be greater than zero.
   /// - [httpClient] makes requests to Skia Gold to fetch expectations.
   /// - [processManager] launches sub-processes.
   /// - [stderr] is where output is written for diagnostics.
@@ -821,13 +824,13 @@ final class _ProcessOutputBuffer {
   }
 
   String decode({required bool allowMalformed}) {
-    final Uint8List bytes = _bytes.toBytes();
-    if (!allowMalformed) {
-      return io.systemEncoding.decode(bytes);
-    }
+    final Uint8List bytes = _bytes.takeBytes();
     try {
       return io.systemEncoding.decode(bytes);
     } on FormatException {
+      if (!allowMalformed) {
+        rethrow;
+      }
       return utf8.decode(bytes, allowMalformed: true);
     }
   }
