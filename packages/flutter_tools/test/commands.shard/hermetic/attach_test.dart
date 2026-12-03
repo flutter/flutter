@@ -41,6 +41,7 @@ import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -1472,6 +1473,42 @@ void main() {
         expect(device.capturedResidentCompilerFactory, same(customCompilerFactory));
       },
     );
+
+    test('exits cleanly on web device without --debug-url instead of hanging', () async {
+      testFileSystem.directory('web').createSync();
+      final webDevice = WebServerDevice(logger: logger);
+      addTearDown(webDevice.dispose);
+      final hotRunner = FakeHotRunner();
+      final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+      hotRunner.onAttach =
+          (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async {
+            await hotRunner.flutterDevices.first.vmServiceUri;
+            return 0;
+          };
+
+      testDeviceManager.devices = <Device>[webDevice];
+
+      final command = AttachCommand(
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        buildSystem: buildSystem,
+        buildTargets: const BuildTargetsImpl(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        hotRunnerFactory: hotRunnerFactory,
+        toolContext: createToolContext(processManager: FakeProcessManager.any()),
+        xcode: null,
+      );
+
+      await expectLater(
+        () =>
+            createCommandRunner(command)
+                .run(<String>['attach', '-d', WebServerDevice.kWebServerDeviceId]),
+        throwsToolExit(message: 'Failed to find VM Service URL.'),
+      );
+    });
   });
 }
 
