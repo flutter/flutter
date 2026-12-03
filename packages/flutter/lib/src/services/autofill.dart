@@ -20,7 +20,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_POSTAL_ADDRESS_LOCALITY](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_POSTAL_ADDRESS_LOCALITY).
-  /// * iOS: [addressCity](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [addressCity](https://developer.apple.com/documentation/uikit/uitextcontenttype/addresscity).
   /// * Otherwise, the hint string will be used as-is.
   static const String addressCity = 'addressCity';
 
@@ -28,7 +28,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [addressCityAndState](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [addressCityAndState](https://developer.apple.com/documentation/uikit/uitextcontenttype/addresscityandstate).
   /// * Otherwise, the hint string will be used as-is.
   static const String addressCityAndState = 'addressCityAndState';
 
@@ -37,7 +37,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_POSTAL_ADDRESS_REGION](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_POSTAL_ADDRESS_REGION).
-  /// * iOS: [addressState](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [addressState](https://developer.apple.com/documentation/uikit/uitextcontenttype/addressstate).
   /// * Otherwise, the hint string will be used as-is.
   static const String addressState = 'addressState';
 
@@ -46,7 +46,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_BIRTH_DATE_FULL](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_BIRTH_DATE_FULL).
-  /// * iOS (17.0 and later): [birthdate](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [birthdate](https://developer.apple.com/documentation/uikit/uitextcontenttype/birthdate).
   /// * web: ["bday"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String birthday = 'birthday';
@@ -56,7 +56,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_BIRTH_DATE_DAY](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_BIRTH_DATE_DAY).
-  /// * iOS (17.0 and later): [birthdateDay](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [birthdateDay](https://developer.apple.com/documentation/uikit/uitextcontenttype/birthdateday).
   /// * web: ["bday-day"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String birthdayDay = 'birthdayDay';
@@ -66,7 +66,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_BIRTH_DATE_MONTH](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_BIRTH_DATE_MONTH).
-  /// * iOS (17.0 and later): [birthdateMonth](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [birthdateMonth](https://developer.apple.com/documentation/uikit/uitextcontenttype/birthdatemonth).
   /// * web: ["bday-month"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String birthdayMonth = 'birthdayMonth';
@@ -76,7 +76,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_BIRTH_DATE_YEAR](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_BIRTH_DATE_YEAR).
-  /// * iOS (17.0 and later): [birthdateYear](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [birthdateYear](https://developer.apple.com/documentation/uikit/uitextcontenttype/birthdateyear).
   /// * web: ["bday-year"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String birthdayYear = 'birthdayYear';
@@ -95,7 +95,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_POSTAL_ADDRESS_COUNTRY](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_POSTAL_ADDRESS_COUNTRY).
-  /// * iOS: [countryName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [countryName](https://developer.apple.com/documentation/uikit/uitextcontenttype/countryname).
   /// * web: ["country-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String countryName = 'countryName';
@@ -105,7 +105,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE).
-  /// * iOS (17.0 and later): [creditCardExpiration](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardExpiration](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardexpiration).
   /// * web: ["cc-exp"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardExpirationDate = 'creditCardExpirationDate';
@@ -123,7 +123,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_MONTH](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_MONTH).
-  /// * iOS (17.0 and later): [creditCardExpirationMonth](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardExpirationMonth](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardexpirationmonth).
   /// * web: ["cc-exp-month"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardExpirationMonth = 'creditCardExpirationMonth';
@@ -133,7 +133,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_YEAR](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_YEAR).
-  /// * iOS (17.0 and later): [creditCardExpirationYear](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardExpirationYear](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardexpirationyear).
   /// * web: ["cc-exp-year"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardExpirationYear = 'creditCardExpirationYear';
@@ -143,7 +143,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS (17.0 and later): [creditCardFamilyName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardFamilyName](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardfamilyname).
   /// * web: ["cc-family-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardFamilyName = 'creditCardFamilyName';
@@ -153,7 +153,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS (17.0 and later): [creditCardGivenName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardGivenName](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardgivenname).
   /// * web: ["cc-given-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardGivenName = 'creditCardGivenName';
@@ -163,7 +163,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS (17.0 and later): [creditCardMiddleName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardMiddleName](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardmiddlename).
   /// * web: ["cc-additional-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardMiddleName = 'creditCardMiddleName';
@@ -172,7 +172,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS (17.0 and later): [creditCardName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardName](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardname).
   /// * web: ["cc-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardName = 'creditCardName';
@@ -182,7 +182,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_NUMBER](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_NUMBER).
-  /// * iOS: [creditCardNumber](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [creditCardNumber](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardnumber).
   /// * web: ["cc-number"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardNumber = 'creditCardNumber';
@@ -192,7 +192,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE).
-  /// * iOS (17.0 and later): [creditCardSecurityCode](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardSecurityCode](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardsecuritycode).
   /// * web: ["cc-csc"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardSecurityCode = 'creditCardSecurityCode';
@@ -201,7 +201,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS (17.0 and later): [creditCardType](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS (17.0 and later): [creditCardType](https://developer.apple.com/documentation/uikit/uitextcontenttype/creditcardtype).
   /// * web: ["cc-type"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String creditCardType = 'creditCardType';
@@ -211,7 +211,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_EMAIL_ADDRESS](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_EMAIL_ADDRESS).
-  /// * iOS: [emailAddress](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [emailAddress](https://developer.apple.com/documentation/uikit/uitextcontenttype/emailaddress).
   /// * web: ["email"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String email = 'email';
@@ -221,7 +221,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_PERSON_NAME_FAMILY](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_PERSON_NAME_FAMILY).
-  /// * iOS: [familyName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [familyName](https://developer.apple.com/documentation/uikit/uitextcontenttype/familyname).
   /// * web: ["family-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String familyName = 'familyName';
@@ -231,7 +231,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_POSTAL_ADDRESS_STREET_ADDRESS](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_POSTAL_ADDRESS_STREET_ADDRESS).
-  /// * iOS: [fullStreetAddress](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [fullStreetAddress](https://developer.apple.com/documentation/uikit/uitextcontenttype/fullstreetaddress).
   /// * web: ["street-address"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String fullStreetAddress = 'fullStreetAddress';
@@ -250,7 +250,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_PERSON_NAME_GIVEN](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_PERSON_NAME_GIVEN).
-  /// * iOS: [givenName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [givenName](https://developer.apple.com/documentation/uikit/uitextcontenttype/givenname).
   /// * web: ["given-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String givenName = 'givenName';
@@ -268,7 +268,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [jobTitle](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [jobTitle](https://developer.apple.com/documentation/uikit/uitextcontenttype/jobtitle).
   /// * web: ["organization-title"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String jobTitle = 'jobTitle';
@@ -286,7 +286,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [location](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [location](https://developer.apple.com/documentation/uikit/uitextcontenttype/location).
   /// * Otherwise, the hint string will be used as-is.
   static const String location = 'location';
 
@@ -303,7 +303,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_PERSON_NAME_MIDDLE](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_PERSON_NAME_MIDDLE).
-  /// * iOS: [middleName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [middleName](https://developer.apple.com/documentation/uikit/uitextcontenttype/middlename).
   /// * web: ["additional-name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String middleName = 'middleName';
@@ -313,7 +313,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_PERSON_NAME](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_PERSON_NAME).
-  /// * iOS: [name](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [name](https://developer.apple.com/documentation/uikit/uitextcontenttype/name).
   /// * web: ["name"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String name = 'name';
@@ -323,7 +323,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_PERSON_NAME_PREFIX](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_PERSON_NAME_PREFIX).
-  /// * iOS: [namePrefix](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [namePrefix](https://developer.apple.com/documentation/uikit/uitextcontenttype/nameprefix).
   /// * web: ["honorific-prefix"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String namePrefix = 'namePrefix';
@@ -333,7 +333,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_PERSON_NAME_SUFFIX](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_PERSON_NAME_SUFFIX).
-  /// * iOS: [nameSuffix](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [nameSuffix](https://developer.apple.com/documentation/uikit/uitextcontenttype/namesuffix).
   /// * web: ["honorific-suffix"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String nameSuffix = 'nameSuffix';
@@ -343,7 +343,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_NEW_PASSWORD](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_NEW_PASSWORD).
-  /// * iOS: [newPassword](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [newPassword](https://developer.apple.com/documentation/uikit/uitextcontenttype/newpassword).
   /// * web: ["new-password"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String newPassword = 'newPassword';
@@ -360,7 +360,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [nickname](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [nickname](https://developer.apple.com/documentation/uikit/uitextcontenttype/nickname).
   /// * web: ["nickname"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String nickname = 'nickname';
@@ -370,7 +370,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_SMS_OTP](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_SMS_OTP).
-  /// * iOS: [oneTimeCode](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [oneTimeCode](https://developer.apple.com/documentation/uikit/uitextcontenttype/onetimecode).
   /// * web: ["one-time-code"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String oneTimeCode = 'oneTimeCode';
@@ -389,7 +389,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [organizationName](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [organizationName](https://developer.apple.com/documentation/uikit/uitextcontenttype/organizationname).
   /// * web: ["organization"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String organizationName = 'organizationName';
@@ -399,7 +399,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_PASSWORD](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_PASSWORD).
-  /// * iOS: [password](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [password](https://developer.apple.com/documentation/uikit/uitextcontenttype/password).
   /// * web: ["current-password"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String password = 'password';
@@ -443,7 +443,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_POSTAL_CODE](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_POSTAL_CODE).
-  /// * iOS: [postalCode](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [postalCode](https://developer.apple.com/documentation/uikit/uitextcontenttype/postalcode).
   /// * web: ["postal-code"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String postalCode = 'postalCode';
@@ -491,7 +491,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [streetAddressLine1](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [streetAddressLine1](https://developer.apple.com/documentation/uikit/uitextcontenttype/streetaddressline1).
   /// * web: ["address-line1"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String streetAddressLine1 = 'streetAddressLine1';
@@ -500,7 +500,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [streetAddressLine2](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [streetAddressLine2](https://developer.apple.com/documentation/uikit/uitextcontenttype/streetaddressline2).
   ///   As of iOS 14.2 this hint does not trigger autofill.
   /// * web: ["address-line2"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
@@ -518,7 +518,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [sublocality](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [sublocality](https://developer.apple.com/documentation/uikit/uitextcontenttype/sublocality).
   /// * Otherwise, the hint string will be used as-is.
   static const String sublocality = 'sublocality';
 
@@ -527,7 +527,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_PHONE_NUMBER](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_PHONE_NUMBER).
-  /// * iOS: [telephoneNumber](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [telephoneNumber](https://developer.apple.com/documentation/uikit/uitextcontenttype/telephonenumber).
   /// * web: ["tel"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String telephoneNumber = 'telephoneNumber';
@@ -627,7 +627,7 @@ abstract final class AutofillHints {
   ///
   /// This hint will be translated to the below values on different platforms:
   ///
-  /// * iOS: [URL](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [URL](https://developer.apple.com/documentation/uikit/uitextcontenttype/url).
   /// * web: ["url"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String url = 'url';
@@ -637,7 +637,7 @@ abstract final class AutofillHints {
   /// This hint will be translated to the below values on different platforms:
   ///
   /// * Android: [AUTOFILL_HINT_USERNAME](https://developer.android.com/reference/androidx/autofill/HintConstants#AUTOFILL_HINT_USERNAME).
-  /// * iOS: [username](https://developer.apple.com/documentation/uikit/uitextcontenttype).
+  /// * iOS: [username](https://developer.apple.com/documentation/uikit/uitextcontenttype/username).
   /// * web: ["username"](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofilling-form-controls:-the-autocomplete-attribute).
   /// * Otherwise, the hint string will be used as-is.
   static const String username = 'username';
