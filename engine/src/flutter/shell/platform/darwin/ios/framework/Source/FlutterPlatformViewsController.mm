@@ -5,6 +5,7 @@
 #import "shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 
 #include "flutter/fml/logging.h"
+#include "flutter/fml/trace_event.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewFrame.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
