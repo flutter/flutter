@@ -30,6 +30,7 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_flutter_command_runner.dart';
+import '../../src/test_xcode.dart';
 
 void main() {
   group('clean command', () {
@@ -39,8 +40,8 @@ void main() {
     setUp(() {
       Cache.disableLocking();
       xcodeProjectInterpreter = FakeXcodeProjectInterpreter();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+      xcode = createTestXcode(
+        processManager: FakeProcessManager.any(),
         xcodeProjectInterpreter: xcodeProjectInterpreter,
       );
     });
@@ -747,7 +748,13 @@ class _TestCleanCommandContext extends TestFlutterCommandContext implements Clea
     required this.xcode,
     required this.xcodeProjectInterpreter,
     this._extensionCleanManager,
-    super.toolContext,
+    super.config,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.stdio,
+    super.systemClock,
+    super.userMessages,
   });
 
   final ExtensionCleanManager? _extensionCleanManager;
@@ -799,26 +806,17 @@ CleanCommand createCleanCommand({
       terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform);
   return CleanCommand(
     context: _TestCleanCommandContext(
+      config: config ?? Config.test(directory: resolvedFs.directory('/')),
       extensionCleanManager: extensionCleanManager,
+      fs: resolvedFs,
+      logger: resolvedLogger,
+      platform: resolvedPlatform,
       processUtils: resolvedProcessUtils,
+      stdio: FakeStdio(),
+      systemClock: systemClock ?? const SystemClock(),
       terminal: resolvedTerminal,
-      toolContext: FakeToolContext(
-        fs: resolvedFs,
-        logger: resolvedLogger,
-        platform: resolvedPlatform,
-        processManager: resolvedProcessManager,
-        processUtils: resolvedProcessUtils,
-        systemClock: systemClock ?? const SystemClock(),
-        terminal: resolvedTerminal,
-        userMessages: userMessages ?? UserMessages(),
-        config: config ?? Config.test(directory: resolvedFs.directory('/')),
-        stdio: FakeStdio(),
-      ),
-      xcode:
-          xcode ??
-          Xcode.test(
-            toolContext: FakeToolContext.macosHost(processManager: resolvedProcessManager),
-          ),
+      userMessages: userMessages ?? UserMessages(),
+      xcode: xcode ?? createTestXcode(processManager: resolvedProcessManager),
       xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
     ),
     verbose: verbose,

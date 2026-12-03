@@ -14,8 +14,6 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart' show HostPlatform, OperatingSystemUtils;
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/version.dart' show Version;
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
@@ -42,37 +40,27 @@ class _TestBuildMacosCommandContext extends TestPubAndToolingCommandContext
     implements BuildMacosCommandContext {
   _TestBuildMacosCommandContext({
     required this._buildSystem,
-    super.appleContext,
     super.featureFlags,
+    super.platform,
     super.templateRenderer,
-    super.toolContext,
   });
 
   final BuildSystem _buildSystem;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => toolContext.botDetector;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
   BuildSystem get buildSystem => _buildSystem;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  ProcessManager get processManager => FakeProcessManager.empty();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  Xcode get xcode => FakeXcode();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  @override
-  Xcode get xcode => appleContext.xcode;
-
-  @override
-  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+  XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 class FakeXcodeProjectInterpreterWithProfile extends FakeXcodeProjectInterpreter {
@@ -177,7 +165,7 @@ void main() {
     final FeatureFlags targetFeatureFlags = featureFlags ?? TestFeatureFlags(isMacOSEnabled: true);
     final BuildCommand command = createFakeBuildCommand(
       analytics: fakeAnalytics,
-      artifacts: artifacts,
+      artifacts: artifacts ?? DeferredArtifacts(FakeArtifacts()),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       featureFlags: targetFeatureFlags,
       fileSystem: fileSystem,
@@ -624,11 +612,9 @@ STDERR STUFF
 
     final bool supported = BuildMacosCommand(
       context: _TestBuildMacosCommandContext(
-        appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         featureFlags: TestFeatureFlags(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(),
       ),
       verboseHelp: false,
     ).supported;
@@ -642,11 +628,10 @@ STDERR STUFF
     expect(
       BuildMacosCommand(
         context: _TestBuildMacosCommandContext(
-          appleContext: FakeAppleContext(),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           featureFlags: TestFeatureFlags(),
+          platform: macosPlatform,
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(platform: macosPlatform),
         ),
         verboseHelp: false,
       ).hidden,
@@ -658,11 +643,10 @@ STDERR STUFF
     expect(
       BuildMacosCommand(
         context: _TestBuildMacosCommandContext(
-          appleContext: FakeAppleContext(),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+          platform: macosPlatform,
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(platform: macosPlatform),
         ),
         verboseHelp: false,
       ).hidden,

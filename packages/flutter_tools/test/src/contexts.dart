@@ -3,9 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/android/android_studio.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
-import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
@@ -21,27 +19,14 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
-import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/git.dart';
-import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
-import 'package:flutter_tools/src/ios/simulators.dart';
-import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
-import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
-import 'package:flutter_tools/src/macos/xcdevice.dart';
-import 'package:flutter_tools/src/macos/xcode.dart';
-import 'package:flutter_tools/src/native_assets.dart';
-import 'package:flutter_tools/src/persistent_tool_state.dart';
 import 'package:flutter_tools/src/pre_run_validator.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/reporting/analytics_provider.dart';
@@ -61,17 +46,13 @@ T? _fromProvider<P extends Object, T>(Object source, T Function(P) read) =>
     source is P ? read(source) : null;
 
 /// Strict test base implementing [FlutterCommandContext] with safe hermetic
-/// defaults for the 18 base command services (plus temporary legacy context
-/// getters during the top-down migration).
+/// defaults for the 18 base command services.
 ///
 /// Intentionally does not `extend Fake` so missing providers on subclasses
 /// fail at compile time.
-class TestFlutterCommandContext
-    implements AndroidContextProvider, AppleContextProvider, FlutterCommandContext {
+class TestFlutterCommandContext implements FlutterCommandContext {
   TestFlutterCommandContext({
     this._analytics,
-    this._androidContext,
-    this._appleContext,
     this._cache,
     this._config,
     this._featureFlags,
@@ -88,7 +69,6 @@ class TestFlutterCommandContext
     this._signals,
     this._stdio,
     this._systemClock,
-    this._toolContext,
     this._userMessages,
   });
 
@@ -101,8 +81,6 @@ class TestFlutterCommandContext
   TestFlutterCommandContext.from(
     Object other, {
     Analytics? analytics,
-    AndroidContext? androidContext,
-    AppleContext? appleContext,
     Cache? cache,
     Config? config,
     FeatureFlags? featureFlags,
@@ -119,23 +97,9 @@ class TestFlutterCommandContext
     Signals? signals,
     Stdio? stdio,
     SystemClock? systemClock,
-    ToolContext? toolContext,
     UserMessages? userMessages,
   }) : _analytics =
            analytics ?? _fromProvider<AnalyticsProvider, Analytics>(other, (p) => p.analytics),
-       _androidContext =
-           androidContext ??
-           (other is TestFlutterCommandContext
-               ? other._androidContext
-               : _fromProvider<AndroidContextProvider, AndroidContext>(
-                   other,
-                   (p) => p.androidContext,
-                 )),
-       _appleContext =
-           appleContext ??
-           (other is TestFlutterCommandContext
-               ? other._appleContext
-               : _fromProvider<AppleContextProvider, AppleContext>(other, (p) => p.appleContext)),
        _cache = cache ?? _fromProvider<CacheProvider, Cache>(other, (p) => p.cache),
        _config = config ?? _fromProvider<ConfigProvider, Config>(other, (p) => p.config),
        _featureFlags =
@@ -181,18 +145,11 @@ class TestFlutterCommandContext
        _systemClock =
            systemClock ??
            _fromProvider<SystemClockProvider, SystemClock>(other, (p) => p.systemClock),
-       _toolContext =
-           toolContext ??
-           (other is TestFlutterCommandContext
-               ? other._toolContext
-               : _fromProvider<ToolContextProvider, ToolContext>(other, (p) => p.toolContext)),
        _userMessages =
            userMessages ??
            _fromProvider<UserMessagesProvider, UserMessages>(other, (p) => p.userMessages);
 
   final Analytics? _analytics;
-  final AndroidContext? _androidContext;
-  final AppleContext? _appleContext;
   final Cache? _cache;
   final Config? _config;
   final FeatureFlags? _featureFlags;
@@ -209,14 +166,11 @@ class TestFlutterCommandContext
   final Signals? _signals;
   final Stdio? _stdio;
   final SystemClock? _systemClock;
-  final ToolContext? _toolContext;
   final UserMessages? _userMessages;
 
   /// Returns a copy of this context with the specified fields replaced.
   TestFlutterCommandContext copyWith({
     Analytics? analytics,
-    AndroidContext? androidContext,
-    AppleContext? appleContext,
     Cache? cache,
     Config? config,
     FeatureFlags? featureFlags,
@@ -233,14 +187,11 @@ class TestFlutterCommandContext
     Signals? signals,
     Stdio? stdio,
     SystemClock? systemClock,
-    ToolContext? toolContext,
     UserMessages? userMessages,
   }) {
     return TestFlutterCommandContext.from(
       this,
       analytics: analytics,
-      androidContext: androidContext,
-      appleContext: appleContext,
       cache: cache,
       config: config,
       featureFlags: featureFlags,
@@ -257,7 +208,6 @@ class TestFlutterCommandContext
       signals: signals,
       stdio: stdio,
       systemClock: systemClock,
-      toolContext: toolContext,
       userMessages: userMessages,
     );
   }
@@ -266,52 +216,45 @@ class TestFlutterCommandContext
   late final Analytics analytics = _analytics ?? const NoOpAnalytics();
 
   @override
-  late final Cache cache = _cache ?? _toolContext?.cache ?? FakeCache(fileSystem: fs);
+  late final Cache cache = _cache ?? FakeCache(fileSystem: fs);
 
   @override
-  late final Config config = _config ?? _toolContext?.config ?? FakeConfig();
+  late final Config config = _config ?? FakeConfig();
 
   @override
   late final FeatureFlags featureFlags = _featureFlags ?? TestFeatureFlags();
 
   @override
   late final FileSystemUtils fileSystemUtils =
-      _fileSystemUtils ??
-      _toolContext?.fileSystemUtils ??
-      FileSystemUtils(fileSystem: fs, platform: platform);
+      _fileSystemUtils ?? FileSystemUtils(fileSystem: fs, platform: platform);
 
   @override
-  late final FlutterVersion flutterVersion =
-      _flutterVersion ?? _toolContext?.flutterVersion ?? FakeFlutterVersion();
+  late final FlutterVersion flutterVersion = _flutterVersion ?? FakeFlutterVersion();
 
   @override
-  late final FileSystem fs = _fs ?? _toolContext?.fs ?? MemoryFileSystem.test();
+  late final FileSystem fs = _fs ?? MemoryFileSystem.test();
 
   @override
-  late final Logger logger = _logger ?? _toolContext?.logger ?? BufferLogger.test();
+  late final Logger logger = _logger ?? BufferLogger.test();
 
   @override
-  late final OperatingSystemUtils os = _os ?? _toolContext?.os ?? FakeOperatingSystemUtils();
+  late final OperatingSystemUtils os = _os ?? FakeOperatingSystemUtils();
 
   @override
-  late final OutputPreferences outputPreferences =
-      _outputPreferences ?? _toolContext?.outputPreferences ?? OutputPreferences.test();
+  late final OutputPreferences outputPreferences = _outputPreferences ?? OutputPreferences.test();
 
   @override
-  late final Platform platform = _platform ?? _toolContext?.platform ?? FakePlatform();
+  late final Platform platform = _platform ?? FakePlatform();
 
   @override
-  late final PreRunValidator preRunValidator =
-      _preRunValidator ?? _toolContext?.preRunValidator ?? const NoOpPreRunValidator();
+  late final PreRunValidator preRunValidator = _preRunValidator ?? const NoOpPreRunValidator();
 
   @override
-  late final ProcessInfo processInfo =
-      _processInfo ?? _toolContext?.processInfo ?? ProcessInfo.test(fs);
+  late final ProcessInfo processInfo = _processInfo ?? ProcessInfo.test(fs);
 
   @override
   late final FlutterProjectFactory projectFactory =
       _projectFactory ??
-      _toolContext?.projectFactory ??
       FlutterProjectFactory(
         config: config,
         featureFlags: featureFlags,
@@ -323,90 +266,16 @@ class TestFlutterCommandContext
       );
 
   @override
-  late final Signals signals = _signals ?? _toolContext?.signals ?? FakeSignals();
+  late final Signals signals = _signals ?? FakeSignals();
 
   @override
-  late final Stdio stdio = _stdio ?? _toolContext?.stdio ?? FakeStdio();
+  late final Stdio stdio = _stdio ?? FakeStdio();
 
   @override
-  late final SystemClock systemClock =
-      _systemClock ?? _toolContext?.systemClock ?? const SystemClock();
+  late final SystemClock systemClock = _systemClock ?? const SystemClock();
 
   @override
-  late final UserMessages userMessages =
-      _userMessages ?? _toolContext?.userMessages ?? UserMessages();
-
-  @override
-  late final ToolContext toolContext = _toolContext ?? _createToolContext();
-
-  @override
-  late final AndroidContext androidContext = _androidContext ?? _createAndroidContext();
-
-  @override
-  late final AppleContext appleContext = _appleContext ?? _createAppleContext();
-
-  ToolContext _createToolContext() {
-    final Object self = this;
-    return FakeToolContext(
-      artifacts: self is ArtifactsProvider ? self.artifacts : null,
-      botDetector: self is BotDetectorProvider ? self.botDetector : null,
-      cache: cache,
-      config: config,
-      customDevicesConfig: self is CustomDevicesConfigProvider ? self.customDevicesConfig : null,
-      fileSystemUtils: fileSystemUtils,
-      flutterVersion: flutterVersion,
-      fs: fs,
-      git: self is GitProvider ? self.git : null,
-      localEngineLocator: self is LocalEngineLocatorProvider ? self.localEngineLocator : null,
-      logger: logger,
-      nativeAssetsBuilder: self is NativeAssetsBuilderProvider ? self.nativeAssetsBuilder : null,
-      os: os,
-      outputPreferences: outputPreferences,
-      persistentToolState: self is PersistentToolStateProvider ? self.persistentToolState : null,
-      platform: platform,
-      preRunValidator: preRunValidator,
-      processInfo: processInfo,
-      processManager: self is ProcessManagerProvider
-          ? self.processManager
-          : FakeProcessManager.empty(),
-      processUtils: self is ProcessUtilsProvider ? self.processUtils : null,
-      projectFactory: projectFactory,
-      shutdownHooks: self is ShutdownHooksProvider ? self.shutdownHooks : null,
-      signals: signals,
-      stdio: stdio,
-      systemClock: systemClock,
-      terminal: self is TerminalProvider ? self.terminal : null,
-      userMessages: userMessages,
-    );
-  }
-
-  AndroidContext _createAndroidContext() {
-    final Object self = this;
-    return AndroidContext(
-      androidSdkBuilder: () => self is AndroidSdkProvider ? self.androidSdk : null,
-      androidStudioBuilder: () => self is AndroidStudioProvider ? self.androidStudio : null,
-      gradleUtilsBuilder: () => self is GradleUtilsProvider ? self.gradleUtils : FakeGradleUtils(),
-      javaBuilder: () => self is JavaProvider ? self.java : null,
-    );
-  }
-
-  AppleContext _createAppleContext() {
-    final Object self = this;
-    return AppleContext(
-      cocoaPodsBuilder: () => self is CocoaPodsProvider ? self.cocoaPods : FakeCocoaPods(),
-      cocoapodsValidatorBuilder: () =>
-          self is CocoaPodsValidatorProvider ? self.cocoapodsValidator : FakeCocoaPodsValidator(),
-      iosSimulatorUtilsBuilder: () =>
-          self is IOSSimulatorUtilsProvider ? self.iosSimulatorUtils : FakeIOSSimulatorUtils(),
-      iosWorkflowBuilder: () => self is IOSWorkflowProvider ? self.iosWorkflow : FakeIOSWorkflow(),
-      plistParserBuilder: () => self is PlistParserProvider ? self.plistParser : FakePlistParser(),
-      xcdeviceBuilder: () => self is XCDeviceProvider ? self.xcdevice : FakeXCDevice(),
-      xcodeBuilder: () => self is XcodeProvider ? self.xcode : FakeXcode(),
-      xcodeProjectInterpreterBuilder: () => self is XcodeProjectInterpreterProvider
-          ? self.xcodeProjectInterpreter
-          : FakeXcodeProjectInterpreter(),
-    );
-  }
+  late final UserMessages userMessages = _userMessages ?? UserMessages();
 }
 
 /// Shared test base for commands using [PubAndToolingCommandMixin].
@@ -414,8 +283,6 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     implements PubAndToolingCommandContext {
   TestPubAndToolingCommandContext({
     super.analytics,
-    super.androidContext,
-    super.appleContext,
     this._artifacts,
     super.cache,
     this._cocoaPods,
@@ -441,15 +308,12 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     this._templatePathProvider,
     this._templateRenderer,
     this._terminal,
-    super.toolContext,
     super.userMessages,
   });
 
   TestPubAndToolingCommandContext.from(
     super.other, {
     super.analytics,
-    super.androidContext,
-    super.appleContext,
     Artifacts? artifacts,
     super.cache,
     CocoaPods? cocoaPods,
@@ -475,7 +339,6 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     TemplatePathProvider? templatePathProvider,
     TemplateRenderer? templateRenderer,
     AnsiTerminal? terminal,
-    super.toolContext,
     super.userMessages,
   }) : _artifacts =
            artifacts ?? _fromProvider<ArtifactsProvider, Artifacts>(other, (p) => p.artifacts),
@@ -517,8 +380,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
   final TemplateRenderer? _templateRenderer;
   final AnsiTerminal? _terminal;
 
-  late final Artifacts _resolvedArtifacts =
-      _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+  late final Artifacts _resolvedArtifacts = _artifacts ?? Artifacts.test();
 
   @override
   Artifacts get artifacts => _resolvedArtifacts;
@@ -534,7 +396,6 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
 
   late final ProcessUtils _resolvedProcessUtils =
       _processUtils ??
-      _toolContext?.processUtils ??
       ProcessUtils(
         logger: logger,
         processManager: switch (this) {
@@ -558,7 +419,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
       _templateRenderer ?? const MustacheTemplateRenderer();
 
   late final AnsiTerminal _resolvedTerminal =
-      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+      _terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
 
   @override
   AnsiTerminal get terminal => _resolvedTerminal;
@@ -569,8 +430,6 @@ class TestTargetDevicesCommandContext extends TestFlutterCommandContext
     implements TargetDevicesCommandContext {
   TestTargetDevicesCommandContext({
     super.analytics,
-    super.androidContext,
-    super.appleContext,
     super.cache,
     super.config,
     this._deviceManager,
@@ -589,15 +448,13 @@ class TestTargetDevicesCommandContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    super.toolContext,
+    this._terminal,
     super.userMessages,
   });
 
   TestTargetDevicesCommandContext.from(
     super.other, {
     super.analytics,
-    super.androidContext,
-    super.appleContext,
     super.cache,
     super.config,
     DeviceManager? deviceManager,
@@ -616,22 +473,28 @@ class TestTargetDevicesCommandContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    super.toolContext,
+    AnsiTerminal? terminal,
     super.userMessages,
   }) : _deviceManager =
            deviceManager ??
            _fromProvider<DeviceManagerProvider, DeviceManager>(other, (p) => p.deviceManager),
        _doctor = doctor ?? _fromProvider<DoctorProvider, Doctor>(other, (p) => p.doctor),
+       _terminal =
+           terminal ?? _fromProvider<TerminalProvider, AnsiTerminal>(other, (p) => p.terminal),
        super.from();
 
   final DeviceManager? _deviceManager;
   final Doctor? _doctor;
+  final AnsiTerminal? _terminal;
 
   @override
   late final DeviceManager deviceManager = _deviceManager ?? FakeDeviceManager();
 
   @override
   late final Doctor doctor = _doctor ?? FakeDoctor();
+
+  @override
+  late final AnsiTerminal terminal = _terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
 }
 
 /// Shared test base for commands using both [PubAndToolingCommandMixin] and
@@ -640,8 +503,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     implements TargetDevicesCommandContext {
   TestPubAndTargetDevicesCommandContext({
     super.analytics,
-    super.androidContext,
-    super.appleContext,
+    super.artifacts,
     super.cache,
     super.cocoaPods,
     super.config,
@@ -659,6 +521,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.plistParser,
     super.preRunValidator,
     super.processInfo,
+    super.processUtils,
     super.projectFactory,
     super.pub,
     super.signals,
@@ -666,15 +529,14 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.systemClock,
     super.templatePathProvider,
     super.templateRenderer,
-    super.toolContext,
+    super.terminal,
     super.userMessages,
   });
 
   TestPubAndTargetDevicesCommandContext.from(
     super.other, {
     super.analytics,
-    super.androidContext,
-    super.appleContext,
+    super.artifacts,
     super.cache,
     super.cocoaPods,
     super.config,
@@ -692,6 +554,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.plistParser,
     super.preRunValidator,
     super.processInfo,
+    super.processUtils,
     super.projectFactory,
     super.pub,
     super.signals,
@@ -699,7 +562,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.systemClock,
     super.templatePathProvider,
     super.templateRenderer,
-    super.toolContext,
+    super.terminal,
     super.userMessages,
   }) : _deviceManager =
            deviceManager ??
@@ -725,8 +588,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     implements FlutterCommandRunnerContext {
   TestFlutterCommandRunnerContext({
     super.analytics,
-    super.androidContext,
-    super.appleContext,
     this._artifacts,
     this._botDetector,
     super.cache,
@@ -751,15 +612,12 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    super.toolContext,
     super.userMessages,
   });
 
   TestFlutterCommandRunnerContext.from(
     super.other, {
     super.analytics,
-    super.androidContext,
-    super.appleContext,
     Artifacts? artifacts,
     BotDetector? botDetector,
     super.cache,
@@ -784,7 +642,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    super.toolContext,
     super.userMessages,
   }) : _artifacts =
            artifacts ?? _fromProvider<ArtifactsProvider, Artifacts>(other, (p) => p.artifacts),
@@ -830,15 +687,14 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
   final ShutdownHooks? _shutdownHooks;
 
   @override
-  late final Artifacts artifacts = switch (_artifacts ?? _toolContext?.artifacts) {
+  late final Artifacts artifacts = switch (_artifacts) {
     final DeferredArtifacts deferredArtifacts => deferredArtifacts,
     final Artifacts providedArtifacts => DeferredArtifacts(providedArtifacts),
     null => DeferredArtifacts(FakeArtifacts(fileSystem: fs)),
   };
 
   @override
-  late final BotDetector botDetector =
-      _botDetector ?? _toolContext?.botDetector ?? const FakeBotDetector(false);
+  late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
 
   @override
   late final DeviceManager deviceManager = _deviceManager ?? FakeDeviceManager();
@@ -852,7 +708,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
   @override
   late final LocalEngineLocator localEngineLocator =
       _localEngineLocator ??
-      _toolContext?.localEngineLocator ??
       LocalEngineLocator(
         fileSystem: fs,
         flutterRoot: cache.flutterRoot,
@@ -862,10 +717,8 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       );
 
   @override
-  late final ProcessManager processManager =
-      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 
   @override
-  late final ShutdownHooks shutdownHooks =
-      _shutdownHooks ?? _toolContext?.shutdownHooks ?? ShutdownHooks();
+  late final ShutdownHooks shutdownHooks = _shutdownHooks ?? ShutdownHooks();
 }

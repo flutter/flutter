@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
@@ -25,7 +24,7 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' show FakePlistParser, FakeToolContext;
+import '../../src/fakes.dart';
 
 const kAdbVersionCommand = FakeCommand(
   command: <String>['adb', 'version'],
@@ -145,7 +144,8 @@ void main() {
       applicationPackageFactory: FlutterApplicationPackageFactory(
         context: _TestFlutterApplicationPackageFactoryContext(
           androidSdk: androidSdk,
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          fs: fileSystem,
+          processManager: processManager,
         ),
       ),
       modelID: 'TestModel',
@@ -247,7 +247,8 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           context: _TestFlutterApplicationPackageFactoryContext(
             androidSdk: androidSdk,
-            toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+            fs: fileSystem,
+            processManager: processManager,
           ),
         ),
         modelID: 'TestModel',
@@ -349,7 +350,8 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           context: _TestFlutterApplicationPackageFactoryContext(
             androidSdk: androidSdk,
-            toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+            fs: fileSystem,
+            processManager: processManager,
           ),
         ),
         modelID: 'TestModel',
@@ -448,7 +450,8 @@ void main() {
       applicationPackageFactory: FlutterApplicationPackageFactory(
         context: _TestFlutterApplicationPackageFactoryContext(
           androidSdk: androidSdk,
-          toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+          fs: fileSystem,
+          processManager: processManager,
         ),
       ),
       modelID: 'TestModel',
@@ -838,7 +841,8 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           context: _TestFlutterApplicationPackageFactoryContext(
             androidSdk: androidSdk,
-            toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+            fs: fileSystem,
+            processManager: processManager,
           ),
         ),
         modelID: 'TestModel',
@@ -937,7 +941,8 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           context: _TestFlutterApplicationPackageFactoryContext(
             androidSdk: androidSdk,
-            toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
+            fs: fileSystem,
+            processManager: processManager,
           ),
         ),
         modelID: 'TestModel',
@@ -1220,44 +1225,54 @@ class _TestFlutterApplicationPackageFactoryContext
     implements FlutterApplicationPackageFactoryContext {
   _TestFlutterApplicationPackageFactoryContext({
     required this.androidSdk,
-    required this.toolContext,
+    required this.fs,
+    required this.processManager,
   });
 
   @override
   final AndroidSdk? androidSdk;
 
   @override
+  late final Cache cache = FakeCache(fileSystem: fs);
+
+  @override
+  final Config config = FakeConfig();
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger = BufferLogger.test();
+
+  @override
+  final OperatingSystemUtils os = FakeOperatingSystemUtils();
+
+  @override
+  final Platform platform = FakePlatform();
+
+  @override
   final PlistParser plistParser = FakePlistParser();
 
   @override
+  final ProcessManager processManager;
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
+
+  @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    config: config,
+    featureFlags: TestFeatureFlags(),
+    fileSystem: fs,
+    logger: logger,
+    plistParser: plistParser,
+    xcode: FakeXcode(),
+    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+  );
+
+  @override
   final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
-
-  final ToolContext toolContext;
-
-  @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
 }

@@ -21,7 +21,6 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -919,9 +918,9 @@ void main() {
         ),
       );
 
-      expect(toolDependencies.androidContext.androidSdk, isNotNull);
-      expect(toolDependencies.androidContext.java?.javaHome, '/opt/android-studio/jbr');
-      expect(toolDependencies.androidContext.androidStudio?.directory, '/opt/android-studio');
+      expect(toolDependencies.androidSdk, isNotNull);
+      expect(toolDependencies.java?.javaHome, '/opt/android-studio/jbr');
+      expect(toolDependencies.androidStudio?.directory, '/opt/android-studio');
       expect(strictProcessManager, hasNoRemainingExpectations);
     });
 
@@ -950,9 +949,9 @@ void main() {
       expect(exitCode, 0);
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap));
 
-      final XCDevice xcdevice = toolDependencies.appleContext.xcdevice;
+      final XCDevice xcdevice = toolDependencies.xcdevice;
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
-      expect(toolDependencies.appleContext.xcdevice, same(xcdevice));
+      expect(toolDependencies.xcdevice, same(xcdevice));
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
     });
 
@@ -970,7 +969,7 @@ void main() {
         context: toolDependencies,
       );
 
-      final ToolContext(:Logger logger, :AnsiTerminal terminal) = toolDependencies.toolContext;
+      final ToolDependencies(:Logger logger, :AnsiTerminal terminal) = toolDependencies;
       expect(terminal.isCliAnimationEnabled, isTrue);
       expect(exitCode, 1);
       expect(
@@ -1185,7 +1184,7 @@ void main() {
   });
 }
 
-class ArtifactsRecordingFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+class ArtifactsRecordingFlutterCommand extends FlutterCommand<PubAndToolingCommandContext> {
   ArtifactsRecordingFlutterCommand({required super.context});
 
   Artifacts? artifacts;
@@ -1200,7 +1199,7 @@ class ArtifactsRecordingFlutterCommand extends FlutterCommand<FlutterCommandCont
   @override
   Future<FlutterCommandResult> runCommand() async {
     ran = true;
-    artifacts = context.toolContext.artifacts;
+    artifacts = context.artifacts;
     return FlutterCommandResult.success();
   }
 }

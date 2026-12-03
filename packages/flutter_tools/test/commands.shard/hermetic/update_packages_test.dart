@@ -232,7 +232,14 @@ void main() {
     late _FakePub pub;
     late FakeProcessManager processManager;
     late BufferLogger logger;
-    late FakeToolContext toolContext;
+
+    _TestUpdatePackagesCommandContext createCommandContext() => _TestUpdatePackagesCommandContext(
+      cache: Cache.test(rootOverride: flutterSdk, processManager: processManager),
+      fs: fileSystem,
+      logger: logger,
+      processManager: processManager,
+      pub: pub,
+    );
 
     setUpAll(() {
       Cache.disableLocking();
@@ -285,17 +292,11 @@ void main() {
         ..writeAsStringSync(kNonWorkspacePubspecYaml);
       pub = _FakePub(flutterTools: flutterTools);
       processManager = FakeProcessManager.empty();
-      toolContext = FakeToolContext(
-        cache: Cache.test(rootOverride: flutterSdk, processManager: processManager),
-        fs: fileSystem,
-        logger: logger,
-        processManager: processManager,
-      );
     });
 
     test('updates packages - only runs pub get', () async {
       final command = UpdatePackagesCommand(
-        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+        context: createCommandContext(),
         httpClientFactory: FakeHttpClient.any,
         verboseHelp: false,
       );
@@ -313,7 +314,7 @@ void main() {
 
     test('updates packages --offline passes offline flag to pub get', () async {
       final command = UpdatePackagesCommand(
-        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+        context: createCommandContext(),
         httpClientFactory: FakeHttpClient.any,
         verboseHelp: false,
       );
@@ -341,7 +342,7 @@ void main() {
       );
 
       final command = UpdatePackagesCommand(
-        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+        context: createCommandContext(),
         httpClientFactory: FakeHttpClient.any,
         verboseHelp: false,
       );
@@ -372,7 +373,7 @@ void main() {
 
     test('--cherry-pick-package', () async {
       final command = UpdatePackagesCommand(
-        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+        context: createCommandContext(),
         httpClientFactory: FakeHttpClient.any,
         verboseHelp: false,
       );
@@ -390,7 +391,7 @@ void main() {
 
     test('--cherry-pick-package with caret', () async {
       final command = UpdatePackagesCommand(
-        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+        context: createCommandContext(),
         httpClientFactory: FakeHttpClient.any,
         verboseHelp: false,
       );
@@ -408,7 +409,7 @@ void main() {
 
     test('--cherry-pick-package multiple', () async {
       final command = UpdatePackagesCommand(
-        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+        context: createCommandContext(),
         httpClientFactory: FakeHttpClient.any,
         verboseHelp: false,
       );
@@ -427,7 +428,7 @@ void main() {
 
     test('--force-upgrade', () async {
       final command = UpdatePackagesCommand(
-        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+        context: createCommandContext(),
         httpClientFactory: FakeHttpClient.any,
         verboseHelp: false,
       );
@@ -534,7 +535,7 @@ dependencies:
             .writeAsStringSync(flutterToolsWithWorkspacePubspecYaml);
 
         final command = UpdatePackagesCommand(
-          context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+          context: createCommandContext(),
           httpClientFactory: FakeHttpClient.any,
           verboseHelp: false,
         );
@@ -581,19 +582,25 @@ dependencies:
 
 class _TestUpdatePackagesCommandContext extends TestFlutterCommandContext
     implements UpdatePackagesCommandContext {
-  _TestUpdatePackagesCommandContext({required this.pub, required super.toolContext});
+  _TestUpdatePackagesCommandContext({
+    super.cache,
+    super.fs,
+    super.logger,
+    required this.processManager,
+    required this.pub,
+  });
 
   @override
-  BotDetector get botDetector => toolContext.botDetector;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  final ProcessManager processManager;
 
   @override
   final Pub pub;
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final AnsiTerminal terminal = AnsiTerminal(stdio: stdio, platform: platform);
 }
 
 class _FakePub extends Fake implements Pub {

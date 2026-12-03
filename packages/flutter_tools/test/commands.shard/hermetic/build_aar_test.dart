@@ -27,8 +27,7 @@ void main() {
   late Platform platform;
   late Cache cache;
   late FakeAnalytics fakeAnalytics;
-  late FakeToolContext toolContext;
-  late FakeAndroidContext androidContext;
+  late FlutterProjectFactory projectFactory;
 
   setUpAll(() {
     Cache.disableLocking();
@@ -45,15 +44,7 @@ void main() {
       fs: fs,
       fakeFlutterVersion: FakeFlutterVersion(),
     );
-    toolContext = FakeToolContext(
-      cache: cache,
-      fs: fs,
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
-      projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig()),
-    );
-    androidContext = FakeAndroidContext(androidSdk: FakeAndroidSdk());
+    projectFactory = FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
   });
 
   test('will not build an AAR for a plugin', () async {
@@ -71,8 +62,12 @@ flutter:
       context: _TestBuildAarCommandContext(
         analytics: fakeAnalytics,
         androidBuilder: FakeAndroidBuilder(),
-        androidContext: androidContext,
-        toolContext: toolContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        projectFactory: projectFactory,
       ),
     );
 
@@ -98,8 +93,12 @@ flutter:
       context: _TestBuildAarCommandContext(
         analytics: fakeAnalytics,
         androidBuilder: FakeAndroidBuilder(),
-        androidContext: androidContext,
-        toolContext: toolContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        projectFactory: projectFactory,
       ),
     );
 
@@ -129,8 +128,11 @@ flutter:
     final command = BuildAarCommand(
       context: _TestBuildAarCommandContext(
         androidBuilder: FakeAndroidBuilder(),
-        androidContext: FakeAndroidContext(),
-        toolContext: toolContext,
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        projectFactory: projectFactory,
       ),
     );
 
@@ -145,14 +147,18 @@ class _TestBuildAarCommandContext extends TestPubAndToolingCommandContext
     implements BuildAarCommandContext {
   _TestBuildAarCommandContext({
     required this.androidBuilder,
+    this.androidSdk,
     super.analytics,
-    super.androidContext,
-    super.toolContext,
+    super.cache,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.projectFactory,
   });
 
   @override
   final AndroidBuilder androidBuilder;
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  final AndroidSdk? androidSdk;
 }

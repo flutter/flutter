@@ -16,7 +16,6 @@ import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_plugins.dart';
@@ -416,12 +415,10 @@ environement:
         context: _TestFlutterPluginsContext(
           analytics: fakeAnalytics,
           cocoaPods: cocoaPodsUnderTest,
-          toolContext: FakeToolContext(
-            config: Config.test(),
-            fs: fileSystem,
-            logger: logger,
-            processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
-          ),
+          config: Config.test(),
+          fs: fileSystem,
+          logger: logger,
+          processUtils: ProcessUtils(processManager: fakeProcessManager, logger: logger),
         ),
         releaseMode: false,
         iosPlatform: true,
@@ -1777,7 +1774,10 @@ class _TestFlutterPluginsContext implements FlutterPluginsContext {
   _TestFlutterPluginsContext({
     required this.analytics,
     required this.cocoaPods,
-    required this.toolContext,
+    required this.config,
+    required this.fs,
+    required this.logger,
+    required this.processUtils,
   });
 
   @override
@@ -1787,39 +1787,37 @@ class _TestFlutterPluginsContext implements FlutterPluginsContext {
   final CocoaPods cocoaPods;
 
   @override
+  final Config config;
+
+  @override
   final FeatureFlags featureFlags = TestFeatureFlags();
 
   @override
+  final FileSystem fs;
+
+  @override
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
+
+  @override
+  final FlutterVersion flutterVersion = FakeFlutterVersion();
+
+  @override
+  final Logger logger;
+
+  @override
+  final OperatingSystemUtils os = FakeOperatingSystemUtils();
+
+  @override
+  final Platform platform = FakePlatform();
+
+  @override
+  final ProcessUtils processUtils;
+
+  @override
+  final SystemClock systemClock = const SystemClock();
+
+  @override
   final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
-
-  final ToolContext toolContext;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
-
-  @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  SystemClock get systemClock => toolContext.systemClock;
 }
 
 class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterpreter {

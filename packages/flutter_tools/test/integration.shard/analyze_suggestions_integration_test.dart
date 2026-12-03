@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
@@ -50,20 +51,17 @@ void main() {
         operatingSystemUtils: cache.osUtils,
       );
       final config = Config.test(logger: loggerTest);
-      final toolContext = FakeToolContext(
-        artifacts: artifacts,
-        cache: cache,
-        config: config,
-        fs: fileSystem,
-        logger: loggerTest,
-        os: cache.osUtils,
-        platform: platform,
-        processManager: processManager,
-        terminal: AnsiTerminal(stdio: Stdio(), platform: platform),
-      );
+      final terminal = AnsiTerminal(stdio: Stdio(), platform: platform);
       final Java? java = Java.find(
-        androidStudioBuilder: () =>
-            AndroidStudio.latestValid(context: FakeToolDependencies(toolContext: toolContext)),
+        androidStudioBuilder: () => AndroidStudio.latestValid(
+          context: FakeToolDependencies(
+            config: config,
+            fs: fileSystem,
+            logger: loggerTest,
+            platform: platform,
+            processManager: processManager,
+          ),
+        ),
         config: config,
         fileSystem: fileSystem,
         logger: loggerTest,
@@ -81,9 +79,14 @@ void main() {
         suppressAnalytics: true,
         context: _TestAnalyzeCommandContext(
           artifacts: artifacts,
+          cache: cache,
+          config: config,
+          fs: fileSystem,
+          logger: loggerTest,
+          os: cache.osUtils,
+          platform: platform,
           processManager: processManager,
-          terminal: toolContext.terminal,
-          toolContext: toolContext,
+          terminal: terminal,
         ),
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -196,17 +199,19 @@ void main() {
 class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
     implements AnalyzeCommandContext {
   _TestAnalyzeCommandContext({
-    required this.artifacts,
+    required super.artifacts,
+    super.cache,
+    super.config,
+    super.fs,
+    super.logger,
+    super.os,
+    super.platform,
     required this.processManager,
-    required this.terminal,
-    super.toolContext,
+    required super.terminal,
   });
 
   @override
   AndroidBuilder get androidBuilder => throw UnimplementedError('androidBuilder');
-
-  @override
-  final Artifacts artifacts;
 
   @override
   final BotDetector botDetector = const FakeBotDetector(false);
@@ -215,10 +220,7 @@ class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
   final ProcessManager processManager;
 
   @override
-  late final shutdownHooks = toolContext.shutdownHooks;
-
-  @override
-  final AnsiTerminal terminal;
+  final ShutdownHooks shutdownHooks = ShutdownHooks();
 }
 
 class _FixedJavaProvider implements JavaProvider {

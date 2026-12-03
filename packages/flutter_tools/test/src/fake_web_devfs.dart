@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io' hide Directory, File;
 
 import 'package:dwds/dwds.dart';
+import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/config.dart';
@@ -18,7 +19,6 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/isolated/devfs_web.dart';
@@ -29,41 +29,62 @@ import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:package_config/package_config.dart';
-import 'package:process/process.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
-class _TestWebDevFSContext implements WebDevFSContext {
-  _TestWebDevFSContext(this._toolContext);
+import 'fake_process_manager.dart';
+import 'fakes.dart';
 
-  final ToolContext _toolContext;
+/// Test context implementing [WebDevFSContext] with hermetic defaults.
+class TestWebDevFSContext implements WebDevFSContext {
+  TestWebDevFSContext({
+    this._artifacts,
+    this._cache,
+    this._config,
+    this._flutterVersion,
+    this._fs,
+    this._logger,
+    this._os,
+    this._platform,
+    this._processManager,
+  });
 
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-
-  @override
-  Cache get cache => _toolContext.cache;
-
-  @override
-  Config get config => _toolContext.config;
-
-  @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => _toolContext.os;
-
-  @override
-  Platform get platform => _toolContext.platform;
+  final Artifacts? _artifacts;
+  final Cache? _cache;
+  final Config? _config;
+  final FlutterVersion? _flutterVersion;
+  final FileSystem? _fs;
+  final Logger? _logger;
+  final OperatingSystemUtils? _os;
+  final Platform? _platform;
+  final ProcessManager? _processManager;
 
   @override
-  ProcessManager get processManager => _toolContext.processManager;
+  late final Artifacts artifacts = _artifacts ?? FakeArtifacts(fileSystem: fs);
+
+  @override
+  late final Cache cache = _cache ?? FakeCache(fileSystem: fs);
+
+  @override
+  late final Config config = _config ?? FakeConfig();
+
+  @override
+  late final FlutterVersion flutterVersion = _flutterVersion ?? FakeFlutterVersion();
+
+  @override
+  late final FileSystem fs = _fs ?? MemoryFileSystem.test();
+
+  @override
+  late final Logger logger = _logger ?? BufferLogger.test();
+
+  @override
+  late final OperatingSystemUtils os = _os ?? FakeOperatingSystemUtils();
+
+  @override
+  late final Platform platform = _platform ?? FakePlatform();
+
+  @override
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 }
 
 /// Helper function to create a [WebDevFS] with sensible defaults.
@@ -88,10 +109,10 @@ WebDevFS createWebDevFS({
   bool useDwdsWebSocketConnection = false,
   bool webCrossOriginIsolation = false,
   bool testMode = true,
-  required ToolContext toolContext,
+  required WebDevFSContext context,
   Map<String, String> webDefines = const <String, String>{},
 }) {
-  final FileSystem fs = toolContext.fs;
+  final FileSystem fs = context.fs;
   return WebDevFS(
     packagesFilePath: packagesFilePath,
     urlTunneller: urlTunneller,
@@ -104,7 +125,7 @@ WebDevFS createWebDevFS({
     useLocalCanvasKit: useLocalCanvasKit,
     rootDirectory: rootDirectory ?? fs.currentDirectory,
     useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-    context: _TestWebDevFSContext(toolContext),
+    context: context,
     testMode: testMode,
     webConfig: WebDebugConfig(
       useSseForDebugProxy: useSseForDebugProxy,

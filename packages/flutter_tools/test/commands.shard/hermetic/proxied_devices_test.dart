@@ -44,7 +44,6 @@ void main() {
   late FakeApplicationPackageFactory applicationPackageFactory;
   late MemoryFileSystem memoryFileSystem;
   late FakeProcessManager fakeProcessManager;
-  late FakeToolContext toolContext;
 
   group('ProxiedDevices', () {
     late DaemonConnection serverDaemonConnection;
@@ -69,11 +68,6 @@ void main() {
       applicationPackageFactory = FakeApplicationPackageFactory();
       memoryFileSystem = MemoryFileSystem();
       fakeProcessManager = FakeProcessManager.empty();
-      toolContext = FakeToolContext(
-        fs: memoryFileSystem,
-        logger: bufferLogger,
-        processManager: fakeProcessManager,
-      );
     });
 
     tearDown(() async {
@@ -95,7 +89,9 @@ void main() {
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
           featureFlags: TestFeatureFlags(),
-          toolContext: toolContext,
+          fs: memoryFileSystem,
+          logger: bufferLogger,
+          processManager: fakeProcessManager,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -125,7 +121,9 @@ void main() {
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
           featureFlags: TestFeatureFlags(),
-          toolContext: toolContext,
+          fs: memoryFileSystem,
+          logger: bufferLogger,
+          processManager: fakeProcessManager,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -154,7 +152,9 @@ void main() {
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
           featureFlags: TestFeatureFlags(),
-          toolContext: toolContext,
+          fs: memoryFileSystem,
+          logger: bufferLogger,
+          processManager: fakeProcessManager,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -194,7 +194,9 @@ void main() {
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
           featureFlags: TestFeatureFlags(),
-          toolContext: toolContext,
+          fs: memoryFileSystem,
+          logger: bufferLogger,
+          processManager: fakeProcessManager,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -254,7 +256,9 @@ void main() {
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
           featureFlags: TestFeatureFlags(),
-          toolContext: toolContext,
+          fs: memoryFileSystem,
+          logger: bufferLogger,
+          processManager: fakeProcessManager,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -457,8 +461,12 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
     required this.buildTargets,
     required this.devtoolsLauncher,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.logger,
+    this._processManager,
   });
+
+  final ProcessManager? _processManager;
 
   @override
   final ApplicationPackageFactory applicationPackageFactory;
@@ -482,7 +490,7 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
   FlutterHookRunner? get flutterHookRunner => null;
 
   @override
-  late final ProcessManager processManager = FakeProcessManager.empty();
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 
   @override
   late final ShutdownHooks shutdownHooks = ShutdownHooks();

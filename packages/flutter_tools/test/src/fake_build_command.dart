@@ -21,7 +21,6 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
@@ -42,7 +41,7 @@ import 'fake_process_manager.dart';
 import 'fakes.dart';
 
 class TestBuildCommandContext extends TestPubAndToolingCommandContext
-    implements BuildCommandContext {
+    implements BuildCommandContext, VisualStudioContext {
   TestBuildCommandContext({
     this._androidBuilder,
     this._androidSdk,
@@ -59,8 +58,6 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
     this._xcode,
     this._xcodeProjectInterpreter,
     super.analytics,
-    super.androidContext,
-    super.appleContext,
     super.cache,
     super.cocoaPods,
     super.config,
@@ -83,7 +80,6 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
     super.systemClock,
     super.templatePathProvider,
     super.templateRenderer,
-    super.toolContext,
     super.userMessages,
   });
 
@@ -112,8 +108,13 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
   late final ApplicationPackageFactory applicationPackageFactory =
       _applicationPackageFactory ??
       FakeIOSApplicationPackageFactory(
+        cache: cache,
+        config: config,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        projectFactory: projectFactory,
         templatePathProvider: templatePathProvider,
-        toolContext: toolContext,
       );
 
   @override
@@ -148,7 +149,7 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
   late final AnsiTerminal terminal = _terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
 
   @override
-  VisualStudio get visualStudio => _visualStudio ?? VisualStudio(toolContext: toolContext);
+  VisualStudio get visualStudio => _visualStudio ?? VisualStudio(context: this);
 
   @override
   late final Xcode xcode = _xcode ?? FakeXcode();
@@ -181,7 +182,6 @@ BuildCommand createFakeBuildCommand({
   TemplatePathProvider? templatePathProvider,
   TemplateRenderer? templateRenderer,
   AnsiTerminal? terminal,
-  ToolContext? toolContext,
   bool verboseHelp = false,
   Xcode? xcode,
   XcodeProjectInterpreter? xcodeProjectInterpreter,
@@ -192,77 +192,100 @@ BuildCommand createFakeBuildCommand({
   final ProcessManager targetProcessManager = processManager ?? FakeProcessManager.any();
   final OperatingSystemUtils targetOsUtils = osUtils ?? FakeOperatingSystemUtils();
   final FeatureFlags targetFeatureFlags = featureFlags ?? TestFeatureFlags();
-  final appleCtx = FakeAppleContext(
-    plistParser: plistParser ?? FakePlistParser(),
-    xcode: xcode ?? FakeXcode(),
-    xcodeProjectInterpreter: xcodeProjectInterpreter,
-  );
-  final Cache targetCache = cache ?? FakeCache();
+  final Cache targetCache = cache ?? FakeCache(fileSystem: fs);
+  final Config targetConfig = config ?? FakeConfig();
+  final PlistParser targetPlistParser = plistParser ?? FakePlistParser();
+  final Xcode targetXcode = xcode ?? FakeXcode();
+  final XcodeProjectInterpreter targetXcodeProjectInterpreter =
+      xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter();
   final TemplatePathProvider targetTemplatePathProvider =
       templatePathProvider ?? TemplatePathProvider(flutterRoot: targetCache.flutterRoot);
-  final ToolContext targetToolContext =
-      toolContext ??
-      FakeToolContext(
-        artifacts: artifacts ?? FakeArtifacts(),
-        cache: targetCache,
-        config: config ?? FakeConfig(),
-        fs: fs,
-        flutterVersion: flutterVersion ?? FakeFlutterVersion(),
-        logger: targetLogger,
-        os: targetOsUtils,
-        platform: targetPlatform,
-        processManager: targetProcessManager,
-        processUtils:
-            processUtils ??
-            ProcessUtils(processManager: targetProcessManager, logger: targetLogger),
-        projectFactory: FlutterProjectFactory(
-          config: config ?? FakeConfig(),
-          featureFlags: targetFeatureFlags,
-          fileSystem: fs,
-          logger: targetLogger,
-          plistParser: appleCtx.plistParser,
-          xcode: appleCtx.xcode,
-          xcodeProjectInterpreter: appleCtx.xcodeProjectInterpreter,
-        ),
-        terminal: terminal ?? FakeTerminal(),
-      );
+  final targetProjectFactory = FlutterProjectFactory(
+    config: targetConfig,
+    featureFlags: targetFeatureFlags,
+    fileSystem: fs,
+    logger: targetLogger,
+    plistParser: targetPlistParser,
+    xcode: targetXcode,
+    xcodeProjectInterpreter: targetXcodeProjectInterpreter,
+  );
   final ApplicationPackageFactory packageFactory =
       applicationPackageFactory ??
       FakeIOSApplicationPackageFactory(
+        cache: targetCache,
+        config: targetConfig,
+        fs: fs,
+        logger: targetLogger,
+        platform: targetPlatform,
+        projectFactory: targetProjectFactory,
         templatePathProvider: targetTemplatePathProvider,
-        toolContext: targetToolContext,
       );
   final context = TestBuildCommandContext(
     analytics: analytics,
     androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
-    androidContext: FakeAndroidContext(androidSdk: androidSdk),
     androidSdk: androidSdk,
-    appleContext: appleCtx,
     applicationPackageFactory: packageFactory,
-    artifacts: targetToolContext.artifacts,
+    artifacts: switch (artifacts) {
+      final DeferredArtifacts deferredArtifacts => deferredArtifacts,
+      final Artifacts providedArtifacts => DeferredArtifacts(providedArtifacts),
+      null => DeferredArtifacts(FakeArtifacts(fileSystem: fs)),
+    },
     buildSystem: buildSystem ?? FakeBuildSystem(),
-    cocoaPods: appleCtx.cocoaPods,
+    cache: targetCache,
+    config: targetConfig,
     extensionBuildManager: extensionBuildManager,
     featureFlags: targetFeatureFlags,
     fileSystemUtils: fileSystemUtils,
-    plistParser: appleCtx.plistParser,
-    processManager: targetToolContext.processManager,
-    processUtils: processUtils ?? targetToolContext.processUtils,
+    flutterVersion: flutterVersion ?? FakeFlutterVersion(),
+    fs: fs,
+    logger: targetLogger,
+    os: targetOsUtils,
+    platform: targetPlatform,
+    plistParser: targetPlistParser,
+    processManager: targetProcessManager,
+    processUtils:
+        processUtils ?? ProcessUtils(processManager: targetProcessManager, logger: targetLogger),
+    projectFactory: targetProjectFactory,
     templatePathProvider: targetTemplatePathProvider,
     templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
-    terminal: terminal ?? targetToolContext.terminal,
-    toolContext: targetToolContext,
-    xcode: appleCtx.xcode,
-    xcodeProjectInterpreter: appleCtx.xcodeProjectInterpreter,
+    terminal: terminal ?? FakeTerminal(),
+    xcode: targetXcode,
+    xcodeProjectInterpreter: targetXcodeProjectInterpreter,
   );
   return BuildCommand(context: context, verboseHelp: verboseHelp);
 }
 
-class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackageFactory {
-  FakeIOSApplicationPackageFactory({required this.templatePathProvider, required this.toolContext});
+class FakeIOSApplicationPackageFactory extends Fake
+    implements ApplicationPackageFactory, BuildableIOSAppContext {
+  FakeIOSApplicationPackageFactory({
+    required this.cache,
+    required this.config,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.projectFactory,
+    required this.templatePathProvider,
+  });
 
+  @override
+  final Cache cache;
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  final FlutterProjectFactory projectFactory;
+
+  @override
   final TemplatePathProvider templatePathProvider;
-  final ToolContext toolContext;
 
   @override
   Future<ApplicationPackage?> getPackageForPlatform(
@@ -273,43 +296,10 @@ class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackag
     if (platform != TargetPlatform.ios) {
       return null;
     }
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
     final FlutterProject project = projectFactory.fromDirectory(fs.currentDirectory);
     if (!project.ios.exists) {
       return null;
     }
-    return BuildableIOSApp(
-      project.ios,
-      'com.example.test',
-      'Runner',
-      context: _FakeBuildableIOSAppContext(
-        templatePathProvider: templatePathProvider,
-        toolContext: toolContext,
-      ),
-    );
+    return BuildableIOSApp(project.ios, 'com.example.test', 'Runner', context: this);
   }
-}
-
-class _FakeBuildableIOSAppContext implements BuildableIOSAppContext {
-  _FakeBuildableIOSAppContext({required this.templatePathProvider, required this.toolContext});
-
-  final ToolContext toolContext;
-
-  @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  final TemplatePathProvider templatePathProvider;
 }

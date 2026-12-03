@@ -286,19 +286,15 @@ void main() {
             ),
           ],
         );
-        final toolContext = FakeToolContext(logger: logger);
-        final devicesCommand = DevicesCommand(
-          context: _TestDevicesCommandContext(
-            deviceManager: testDeviceManager,
-            doctor: FakeDoctor(),
-            featureFlags: featureFlags,
-            toolContext: toolContext,
-          ),
-        );
-        final runner = TestFlutterCommandRunner(
+        final devicesContext = _TestDevicesCommandContext(
           deviceManager: testDeviceManager,
+          doctor: FakeDoctor(),
           featureFlags: featureFlags,
-          toolContext: toolContext,
+          logger: logger,
+        );
+        final devicesCommand = DevicesCommand(context: devicesContext);
+        final runner = TestFlutterCommandRunner(
+          context: TestFlutterCommandRunnerContext.from(devicesContext),
         )..addCommand(devicesCommand);
 
         await runner.run(<String>['devices']);
@@ -429,19 +425,15 @@ flutter:
             ),
           ],
         );
-        final toolContext = FakeToolContext(logger: logger);
-        final devicesCommand = DevicesCommand(
-          context: _TestDevicesCommandContext(
-            deviceManager: testDeviceManager,
-            doctor: FakeDoctor(),
-            featureFlags: featureFlags,
-            toolContext: toolContext,
-          ),
-        );
-        final runner = TestFlutterCommandRunner(
+        final devicesContext = _TestDevicesCommandContext(
           deviceManager: testDeviceManager,
+          doctor: FakeDoctor(),
           featureFlags: featureFlags,
-          toolContext: toolContext,
+          logger: logger,
+        );
+        final devicesCommand = DevicesCommand(context: devicesContext);
+        final runner = TestFlutterCommandRunner(
+          context: TestFlutterCommandRunnerContext.from(devicesContext),
         )..addCommand(devicesCommand);
 
         await runner.run(<String>['devices']);
@@ -480,21 +472,19 @@ flutter:
         );
         final intSignal = _FakeProcessSignal();
         final termSignal = _FakeProcessSignal();
-        final toolContext = FakeToolContext(logger: logger);
+        final logsContext = _TestLogsCommandContext(
+          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          deviceManager: deviceManager,
+          featureFlags: featureFlags,
+          logger: logger,
+        );
         final logsCommand = LogsCommand(
-          context: _TestLogsCommandContext(
-            applicationPackageFactory: _FakeApplicationPackageFactory(),
-            deviceManager: deviceManager,
-            featureFlags: featureFlags,
-            toolContext: toolContext,
-          ),
+          context: logsContext,
           sigint: intSignal,
           sigterm: termSignal,
         );
         final runner = TestFlutterCommandRunner(
-          deviceManager: deviceManager,
-          featureFlags: featureFlags,
-          toolContext: toolContext,
+          context: TestFlutterCommandRunnerContext.from(logsContext),
         )..addCommand(logsCommand);
 
         final Future<void> commandFuture = runner.run(<String>[
@@ -707,11 +697,8 @@ class _TestDevicesCommandContext extends TestTargetDevicesCommandContext
     required super.deviceManager,
     required super.doctor,
     super.featureFlags,
-    super.toolContext,
+    super.logger,
   });
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
 }
 
 class _TestLogsCommandContext extends TestTargetDevicesCommandContext
@@ -720,7 +707,7 @@ class _TestLogsCommandContext extends TestTargetDevicesCommandContext
     required this.applicationPackageFactory,
     required super.deviceManager,
     super.featureFlags,
-    super.toolContext,
+    super.logger,
   });
 
   @override

@@ -12,9 +12,8 @@ import 'package:flutter_tools/src/android/gradle_utils.dart'
     show GradleUtils, templateAndroidGradlePluginVersion;
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_apk.dart';
@@ -30,44 +29,22 @@ import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
-    show
-        FakeAndroidContext,
-        FakeFlutterVersion,
-        FakeOperatingSystemUtils,
-        FakeSignals,
-        FakeToolContext,
-        TestFeatureFlags;
+    show FakeFlutterVersion, FakeOperatingSystemUtils, FakeSignals, TestFeatureFlags;
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 final localFs = LocalFileSystem.test(signals: FakeSignals());
 const Platform localPlatform = LocalPlatform();
 
-FakeToolContext _createLocalToolContext({
-  Logger? logger,
-  OperatingSystemUtils? os,
-  ProcessManager? processManager,
-  FlutterProjectFactory? projectFactory,
-}) {
-  final Logger resolvedLogger = logger ?? BufferLogger.test();
-  final ProcessManager resolvedProcessManager = processManager ?? const LocalProcessManager();
+Cache _createLocalCache({required Logger logger, required ProcessManager processManager}) {
   final String flutterRoot = getFlutterRoot();
-  final cache = Cache.test(
+  return Cache.test(
     flutterRoot: flutterRoot,
     rootOverride: localFs.directory(flutterRoot),
     fileSystem: localFs,
-    logger: resolvedLogger,
+    logger: logger,
     platform: localPlatform,
-    processManager: resolvedProcessManager,
-  );
-  return FakeToolContext(
-    cache: cache,
-    fs: localFs,
-    logger: resolvedLogger,
-    os: os ?? FakeOperatingSystemUtils(),
-    platform: localPlatform,
-    processManager: resolvedProcessManager,
-    projectFactory: projectFactory,
+    processManager: processManager,
   );
 }
 
@@ -75,7 +52,18 @@ Future<String> _createAppProject(
   Directory tempDir, {
   List<String> arguments = const <String>['--no-pub', '--template=app'],
 }) {
-  return createProject(tempDir, arguments: arguments, toolContext: _createLocalToolContext());
+  final logger = BufferLogger.test();
+  const processManager = LocalProcessManager();
+  return createProject(
+    tempDir,
+    arguments: arguments,
+    cache: _createLocalCache(logger: logger, processManager: processManager),
+    fileSystem: localFs,
+    logger: logger,
+    os: FakeOperatingSystemUtils(),
+    platform: localPlatform,
+    processManager: processManager,
+  );
 }
 
 void main() {
@@ -1116,23 +1104,19 @@ Future<BuildApkCommand> runBuildApkCommand(
 }) async {
   final Analytics resolvedAnalytics = analytics ?? const NoOpAnalytics();
   final Logger resolvedLogger = logger ?? BufferLogger.test();
+  final ProcessManager resolvedProcessManager = processManager ?? const LocalProcessManager();
   final os = FakeOperatingSystemUtils();
-  final FakeToolContext toolContext = _createLocalToolContext(
+  final Cache cache = _createLocalCache(
     logger: resolvedLogger,
-    os: os,
-    processManager: processManager,
-    projectFactory: projectFactory,
+    processManager: resolvedProcessManager,
   );
-  final androidContext = FakeAndroidContext(
-    androidSdk: androidSdk,
-    androidStudio: androidStudio,
-    gradleUtils: GradleUtils(
-      cache: toolContext.cache,
-      logger: resolvedLogger,
-      operatingSystemUtils: os,
-      platform: localPlatform,
-    ),
+  final gradleUtils = GradleUtils(
+    cache: cache,
+    logger: resolvedLogger,
+    operatingSystemUtils: os,
+    platform: localPlatform,
   );
+  final processUtils = ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger);
   final command = BuildApkCommand(
     context: _TestBuildApkCommandContext(
       analytics: resolvedAnalytics,
@@ -1141,26 +1125,28 @@ Future<BuildApkCommand> runBuildApkCommand(
           AndroidGradleBuilder(
             context: TestAndroidGradleBuilderContext(
               analytics: resolvedAnalytics,
-              androidSdk: androidContext.androidSdk,
-              androidStudio: androidContext.androidStudio,
-              artifacts: toolContext.artifacts,
-              botDetector: toolContext.botDetector,
-              cache: toolContext.cache,
-              config: toolContext.config,
-              fileSystemUtils: toolContext.fileSystemUtils,
-              fs: toolContext.fs,
-              gradleUtils: androidContext.gradleUtils,
-              java: androidContext.java,
-              logger: toolContext.logger,
-              os: toolContext.os,
-              platform: toolContext.platform,
-              processManager: toolContext.processManager,
-              processUtils: toolContext.processUtils,
+              androidSdk: androidSdk,
+              androidStudio: androidStudio,
+              cache: cache,
+              fs: localFs,
+              gradleUtils: gradleUtils,
+              logger: resolvedLogger,
+              os: os,
+              platform: localPlatform,
+              processManager: resolvedProcessManager,
+              processUtils: processUtils,
             ),
           ),
-      androidContext: androidContext,
+      androidSdk: androidSdk,
+      cache: cache,
       featureFlags: featureFlags,
-      toolContext: toolContext,
+      fs: localFs,
+      gradleUtils: gradleUtils,
+      logger: resolvedLogger,
+      os: os,
+      platform: localPlatform,
+      processUtils: processUtils,
+      projectFactory: projectFactory,
     ),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
@@ -1182,20 +1168,24 @@ class _TestBuildApkCommandContext extends TestPubAndToolingCommandContext
     implements BuildApkCommandContext {
   _TestBuildApkCommandContext({
     required this.androidBuilder,
+    this.androidSdk,
     super.analytics,
-    super.androidContext,
+    super.cache,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.platform,
+    super.processUtils,
+    super.projectFactory,
   });
 
   @override
   final AndroidBuilder androidBuilder;
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  final AndroidSdk? androidSdk;
 }
 
 class FakeAndroidSdk extends Fake implements AndroidSdk {

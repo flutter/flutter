@@ -25,7 +25,6 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/daemon.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
@@ -37,12 +36,12 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
-import 'package:process/process.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
 
@@ -135,7 +134,7 @@ void main() {
           applicationPackageFactory: applicationPackageFactory,
           buildSystem: buildSystem,
           buildTargets: buildTargets,
-          toolContext: FakeToolContext(fs: fs),
+          fs: fs,
           // Disable Android/iOS and enable macOS to make sure result is consistent and defaults are tested off.
           featureFlags: TestFeatureFlags(
             isAndroidEnabled: false,
@@ -1199,7 +1198,7 @@ void main() {
           applicationPackageFactory: applicationPackageFactory,
           buildSystem: buildSystem,
           buildTargets: buildTargets,
-          toolContext: FakeToolContext(fs: fs),
+          fs: fs,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -1241,7 +1240,7 @@ void main() {
           applicationPackageFactory: applicationPackageFactory,
           buildSystem: buildSystem,
           buildTargets: buildTargets,
-          toolContext: FakeToolContext(fs: fs),
+          fs: fs,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -1299,7 +1298,7 @@ void main() {
           applicationPackageFactory: applicationPackageFactory,
           buildSystem: buildSystem,
           buildTargets: buildTargets,
-          toolContext: FakeToolContext(fs: fs),
+          fs: fs,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -1355,7 +1354,7 @@ void main() {
           applicationPackageFactory: applicationPackageFactory,
           buildSystem: buildSystem,
           buildTargets: buildTargets,
-          toolContext: FakeToolContext(fs: fs),
+          fs: fs,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -1407,7 +1406,7 @@ void main() {
           applicationPackageFactory: applicationPackageFactory,
           buildSystem: buildSystem,
           buildTargets: buildTargets,
-          toolContext: FakeToolContext(fs: fs),
+          fs: fs,
         ),
         notifyingLogger: notifyingLogger,
       );
@@ -1600,12 +1599,7 @@ void main() {
   group('DaemonCommand', () {
     test('has correct properties', () {
       final command = DaemonCommand(
-        context: _TestDaemonCommandContext(
-          androidContext: FakeAndroidContext(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          toolContext: FakeToolContext(),
-        ),
+        context: _TestDaemonCommandContext(buildSystem: buildSystem, buildTargets: buildTargets),
       );
 
       expect(command.name, 'daemon');
@@ -1613,12 +1607,7 @@ void main() {
       expect(command.hidden, false);
 
       final hiddenCommand = DaemonCommand(
-        context: _TestDaemonCommandContext(
-          androidContext: FakeAndroidContext(),
-          buildSystem: buildSystem,
-          buildTargets: buildTargets,
-          toolContext: FakeToolContext(),
-        ),
+        context: _TestDaemonCommandContext(buildSystem: buildSystem, buildTargets: buildTargets),
         hidden: true,
       );
       expect(hiddenCommand.hidden, true);
@@ -1903,14 +1892,13 @@ class _FakeVisualStudio extends Fake implements VisualStudio {}
 
 class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaemonContext {
   _TestAppDaemonContext({
-    super.androidContext,
     this._applicationPackageFactory,
     this._buildSystem,
     this._buildTargets,
     this._devtoolsLauncher,
     super.featureFlags,
-    ToolContext? toolContext,
-  }) : super(toolContext: toolContext ?? FakeToolContext());
+    super.fs,
+  });
 
   final ApplicationPackageFactory? _applicationPackageFactory;
   final BuildSystem? _buildSystem;
@@ -1922,7 +1910,7 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
       _applicationPackageFactory ?? FakeApplicationPackageFactory();
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  late final Artifacts artifacts = Artifacts.test();
 
   @override
   late final AssetBundleFactory assetBundleFactory = _FakeAssetBundleFactory();
@@ -1941,13 +1929,13 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
   FlutterHookRunner? get flutterHookRunner => null;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = FakeProcessManager.empty();
 
   @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  final ShutdownHooks shutdownHooks = ShutdownHooks();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
 
   @override
   late final VisualStudio visualStudio = _FakeVisualStudio();
@@ -1957,12 +1945,7 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
 }
 
 class _TestDaemonCommandContext extends _TestAppDaemonContext implements DaemonCommandContext {
-  _TestDaemonCommandContext({
-    super.androidContext,
-    super.buildSystem,
-    super.buildTargets,
-    super.toolContext,
-  });
+  _TestDaemonCommandContext({super.buildSystem, super.buildTargets});
 
   @override
   AndroidSdk? get androidSdk => null;

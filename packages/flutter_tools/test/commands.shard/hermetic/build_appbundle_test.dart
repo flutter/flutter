@@ -9,7 +9,6 @@ import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_appbundle.dart';
@@ -32,8 +31,7 @@ void main() {
   late Platform platform;
   late Cache cache;
   late FakeAnalytics fakeAnalytics;
-  late FakeToolContext toolContext;
-  late FakeAndroidContext androidContext;
+  late FlutterProjectFactory projectFactory;
 
   setUpAll(() {
     Cache.disableLocking();
@@ -50,15 +48,7 @@ void main() {
       fs: fs,
       fakeFlutterVersion: FakeFlutterVersion(),
     );
-    toolContext = FakeToolContext(
-      cache: cache,
-      fs: fs,
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
-      projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig()),
-    );
-    androidContext = FakeAndroidContext(androidSdk: FakeAndroidSdk());
+    projectFactory = FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
   });
 
   void createMinimalProject() {
@@ -91,10 +81,15 @@ flutter:
     final command = BuildAppBundleCommand(
       context: _TestBuildAppBundleCommandContext(
         androidBuilder: FakeAndroidBuilder(),
-        androidContext: androidContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        projectFactory: projectFactory,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
       ),
     );
     expect(command.aliases, contains('aab'));
@@ -106,10 +101,14 @@ flutter:
     final command = BuildAppBundleCommand(
       context: _TestBuildAppBundleCommandContext(
         androidBuilder: FakeAndroidBuilder(),
-        androidContext: FakeAndroidContext(),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        projectFactory: projectFactory,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
       ),
     );
 
@@ -141,10 +140,15 @@ flutter:
       context: _TestBuildAppBundleCommandContext(
         analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
-        androidContext: androidContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        projectFactory: projectFactory,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
       ),
     );
 
@@ -165,11 +169,16 @@ flutter:
     final command = BuildAppBundleCommand(
       context: _TestBuildAppBundleCommandContext(
         androidBuilder: FakeAndroidBuilder(),
-        androidContext: androidContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
         featureFlags: TestFeatureFlags(isHcppEnabled: true),
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        projectFactory: projectFactory,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
       ),
     );
 
@@ -212,10 +221,15 @@ flutter:
       context: _TestBuildAppBundleCommandContext(
         analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
-        androidContext: androidContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        projectFactory: projectFactory,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
       ),
     );
 
@@ -271,23 +285,27 @@ class _TestBuildAppBundleCommandContext extends TestPubAndToolingCommandContext
     implements BuildAppBundleCommandContext {
   _TestBuildAppBundleCommandContext({
     required this.androidBuilder,
+    this.androidSdk,
     super.analytics,
-    super.androidContext,
+    super.cache,
     super.featureFlags,
+    super.fs,
+    super.logger,
+    super.platform,
+    this._processManager,
+    super.projectFactory,
     super.templatePathProvider,
     super.templateRenderer,
-    super.toolContext,
   });
+
+  final ProcessManager? _processManager;
 
   @override
   final AndroidBuilder androidBuilder;
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  final AndroidSdk? androidSdk;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 }

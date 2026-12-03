@@ -22,7 +22,6 @@ import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -45,6 +44,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
+import '../../src/test_xcode.dart';
 
 final Platform macosPlatform = FakePlatform(
   operatingSystem: 'macos',
@@ -90,7 +90,8 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -126,7 +127,8 @@ void main() {
         xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         plistParser: FakePlistParser(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+        fs: fileSystem,
+        logger: logger,
         xcode: FakeXcode(),
       ),
       cpuArch: CpuArch.x64,
@@ -164,7 +166,9 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          fs: fileSystem,
+          logger: logger,
+          platform: osx,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -192,7 +196,9 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          fs: fileSystem,
+          logger: logger,
+          platform: osx,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -227,7 +233,8 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -254,7 +261,8 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -281,7 +289,8 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -316,7 +325,9 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+          fs: fileSystem,
+          logger: logger,
+          platform: osx,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -343,7 +354,9 @@ void main() {
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
             xcode: FakeXcode(),
           ),
           cpuArch: CpuArch.x64,
@@ -371,7 +384,9 @@ void main() {
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
             xcode: FakeXcode(),
           ),
           cpuArch: CpuArch.x64,
@@ -399,7 +414,9 @@ void main() {
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
             xcode: FakeXcode(),
           ),
           cpuArch: CpuArch.x64,
@@ -427,7 +444,9 @@ void main() {
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
             xcode: FakeXcode(),
           ),
           cpuArch: CpuArch.x64,
@@ -455,7 +474,9 @@ void main() {
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
             xcode: FakeXcode(),
           ),
           cpuArch: CpuArch.x64,
@@ -483,7 +504,9 @@ void main() {
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
             xcode: FakeXcode(),
           ),
           cpuArch: CpuArch.x64,
@@ -511,7 +534,9 @@ void main() {
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
             xcode: FakeXcode(),
           ),
           cpuArch: CpuArch.x64,
@@ -539,7 +564,9 @@ void main() {
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: osx),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
             xcode: FakeXcode(),
           ),
           cpuArch: CpuArch.x64,
@@ -554,9 +581,7 @@ void main() {
 
   group('Simulator screenshot', () {
     test('supports screenshots', () async {
-      final xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      );
+      final Xcode xcode = createTestXcode(processManager: FakeProcessManager.any());
       final Logger logger = BufferLogger.test();
       final fakeProcessManager = FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(
@@ -585,7 +610,8 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -624,12 +650,10 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            platform: macosPlatform,
-            processManager: fakeProcessManager,
-          ),
+          fs: fileSystem,
+          logger: logger,
+          platform: macosPlatform,
+          processManager: fakeProcessManager,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -661,11 +685,9 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: fakeProcessManager,
-          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: fakeProcessManager,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -719,11 +741,9 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: fakeProcessManager,
-          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: fakeProcessManager,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -772,9 +792,7 @@ void main() {
       fakeProcessManager = FakeProcessManager.empty();
       mockIosProject = FakeIosProject();
       simControl = FakeSimControl();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      );
+      xcode = createTestXcode(processManager: FakeProcessManager.any());
     });
 
     group('syslog', () {
@@ -813,12 +831,10 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(
-              fs: fileSystem,
-              logger: logger,
-              platform: osx,
-              processManager: fakeProcessManager,
-            ),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
+            processManager: fakeProcessManager,
             xcode: xcode,
           ),
           cpuArch: CpuArch.x64,
@@ -872,12 +888,10 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(
-              fs: fileSystem,
-              logger: logger,
-              platform: osx,
-              processManager: fakeProcessManager,
-            ),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
+            processManager: fakeProcessManager,
             xcode: xcode,
           ),
           cpuArch: CpuArch.x64,
@@ -944,12 +958,10 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(
-              fs: fileSystem,
-              logger: logger,
-              platform: osx,
-              processManager: fakeProcessManager,
-            ),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
+            processManager: fakeProcessManager,
             xcode: xcode,
           ),
           cpuArch: CpuArch.x64,
@@ -1043,11 +1055,9 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(
-              fs: fileSystem,
-              logger: logger,
-              processManager: fakeProcessManager,
-            ),
+            fs: fileSystem,
+            logger: logger,
+            processManager: fakeProcessManager,
             xcode: xcode,
           ),
           cpuArch: CpuArch.x64,
@@ -1120,12 +1130,10 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(
-              fs: fileSystem,
-              logger: logger,
-              platform: osx,
-              processManager: fakeProcessManager,
-            ),
+            fs: fileSystem,
+            logger: logger,
+            platform: osx,
+            processManager: fakeProcessManager,
             xcode: xcode,
           ),
           cpuArch: CpuArch.x64,
@@ -1200,11 +1208,9 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
             xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             plistParser: FakePlistParser(),
             templateRenderer: FakeTemplateRenderer(),
-            toolContext: FakeToolContext(
-              fs: fileSystem,
-              logger: logger,
-              processManager: fakeProcessManager,
-            ),
+            fs: fileSystem,
+            logger: logger,
+            processManager: fakeProcessManager,
             xcode: xcode,
           ),
           cpuArch: CpuArch.x64,
@@ -1288,9 +1294,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
 
     setUp(() {
       fakeProcessManager = FakeProcessManager.empty();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      );
+      xcode = createTestXcode(processManager: FakeProcessManager.any());
 
       final fakeProcessManagerBadSimctl = FakeProcessManager.list(<FakeCommand>[
         kWhichSysctlCommand,
@@ -1301,9 +1305,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           exitCode: 1,
         ),
       ]);
-      xcodeBadSimctl = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: fakeProcessManagerBadSimctl),
-      );
+      xcodeBadSimctl = createTestXcode(processManager: fakeProcessManagerBadSimctl);
       logger = BufferLogger.test();
       simControl = SimControl(logger: logger, processManager: fakeProcessManager, xcode: xcode);
       simControlBadSimctl = SimControl(
@@ -1324,18 +1326,16 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
+          fs: fileSystem,
+          logger: logger,
+          os: OperatingSystemUtils(
+            fileSystem: fileSystem,
             logger: logger,
-            os: OperatingSystemUtils(
-              fileSystem: fileSystem,
-              logger: logger,
-              platform: osx,
-              processManager: FakeProcessManager.any(),
-            ),
             platform: osx,
-            processManager: fakeProcessManager,
+            processManager: FakeProcessManager.any(),
           ),
+          platform: osx,
+          processManager: fakeProcessManager,
           xcode: xcode,
         ),
       );
@@ -1352,18 +1352,16 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
+          fs: fileSystem,
+          logger: logger,
+          os: OperatingSystemUtils(
+            fileSystem: fileSystem,
             logger: logger,
-            os: OperatingSystemUtils(
-              fileSystem: fileSystem,
-              logger: logger,
-              platform: osx,
-              processManager: FakeProcessManager.any(),
-            ),
             platform: osx,
-            processManager: fakeProcessManager,
+            processManager: FakeProcessManager.any(),
           ),
+          platform: osx,
+          processManager: fakeProcessManager,
           xcode: xcodeBadSimctl,
         ),
       );
@@ -1504,7 +1502,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -1588,7 +1587,8 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -1779,9 +1779,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
 
     setUp(() {
       simControl = FakeSimControl();
-      xcode = Xcode.test(
-        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-      );
+      xcode = createTestXcode(processManager: FakeProcessManager.any());
       testPlistParser = FakePlistParser();
       logger = BufferLogger.test();
     });
@@ -1801,11 +1799,9 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: testPlistParser,
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: FakeProcessManager.any(),
-          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
           xcode: xcode,
         ),
         cpuArch: CpuArch.x64,
@@ -1850,11 +1846,9 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: testPlistParser,
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: FakeProcessManager.any(),
-          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
           xcode: xcode,
         ),
         cpuArch: CpuArch.x64,
@@ -1907,11 +1901,9 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: testPlistParser,
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: FakeProcessManager.any(),
-          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
           xcode: xcode,
         ),
         cpuArch: CpuArch.x64,
@@ -2001,11 +1993,9 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: testPlistParser,
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: FakeProcessManager.any(),
-          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
           xcode: xcode,
         ),
         cpuArch: CpuArch.x64,
@@ -2074,11 +2064,9 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
           ),
           plistParser: testPlistParser,
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: logger,
-            processManager: processManager,
-          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
           xcode: xcode,
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         ),
@@ -2243,7 +2231,8 @@ flutter:
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -2275,7 +2264,8 @@ flutter:
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -2306,7 +2296,8 @@ flutter:
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -2332,7 +2323,8 @@ flutter:
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           plistParser: FakePlistParser(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger),
+          fs: fileSystem,
+          logger: logger,
           xcode: FakeXcode(),
         ),
         cpuArch: CpuArch.x64,
@@ -2402,55 +2394,63 @@ class _TestIOSSimulatorUtilsContext implements IOSSimulatorUtilsContext {
     required this.analytics,
     required this.cocoaPods,
     required this.featureFlags,
+    required this.fs,
+    required this.logger,
     required this.mdnsVmServiceDiscovery,
+    OperatingSystemUtils? os,
+    Platform? platform,
     required this.plistParser,
+    ProcessManager? processManager,
     required this.templateRenderer,
-    required this.toolContext,
     required this.xcode,
     required this.xcodeProjectInterpreter,
-  });
+  }) : os = os ?? FakeOperatingSystemUtils(),
+       platform = platform ?? FakePlatform(),
+       processManager = processManager ?? FakeProcessManager.any();
 
   @override
   final Analytics analytics;
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  late final Artifacts artifacts = FakeArtifacts(fileSystem: fs);
   @override
-  BotDetector get botDetector => toolContext.botDetector;
+  final BotDetector botDetector = const FakeBotDetector(false);
   @override
-  Cache get cache => toolContext.cache;
+  late final Cache cache = FakeCache(fileSystem: fs);
   @override
   final CocoaPods cocoaPods;
   @override
-  Config get config => toolContext.config;
+  final Config config = FakeConfig();
   @override
   final FeatureFlags featureFlags;
   @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  final FlutterVersion flutterVersion = FakeFlutterVersion();
   @override
-  FileSystem get fs => toolContext.fs;
+  final FileSystem fs;
   @override
-  Logger get logger => toolContext.logger;
+  final Logger logger;
   @override
   final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
   @override
-  OperatingSystemUtils get os => toolContext.os;
+  final OperatingSystemUtils os;
   @override
-  Platform get platform => toolContext.platform;
+  final Platform platform;
   @override
   final PlistParser plistParser;
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  final ProcessManager processManager;
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
   @override
-  SystemClock get systemClock => toolContext.systemClock;
+  final SystemClock systemClock = const SystemClock();
   @override
   final TemplateRenderer templateRenderer;
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-  final ToolContext toolContext;
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: FakeStdio());
   @override
   final Xcode xcode;
   @override

@@ -14,8 +14,6 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/utils.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
@@ -131,34 +129,29 @@ void main() {
     bool verboseHelp = false,
   }) {
     final Logger resolvedLogger = commandLogger ?? logger;
-    final toolContext = FakeToolContext(
-      artifacts: DeferredArtifacts(FakeArtifacts(fileSystem: fileSystem)),
-      cache: Cache.test(
-        rootOverride: fileSystem.directory(_kTestFlutterRoot),
-        logger: resolvedLogger,
-        processManager: processManager,
-      ),
-      fs: fileSystem,
-      logger: resolvedLogger,
-      os: osUtils ?? FakeOperatingSystemUtils(),
-      platform: platform ?? linuxPlatform,
-      processManager: processManager,
-      projectFactory: FlutterProjectFactory(
-        fileSystem: fileSystem,
-        logger: resolvedLogger,
-        config: FakeConfig(),
-      ),
-    );
     return BuildCommand(
       context: _TestBuildCommandContext(
         analytics: fakeAnalytics,
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
+        artifacts: DeferredArtifacts(FakeArtifacts(fileSystem: fileSystem)),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        cache: Cache.test(
+          rootOverride: fileSystem.directory(_kTestFlutterRoot),
+          logger: resolvedLogger,
+          processManager: processManager,
+        ),
         featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
+        fs: fileSystem,
+        logger: resolvedLogger,
+        os: osUtils ?? FakeOperatingSystemUtils(),
+        platform: platform ?? linuxPlatform,
+        processManager: processManager,
+        projectFactory: FlutterProjectFactory(
+          fileSystem: fileSystem,
+          logger: resolvedLogger,
+          config: FakeConfig(),
+        ),
         templatePathProvider: const TemplatePathProvider(flutterRoot: _kTestFlutterRoot),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: toolContext,
       ),
       verboseHelp: verboseHelp,
     );
@@ -172,29 +165,26 @@ void main() {
     bool verboseHelp = false,
   }) {
     final Logger resolvedLogger = commandLogger ?? logger;
-    final toolContext = FakeToolContext(
-      artifacts: DeferredArtifacts(FakeArtifacts(fileSystem: fileSystem)),
-      cache: Cache.test(
-        rootOverride: fileSystem.directory(_kTestFlutterRoot),
-        logger: resolvedLogger,
-        processManager: processManager,
-      ),
-      fs: fileSystem,
-      logger: resolvedLogger,
-      os: osUtils ?? FakeOperatingSystemUtils(),
-      platform: platform ?? linuxPlatform,
-      processManager: processManager,
-      projectFactory: FlutterProjectFactory(
-        fileSystem: fileSystem,
-        logger: resolvedLogger,
-        config: FakeConfig(),
-      ),
-    );
     return BuildLinuxCommand(
       context: _TestBuildLinuxCommandContext(
+        artifacts: DeferredArtifacts(FakeArtifacts(fileSystem: fileSystem)),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        cache: Cache.test(
+          rootOverride: fileSystem.directory(_kTestFlutterRoot),
+          logger: resolvedLogger,
+          processManager: processManager,
+        ),
         featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
-        toolContext: toolContext,
+        fs: fileSystem,
+        logger: resolvedLogger,
+        os: osUtils ?? FakeOperatingSystemUtils(),
+        platform: platform ?? linuxPlatform,
+        processManager: processManager,
+        projectFactory: FlutterProjectFactory(
+          fileSystem: fileSystem,
+          logger: resolvedLogger,
+          config: FakeConfig(),
+        ),
       ),
       verboseHelp: verboseHelp,
     );
@@ -737,57 +727,59 @@ class _TestBuildLinuxCommandContext extends TestPubAndToolingCommandContext
     implements BuildLinuxCommandContext {
   _TestBuildLinuxCommandContext({
     required this._buildSystem,
+    super.artifacts,
+    super.cache,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.logger,
+    super.os,
+    super.platform,
+    this._processManager,
+    super.projectFactory,
   });
 
   final BuildSystem _buildSystem;
-
-  @override
-  Artifacts get artifacts => toolContext.artifacts;
+  final ProcessManager? _processManager;
 
   @override
   BuildSystem get buildSystem => _buildSystem;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 }
 
 class _TestBuildCommandContext extends TestPubAndToolingCommandContext
-    implements BuildCommandContext {
+    implements BuildCommandContext, VisualStudioContext {
   _TestBuildCommandContext({
     required this._buildSystem,
     super.analytics,
-    super.androidContext,
-    super.appleContext,
+    super.artifacts,
+    super.cache,
     super.featureFlags,
+    super.fs,
+    super.logger,
+    super.os,
+    super.platform,
+    this._processManager,
+    super.projectFactory,
     super.templatePathProvider,
     super.templateRenderer,
-    super.toolContext,
   });
 
   final BuildSystem _buildSystem;
+  final ProcessManager? _processManager;
 
   @override
   late final AndroidBuilder androidBuilder = FakeAndroidBuilder();
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  AndroidSdk? get androidSdk => null;
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => toolContext.botDetector;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
   BuildSystem get buildSystem => _buildSystem;
@@ -803,22 +795,16 @@ class _TestBuildCommandContext extends TestPubAndToolingCommandContext
   );
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final VisualStudio visualStudio = VisualStudio(context: this);
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  Xcode get xcode => FakeXcode();
 
   @override
-  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
-
-  @override
-  Xcode get xcode => appleContext.xcode;
-
-  @override
-  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+  XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 class CustomFakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {

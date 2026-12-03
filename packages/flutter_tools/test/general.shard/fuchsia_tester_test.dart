@@ -8,26 +8,16 @@ import 'dart:convert';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
-import 'package:flutter_tools/src/base/bot_detector.dart';
-import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
-import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
-import 'package:flutter_tools/src/native_assets.dart';
-import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
 import 'package:flutter_tools/src/test/flutter_platform.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
 import 'package:flutter_tools/src/test/test_wrapper.dart';
-import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
@@ -56,7 +46,7 @@ void main() {
         processManager: FakeProcessManager.any(),
         templateRenderer: FakeTemplateRenderer(),
       );
-      final ToolContext(:Artifacts artifacts, :Cache cache) = dependencies.toolContext;
+      final ToolDependencies(:Artifacts artifacts, :Cache cache) = dependencies;
 
       expect(cache.flutterRoot, flutterRoot);
       expect(artifacts.getArtifactPath(Artifact.flutterTester), startsWith(flutterRoot));
@@ -66,7 +56,7 @@ void main() {
   test('fuchsia_tester.run executes hermetically without an ambient AppContext zone', () async {
     final fs = MemoryFileSystem.test();
     final artifacts = Artifacts.test(fileSystem: fs);
-    final toolContext = FakeToolContext(
+    final context = _TestFuchsiaTesterContext(
       artifacts: artifacts,
       fs: fs,
       platform: FakePlatform(numberOfProcessors: 4),
@@ -97,7 +87,7 @@ void main() {
         shell: shellFile.path,
         tests: testsManifestFile.path,
       ),
-      context: _TestFuchsiaTesterContext(toolContext: toolContext),
+      context: context,
       testWrapper: testWrapper,
     );
 
@@ -128,102 +118,98 @@ void main() {
     );
   });
 
-  test(
-    'fuchsia_tester.run collects coverage hermetically using ToolContext.projectFactory',
-    () async {
-      const appName = 'fuchsia_coverage_app';
-      final fs = MemoryFileSystem.test();
-      final artifacts = Artifacts.test(fileSystem: fs);
-      final toolContext = FakeToolContext(
-        artifacts: artifacts,
-        fs: fs,
-        platform: FakePlatform(numberOfProcessors: 4),
-      );
-      final fakeVmServiceHost = FakeVmServiceHost(
-        requests: <VmServiceExpectation>[
-          FakeVmServiceRequest(
-            method: 'getVM',
-            jsonResponse:
-                (VM.parse(<String, Object>{})!
-                      ..isolates = <IsolateRef>[
-                        IsolateRef.parse(<String, Object>{'id': '1'})!,
-                      ])
-                    .toJson(),
-          ),
-          FakeVmServiceRequest(
-            method: 'getSourceReport',
-            args: <String, Object>{
-              'isolateId': '1',
-              'reports': <Object>['Coverage'],
-              'forceCompile': true,
-              'reportLines': true,
-              'libraryFilters': <Object>['package:$appName/'],
-              'librariesAlreadyCompiled': <Object>[],
-            },
-            jsonResponse: SourceReport(ranges: <SourceReportRange>[]).toJson(),
-          ),
-        ],
-      );
-      final testWrapper = _FakeTestWrapper(fakeVmServiceHost: fakeVmServiceHost);
-
-      final Directory workDir = fs.currentDirectory.childDirectory(appName)
-        ..createSync(recursive: true);
-      fs.currentDirectory = workDir;
-      workDir.childFile('pubspec.yaml').writeAsStringSync('name: $appName\n');
-      final File packagesFile =
-          workDir.childDirectory('.dart_tool').childFile('package_config.json')
-            ..createSync(recursive: true);
-      final File shellFile = workDir.childFile('flutter_tester')..createSync();
-      final Directory sdkRootDir = workDir.childDirectory('sdk_root')..createSync();
-      sdkRootDir.childFile('platform_strong.dill').createSync();
-      final File icudtlFile = workDir.childFile('icudtl.dat')..createSync();
-      final Directory testDir = workDir.childDirectory('test')..createSync();
-      final File testSourceFile = testDir.childFile('widget_test.dart')..createSync();
-      final File testDillFile = testDir.childFile('widget_test.dart.dill')..createSync();
-      final File testsManifestFile = workDir.childFile('tests.json')
-        ..writeAsStringSync(
-          jsonEncode(<Map<String, String>>[
-            <String, String>{'source': testSourceFile.path, 'dill': testDillFile.path},
-          ]),
-        );
-
-      await fuchsia_tester.run(
-        _testerArgs(
-          coverage: true,
-          icudtl: icudtlFile.path,
-          packages: packagesFile.path,
-          sdkRoot: sdkRootDir.path,
-          shell: shellFile.path,
-          testDirectory: testDir.path,
-          tests: testsManifestFile.path,
+  test('fuchsia_tester.run collects coverage hermetically using context.projectFactory', () async {
+    const appName = 'fuchsia_coverage_app';
+    final fs = MemoryFileSystem.test();
+    final artifacts = Artifacts.test(fileSystem: fs);
+    final context = _TestFuchsiaTesterContext(
+      artifacts: artifacts,
+      fs: fs,
+      platform: FakePlatform(numberOfProcessors: 4),
+    );
+    final fakeVmServiceHost = FakeVmServiceHost(
+      requests: <VmServiceExpectation>[
+        FakeVmServiceRequest(
+          method: 'getVM',
+          jsonResponse:
+              (VM.parse(<String, Object>{})!
+                    ..isolates = <IsolateRef>[
+                      IsolateRef.parse(<String, Object>{'id': '1'})!,
+                    ])
+                  .toJson(),
         ),
-        context: _TestFuchsiaTesterContext(toolContext: toolContext),
-        testWrapper: testWrapper,
+        FakeVmServiceRequest(
+          method: 'getSourceReport',
+          args: <String, Object>{
+            'isolateId': '1',
+            'reports': <Object>['Coverage'],
+            'forceCompile': true,
+            'reportLines': true,
+            'libraryFilters': <Object>['package:$appName/'],
+            'librariesAlreadyCompiled': <Object>[],
+          },
+          jsonResponse: SourceReport(ranges: <SourceReportRange>[]).toJson(),
+        ),
+      ],
+    );
+    final testWrapper = _FakeTestWrapper(fakeVmServiceHost: fakeVmServiceHost);
+
+    final Directory workDir = fs.currentDirectory.childDirectory(appName)
+      ..createSync(recursive: true);
+    fs.currentDirectory = workDir;
+    workDir.childFile('pubspec.yaml').writeAsStringSync('name: $appName\n');
+    final File packagesFile = workDir.childDirectory('.dart_tool').childFile('package_config.json')
+      ..createSync(recursive: true);
+    final File shellFile = workDir.childFile('flutter_tester')..createSync();
+    final Directory sdkRootDir = workDir.childDirectory('sdk_root')..createSync();
+    sdkRootDir.childFile('platform_strong.dill').createSync();
+    final File icudtlFile = workDir.childFile('icudtl.dat')..createSync();
+    final Directory testDir = workDir.childDirectory('test')..createSync();
+    final File testSourceFile = testDir.childFile('widget_test.dart')..createSync();
+    final File testDillFile = testDir.childFile('widget_test.dart.dill')..createSync();
+    final File testsManifestFile = workDir.childFile('tests.json')
+      ..writeAsStringSync(
+        jsonEncode(<Map<String, String>>[
+          <String, String>{'source': testSourceFile.path, 'dill': testDillFile.path},
+        ]),
       );
 
-      expect(toolContext.projectFactory.projects, contains(workDir.path));
-      expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
-      expect(
-        testWrapper.lastPlatformPlugin,
-        isA<FlutterPlatform>()
-            .having((FlutterPlatform p) => p.enableVmService, 'enableVmService', isTrue)
-            .having(
-              (FlutterPlatform p) => p.watcher,
-              'watcher',
-              isA<CoverageCollector>().having(
-                (CoverageCollector c) => c.libraryNames,
-                'libraryNames',
-                <String>{appName},
-              ),
+    await fuchsia_tester.run(
+      _testerArgs(
+        coverage: true,
+        icudtl: icudtlFile.path,
+        packages: packagesFile.path,
+        sdkRoot: sdkRootDir.path,
+        shell: shellFile.path,
+        testDirectory: testDir.path,
+        tests: testsManifestFile.path,
+      ),
+      context: context,
+      testWrapper: testWrapper,
+    );
+
+    expect(context.projectFactory.projects, contains(workDir.path));
+    expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
+    expect(
+      testWrapper.lastPlatformPlugin,
+      isA<FlutterPlatform>()
+          .having((FlutterPlatform p) => p.enableVmService, 'enableVmService', isTrue)
+          .having(
+            (FlutterPlatform p) => p.watcher,
+            'watcher',
+            isA<CoverageCollector>().having(
+              (CoverageCollector c) => c.libraryNames,
+              'libraryNames',
+              <String>{appName},
             ),
-      );
-      expect(workDir.childDirectory('coverage').childFile('lcov.info').existsSync(), isTrue);
-    },
-  );
+          ),
+    );
+    expect(workDir.childDirectory('coverage').childFile('lcov.info').existsSync(), isTrue);
+  });
 
   test('fuchsia_tester.run throws ToolExit when shell binary is not a file', () async {
     final fs = MemoryFileSystem.test();
-    final toolContext = FakeToolContext(
+    final context = _TestFuchsiaTesterContext(
       artifacts: Artifacts.test(fileSystem: fs),
       fs: fs,
     );
@@ -244,7 +230,7 @@ void main() {
           shell: shellAsDir.path,
           tests: testsManifestFile.path,
         ),
-        context: _TestFuchsiaTesterContext(toolContext: toolContext),
+        context: context,
         testWrapper: _FakeTestWrapper(),
       ),
       throwsToolExit(message: 'Cannot find Flutter shell at'),
@@ -253,7 +239,7 @@ void main() {
 
   test('fuchsia_tester.run throws ToolExit when sdk-root directory is missing', () async {
     final fs = MemoryFileSystem.test();
-    final toolContext = FakeToolContext(
+    final context = _TestFuchsiaTesterContext(
       artifacts: Artifacts.test(fileSystem: fs),
       fs: fs,
     );
@@ -273,7 +259,7 @@ void main() {
           shell: shellFile.path,
           tests: testsManifestFile.path,
         ),
-        context: _TestFuchsiaTesterContext(toolContext: toolContext),
+        context: context,
         testWrapper: _FakeTestWrapper(),
       ),
       throwsToolExit(message: 'Cannot find SDK files at'),
@@ -281,67 +267,15 @@ void main() {
   });
 }
 
-class _TestFuchsiaTesterContext implements fuchsia_tester.FuchsiaTesterContext {
-  _TestFuchsiaTesterContext({required this.toolContext});
-
-  final ToolContext toolContext;
-
-  @override
-  Analytics get analytics => const NoOpAnalytics();
+class _TestFuchsiaTesterContext extends FakeToolDependencies
+    implements fuchsia_tester.FuchsiaTesterContext {
+  _TestFuchsiaTesterContext({super.artifacts, super.fs, super.platform});
 
   @override
   final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => toolContext.botDetector;
-
-  @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
-
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
-
-  @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
-
-  @override
-  SystemClock get systemClock => toolContext.systemClock;
-
-  @override
   TemplateRenderer get templateRenderer => FakeTemplateRenderer();
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
 }
 
 class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}

@@ -19,11 +19,9 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/test.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/native_assets.dart';
@@ -63,16 +61,23 @@ void main() {
   Cache.disableLocking();
   late MemoryFileSystem fs;
   late LoggingLogger logger;
-  late FakeToolContext toolContext;
+  late Platform platform;
+  late ProcessManager processManager;
 
   _TestTestCommandContext createTestContext({
     DeviceManager? deviceManager,
+    FileSystem? fileSystem,
+    Logger? loggerOverride,
     TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
-    ToolContext? toolContextOverride,
+    Platform? platformOverride,
+    ProcessManager? processManagerOverride,
   }) => _TestTestCommandContext(
     deviceManager: deviceManager,
+    fs: fileSystem ?? fs,
+    logger: loggerOverride ?? logger,
     nativeAssetsBuilder: nativeAssetsBuilder,
-    toolContext: toolContextOverride ?? toolContext,
+    platform: platformOverride ?? platform,
+    processManager: processManagerOverride ?? processManager,
   );
 
   setUp(() {
@@ -105,12 +110,8 @@ void main() {
     fs.currentDirectory = package.path;
 
     logger = LoggingLogger();
-    toolContext = FakeToolContext(
-      fs: fs,
-      logger: logger,
-      platform: FakePlatform(operatingSystem: hostPlatform.operatingSystem),
-      processManager: FakeProcessManager.any(),
-    );
+    platform = FakePlatform(operatingSystem: hostPlatform.operatingSystem);
+    processManager = FakeProcessManager.any();
   });
 
   test('accepts --[no-]deprecated-js-interop', () {
@@ -1027,13 +1028,6 @@ dev_dependencies:
 
   test('correctly considers --flavor when validating the cached asset bundle', () async {
     final testRunner = FakeFlutterTestRunner(0);
-    final Platform platform = toolContext.platform;
-    final testToolContext = FakeToolContext(
-      fs: fs,
-      logger: logger,
-      platform: platform,
-      processManager: FakeProcessManager.empty(),
-    );
     fs.file('vanilla.txt').writeAsStringSync('vanilla');
     fs.file('flavorless.txt').writeAsStringSync('flavorless');
     fs.file('pubspec.yaml').writeAsStringSync('''
@@ -1050,7 +1044,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter''');
     final testCommand = TestCommand(
-      context: createTestContext(toolContextOverride: testToolContext),
+      context: createTestContext(processManagerOverride: FakeProcessManager.empty()),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1093,13 +1087,6 @@ dev_dependencies:
 
   test('Rebuild the asset bundle if an asset file has changed since previous build', () async {
     final testRunner = FakeFlutterTestRunner(0);
-    final Platform platform = toolContext.platform;
-    final testToolContext = FakeToolContext(
-      fs: fs,
-      logger: logger,
-      platform: platform,
-      processManager: FakeProcessManager.empty(),
-    );
     fs.file('asset.txt').writeAsStringSync('1');
     fs.file('pubspec.yaml').writeAsStringSync('''
 name: my_app
@@ -1112,7 +1099,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter''');
     final testCommand = TestCommand(
-      context: createTestContext(toolContextOverride: testToolContext),
+      context: createTestContext(processManagerOverride: FakeProcessManager.empty()),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1131,13 +1118,6 @@ dev_dependencies:
 
   test('builds asset bundle with data assets from hook', () async {
     final testRunner = FakeFlutterTestRunner(0);
-    final Platform platform = toolContext.platform;
-    final testToolContext = FakeToolContext(
-      fs: fs,
-      logger: logger,
-      platform: platform,
-      processManager: FakeProcessManager.empty(),
-    );
     final File dataAssetFile = fs.file(fs.path.join('data', 'hook_asset.txt'))
       ..createSync(recursive: true)
       ..writeAsStringSync('from_hook');
@@ -1155,7 +1135,7 @@ dev_dependencies:
     final testCommand = TestCommand(
       context: createTestContext(
         nativeAssetsBuilder: nativeAssetsBuilder,
-        toolContextOverride: testToolContext,
+        processManagerOverride: FakeProcessManager.empty(),
       ),
       testRunner: testRunner,
     );
@@ -1189,13 +1169,6 @@ dev_dependencies:
 
   test('Rebuild the asset bundle if the asset manifest on disk does not match the newly generated asset manifest', () async {
     final testRunner = FakeFlutterTestRunner(0);
-    final Platform platform = toolContext.platform;
-    final testToolContext = FakeToolContext(
-      fs: fs,
-      logger: logger,
-      platform: platform,
-      processManager: FakeProcessManager.empty(),
-    );
     fs.file('asset.txt').writeAsStringSync('1');
     fs.file('pubspec.yaml').writeAsStringSync('''
 name: my_app
@@ -1208,7 +1181,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter''');
     final testCommand = TestCommand(
-      context: createTestContext(toolContextOverride: testToolContext),
+      context: createTestContext(processManagerOverride: FakeProcessManager.empty()),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1296,13 +1269,10 @@ dev_dependencies:
       );
       final testCommand = TestCommand(
         context: createTestContext(
+          fileSystem: errorHandlingFs,
           nativeAssetsBuilder: nativeAssetsBuilder,
-          toolContextOverride: FakeToolContext(
-            fs: errorHandlingFs,
-            logger: logger,
-            platform: windowsPlatform,
-            processManager: FakeProcessManager.empty(),
-          ),
+          platformOverride: windowsPlatform,
+          processManagerOverride: FakeProcessManager.empty(),
         ),
         testRunner: FakeFlutterTestRunner(0),
       );
@@ -1338,7 +1308,7 @@ dev_dependencies:
       final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
-      toolContext.logger.printWarning('Warning: Mild annoyance, Will Robinson!');
+      logger.printWarning('Warning: Mild annoyance, Will Robinson!');
       expect(
         commandRunner.run(const <String>['test', '--no-pub', '--${FlutterOptions.kFatalWarnings}']),
         throwsToolExit(
@@ -1349,21 +1319,15 @@ dev_dependencies:
     });
     test('fails when --fatal-warnings is set and only errors emitted', () async {
       final testRunner = FakeFlutterTestRunner(0);
-      final logger = BufferLogger.test();
-      final testToolContext = FakeToolContext(
-        fs: fs,
-        logger: logger,
-        platform: toolContext.platform,
-        processManager: toolContext.processManager,
-      );
+      final bufferLogger = BufferLogger.test();
 
       final testCommand = TestCommand(
-        context: createTestContext(toolContextOverride: testToolContext),
+        context: createTestContext(loggerOverride: bufferLogger),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
-      logger.printError('Error: Danger Will Robinson!');
+      bufferLogger.printError('Error: Danger Will Robinson!');
       expect(
         commandRunner.run(const <String>['test', '--no-pub', '--${FlutterOptions.kFatalWarnings}']),
         throwsToolExit(
@@ -1603,12 +1567,10 @@ resolution: workspace
     final fakePackageTest = FakePackageTest();
     final testCommand = TestCommand(
       context: createTestContext(
-        toolContextOverride: FakeToolContext(
-          fs: windowsFs,
-          logger: BufferLogger.test(),
-          platform: windowsPlatform,
-          processManager: windowsProcessManager,
-        ),
+        fileSystem: windowsFs,
+        loggerOverride: BufferLogger.test(),
+        platformOverride: windowsPlatform,
+        processManagerOverride: windowsProcessManager,
       ),
       testWrapper: fakePackageTest,
     );
@@ -1768,15 +1730,20 @@ resolution: workspace
 }
 
 class _TestTestCommandContext extends TestPubAndTargetDevicesCommandContext
-    implements FlutterApplicationPackageFactoryContext, TestCommandContext {
+    implements FlutterApplicationPackageFactoryContext, TestCommandContext, VisualStudioContext {
   _TestTestCommandContext({
     super.deviceManager,
+    super.fs,
+    super.logger,
     this.nativeAssetsBuilder,
-    required ToolContext super.toolContext,
+    super.platform,
+    this._processManager,
   });
 
+  final ProcessManager? _processManager;
+
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  AndroidSdk? get androidSdk => null;
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory = FlutterApplicationPackageFactory(
@@ -1784,7 +1751,7 @@ class _TestTestCommandContext extends TestPubAndTargetDevicesCommandContext
   );
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  late final Artifacts artifacts = DeferredArtifacts(FakeArtifacts(fileSystem: fs));
 
   @override
   late final AssetBundleFactory assetBundleFactory = AssetBundleFactory.defaultInstance(
@@ -1795,25 +1762,19 @@ class _TestTestCommandContext extends TestPubAndTargetDevicesCommandContext
   );
 
   @override
-  BotDetector get botDetector => toolContext.botDetector;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ShutdownHooks shutdownHooks = ShutdownHooks();
 
   @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  @override
-  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+  late final VisualStudio visualStudio = VisualStudio(context: this);
 }
 
 class FakeFlutterTestRunner extends Fake implements FlutterTestRunner {

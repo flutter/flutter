@@ -8,15 +8,12 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_ios_framework.dart';
 import 'package:flutter_tools/src/commands/build_macos_framework.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
@@ -1796,39 +1793,33 @@ class _TestBuildFrameworkCommandContext extends TestPubAndToolingCommandContext
     implements BuildFrameworkCommandContext {
   _TestBuildFrameworkCommandContext({
     required this._buildSystem,
-    super.appleContext,
-    super.cocoaPods,
-    super.plistParser,
+    super.artifacts,
+    super.cache,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.platform,
+    this._processManager,
     super.templateRenderer,
-    super.toolContext,
   });
 
   final BuildSystem _buildSystem;
-
-  @override
-  Artifacts get artifacts => toolContext.artifacts;
+  final ProcessManager? _processManager;
 
   @override
   BuildSystem get buildSystem => _buildSystem;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  Xcode get xcode => FakeXcode();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  @override
-  Xcode get xcode => appleContext.xcode;
-
-  @override
-  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+  XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
-  AppleContext? appleContext,
   Artifacts? artifacts,
   BuildSystem? buildSystem,
   Cache? cache,
@@ -1858,31 +1849,24 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
-  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildIOSFrameworkCommand(
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
     context: _TestBuildFrameworkCommandContext(
-      appleContext: effectiveAppleContext,
+      artifacts: artifacts,
       buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
-      cocoaPods: effectiveAppleContext.cocoaPods,
-      plistParser: effectiveAppleContext.plistParser,
+      cache: effectiveCache,
+      flutterVersion: flutterVersion,
+      fs: effectiveFileSystem,
+      logger: effectiveLogger,
+      platform: effectivePlatform,
+      processManager: effectiveProcessManager,
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        flutterVersion: flutterVersion,
-        cache: effectiveCache,
-        fs: effectiveFileSystem,
-        logger: effectiveLogger,
-        platform: effectivePlatform,
-        processManager: effectiveProcessManager,
-      ),
     ),
     verboseHelp: verboseHelp,
   );
 }
 
 BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
-  AppleContext? appleContext,
   Artifacts? artifacts,
   BuildSystem? buildSystem,
   Cache? cache,
@@ -1912,24 +1896,18 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
-  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildMacOSFrameworkCommand(
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
     context: _TestBuildFrameworkCommandContext(
-      appleContext: effectiveAppleContext,
+      artifacts: artifacts,
       buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
-      cocoaPods: effectiveAppleContext.cocoaPods,
-      plistParser: effectiveAppleContext.plistParser,
+      cache: effectiveCache,
+      flutterVersion: flutterVersion,
+      fs: effectiveFileSystem,
+      logger: effectiveLogger,
+      platform: effectivePlatform,
+      processManager: effectiveProcessManager,
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        flutterVersion: flutterVersion,
-        cache: effectiveCache,
-        fs: effectiveFileSystem,
-        logger: effectiveLogger,
-        platform: effectivePlatform,
-        processManager: effectiveProcessManager,
-      ),
     ),
     verboseHelp: verboseHelp,
   );

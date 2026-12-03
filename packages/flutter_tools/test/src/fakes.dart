@@ -34,9 +34,6 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
@@ -1264,14 +1261,21 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   FakeToolDependencies({
     this._analytics,
     this._androidBuilder,
-    this._androidContext,
+    this._androidSdk,
+    this._androidStudio,
     this._androidWorkflow,
-    this._appleContext,
     this._applicationPackageFactory,
+    this._artifacts,
     this._assetBundleFactory,
+    this._botDetector,
     this._buildSystem,
     this._buildTargets,
+    this._cache,
+    this._cocoaPods,
+    this._cocoapodsValidator,
+    this._config,
     this._crashReporter,
+    this._customDevicesConfig,
     this._deviceManager,
     this._devtoolsLauncher,
     this._doctor,
@@ -1280,27 +1284,64 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._extensionCleanManager,
     this._extensionManager,
     this._featureFlags,
+    this._fileSystemUtils,
     this.flutterHookRunner,
+    this._flutterVersion,
+    this._fs,
+    this._git,
+    this._gradleUtils,
+    this._iosSimulatorUtils,
+    this._iosWorkflow,
+    this._java,
+    this._localEngineLocator,
+    this._logger,
     this._macOSWorkflow,
     this._mdnsVmServiceDiscovery,
+    this._nativeAssetsBuilder,
+    this._os,
+    this._outputPreferences,
+    this._persistentToolState,
+    this._platform,
+    this._plistParser,
+    this._preRunValidator,
+    this._processInfo,
+    this._processManager,
+    this._processUtils,
+    this._projectFactory,
     this._pub,
+    this._shutdownHooks,
+    this._signals,
+    this._stdio,
+    this._systemClock,
     this._templatePathProvider,
     this._templateRenderer,
-    this._toolContext,
+    this._terminal,
+    this._userMessages,
+    this._visualStudio,
     this.webRunnerFactory,
     this._windowsWorkflow,
+    this._xcdevice,
+    this._xcode,
+    this._xcodeProjectInterpreter,
   });
 
   final Analytics? _analytics;
   final AndroidBuilder? _androidBuilder;
-  final AndroidContext? _androidContext;
+  final AndroidSdk? _androidSdk;
+  final AndroidStudio? _androidStudio;
   final AndroidWorkflow? _androidWorkflow;
-  final AppleContext? _appleContext;
   final ApplicationPackageFactory? _applicationPackageFactory;
+  final Artifacts? _artifacts;
   final AssetBundleFactory? _assetBundleFactory;
+  final BotDetector? _botDetector;
   final BuildSystem? _buildSystem;
   final BuildTargets? _buildTargets;
+  final Cache? _cache;
+  final CocoaPods? _cocoaPods;
+  final CocoaPodsValidator? _cocoapodsValidator;
+  final Config? _config;
   final CrashReporter? _crashReporter;
+  final CustomDevicesConfig? _customDevicesConfig;
   final DeviceManager? _deviceManager;
   final DevtoolsLauncher? _devtoolsLauncher;
   final Doctor? _doctor;
@@ -1309,13 +1350,43 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   final ExtensionCleanManager? _extensionCleanManager;
   final ExtensionManager? _extensionManager;
   final FeatureFlags? _featureFlags;
+  final FileSystemUtils? _fileSystemUtils;
+  final FlutterVersion? _flutterVersion;
+  final FileSystem? _fs;
+  final Git? _git;
+  final GradleUtils? _gradleUtils;
+  final IOSSimulatorUtils? _iosSimulatorUtils;
+  final IOSWorkflow? _iosWorkflow;
+  final Java? _java;
+  final LocalEngineLocator? _localEngineLocator;
+  final Logger? _logger;
   final MacOSWorkflow? _macOSWorkflow;
   final MDnsVmServiceDiscovery? _mdnsVmServiceDiscovery;
+  final TestCompilerNativeAssetsBuilder? _nativeAssetsBuilder;
+  final OperatingSystemUtils? _os;
+  final OutputPreferences? _outputPreferences;
+  final PersistentToolState? _persistentToolState;
+  final Platform? _platform;
+  final PlistParser? _plistParser;
+  final PreRunValidator? _preRunValidator;
+  final ProcessInfo? _processInfo;
+  final ProcessManager? _processManager;
+  final ProcessUtils? _processUtils;
+  final FlutterProjectFactory? _projectFactory;
   final Pub? _pub;
+  final ShutdownHooks? _shutdownHooks;
+  final Signals? _signals;
+  final Stdio? _stdio;
+  final SystemClock? _systemClock;
   final TemplatePathProvider? _templatePathProvider;
   final TemplateRenderer? _templateRenderer;
-  final ToolContext? _toolContext;
+  final AnsiTerminal? _terminal;
+  final UserMessages? _userMessages;
+  final VisualStudio? _visualStudio;
   final WindowsWorkflow? _windowsWorkflow;
+  final XCDevice? _xcdevice;
+  final Xcode? _xcode;
+  final XcodeProjectInterpreter? _xcodeProjectInterpreter;
 
   @override
   Analytics get analytics => _analytics ?? const NoOpAnalytics();
@@ -1324,37 +1395,39 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   AndroidBuilder get androidBuilder => _androidBuilder ?? _FakeAndroidBuilder();
 
   @override
-  AndroidContext get androidContext => _androidContext ?? FakeAndroidContext();
+  AndroidSdk? get androidSdk => _androidSdk;
+
+  @override
+  AndroidStudio? get androidStudio => _androidStudio;
 
   @override
   late final AndroidWorkflow androidWorkflow =
       _androidWorkflow ??
-      AndroidWorkflow(
-        androidSdkBuilder: () => androidContext.androidSdk,
-        featureFlags: featureFlags,
-      );
-
-  @override
-  AppleContext get appleContext => _appleContext ?? FakeAppleContext();
+      AndroidWorkflow(androidSdkBuilder: () => androidSdk, featureFlags: featureFlags);
 
   @override
   ApplicationPackageFactory get applicationPackageFactory =>
       _applicationPackageFactory ?? _FakeApplicationPackageFactory();
 
   @override
-  late final AssetBundleFactory assetBundleFactory =
-      _assetBundleFactory ?? _createDefaultAssetBundleFactory();
+  late final Artifacts artifacts = switch (_artifacts) {
+    final DeferredArtifacts deferredArtifacts => deferredArtifacts,
+    final Artifacts providedArtifacts => DeferredArtifacts(providedArtifacts),
+    null => DeferredArtifacts(FakeArtifacts(fileSystem: fs)),
+  };
 
-  AssetBundleFactory _createDefaultAssetBundleFactory() {
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger, :Platform platform) =
-        toolContext;
-    return AssetBundleFactory.defaultInstance(
-      logger: logger,
-      fileSystem: fs,
-      flutterRoot: cache.flutterRoot,
-      platform: platform,
-    );
-  }
+  @override
+  late final AssetBundleFactory assetBundleFactory =
+      _assetBundleFactory ??
+      AssetBundleFactory.defaultInstance(
+        logger: logger,
+        fileSystem: fs,
+        flutterRoot: cache.flutterRoot,
+        platform: platform,
+      );
+
+  @override
+  late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
 
   @override
   BuildSystem get buildSystem => _buildSystem ?? FakeBuildSystem();
@@ -1363,7 +1436,25 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   BuildTargets get buildTargets => _buildTargets ?? FakeBuildTargets();
 
   @override
+  late final Cache cache = _cache ?? FakeCache(fileSystem: fs);
+
+  @override
+  late final CocoaPods cocoaPods = _cocoaPods ?? FakeCocoaPods();
+
+  @override
+  late final CocoaPodsValidator cocoapodsValidator =
+      _cocoapodsValidator ?? FakeCocoaPodsValidator();
+
+  @override
+  late final Config config = _config ?? FakeConfig();
+
+  @override
   CrashReporter get crashReporter => _crashReporter ?? FakeCrashReporter();
+
+  @override
+  late final CustomDevicesConfig customDevicesConfig =
+      _customDevicesConfig ??
+      CustomDevicesConfig.test(cache: cache, fileSystem: fs, logger: logger, platform: platform);
 
   @override
   late final DeviceManager deviceManager = _deviceManager ?? FakeDeviceManager();
@@ -1383,7 +1474,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
       ExtensionBuildManager(
         extensionManager: extensionManager,
         featureFlags: featureFlags,
-        logger: _logger,
+        logger: logger,
       );
 
   @override
@@ -1392,7 +1483,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
       ExtensionCleanManager(
         extensionManager: extensionManager,
         featureFlags: featureFlags,
-        logger: _logger,
+        logger: logger,
       );
 
   @override
@@ -1402,270 +1493,11 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   FeatureFlags get featureFlags => _featureFlags ?? TestFeatureFlags();
 
   @override
+  late final FileSystemUtils fileSystemUtils =
+      _fileSystemUtils ?? FileSystemUtils(fileSystem: fs, platform: platform);
+
+  @override
   final FlutterHookRunner? flutterHookRunner;
-
-  @override
-  late final MacOSWorkflow macOSWorkflow =
-      _macOSWorkflow ?? MacOSWorkflow(featureFlags: featureFlags, platform: _platform);
-
-  @override
-  late final MDnsVmServiceDiscovery mdnsVmServiceDiscovery =
-      _mdnsVmServiceDiscovery ??
-      MDnsVmServiceDiscovery(analytics: analytics, logger: _logger, platform: _platform);
-
-  @override
-  late final Pub pub = _pub ?? const ThrowingPub();
-
-  @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ?? TemplatePathProvider(flutterRoot: _cache.flutterRoot);
-
-  @override
-  TemplateRenderer get templateRenderer => _templateRenderer ?? _FakeTemplateRenderer();
-
-  @override
-  late final ToolContext toolContext = _toolContext ?? FakeToolContext();
-
-  @override
-  final WebRunnerFactory? webRunnerFactory;
-
-  @override
-  late final WindowsWorkflow windowsWorkflow =
-      _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: _platform);
-
-  @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
-
-  @override
-  AndroidStudio? get androidStudio => androidContext.androidStudio;
-
-  @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => toolContext.botDetector;
-
-  @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  CocoaPods get cocoaPods => appleContext.cocoaPods;
-
-  @override
-  CocoaPodsValidator get cocoapodsValidator => appleContext.cocoapodsValidator;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
-
-  @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
-
-  @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  Git get git => toolContext.git;
-
-  @override
-  GradleUtils get gradleUtils => androidContext.gradleUtils;
-
-  @override
-  IOSSimulatorUtils get iosSimulatorUtils => appleContext.iosSimulatorUtils;
-
-  @override
-  IOSWorkflow get iosWorkflow => appleContext.iosWorkflow;
-
-  @override
-  Java? get java => androidContext.java;
-
-  @override
-  LocalEngineLocator get localEngineLocator => toolContext.localEngineLocator;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
-
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-
-  @override
-  OutputPreferences get outputPreferences => toolContext.outputPreferences;
-
-  @override
-  PersistentToolState get persistentToolState => toolContext.persistentToolState;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  PlistParser get plistParser => appleContext.plistParser;
-
-  @override
-  PreRunValidator get preRunValidator => toolContext.preRunValidator;
-
-  @override
-  ProcessInfo get processInfo => toolContext.processInfo;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
-
-  @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
-
-  @override
-  Signals get signals => toolContext.signals;
-
-  @override
-  Stdio get stdio => toolContext.stdio;
-
-  @override
-  SystemClock get systemClock => toolContext.systemClock;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  @override
-  UserMessages get userMessages => toolContext.userMessages;
-
-  @override
-  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
-
-  @override
-  XCDevice get xcdevice => appleContext.xcdevice;
-
-  @override
-  Xcode get xcode => appleContext.xcode;
-
-  @override
-  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
-
-  Cache get _cache => toolContext.cache;
-  Logger get _logger => toolContext.logger;
-  Platform get _platform => toolContext.platform;
-}
-
-class FakeToolContext extends Fake implements ToolContext {
-  FakeToolContext({
-    this._artifacts,
-    this._botDetector,
-    this._cache,
-    this._config,
-    this._customDevicesConfig,
-    this._fileSystemUtils,
-    this._flutterVersion,
-    this._fs,
-    this._git,
-    this._localEngineLocator,
-    this._logger,
-    this._nativeAssetsBuilder,
-    this._os,
-    this._outputPreferences,
-    this._persistentToolState,
-    this._platform,
-    this._preRunValidator,
-    this._processInfo,
-    this._processManager,
-    this._processUtils,
-    this._projectFactory,
-    this._shutdownHooks,
-    this._signals,
-    this._stdio,
-    this._systemClock,
-    this._terminal,
-    this._userMessages,
-  });
-
-  factory FakeToolContext.macosHost({
-    required ProcessManager processManager,
-    Cache? cache,
-    Config? config,
-    String? flutterRoot,
-    FileSystem? fs,
-    Logger? logger,
-    Platform? platform,
-  }) {
-    final FileSystem fileSystem = fs ?? MemoryFileSystem.test();
-    final Logger log = logger ?? BufferLogger.test();
-    final Platform hostPlatform =
-        platform ?? FakePlatform(operatingSystem: 'macos', environment: <String, String>{});
-    return FakeToolContext(
-      cache: cache ?? FakeCache(fileSystem: fileSystem, flutterRoot: flutterRoot),
-      config: config ?? Config.test(),
-      fs: fileSystem,
-      logger: log,
-      os: OperatingSystemUtils(
-        fileSystem: fileSystem,
-        logger: log,
-        platform: hostPlatform,
-        processManager: processManager,
-      ),
-      platform: hostPlatform,
-      processManager: processManager,
-    );
-  }
-
-  final Artifacts? _artifacts;
-  final BotDetector? _botDetector;
-  final Cache? _cache;
-  final Config? _config;
-  final CustomDevicesConfig? _customDevicesConfig;
-  final FileSystemUtils? _fileSystemUtils;
-  final FlutterVersion? _flutterVersion;
-  final FileSystem? _fs;
-  final Git? _git;
-  final LocalEngineLocator? _localEngineLocator;
-  final Logger? _logger;
-  final TestCompilerNativeAssetsBuilder? _nativeAssetsBuilder;
-  final OperatingSystemUtils? _os;
-  final OutputPreferences? _outputPreferences;
-  final PersistentToolState? _persistentToolState;
-  final Platform? _platform;
-  final PreRunValidator? _preRunValidator;
-  final ProcessInfo? _processInfo;
-  final ProcessManager? _processManager;
-  final ProcessUtils? _processUtils;
-  final FlutterProjectFactory? _projectFactory;
-  final ShutdownHooks? _shutdownHooks;
-  final Signals? _signals;
-  final Stdio? _stdio;
-  final SystemClock? _systemClock;
-  final AnsiTerminal? _terminal;
-  final UserMessages? _userMessages;
-
-  @override
-  late final Artifacts artifacts = switch (_artifacts) {
-    final DeferredArtifacts deferredArtifacts => deferredArtifacts,
-    final Artifacts providedArtifacts => DeferredArtifacts(providedArtifacts),
-    null => DeferredArtifacts(FakeArtifacts(fileSystem: fs)),
-  };
-
-  @override
-  late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
-
-  @override
-  late final Cache cache = _cache ?? FakeCache(fileSystem: fs);
-
-  @override
-  late final Config config = _config ?? FakeConfig();
-
-  @override
-  late final CustomDevicesConfig customDevicesConfig =
-      _customDevicesConfig ??
-      CustomDevicesConfig.test(cache: cache, fileSystem: fs, logger: logger, platform: platform);
 
   @override
   late final FlutterVersion flutterVersion = _flutterVersion ?? FakeFlutterVersion();
@@ -1675,6 +1507,18 @@ class FakeToolContext extends Fake implements ToolContext {
 
   @override
   late final Git git = _git ?? Git(currentPlatform: platform, runProcessWith: processUtils);
+
+  @override
+  late final GradleUtils gradleUtils = _gradleUtils ?? FakeGradleUtils();
+
+  @override
+  late final IOSSimulatorUtils iosSimulatorUtils = _iosSimulatorUtils ?? FakeIOSSimulatorUtils();
+
+  @override
+  late final IOSWorkflow iosWorkflow = _iosWorkflow ?? FakeIOSWorkflow();
+
+  @override
+  Java? get java => _java;
 
   @override
   late final LocalEngineLocator localEngineLocator =
@@ -1689,6 +1533,15 @@ class FakeToolContext extends Fake implements ToolContext {
 
   @override
   late final Logger logger = _logger ?? BufferLogger.test();
+
+  @override
+  late final MacOSWorkflow macOSWorkflow =
+      _macOSWorkflow ?? MacOSWorkflow(featureFlags: featureFlags, platform: platform);
+
+  @override
+  late final MDnsVmServiceDiscovery mdnsVmServiceDiscovery =
+      _mdnsVmServiceDiscovery ??
+      MDnsVmServiceDiscovery(analytics: analytics, logger: logger, platform: platform);
 
   @override
   TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => _nativeAssetsBuilder;
@@ -1711,6 +1564,9 @@ class FakeToolContext extends Fake implements ToolContext {
   late final Platform platform = _platform ?? FakePlatform();
 
   @override
+  late final PlistParser plistParser = _plistParser ?? FakePlistParser();
+
+  @override
   late final PreRunValidator preRunValidator = _preRunValidator ?? const NoOpPreRunValidator();
 
   @override
@@ -1728,13 +1584,16 @@ class FakeToolContext extends Fake implements ToolContext {
       _projectFactory ??
       FlutterProjectFactory(
         config: config,
-        featureFlags: TestFeatureFlags(),
+        featureFlags: featureFlags,
         fileSystem: fs,
         logger: logger,
-        plistParser: FakePlistParser(),
-        xcode: FakeXcode(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        plistParser: plistParser,
+        xcode: xcode,
+        xcodeProjectInterpreter: xcodeProjectInterpreter,
       );
+
+  @override
+  late final Pub pub = _pub ?? const ThrowingPub();
 
   @override
   late final ShutdownHooks shutdownHooks = _shutdownHooks ?? ShutdownHooks();
@@ -1749,14 +1608,37 @@ class FakeToolContext extends Fake implements ToolContext {
   late final SystemClock systemClock = _systemClock ?? const SystemClock();
 
   @override
+  late final TemplatePathProvider templatePathProvider =
+      _templatePathProvider ?? TemplatePathProvider(flutterRoot: cache.flutterRoot);
+
+  @override
+  TemplateRenderer get templateRenderer => _templateRenderer ?? _FakeTemplateRenderer();
+
+  @override
   late final AnsiTerminal terminal = _terminal ?? AnsiTerminal(stdio: stdio, platform: platform);
 
   @override
   late final UserMessages userMessages = _userMessages ?? UserMessages();
 
   @override
-  late final FileSystemUtils fileSystemUtils =
-      _fileSystemUtils ?? FileSystemUtils(fileSystem: fs, platform: platform);
+  VisualStudio get visualStudio => _visualStudio ?? VisualStudio(context: this);
+
+  @override
+  final WebRunnerFactory? webRunnerFactory;
+
+  @override
+  late final WindowsWorkflow windowsWorkflow =
+      _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: platform);
+
+  @override
+  late final XCDevice xcdevice = _xcdevice ?? FakeXCDevice();
+
+  @override
+  late final Xcode xcode = _xcode ?? FakeXcode();
+
+  @override
+  late final XcodeProjectInterpreter xcodeProjectInterpreter =
+      _xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter();
 }
 
 class FakeDeviceManager implements DeviceManager {
@@ -2000,80 +1882,4 @@ class FakeSignals implements Signals {
 
   @override
   Stream<Object> get errors => const Stream<Object>.empty();
-}
-
-class FakeAndroidContext extends Fake implements AndroidContext {
-  FakeAndroidContext({
-    this._androidSdk,
-    this._androidStudio,
-    this._gradleUtils,
-    this._java,
-    this._javaBuilder,
-  });
-
-  final AndroidSdk? _androidSdk;
-  final AndroidStudio? _androidStudio;
-  final GradleUtils? _gradleUtils;
-  final Java? _java;
-  final Java? Function()? _javaBuilder;
-
-  @override
-  AndroidSdk? get androidSdk => _androidSdk;
-
-  @override
-  AndroidStudio? get androidStudio => _androidStudio;
-
-  @override
-  late final GradleUtils gradleUtils = _gradleUtils ?? FakeGradleUtils();
-
-  @override
-  Java? get java => _javaBuilder != null ? _javaBuilder() : _java;
-}
-
-class FakeAppleContext extends Fake implements AppleContext {
-  FakeAppleContext({
-    this._cocoaPods,
-    this._cocoapodsValidator,
-    this._iosSimulatorUtils,
-    this._iosWorkflow,
-    this._plistParser,
-    this._xcdevice,
-    this._xcode,
-    this._xcodeProjectInterpreter,
-  });
-
-  final CocoaPods? _cocoaPods;
-  final CocoaPodsValidator? _cocoapodsValidator;
-  final IOSSimulatorUtils? _iosSimulatorUtils;
-  final IOSWorkflow? _iosWorkflow;
-  final PlistParser? _plistParser;
-  final XCDevice? _xcdevice;
-  final Xcode? _xcode;
-  final XcodeProjectInterpreter? _xcodeProjectInterpreter;
-
-  @override
-  late final CocoaPods cocoaPods = _cocoaPods ?? FakeCocoaPods();
-
-  @override
-  late final CocoaPodsValidator cocoapodsValidator =
-      _cocoapodsValidator ?? FakeCocoaPodsValidator();
-
-  @override
-  late final IOSSimulatorUtils iosSimulatorUtils = _iosSimulatorUtils ?? FakeIOSSimulatorUtils();
-
-  @override
-  late final IOSWorkflow iosWorkflow = _iosWorkflow ?? FakeIOSWorkflow();
-
-  @override
-  late final PlistParser plistParser = _plistParser ?? FakePlistParser();
-
-  @override
-  late final XCDevice xcdevice = _xcdevice ?? FakeXCDevice();
-
-  @override
-  late final Xcode xcode = _xcode ?? FakeXcode();
-
-  @override
-  late final XcodeProjectInterpreter xcodeProjectInterpreter =
-      _xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter();
 }

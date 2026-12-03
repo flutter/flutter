@@ -20,7 +20,6 @@ import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -619,28 +618,28 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   final Analytics analytics;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  late final Artifacts artifacts = FakeArtifacts(fileSystem: fs);
 
   @override
   BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
-  Cache get cache => toolContext.cache;
+  late final Cache cache = FakeCache(fileSystem: fs);
 
   @override
   CocoaPods get cocoaPods => FakeCocoaPods();
 
   @override
-  Config get config => toolContext.config;
+  final Config config = FakeConfig();
 
   @override
   final FeatureFlags featureFlags;
 
   @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
 
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  final FlutterVersion flutterVersion = FakeFlutterVersion();
 
   @override
   final FileSystem fs;
@@ -661,13 +660,16 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   PlistParser get plistParser => FakePlistParser();
 
   @override
-  SystemClock get systemClock => toolContext.systemClock;
+  final SystemClock systemClock = const SystemClock();
 
   @override
   final ProcessManager processManager;
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 
   @override
   FlutterProjectFactory get projectFactory =>
@@ -677,18 +679,10 @@ class _TestMacOSDevicesContext implements MacOSDevicesContext {
   final TemplateRenderer templateRenderer = FakeTemplateRenderer();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  late final ToolContext toolContext = FakeToolContext(
-    fs: fs,
-    logger: logger,
-    os: os,
-    platform: platform,
-    processManager: processManager,
-  );
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: FakeStdio());
 
   @override
-  UserMessages get userMessages => toolContext.userMessages;
+  final UserMessages userMessages = UserMessages();
 
   @override
   Xcode get xcode => FakeXcode();

@@ -116,7 +116,7 @@ class _TestCreateCommandContext extends TestFlutterCommandContext implements Cre
   Artifacts get artifacts => Artifacts.test();
 
   @override
-  CocoaPods get cocoaPods => FakeAppleContext().cocoaPods;
+  CocoaPods get cocoaPods => FakeCocoaPods();
 
   @override
   GradleUtils get gradleUtils =>

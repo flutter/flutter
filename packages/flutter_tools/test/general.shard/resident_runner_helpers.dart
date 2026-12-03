@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
@@ -23,7 +24,6 @@ import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
@@ -43,69 +43,117 @@ import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:package_config/package_config.dart';
-import 'package:process/process.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
+import '../src/fake_process_manager.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
 
 class TestFlutterDeviceContext implements FlutterDeviceContext {
-  TestFlutterDeviceContext({ToolContext? toolContext})
-    : _toolContext = toolContext ?? FakeToolContext(artifacts: Artifacts.test());
+  TestFlutterDeviceContext({
+    this._artifacts,
+    this._config,
+    this._flutterVersion,
+    this._fs,
+    this._logger,
+    this._os,
+    this._platform,
+    this._processManager,
+    this._projectFactory,
+    this._shutdownHooks,
+  });
 
-  final ToolContext _toolContext;
-
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-
-  @override
-  Config get config => _toolContext.config;
-
-  @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => _toolContext.os;
-
-  @override
-  Platform get platform => _toolContext.platform;
+  final Artifacts? _artifacts;
+  final Config? _config;
+  final FlutterVersion? _flutterVersion;
+  final FileSystem? _fs;
+  final Logger? _logger;
+  final OperatingSystemUtils? _os;
+  final Platform? _platform;
+  final ProcessManager? _processManager;
+  final FlutterProjectFactory? _projectFactory;
+  final ShutdownHooks? _shutdownHooks;
 
   @override
-  ProcessManager get processManager => _toolContext.processManager;
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
 
   @override
-  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
+  late final Config config = _config ?? FakeConfig();
 
   @override
-  ShutdownHooks get shutdownHooks => _toolContext.shutdownHooks;
+  late final FlutterVersion flutterVersion = _flutterVersion ?? FakeFlutterVersion();
+
+  @override
+  late final FileSystem fs = _fs ?? MemoryFileSystem.test();
+
+  @override
+  late final Logger logger = _logger ?? BufferLogger.test();
+
+  @override
+  late final OperatingSystemUtils os = _os ?? FakeOperatingSystemUtils();
+
+  @override
+  late final Platform platform = _platform ?? FakePlatform();
+
+  @override
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();
+
+  @override
+  late final FlutterProjectFactory projectFactory =
+      _projectFactory ??
+      FlutterProjectFactory(
+        config: config,
+        featureFlags: TestFeatureFlags(),
+        fileSystem: fs,
+        logger: logger,
+        plistParser: FakePlistParser(),
+        xcode: FakeXcode(),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      );
+
+  @override
+  late final ShutdownHooks shutdownHooks = _shutdownHooks ?? ShutdownHooks();
 }
 
-class TestResidentRunnerContext extends TestFlutterDeviceContext implements ResidentRunnerContext {
+class TestResidentRunnerContext extends TestFlutterDeviceContext
+    implements ResidentRunnerContext, VisualStudioContext {
   TestResidentRunnerContext({
     Analytics? analytics,
     this._applicationPackageFactory,
+    super.artifacts,
     this._assetBundleFactory,
     this._buildSystem,
     BuildTargets? buildTargets,
+    this._cache,
+    super.config,
     FeatureFlags? featureFlags,
-    ToolContext? toolContext,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    this._outputPreferences,
+    super.platform,
+    super.processManager,
+    this._processUtils,
+    super.projectFactory,
+    super.shutdownHooks,
+    this._terminal,
+    this._visualStudio,
     this.xcode,
   }) : analytics = analytics ?? const NoOpAnalytics(),
        buildTargets = buildTargets ?? const BuildTargetsImpl(),
-       featureFlags = featureFlags ?? TestFeatureFlags(),
-       super(toolContext: toolContext ?? FakeToolContext());
+       featureFlags = featureFlags ?? TestFeatureFlags();
 
   final ApplicationPackageFactory? _applicationPackageFactory;
   final AssetBundleFactory? _assetBundleFactory;
   final BuildSystem? _buildSystem;
+  final Cache? _cache;
+  final OutputPreferences? _outputPreferences;
+  final ProcessUtils? _processUtils;
+  final AnsiTerminal? _terminal;
+  final VisualStudio? _visualStudio;
 
   @override
   final Analytics analytics;
@@ -115,8 +163,16 @@ class TestResidentRunnerContext extends TestFlutterDeviceContext implements Resi
       _applicationPackageFactory ??
       FlutterApplicationPackageFactory(
         context: TestFlutterApplicationPackageFactoryContext(
+          cache: cache,
+          config: config,
+          fs: fs,
+          logger: logger,
+          os: os,
+          platform: platform,
+          processManager: processManager,
+          processUtils: processUtils,
+          projectFactory: projectFactory,
           templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-          toolContext: _toolContext,
         ),
       );
 
@@ -138,19 +194,24 @@ class TestResidentRunnerContext extends TestFlutterDeviceContext implements Resi
   final BuildTargets buildTargets;
 
   @override
-  Cache get cache => _toolContext.cache;
+  late final Cache cache = _cache ?? FakeCache(fileSystem: fs);
 
   @override
   final FeatureFlags featureFlags;
 
   @override
-  OutputPreferences get outputPreferences => _toolContext.outputPreferences;
+  late final OutputPreferences outputPreferences = _outputPreferences ?? OutputPreferences.test();
 
   @override
-  AnsiTerminal get terminal => _toolContext.terminal;
+  late final ProcessUtils processUtils =
+      _processUtils ?? ProcessUtils(processManager: processManager, logger: logger);
 
   @override
-  VisualStudio get visualStudio => VisualStudio(toolContext: _toolContext);
+  late final AnsiTerminal terminal =
+      _terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: platform);
+
+  @override
+  late final VisualStudio visualStudio = _visualStudio ?? VisualStudio(context: this);
 
   @override
   final Xcode? xcode;
@@ -159,13 +220,30 @@ class TestResidentRunnerContext extends TestFlutterDeviceContext implements Resi
 class TestFlutterApplicationPackageFactoryContext
     implements FlutterApplicationPackageFactoryContext {
   TestFlutterApplicationPackageFactoryContext({
-    ToolContext? toolContext,
     this.androidSdk,
+    this._cache,
+    this._config,
+    this._fs,
+    this._logger,
+    this._os,
+    this._platform,
     PlistParser? plistParser,
+    this._processManager,
+    this._processUtils,
+    this._projectFactory,
     TemplatePathProvider? templatePathProvider,
-  }) : toolContext = toolContext ?? FakeToolContext(),
-       plistParser = plistParser ?? FakePlistParser(),
+  }) : plistParser = plistParser ?? FakePlistParser(),
        templatePathProvider = templatePathProvider ?? const TemplatePathProvider(flutterRoot: '');
+
+  final Cache? _cache;
+  final Config? _config;
+  final FileSystem? _fs;
+  final Logger? _logger;
+  final OperatingSystemUtils? _os;
+  final Platform? _platform;
+  final ProcessManager? _processManager;
+  final ProcessUtils? _processUtils;
+  final FlutterProjectFactory? _projectFactory;
 
   @override
   final AndroidSdk? androidSdk;
@@ -176,54 +254,78 @@ class TestFlutterApplicationPackageFactoryContext
   @override
   final TemplatePathProvider templatePathProvider;
 
-  final ToolContext toolContext;
+  @override
+  late final Cache cache = _cache ?? FakeCache(fileSystem: fs);
 
   @override
-  Cache get cache => toolContext.cache;
+  late final Config config = _config ?? FakeConfig();
 
   @override
-  Config get config => toolContext.config;
+  late final FileSystem fs = _fs ?? MemoryFileSystem.test();
 
   @override
-  FileSystem get fs => toolContext.fs;
+  late final Logger logger = _logger ?? BufferLogger.test();
 
   @override
-  Logger get logger => toolContext.logger;
+  late final OperatingSystemUtils os = _os ?? FakeOperatingSystemUtils();
 
   @override
-  OperatingSystemUtils get os => toolContext.os;
+  late final Platform platform = _platform ?? FakePlatform();
 
   @override
-  Platform get platform => toolContext.platform;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessUtils processUtils =
+      _processUtils ?? ProcessUtils(processManager: processManager, logger: logger);
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  late final FlutterProjectFactory projectFactory =
+      _projectFactory ??
+      FlutterProjectFactory(
+        config: config,
+        featureFlags: TestFeatureFlags(),
+        fileSystem: fs,
+        logger: logger,
+        plistParser: plistParser,
+        xcode: FakeXcode(),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      );
 }
 
 class TestWebRunnerContext extends TestResidentRunnerContext implements WebRunnerContext {
   TestWebRunnerContext({
     super.analytics,
     super.applicationPackageFactory,
+    super.artifacts,
     super.assetBundleFactory,
     super.buildSystem,
     super.buildTargets,
+    super.cache,
+    super.config,
     super.featureFlags,
     this.flutterHookRunner,
-    super.toolContext,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.processManager,
+    super.processUtils,
+    super.projectFactory,
+    super.shutdownHooks,
+    SystemClock? systemClock,
+    super.terminal,
+    super.visualStudio,
     super.xcode,
-  });
+  }) : systemClock = systemClock ?? const SystemClock();
 
   @override
   final FlutterHookRunner? flutterHookRunner;
 
   @override
-  SystemClock get systemClock => _toolContext.systemClock;
+  final SystemClock systemClock;
 }
 
 HotRunner createHotRunner(
@@ -233,24 +335,36 @@ HotRunner createHotRunner(
   Analytics? analytics,
   File? applicationBinary,
   ApplicationPackageFactory? applicationPackageFactory,
+  Artifacts? artifacts,
   AssetBundleFactory? assetBundleFactory,
   bool benchmarkMode = false,
   BuildSystem? buildSystem,
   BuildTargets? buildTargets,
+  Cache? cache,
+  Config? config,
   FlutterHookRunner? dartBuilder,
   String? dillOutputPath,
   FeatureFlags? featureFlags,
+  FlutterVersion? flutterVersion,
+  FileSystem? fs,
   bool hostIsIde = false,
   HotRunnerConfig? hotRunnerConfig,
+  Logger? logger,
   bool machine = false,
   String? nativeAssetsYamlFile,
+  OperatingSystemUtils? os,
+  OutputPreferences? outputPreferences,
+  Platform? platform,
+  ProcessManager? processManager,
   ProjectFileInvalidator? projectFileInvalidator,
+  FlutterProjectFactory? projectFactory,
   String? projectRootPath,
   ReassembleHelper? reassembleHelper,
   ReloadSourcesHelper reloadSourcesHelper = defaultReloadSourcesHelper,
+  ShutdownHooks? shutdownHooks,
   bool stayResident = true,
   StopwatchFactory stopwatchFactory = const StopwatchFactory(),
-  ToolContext? toolContext,
+  AnsiTerminal? terminal,
   Xcode? xcode,
 }) {
   return HotRunner(
@@ -258,11 +372,23 @@ HotRunner createHotRunner(
     context: TestResidentRunnerContext(
       analytics: analytics,
       applicationPackageFactory: applicationPackageFactory,
+      artifacts: artifacts,
       assetBundleFactory: assetBundleFactory,
       buildSystem: buildSystem,
       buildTargets: buildTargets,
+      cache: cache,
+      config: config,
       featureFlags: featureFlags,
-      toolContext: toolContext,
+      flutterVersion: flutterVersion,
+      fs: fs,
+      logger: logger,
+      os: os,
+      outputPreferences: outputPreferences,
+      platform: platform,
+      processManager: processManager,
+      projectFactory: projectFactory,
+      shutdownHooks: shutdownHooks,
+      terminal: terminal,
       xcode: xcode,
     ),
     debuggingOptions: debuggingOptions,
@@ -291,15 +417,27 @@ ColdRunner createColdRunner(
   Analytics? analytics,
   File? applicationBinary,
   ApplicationPackageFactory? applicationPackageFactory,
+  Artifacts? artifacts,
   AssetBundleFactory? assetBundleFactory,
   bool awaitFirstFrameWhenTracing = true,
   BuildSystem? buildSystem,
   BuildTargets? buildTargets,
+  Cache? cache,
+  Config? config,
   FlutterHookRunner? dartBuilder,
   FeatureFlags? featureFlags,
+  FlutterVersion? flutterVersion,
+  FileSystem? fs,
+  Logger? logger,
   bool machine = false,
+  OperatingSystemUtils? os,
+  OutputPreferences? outputPreferences,
+  Platform? platform,
+  ProcessManager? processManager,
+  FlutterProjectFactory? projectFactory,
+  ShutdownHooks? shutdownHooks,
   bool stayResident = true,
-  ToolContext? toolContext,
+  AnsiTerminal? terminal,
   bool traceStartup = false,
   Xcode? xcode,
 }) {
@@ -308,11 +446,23 @@ ColdRunner createColdRunner(
     context: TestResidentRunnerContext(
       analytics: analytics,
       applicationPackageFactory: applicationPackageFactory,
+      artifacts: artifacts,
       assetBundleFactory: assetBundleFactory,
       buildSystem: buildSystem,
       buildTargets: buildTargets,
+      cache: cache,
+      config: config,
       featureFlags: featureFlags,
-      toolContext: toolContext,
+      flutterVersion: flutterVersion,
+      fs: fs,
+      logger: logger,
+      os: os,
+      outputPreferences: outputPreferences,
+      platform: platform,
+      processManager: processManager,
+      projectFactory: projectFactory,
+      shutdownHooks: shutdownHooks,
+      terminal: terminal,
       xcode: xcode,
     ),
     debuggingOptions: debuggingOptions,

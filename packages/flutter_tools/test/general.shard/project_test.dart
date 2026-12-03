@@ -21,7 +21,6 @@ import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
@@ -29,7 +28,6 @@ import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
-import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
@@ -157,30 +155,25 @@ void main() {
     });
 
     group('ensure ready for platform-specific tooling', () {
-      _testInMemory('does nothing, if project is not created', (ToolContext toolContext, _) async {
-        final FileSystem fs = toolContext.fs;
+      _testInMemory('does nothing, if project is not created', (
+        FakeToolDependencies deps,
+        _,
+      ) async {
+        final FileSystem fs = deps.fs;
         final project = FlutterProject(
           fs.directory('not_created'),
           FlutterManifest.empty(logger: logger),
           FlutterManifest.empty(logger: logger),
         );
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectNotExists(project.directory);
       });
       _testInMemory('does nothing in plugin or package root project', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         _,
       ) async {
-        final FlutterProject project = await aPluginProject(toolContext: toolContext);
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+        final FlutterProject project = await aPluginProject(deps: deps);
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectNotExists(
           project.ios.hostAppRoot.childDirectory('Runner').childFile('GeneratedPluginRegistrant.h'),
         );
@@ -193,7 +186,7 @@ void main() {
         expectNotExists(project.android.hostAppGradleRoot.childFile('local.properties'));
       });
       _testInMemory('does nothing in a project with no platform directories', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         _,
       ) async {
         // A project (e.g. a pure-Dart package or the flutter framework's own
@@ -203,8 +196,8 @@ void main() {
         // gates on the matching platform directory existing. The plugin
         // dependency below ensures the file would be written without the
         // early-return.
-        await aPluginProject(legacy: false, toolContext: toolContext);
-        final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+        await aPluginProject(legacy: false, deps: deps);
+        final FakeToolDependencies(:FileSystem fs, :Logger logger) = deps;
         final Directory directory = fs.directory('some_project');
         writePackageConfigFiles(
           directory: directory,
@@ -223,25 +216,17 @@ dependencies:
 ''');
         final FlutterProject project = FlutterProject.fromDirectory(directory, logger: logger);
 
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
 
         expectNotExists(project.flutterPluginsDependenciesFile);
       });
-      _testInMemory('works if there is an "example" folder', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('works if there is an "example" folder', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         // The presence of an "example" folder used to be used as an indicator
         // that a project was a plugin, but shouldn't be as this creates false
         // positives.
         project.directory.childDirectory('example').createSync();
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectExists(
           project.ios.hostAppRoot.childDirectory('Runner').childFile('GeneratedPluginRegistrant.h'),
         );
@@ -253,57 +238,41 @@ dependencies:
         );
         expectExists(project.android.hostAppGradleRoot.childFile('local.properties'));
       });
-      _testInMemory('injects plugins for iOS', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+      _testInMemory('injects plugins for iOS', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectExists(
           project.ios.hostAppRoot.childDirectory('Runner').childFile('GeneratedPluginRegistrant.h'),
         );
       });
-      _testInMemory('generates Xcode configuration for iOS', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+      _testInMemory('generates Xcode configuration for iOS', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectExists(
           project.ios.hostAppRoot.childDirectory('Flutter').childFile('Generated.xcconfig'),
         );
       });
-      _testInMemory('injects plugins for Android', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+      _testInMemory('injects plugins for Android', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectExists(
           androidPluginRegistrant(project.android.hostAppGradleRoot.childDirectory('app')),
         );
       });
-      _testInMemory('updates local properties for Android', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+      _testInMemory('updates local properties for Android', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectExists(project.android.hostAppGradleRoot.childFile('local.properties'));
       });
       _testInMemory('checkForDeprecation fails on invalid android app manifest file', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         _,
       ) async {
         // This is not a valid Xml document
         const invalidManifest = '<manifest></application>';
         final FlutterProject project = await someProject(
           androidManifestOverride: invalidManifest,
-          toolContext: toolContext,
+          deps: deps,
         );
 
         expect(
@@ -316,8 +285,8 @@ dependencies:
       });
       _testInMemory(
         'Project not on v2 embedding does not warn if deprecation status is irrelevant',
-        (ToolContext toolContext, BufferLogger logger) async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+        (FakeToolDependencies deps, BufferLogger logger) async {
+          final FlutterProject project = await someProject(deps: deps);
           // The default someProject with an empty <manifest> already indicates
           // v1 embedding, as opposed to having <meta-data
           // android:name="flutterEmbedding" android:value="2" />.
@@ -328,13 +297,10 @@ dependencies:
         },
       );
       _testInMemory('Android project no pubspec continues', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         BufferLogger logger,
       ) async {
-        final FlutterProject project = await someProject(
-          includePubspec: false,
-          toolContext: toolContext,
-        );
+        final FlutterProject project = await someProject(includePubspec: false, deps: deps);
         // The default someProject with an empty <manifest> already indicates
         // v1 embedding, as opposed to having <meta-data
         // android:name="flutterEmbedding" android:value="2" />.
@@ -350,10 +316,10 @@ dependencies:
         );
       });
       _testInMemory('Android plugin project does not throw v1 embedding deprecation warning', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         BufferLogger logger,
       ) async {
-        final FlutterProject project = await aPluginProject(toolContext: toolContext);
+        final FlutterProject project = await aPluginProject(deps: deps);
 
         project.checkForDeprecation(deprecationBehavior: DeprecationBehavior.exit);
         expect(
@@ -372,17 +338,13 @@ dependencies:
         );
       });
       _testInMemory('Android plugin without example app does not show a warning', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         BufferLogger logger,
       ) async {
-        final FlutterProject project = await aPluginProject(toolContext: toolContext);
+        final FlutterProject project = await aPluginProject(deps: deps);
         project.example.directory.deleteSync();
 
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expect(
           logger.statusText,
           isNot(
@@ -392,30 +354,22 @@ dependencies:
           ),
         );
       });
-      _testInMemory('updates local properties for Android', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+      _testInMemory('updates local properties for Android', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectExists(project.android.hostAppGradleRoot.childFile('local.properties'));
       });
 
       test('determines dev dependencies', () async {
-        final toolContext = FakeToolContext(logger: logger);
+        final deps = FakeToolDependencies(logger: logger);
         // Create a plugin.
-        await aPluginProject(legacy: false, toolContext: toolContext);
+        await aPluginProject(legacy: false, deps: deps);
         // Create a project that depends on that plugin.
-        final FlutterProject project = await projectWithPluginDependency(toolContext: toolContext);
+        final FlutterProject project = await projectWithPluginDependency(deps: deps);
         // Don't bother with Android, we just want the manifest.
         project.directory.childDirectory('android').deleteSync(recursive: true);
 
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expect(
           project.flutterPluginsDependenciesFile.readAsStringSync(),
           contains('"dev_dependency":true'),
@@ -423,17 +377,13 @@ dependencies:
       });
 
       test('releaseMode: false retains dev plugins', () async {
-        final toolContext = FakeToolContext(logger: logger);
+        final deps = FakeToolDependencies(logger: logger);
         // Create a plugin.
-        await aPluginProject(includeAndroidMain: true, legacy: false, toolContext: toolContext);
+        await aPluginProject(includeAndroidMain: true, legacy: false, deps: deps);
         // Create a project that depends on that plugin.
-        final FlutterProject project = await projectWithPluginDependency(toolContext: toolContext);
+        final FlutterProject project = await projectWithPluginDependency(deps: deps);
 
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expect(
           project.android.generatedPluginRegistrantFile.readAsStringSync(),
           contains('MyPlugin'),
@@ -441,17 +391,13 @@ dependencies:
       });
 
       test('releaseMode: true omits dev plugins', () async {
-        final toolContext = FakeToolContext(logger: logger);
+        final deps = FakeToolDependencies(logger: logger);
         // Create a plugin.
-        await aPluginProject(includeAndroidMain: true, legacy: false, toolContext: toolContext);
+        await aPluginProject(includeAndroidMain: true, legacy: false, deps: deps);
         // Create a project that depends on that plugin.
-        final FlutterProject project = await projectWithPluginDependency(toolContext: toolContext);
+        final FlutterProject project = await projectWithPluginDependency(deps: deps);
 
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: true,
-          toolContext: toolContext,
-        );
+        await regeneratePlatformSpecificTooling(project, releaseMode: true, deps: deps);
         expect(
           project.android.generatedPluginRegistrantFile.readAsStringSync(),
           isNot(contains('MyPlugin')),
@@ -461,7 +407,7 @@ dependencies:
       test('injects plugins for macOS', () async {
         final fs = MemoryFileSystem.test();
         final macOSFeatureFlags = TestFeatureFlags(isMacOSEnabled: true);
-        final toolContext = FakeToolContext(
+        final deps = FakeToolDependencies(
           fs: fs,
           logger: logger,
           projectFactory: FlutterProjectFactory(
@@ -471,20 +417,20 @@ dependencies:
             logger: logger,
           ),
         );
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.macos.managedDirectory.createSync(recursive: true);
         await regeneratePlatformSpecificTooling(
           project,
           featureFlagsOverride: macOSFeatureFlags,
           releaseMode: false,
-          toolContext: toolContext,
+          deps: deps,
         );
         expectExists(project.macos.pluginRegistrantImplementation);
       });
       test('generates Xcode configuration for macOS', () async {
         final fs = MemoryFileSystem.test();
         final macOSFeatureFlags = TestFeatureFlags(isMacOSEnabled: true);
-        final toolContext = FakeToolContext(
+        final deps = FakeToolDependencies(
           fs: fs,
           logger: logger,
           projectFactory: FlutterProjectFactory(
@@ -494,20 +440,20 @@ dependencies:
             logger: logger,
           ),
         );
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.macos.managedDirectory.createSync(recursive: true);
         await regeneratePlatformSpecificTooling(
           project,
           featureFlagsOverride: macOSFeatureFlags,
           releaseMode: false,
-          toolContext: toolContext,
+          deps: deps,
         );
         expectExists(project.macos.generatedXcodePropertiesFile);
       });
       test('injects plugins for Linux', () async {
         final fs = MemoryFileSystem.test();
         final linuxFeatureFlags = TestFeatureFlags(isLinuxEnabled: true);
-        final toolContext = FakeToolContext(
+        final deps = FakeToolDependencies(
           fs: fs,
           logger: logger,
           projectFactory: FlutterProjectFactory(
@@ -517,13 +463,13 @@ dependencies:
             logger: logger,
           ),
         );
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.linux.cmakeFile.createSync(recursive: true);
         await regeneratePlatformSpecificTooling(
           project,
           featureFlagsOverride: linuxFeatureFlags,
           releaseMode: false,
-          toolContext: toolContext,
+          deps: deps,
         );
         expectExists(project.linux.managedDirectory.childFile('generated_plugin_registrant.h'));
         expectExists(project.linux.managedDirectory.childFile('generated_plugin_registrant.cc'));
@@ -531,7 +477,7 @@ dependencies:
       test('injects plugins for Windows', () async {
         final fs = MemoryFileSystem.test();
         final windowsFeatureFlags = TestFeatureFlags(isWindowsEnabled: true);
-        final toolContext = FakeToolContext(
+        final deps = FakeToolDependencies(
           fs: fs,
           logger: logger,
           projectFactory: FlutterProjectFactory(
@@ -541,37 +487,29 @@ dependencies:
             logger: logger,
           ),
         );
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.windows.cmakeFile.createSync(recursive: true);
         await regeneratePlatformSpecificTooling(
           project,
           featureFlagsOverride: windowsFeatureFlags,
           releaseMode: false,
-          toolContext: toolContext,
+          deps: deps,
         );
         expectExists(project.windows.managedDirectory.childFile('generated_plugin_registrant.h'));
         expectExists(project.windows.managedDirectory.childFile('generated_plugin_registrant.cc'));
       });
-      _testInMemory('creates Android library in module', (ToolContext toolContext, _) async {
-        final FlutterProject project = await aModuleProject(toolContext: toolContext);
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+      _testInMemory('creates Android library in module', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await aModuleProject(deps: deps);
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         expectExists(project.android.hostAppGradleRoot.childFile('settings.gradle'));
         expectExists(project.android.hostAppGradleRoot.childFile('local.properties'));
         expectExists(
           androidPluginRegistrant(project.android.hostAppGradleRoot.childDirectory('Flutter')),
         );
       });
-      _testInMemory('creates iOS pod in module', (ToolContext toolContext, _) async {
-        final FlutterProject project = await aModuleProject(toolContext: toolContext);
-        await regeneratePlatformSpecificTooling(
-          project,
-          releaseMode: false,
-          toolContext: toolContext,
-        );
+      _testInMemory('creates iOS pod in module', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await aModuleProject(deps: deps);
+        await regeneratePlatformSpecificTooling(project, releaseMode: false, deps: deps);
         final Directory flutter = project.ios.hostAppRoot.childDirectory('Flutter');
         expectExists(flutter.childFile('podhelper.rb'));
         expectExists(flutter.childFile('flutter_export_environment.sh'));
@@ -596,32 +534,32 @@ dependencies:
         expect(versionInfo['build_number'], '3');
         expect(versionInfo['package_name'], 'test');
       });
-      _testInMemory('gets xcworkspace directory', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('gets xcworkspace directory', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.xcodeProject.createSync();
         project.ios.hostAppRoot.childFile('._Runner.xcworkspace').createSync(recursive: true);
         project.ios.hostAppRoot.childFile('Runner.xcworkspace').createSync(recursive: true);
 
         expect(project.ios.xcodeWorkspace?.basename, 'Runner.xcworkspace');
       });
-      _testInMemory('no xcworkspace directory found', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('no xcworkspace directory found', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.xcodeProject.createSync();
         expect(project.ios.xcodeWorkspace?.basename, null);
       });
     });
 
     group('module status', () {
-      _testInMemory('is known for module', (ToolContext toolContext, _) async {
-        final FlutterProject project = await aModuleProject(toolContext: toolContext);
+      _testInMemory('is known for module', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await aModuleProject(deps: deps);
         expect(project.isModule, isTrue);
         expect(project.android.isModule, isTrue);
         expect(project.ios.isModule, isTrue);
         expect(project.android.hostAppGradleRoot.basename, '.android');
         expect(project.ios.hostAppRoot.basename, '.ios');
       });
-      _testInMemory('is known for non-module', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('is known for non-module', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         expect(project.isModule, isFalse);
         expect(project.android.isModule, isFalse);
         expect(project.ios.isModule, isFalse);
@@ -631,23 +569,20 @@ dependencies:
     });
 
     group('example', () {
-      _testInMemory('exists for plugin in legacy format', (ToolContext toolContext, _) async {
-        final FlutterProject project = await aPluginProject(toolContext: toolContext);
+      _testInMemory('exists for plugin in legacy format', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await aPluginProject(deps: deps);
         expect(project.isPlugin, isTrue);
         expect(project.hasExampleApp, isTrue);
       });
       _testInMemory('exists for plugin in multi-platform format', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         _,
       ) async {
-        final FlutterProject project = await aPluginProject(
-          legacy: false,
-          toolContext: toolContext,
-        );
+        final FlutterProject project = await aPluginProject(legacy: false, deps: deps);
         expect(project.hasExampleApp, isTrue);
       });
-      _testInMemory('does not exist for non-plugin', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('does not exist for non-plugin', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         expect(project.isPlugin, isFalse);
         expect(project.hasExampleApp, isFalse);
       });
@@ -657,9 +592,9 @@ dependencies:
       Future<FlutterProject?> configureGradleAgpForTest({
         required String gradleV,
         required String agpV,
-        required ToolContext toolContext,
+        required FakeToolDependencies deps,
       }) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         addRootGradleFile(
           project.directory,
           gradleFileContent: () {
@@ -682,11 +617,11 @@ dependencies {
           createKgpVersionCommand('1.9.20'),
         ]);
         final Java java = FakeJava(version: Version(17, 0, 2));
-        _testInMemory('flamingo values are compatible', (ToolContext toolContext, _) async {
+        _testInMemory('flamingo values are compatible', (FakeToolDependencies deps, _) async {
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: '8.0',
             agpV: '7.4.2',
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -701,11 +636,11 @@ dependencies {
         final processManager = FakeProcessManager.list(<FakeCommand>[
           createKgpVersionCommand('1.7.20'),
         ]);
-        _testInMemory('java 8 era values are compatible', (ToolContext toolContext, _) async {
+        _testInMemory('java 8 era values are compatible', (FakeToolDependencies deps, _) async {
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: '6.7.1',
             agpV: '4.2.0',
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -721,11 +656,14 @@ dependencies {
           createKgpVersionCommand('1.9.1'),
         ]);
         final Java java = FakeJava(version: Version(11, 0, 14));
-        _testInMemory('electric eel era values are compatible', (ToolContext toolContext, _) async {
+        _testInMemory('electric eel era values are compatible', (
+          FakeToolDependencies deps,
+          _,
+        ) async {
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: '7.3.3',
             agpV: '7.2.0',
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -745,11 +683,11 @@ dependencies {
           createKgpVersionCommand(kgpV),
         ]);
         final Java java = FakeJava(version: Version.parse(javaV));
-        _testInMemory('incompatible everything', (ToolContext toolContext, _) async {
+        _testInMemory('incompatible everything', (FakeToolDependencies deps, _) async {
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: gradleV,
             agpV: agpV,
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -791,11 +729,11 @@ dependencies {
           createKgpVersionCommand(kgpV),
         ]);
         final Java java = FakeJava(version: Version(17, 0, 2));
-        _testInMemory('incompatible java/gradle only', (ToolContext toolContext, _) async {
+        _testInMemory('incompatible java/gradle only', (FakeToolDependencies deps, _) async {
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: gradleV,
             agpV: agpV,
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -817,13 +755,13 @@ dependencies {
       group('_', () {
         final Java java = FakeJava(version: Version(11, 0, 2));
         final processManager = FakeProcessManager.any();
-        _testInMemory('incompatible gradle/agp only', (ToolContext toolContext, _) async {
+        _testInMemory('incompatible gradle/agp only', (FakeToolDependencies deps, _) async {
           const gradleV = '7.0.3';
           const agpV = '7.1.0';
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: gradleV,
             agpV: agpV,
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -851,11 +789,11 @@ dependencies {
           createKgpVersionCommand(kgpV),
         ]);
         final Java java = FakeJava(version: Version(17, 0, 2));
-        _testInMemory('incompatible kgp/gradle only', (ToolContext toolContext, _) async {
+        _testInMemory('incompatible kgp/gradle only', (FakeToolDependencies deps, _) async {
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: gradleV,
             agpV: agpV,
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -883,11 +821,11 @@ dependencies {
           createKgpVersionCommand(kgpV),
         ]);
         final Java java = FakeJava(version: Version(17, 0, 2));
-        _testInMemory('incompatible agp/kgp only', (ToolContext toolContext, _) async {
+        _testInMemory('incompatible agp/kgp only', (FakeToolDependencies deps, _) async {
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: gradleV,
             agpV: agpV,
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -910,12 +848,12 @@ dependencies {
       group('_', () {
         final Java java = FakeJava(version: Version(11, 0, 2));
         final processManager = FakeProcessManager.any();
-        _testInMemory('null agp only', (ToolContext toolContext, _) async {
+        _testInMemory('null agp only', (FakeToolDependencies deps, _) async {
           const gradleV = '7.0.3';
           final FlutterProject? project = await configureGradleAgpForTest(
             gradleV: gradleV,
             agpV: '',
-            toolContext: toolContext,
+            deps: deps,
           );
           final CompatibilityResult value = await project!.android.hasValidJavaGradleAgpVersions(
             java: java,
@@ -940,7 +878,7 @@ dependencies {
       late XcodeProjectInterpreter xcodeProjectInterpreter;
       late MemoryFileSystem fs;
       late FlutterProjectFactory flutterProjectFactory;
-      late ToolContext toolContext;
+      late FakeToolDependencies deps;
       setUp(() {
         fs = MemoryFileSystem.test();
         xcodeProjectInterpreter = createTestXcodeProjectInterpreter(
@@ -952,20 +890,16 @@ dependencies {
           logger: logger,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
-        toolContext = FakeToolContext(
-          fs: fs,
-          logger: logger,
-          projectFactory: flutterProjectFactory,
-        );
+        deps = FakeToolDependencies(fs: fs, logger: logger, projectFactory: flutterProjectFactory);
       });
 
       test('default host app language', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         expect(project.android.isKotlin, isFalse);
       });
 
       test('kotlin host app language', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
 
         addAndroidGradleFile(
           project.directory,
@@ -980,7 +914,7 @@ apply plugin: 'kotlin-android'
       });
 
       test('kotlin host app language with Gradle Kotlin DSL', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
 
         addAndroidGradleFile(
           project.directory,
@@ -999,7 +933,7 @@ plugins {
       });
 
       test('kotlin host app language with Gradle Kotlin DSL and typesafe plugin id', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
 
         addAndroidGradleFile(
           project.directory,
@@ -1018,7 +952,7 @@ plugins {
       });
 
       test('Gradle Groovy files are preferred to Gradle Kotlin files', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
 
         addAndroidGradleFile(
           project.directory,
@@ -1051,7 +985,7 @@ plugins {
       group('_kotlinCompilerOptionsPattern', () {
         void testRegex(String description, String content, {bool expected = true}) {
           test(description, () async {
-            final FlutterProject project = await someProject(toolContext: toolContext);
+            final FlutterProject project = await someProject(deps: deps);
             addAndroidGradleFile(project.directory, gradleFileContent: () => content);
             expect(project.android.isKotlin, expected);
           });
@@ -1105,7 +1039,7 @@ android {
       });
 
       test('isKotlin is true if src/main/kotlin directory exists', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.android.hostAppGradleRoot
             .childDirectory('app')
             .childDirectory('src')
@@ -1116,7 +1050,7 @@ android {
       });
 
       test('isKotlin is false if src/main/kotlin directory does not exist', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.android.hostAppGradleRoot
             .childDirectory('app')
             .childDirectory('src')
@@ -1132,7 +1066,7 @@ android {
       late FakePlistParser testPlistUtils;
       late FakeXcodeProjectInterpreter xcodeProjectInterpreter;
       late FlutterProjectFactory flutterProjectFactory;
-      late ToolContext toolContext;
+      late FakeToolDependencies deps;
       setUp(() {
         fs = MemoryFileSystem.test();
         testPlistUtils = FakePlistParser();
@@ -1144,11 +1078,7 @@ android {
           plistParser: testPlistUtils,
           xcodeProjectInterpreter: xcodeProjectInterpreter,
         );
-        toolContext = FakeToolContext(
-          fs: fs,
-          logger: logger,
-          projectFactory: flutterProjectFactory,
-        );
+        deps = FakeToolDependencies(fs: fs, logger: logger, projectFactory: flutterProjectFactory);
       });
 
       void testWithMocks(String description, Future<void> Function() testMethod) {
@@ -1157,7 +1087,7 @@ android {
 
       group('universal link', () {
         testWithMocks('build with flavor', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           project.ios.defaultHostInfoPlist.createSync(recursive: true);
           const entitlementFilePath = 'myEntitlement.Entitlement';
@@ -1201,7 +1131,7 @@ android {
         });
 
         testWithMocks('can handle entitlement file in nested directory structure.', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           project.ios.defaultHostInfoPlist.createSync(recursive: true);
           const entitlementFilePath = 'nested/somewhere/myEntitlement.Entitlement';
@@ -1244,7 +1174,7 @@ android {
         });
 
         testWithMocks('return empty when no entitlement', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           project.ios.defaultHostInfoPlist.createSync(recursive: true);
 
@@ -1277,12 +1207,12 @@ android {
 
       group('product bundle identifier', () {
         testWithMocks('null, if no build settings or plist entries', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           expect(await project.ios.productBundleIdentifier(null), isNull);
         });
 
         testWithMocks('from build settings, if no plist', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           const buildContext = XcodeProjectBuildContext(scheme: 'Runner');
           xcodeProjectInterpreter.buildSettingsByBuildContext[buildContext] = <String, String>{
@@ -1299,7 +1229,7 @@ android {
         });
 
         testWithMocks('from project file, if no plist or build settings', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           xcodeProjectInterpreter.xcodeProjectInfo = XcodeProjectInfo(
             <String>[],
             <String>[],
@@ -1317,14 +1247,14 @@ android {
         });
 
         testWithMocks('from plist, if no variables', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.defaultHostInfoPlist.createSync(recursive: true);
           testPlistUtils.setProperty('CFBundleIdentifier', 'io.flutter.someProject');
           expect(await project.ios.productBundleIdentifier(null), 'io.flutter.someProject');
         });
 
         testWithMocks('from build settings and plist, if default variable', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           const buildContext = XcodeProjectBuildContext(scheme: 'Runner');
           xcodeProjectInterpreter.buildSettingsByBuildContext[buildContext] = <String, String>{
@@ -1342,7 +1272,7 @@ android {
         });
 
         testWithMocks('from build settings and plist, by substitution', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           project.ios.defaultHostInfoPlist.createSync(recursive: true);
           const buildContext = XcodeProjectBuildContext(scheme: 'Runner');
@@ -1365,7 +1295,7 @@ android {
         });
 
         testWithMocks('Always pass parsing org on ios project with flavors', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           addIosProjectFile(
             project.directory,
             projectFileContent: () {
@@ -1384,7 +1314,7 @@ android {
         });
 
         testWithMocks('fails with no flavor and defined schemes', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           xcodeProjectInterpreter.xcodeProjectInfo = XcodeProjectInfo(
             <String>[],
@@ -1400,7 +1330,7 @@ android {
         });
 
         testWithMocks('handles case insensitive flavor', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           const buildContext = XcodeProjectBuildContext(scheme: 'Free');
           xcodeProjectInterpreter.buildSettingsByBuildContext[buildContext] = <String, String>{
@@ -1423,7 +1353,7 @@ android {
         });
 
         testWithMocks('fails with flavor and default schemes', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProject.createSync();
           xcodeProjectInterpreter.xcodeProjectInfo = XcodeProjectInfo(
             <String>[],
@@ -1447,7 +1377,7 @@ android {
         });
 
         testWithMocks('empty surrounded by quotes', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           xcodeProjectInterpreter.xcodeProjectInfo = XcodeProjectInfo(
             <String>[],
             <String>[],
@@ -1464,7 +1394,7 @@ android {
         });
 
         testWithMocks('surrounded by double quotes', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           xcodeProjectInterpreter.xcodeProjectInfo = XcodeProjectInfo(
             <String>[],
             <String>[],
@@ -1481,7 +1411,7 @@ android {
         });
 
         testWithMocks('surrounded by single quotes', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           xcodeProjectInterpreter.xcodeProjectInfo = XcodeProjectInfo(
             <String>[],
             <String>[],
@@ -1500,13 +1430,13 @@ android {
 
       group('flutterSwiftPackageInProjectSettings', () {
         testWithMocks('is false if pbxproj missing', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           expect(project.ios.xcodeProjectInfoFile.existsSync(), isFalse);
           expect(project.ios.flutterPluginSwiftPackageInProjectSettings, isFalse);
         });
 
         testWithMocks('is false if pbxproj does not contain FlutterGeneratedPluginSwiftPackage in build process', () async {
-          final FlutterProject project = await someProject(toolContext: toolContext);
+          final FlutterProject project = await someProject(deps: deps);
           project.ios.xcodeProjectInfoFile.createSync(recursive: true);
           expect(project.ios.xcodeProjectInfoFile.existsSync(), isTrue);
           expect(project.ios.flutterPluginSwiftPackageInProjectSettings, isFalse);
@@ -1515,7 +1445,7 @@ android {
         testWithMocks(
           'is true if pbxproj does contain FlutterGeneratedPluginSwiftPackage in build process',
           () async {
-            final FlutterProject project = await someProject(toolContext: toolContext);
+            final FlutterProject project = await someProject(deps: deps);
             project.ios.xcodeProjectInfoFile.createSync(recursive: true);
             project.ios.xcodeProjectInfoFile.writeAsStringSync('''
 '		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };';
@@ -1530,7 +1460,7 @@ android {
     group('application bundle name', () {
       late MemoryFileSystem fs;
       late FakeXcodeProjectInterpreter mockXcodeProjectInterpreter;
-      late ToolContext toolContext;
+      late FakeToolDependencies deps;
       setUp(() {
         fs = MemoryFileSystem.test();
         mockXcodeProjectInterpreter = FakeXcodeProjectInterpreter();
@@ -1540,16 +1470,16 @@ android {
           logger: logger,
           xcodeProjectInterpreter: mockXcodeProjectInterpreter,
         );
-        toolContext = FakeToolContext(fs: fs, logger: logger, projectFactory: projectFactory);
+        deps = FakeToolDependencies(fs: fs, logger: logger, projectFactory: projectFactory);
       });
 
       test('app product name defaults to Runner', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         expect(await project.ios.productName(null), 'Runner');
       });
 
       test('app product name xcodebuild settings', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.xcodeProject.createSync();
         const buildContext = XcodeProjectBuildContext(scheme: 'Runner');
         mockXcodeProjectInterpreter.buildSettingsByBuildContext[buildContext] = <String, String>{
@@ -1567,17 +1497,20 @@ android {
     });
 
     group('organization names set', () {
-      _testInMemory('is empty, if project not created', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('is empty, if project not created', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         expect(await project.organizationNames, isEmpty);
       });
-      _testInMemory('is empty, if no platform folders exist', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('is empty, if no platform folders exist', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         project.directory.createSync();
         expect(await project.organizationNames, isEmpty);
       });
-      _testInMemory('is populated from iOS bundle identifier', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('is populated from iOS bundle identifier', (
+        FakeToolDependencies deps,
+        _,
+      ) async {
+        final FlutterProject project = await someProject(deps: deps);
         addIosProjectFile(
           project.directory,
           projectFileContent: () {
@@ -1586,8 +1519,11 @@ android {
         );
         expect(await project.organizationNames, <String>['io.flutter']);
       });
-      _testInMemory('is populated from Android application ID', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('is populated from Android application ID', (
+        FakeToolDependencies deps,
+        _,
+      ) async {
+        final FlutterProject project = await someProject(deps: deps);
         addAndroidGradleFile(
           project.directory,
           gradleFileContent: () {
@@ -1597,10 +1533,10 @@ android {
         expect(await project.organizationNames, <String>['io.flutter']);
       });
       _testInMemory('is populated from iOS bundle identifier in plugin example', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         _,
       ) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         addIosProjectFile(
           project.example.directory,
           projectFileContent: () {
@@ -1610,10 +1546,10 @@ android {
         expect(await project.organizationNames, <String>['io.flutter']);
       });
       _testInMemory('is populated from Android application ID in plugin example', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         _,
       ) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         addAndroidGradleFile(
           project.example.directory,
           gradleFileContent: () {
@@ -1623,15 +1559,15 @@ android {
         expect(await project.organizationNames, <String>['io.flutter']);
       });
       _testInMemory('is populated from Android group in plugin', (
-        ToolContext toolContext,
+        FakeToolDependencies deps,
         _,
       ) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         addAndroidWithGroup(project.directory, 'io.flutter.someproject');
         expect(await project.organizationNames, <String>['io.flutter']);
       });
-      _testInMemory('is singleton, if sources agree', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('is singleton, if sources agree', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         addIosProjectFile(
           project.directory,
           projectFileContent: () {
@@ -1646,8 +1582,8 @@ android {
         );
         expect(await project.organizationNames, <String>['io.flutter']);
       });
-      _testInMemory('is non-singleton, if sources disagree', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('is non-singleton, if sources disagree', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         addIosProjectFile(
           project.directory,
           projectFileContent: () {
@@ -1665,8 +1601,8 @@ android {
     });
 
     group('manifest', () {
-      _testInMemory('can be replaced', (ToolContext toolContext, _) async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+      _testInMemory('can be replaced', (FakeToolDependencies deps, _) async {
+        final FlutterProject project = await someProject(deps: deps);
         final String originalPubspecContents = project.pubspecFile.readAsStringSync();
         final FlutterManifest updated = FlutterManifest.createFromString(
           validPubspecWithDependencies,
@@ -2235,7 +2171,7 @@ resolution: workspace
     late FakePlistParser testPlistParser;
     late FakeXcodeProjectInterpreter mockXcodeProjectInterpreter;
     late FlutterProjectFactory flutterProjectFactory;
-    late ToolContext toolContext;
+    late FakeToolDependencies deps;
     setUp(() {
       fs = MemoryFileSystem.test();
       testPlistParser = FakePlistParser();
@@ -2247,7 +2183,7 @@ resolution: workspace
         plistParser: testPlistParser,
         xcodeProjectInterpreter: mockXcodeProjectInterpreter,
       );
-      toolContext = FakeToolContext(fs: fs, logger: logger, projectFactory: flutterProjectFactory);
+      deps = FakeToolDependencies(fs: fs, logger: logger, projectFactory: flutterProjectFactory);
       const buildContext = XcodeProjectBuildContext(scheme: 'Runner');
       mockXcodeProjectInterpreter.buildSettingsByBuildContext[buildContext] = <String, String>{
         IosProject.kProductBundleIdKey: 'io.flutter.someProject',
@@ -2255,7 +2191,7 @@ resolution: workspace
     });
 
     test('cannot find bundle identifier', () async {
-      final FlutterProject project = await someProject(toolContext: toolContext);
+      final FlutterProject project = await someProject(deps: deps);
       final projectInfo = XcodeProjectInfo(<String>['WatchTarget'], <String>[], <String>[], logger);
       expect(
         await project.ios.containsWatchCompanion(
@@ -2278,7 +2214,7 @@ resolution: workspace
       });
 
       test('no Info.plist in target', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         expect(
           await project.ios.containsWatchCompanion(
             projectInfo: mockXcodeProjectInterpreter.xcodeProjectInfo,
@@ -2290,7 +2226,7 @@ resolution: workspace
       });
 
       test('Info.plist in target does not contain WKCompanionAppBundleIdentifier', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.hostAppRoot
             .childDirectory('WatchTarget')
             .childFile('Info.plist')
@@ -2307,7 +2243,7 @@ resolution: workspace
       });
 
       test('target WKCompanionAppBundleIdentifier is not project bundle identifier', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.hostAppRoot
             .childDirectory('WatchTarget')
             .childFile('Info.plist')
@@ -2327,7 +2263,7 @@ resolution: workspace
       });
 
       test('has watch companion in plist', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.xcodeProject.createSync();
         project.ios.hostAppRoot
             .childDirectory('WatchTarget')
@@ -2346,7 +2282,7 @@ resolution: workspace
       });
 
       test('has watch companion in plist with xcode variable', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.xcodeProject.createSync();
         const buildContext = XcodeProjectBuildContext(
           scheme: 'Runner',
@@ -2375,7 +2311,7 @@ resolution: workspace
       });
 
       test('has watch companion in other scheme build settings', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.xcodeProject.createSync();
         project.ios.xcodeProjectInfoFile.writeAsStringSync('''
         Build settings for action build and target "WatchTarget":
@@ -2402,7 +2338,7 @@ resolution: workspace
       });
 
       test('has watch companion in other scheme build settings with xcode variable', () async {
-        final FlutterProject project = await someProject(toolContext: toolContext);
+        final FlutterProject project = await someProject(deps: deps);
         project.ios.xcodeProject.createSync();
         project.ios.xcodeProjectInfoFile.writeAsStringSync(r'''
         Build settings for action build and target "WatchTarget":
@@ -2446,9 +2382,7 @@ resolution: workspace
           featureFlagsBuilderCalls++;
           return TestFeatureFlags(isSwiftPackageManagerEnabled: true);
         },
-        xcode: Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-        ),
+        xcode: createTestXcode(processManager: FakeProcessManager.any()),
       );
       expect(featureFlagsBuilderCalls, 0);
 
@@ -2462,12 +2396,12 @@ resolution: workspace
 Future<void> regeneratePlatformSpecificTooling(
   FlutterProject project, {
   required bool releaseMode,
-  required ToolContext toolContext,
+  required FakeToolDependencies deps,
   FeatureFlags? featureFlagsOverride,
 }) {
   return project.regeneratePlatformSpecificTooling(
     context: _TestProjectToolingContext(
-      toolContext: toolContext,
+      deps: deps,
       featureFlags: featureFlagsOverride ?? TestFeatureFlags(),
     ),
     releaseMode: releaseMode,
@@ -2475,19 +2409,19 @@ Future<void> regeneratePlatformSpecificTooling(
 }
 
 class _TestProjectToolingContext implements CocoaPodsContext, ProjectToolingContext {
-  _TestProjectToolingContext({required this.toolContext, required this.featureFlags});
+  _TestProjectToolingContext({required this.deps, required this.featureFlags});
 
   @override
   final Analytics analytics = const NoOpAnalytics();
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  Artifacts get artifacts => deps.artifacts;
 
   @override
   late final CocoaPods cocoaPods = CocoaPods(context: this);
 
   @override
-  Config get config => toolContext.config;
+  Config get config => deps.config;
 
   @override
   final FeatureFlags featureFlags;
@@ -2504,10 +2438,10 @@ class _TestProjectToolingContext implements CocoaPodsContext, ProjectToolingCont
   final PlistParser plistParser = FakePlistParser();
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  ProcessManager get processManager => deps.processManager;
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  ProcessUtils get processUtils => deps.processUtils;
 
   @override
   late final TemplatePathProvider templatePathProvider = TemplatePathProvider(
@@ -2518,44 +2452,44 @@ class _TestProjectToolingContext implements CocoaPodsContext, ProjectToolingCont
   final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  AnsiTerminal get terminal => deps.terminal;
 
-  final ToolContext toolContext;
-
-  @override
-  Cache get cache => toolContext.cache;
+  final FakeToolDependencies deps;
 
   @override
-  FileSystem get fs => toolContext.fs;
+  Cache get cache => deps.cache;
 
   @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  FileSystem get fs => deps.fs;
 
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  FileSystemUtils get fileSystemUtils => deps.fileSystemUtils;
 
   @override
-  Logger get logger => toolContext.logger;
+  FlutterVersion get flutterVersion => deps.flutterVersion;
 
   @override
-  OperatingSystemUtils get os => toolContext.os;
+  Logger get logger => deps.logger;
 
   @override
-  Platform get platform => toolContext.platform;
+  OperatingSystemUtils get os => deps.os;
 
   @override
-  SystemClock get systemClock => toolContext.systemClock;
+  Platform get platform => deps.platform;
+
+  @override
+  SystemClock get systemClock => deps.systemClock;
 
   @override
   XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 Future<FlutterProject> someProject({
-  required ToolContext toolContext,
+  required FakeToolDependencies deps,
   String? androidManifestOverride,
   bool includePubspec = true,
 }) async {
-  final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+  final FakeToolDependencies(:FileSystem fs, :FlutterProjectFactory projectFactory) = deps;
   final Directory directory = fs.directory('some_project');
   writePackageConfigFiles(directory: fs.currentDirectory, mainLibName: 'hello');
   if (includePubspec) {
@@ -2572,8 +2506,8 @@ Future<FlutterProject> someProject({
   return projectFactory.fromDirectory(directory);
 }
 
-Future<FlutterProject> projectWithPluginDependency({required ToolContext toolContext}) async {
-  final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+Future<FlutterProject> projectWithPluginDependency({required FakeToolDependencies deps}) async {
+  final FakeToolDependencies(:FileSystem fs, :FlutterProjectFactory projectFactory) = deps;
   final Directory directory = fs.directory('some_project');
   writePackageConfigFiles(
     directory: directory,
@@ -2599,11 +2533,11 @@ dev_dependencies:
 }
 
 Future<FlutterProject> aPluginProject({
-  required ToolContext toolContext,
+  required FakeToolDependencies deps,
   bool includeAndroidMain = false,
   bool legacy = true,
 }) async {
-  final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+  final FakeToolDependencies(:FileSystem fs, :FlutterProjectFactory projectFactory) = deps;
   final Directory directory = fs.directory('plugin_project');
   directory.childDirectory('ios').createSync(recursive: true);
   directory.childDirectory('android').createSync(recursive: true);
@@ -2651,8 +2585,8 @@ class MyPlugin extends FluttPlugin { /* ... */ }
   return projectFactory.fromDirectory(directory);
 }
 
-Future<FlutterProject> aModuleProject({required ToolContext toolContext}) async {
-  final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+Future<FlutterProject> aModuleProject({required FakeToolDependencies deps}) async {
+  final FakeToolDependencies(:FileSystem fs, :FlutterProjectFactory projectFactory) = deps;
   final Directory directory = fs.directory('module_project');
   writePackageConfigFiles(mainLibName: 'my_module', directory: directory);
   directory.childFile('pubspec.yaml').writeAsStringSync('''
@@ -2703,7 +2637,7 @@ void _insertFakeGradleArtifactDir({required Directory flutterRoot}) {
 @isTest
 void _testInMemory(
   String description,
-  Future<void> Function(ToolContext toolContext, BufferLogger logger) testMethod, {
+  Future<void> Function(FakeToolDependencies deps, BufferLogger logger) testMethod, {
   FileSystem? fileSystem,
   ProcessManager? processManager,
 }) {
@@ -2724,7 +2658,7 @@ void _testInMemory(
     platform: platform,
     artifacts: <ArtifactSet>[],
   );
-  final toolContext = FakeToolContext(
+  final deps = FakeToolDependencies(
     cache: cache,
     config: testConfig,
     fs: testFileSystem,
@@ -2759,7 +2693,7 @@ void _testInMemory(
   );
 
   test(description, () async {
-    await testMethod(toolContext, testBufferLogger);
+    await testMethod(deps, testBufferLogger);
   });
 }
 

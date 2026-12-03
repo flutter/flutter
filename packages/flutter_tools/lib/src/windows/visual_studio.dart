@@ -12,7 +12,6 @@ import '../base/os.dart' show HostPlatform, OperatingSystemUtils, OperatingSyste
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/version.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 
 /// Dependencies required by [VisualStudio].
@@ -26,12 +25,7 @@ abstract interface class VisualStudioContext
 
 /// Encapsulates information about the installed copy of Visual Studio, if any.
 class VisualStudio {
-  VisualStudio({VisualStudioContext? context, ToolContext? toolContext})
-    : assert(
-        (context != null) ^ (toolContext != null),
-        'Provide exactly one of context or toolContext.',
-      ),
-      _context = context ?? _LegacyVisualStudioContext(toolContext!);
+  VisualStudio({required this._context});
 
   final VisualStudioContext _context;
 
@@ -636,25 +630,4 @@ class VswhereDetails {
 /// Provides access to [VisualStudio].
 abstract interface class VisualStudioProvider {
   VisualStudio get visualStudio;
-}
-
-class _LegacyVisualStudioContext implements VisualStudioContext {
-  const _LegacyVisualStudioContext(this._toolContext);
-
-  final ToolContext _toolContext;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => _toolContext.os;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
 }

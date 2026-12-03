@@ -146,7 +146,8 @@ void main() {
     final residentCompiler = FakeResidentCompiler();
     late MemoryFileSystem fileSystem;
     late FakeAnalytics fakeAnalytics;
-    late FakeToolContext toolContext;
+    late Artifacts artifacts;
+    late Platform platform;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
@@ -154,11 +155,8 @@ void main() {
         fs: fileSystem,
         fakeFlutterVersion: FakeFlutterVersion(),
       );
-      toolContext = FakeToolContext(
-        artifacts: Artifacts.test(),
-        fs: fileSystem,
-        platform: FakePlatform(),
-      );
+      artifacts = Artifacts.test();
+      platform = FakePlatform();
     });
 
     group('fails to setup', () {
@@ -181,7 +179,9 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          artifacts: artifacts,
+          fs: fileSystem,
+          platform: platform,
           analytics: fakeAnalytics,
           hotRunnerConfig: failingTestingConfig,
         ).restart(fullRestart: true);
@@ -202,7 +202,9 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          artifacts: artifacts,
+          fs: fileSystem,
+          platform: platform,
           reassembleHelper: (
             List<FlutterDevice?> flutterDevices,
             Map<FlutterDevice?, List<FlutterView>> viewCache,
@@ -242,7 +244,9 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          artifacts: artifacts,
+          fs: fileSystem,
+          platform: platform,
           analytics: fakeAnalytics,
           hotRunnerConfig: shutdownTestingConfig,
         ).cleanupAfterSignal();
@@ -266,7 +270,9 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          artifacts: artifacts,
+          fs: fileSystem,
+          platform: platform,
           analytics: fakeAnalytics,
           hotRunnerConfig: shutdownTestingConfig,
         ).preExit();
@@ -306,7 +312,9 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          artifacts: artifacts,
+          fs: fileSystem,
+          platform: platform,
           stopwatchFactory: fakeStopwatchFactory,
           analytics: fakeAnalytics,
           hotRunnerConfig: testingConfig,
@@ -371,7 +379,9 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          artifacts: artifacts,
+          fs: fileSystem,
+          platform: platform,
           stopwatchFactory: fakeStopwatchFactory,
           analytics: fakeAnalytics,
           hotRunnerConfig: testingConfig,
@@ -447,7 +457,9 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          artifacts: artifacts,
+          fs: fileSystem,
+          platform: platform,
           analytics: fakeAnalytics,
           hotRunnerConfig: testingConfig,
         );
@@ -482,7 +494,9 @@ name: my_app
           devices,
           debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
           target: 'main.dart',
-          toolContext: toolContext,
+          artifacts: artifacts,
+          fs: fileSystem,
+          platform: platform,
           analytics: fakeAnalytics,
           hotRunnerConfig: testingConfig,
         );
@@ -535,11 +549,9 @@ name: my_app
         devices,
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          fs: fileSystem,
-          platform: FakePlatform(),
-        ),
+        artifacts: Artifacts.test(),
+        fs: fileSystem,
+        platform: FakePlatform(),
         analytics: fakeAnalytics,
         hotRunnerConfig: TestHotRunnerConfig(),
       ).attach(needsFullRestart: false);
@@ -571,7 +583,7 @@ name: my_app
         devices,
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
         analytics: fakeAnalytics,
       ).cleanupAtFinish();
 

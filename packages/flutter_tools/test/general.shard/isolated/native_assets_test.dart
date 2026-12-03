@@ -1017,7 +1017,7 @@ class _TestCompilerNativeAssetsContext implements TestCompilerNativeAssetsContex
 
   @override
   VisualStudio get visualStudio => VisualStudio(
-    toolContext: FakeToolContext(
+    context: FakeToolDependencies(
       fs: fs,
       logger: logger,
       platform: platform,

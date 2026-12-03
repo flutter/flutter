@@ -44,22 +44,17 @@ void main() {
   });
 
   CommandRunner<void> createRunner({FlutterVersion? flutterVersion}) {
-    final toolContext = FakeToolContext(
+    final context = _TestUpgradeCommandContext(
       cache: Cache.test(flutterRoot: flutterRoot, processManager: processManager),
+      featureFlags: TestFeatureFlags(),
       flutterVersion: flutterVersion,
       fs: fileSystem,
       logger: logger,
       processManager: processManager,
       systemClock: SystemClock.fixed(DateTime.utc(2026)),
     );
-    final command = UpgradeCommand(
-      context: _TestUpgradeCommandContext(
-        featureFlags: TestFeatureFlags(),
-        toolContext: toolContext,
-      ),
-      verboseHelp: false,
-    );
-    return createTestCommandRunner(command, null, toolContext);
+    final command = UpgradeCommand(context: context, verboseHelp: false);
+    return createTestCommandRunner(command);
   }
 
   test('can auto-migrate a user from dev to beta', () async {
@@ -403,26 +398,40 @@ void main() {
 
 class _TestUpgradeCommandContext extends TestFlutterCommandContext
     implements UpgradeCommandContext {
-  _TestUpgradeCommandContext({super.featureFlags, required super.toolContext});
+  _TestUpgradeCommandContext({
+    super.cache,
+    super.featureFlags,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    required this.processManager,
+    super.systemClock,
+  });
 
   @override
-  BotDetector get botDetector => toolContext.botDetector;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
-  Git get git => toolContext.git;
+  late final Git git = Git(currentPlatform: platform, runProcessWith: processUtils);
 
   @override
-  PersistentToolState get persistentToolState => toolContext.persistentToolState;
+  late final PersistentToolState persistentToolState = PersistentToolState.test(
+    directory: fs.systemTempDirectory.createTempSync('persistent_tool_state'),
+    logger: logger,
+  );
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  final ProcessManager processManager;
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 
   @override
   Pub get pub => const ThrowingPub();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final AnsiTerminal terminal = AnsiTerminal(stdio: stdio, platform: platform);
 }

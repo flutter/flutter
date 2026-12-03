@@ -58,9 +58,7 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          context: TestFlutterApplicationPackageFactoryContext(
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
+          context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -71,10 +69,8 @@ name: my_app
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         buildTargets: const BuildTargetsImpl(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
-        ),
+        fs: fileSystem,
+        systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
         analytics: getInitializedFakeAnalyticsInstance(
           fs: fileSystem,
           fakeFlutterVersion: FakeFlutterVersion(),
@@ -98,9 +94,7 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          context: TestFlutterApplicationPackageFactoryContext(
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
+          context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -111,10 +105,8 @@ name: my_app
         buildSystem: TestBuildSystem.all(BuildResult(success: false)),
         buildTargets: const BuildTargetsImpl(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
-        ),
+        fs: fileSystem,
+        systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
         analytics: getInitializedFakeAnalyticsInstance(
           fs: fileSystem,
           fakeFlutterVersion: FakeFlutterVersion(),
@@ -135,9 +127,7 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          context: TestFlutterApplicationPackageFactoryContext(
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
+          context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -148,10 +138,8 @@ name: my_app
         buildSystem: TestBuildSystem.error(Exception('foo')),
         buildTargets: const BuildTargetsImpl(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
-        ),
+        fs: fileSystem,
+        systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
         analytics: getInitializedFakeAnalyticsInstance(
           fs: fileSystem,
           fakeFlutterVersion: FakeFlutterVersion(),
@@ -171,9 +159,7 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          context: TestFlutterApplicationPackageFactoryContext(
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
+          context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -184,10 +170,8 @@ name: my_app
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         buildTargets: const BuildTargetsImpl(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
-        ),
+        fs: fileSystem,
+        systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
         analytics: getInitializedFakeAnalyticsInstance(
           fs: fileSystem,
           fakeFlutterVersion: FakeFlutterVersion(),
@@ -210,9 +194,7 @@ name: my_app
       mockFlutterDevice,
       context: TestWebRunnerContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          context: TestFlutterApplicationPackageFactoryContext(
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
+          context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fileSystem,
@@ -226,10 +208,8 @@ name: my_app
         ]),
         buildTargets: const BuildTargetsImpl(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
-        ),
+        fs: fileSystem,
+        systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
         analytics: getInitializedFakeAnalyticsInstance(
           fs: fileSystem,
           fakeFlutterVersion: FakeFlutterVersion(),

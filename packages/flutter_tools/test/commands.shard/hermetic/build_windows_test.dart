@@ -90,30 +90,27 @@ void main() {
     bool verboseHelp = false,
   }) {
     final Logger resolvedLogger = commandLogger ?? logger;
-    final toolContext = FakeToolContext(
-      artifacts: DeferredArtifacts(FakeArtifacts(fileSystem: fileSystem)),
-      cache: Cache.test(
-        rootOverride: fileSystem.directory(flutterRoot),
-        logger: resolvedLogger,
-        processManager: processManager,
-      ),
-      fs: fileSystem,
-      logger: resolvedLogger,
-      os: osUtils ?? FakeOperatingSystemUtils(),
-      platform: platform ?? windowsPlatform,
-      processManager: processManager,
-      projectFactory: FlutterProjectFactory(
-        fileSystem: fileSystem,
-        logger: resolvedLogger,
-        config: FakeConfig(),
-      ),
-    );
     return BuildWindowsCommand(
       context: _TestBuildWindowsCommandContext(
         analytics: fakeAnalytics,
+        artifacts: DeferredArtifacts(FakeArtifacts(fileSystem: fileSystem)),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        cache: Cache.test(
+          rootOverride: fileSystem.directory(flutterRoot),
+          logger: resolvedLogger,
+          processManager: processManager,
+        ),
         featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
-        toolContext: toolContext,
+        fs: fileSystem,
+        logger: resolvedLogger,
+        os: osUtils ?? FakeOperatingSystemUtils(),
+        platform: platform ?? windowsPlatform,
+        processUtils: ProcessUtils(logger: resolvedLogger, processManager: processManager),
+        projectFactory: FlutterProjectFactory(
+          fileSystem: fileSystem,
+          logger: resolvedLogger,
+          config: FakeConfig(),
+        ),
         visualStudio: visualStudio ?? FakeVisualStudio(),
       ),
       verboseHelp: verboseHelp,
@@ -1010,21 +1007,22 @@ class _TestBuildWindowsCommandContext extends TestPubAndToolingCommandContext
     required this._buildSystem,
     required this._visualStudio,
     super.analytics,
+    super.artifacts,
+    super.cache,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.logger,
+    super.os,
+    super.platform,
+    super.processUtils,
+    super.projectFactory,
   });
 
   final BuildSystem _buildSystem;
   final VisualStudio _visualStudio;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
   BuildSystem get buildSystem => _buildSystem;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   VisualStudio get visualStudio => _visualStudio;

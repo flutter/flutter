@@ -22,7 +22,6 @@ import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/doctor.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_workflow.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
@@ -842,12 +841,7 @@ void main() {
   group('DoctorCommand', () {
     test('executes diagnose via injected Doctor', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
-      final commandContext = _TestDoctorCommandContext(
-        androidContext: FakeAndroidContext(),
-        doctor: fakeDoctor,
-        toolContext: fakeToolContext,
-      );
+      final commandContext = _TestDoctorCommandContext(doctor: fakeDoctor);
       final command = DoctorCommand(context: commandContext);
       expect(command.context, same(commandContext));
 
@@ -860,13 +854,8 @@ void main() {
 
     test('passes verbose flag to doctor.diagnose', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
-        context: _TestDoctorCommandContext(
-          androidContext: FakeAndroidContext(),
-          toolContext: fakeToolContext,
-          doctor: fakeDoctor,
-        ),
+        context: _TestDoctorCommandContext(doctor: fakeDoctor),
         verbose: true,
       );
 
@@ -879,14 +868,7 @@ void main() {
 
     test('passes --android-licenses to doctor.diagnose', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
-      final command = DoctorCommand(
-        context: _TestDoctorCommandContext(
-          androidContext: FakeAndroidContext(),
-          doctor: fakeDoctor,
-          toolContext: fakeToolContext,
-        ),
-      );
+      final command = DoctorCommand(context: _TestDoctorCommandContext(doctor: fakeDoctor));
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await runner.run(<String>['doctor', '--android-licenses']);
@@ -897,29 +879,22 @@ void main() {
     });
 
     test(
-      'lazily constructs AndroidLicenseValidator from AndroidContext only for --android-licenses',
+      'lazily constructs AndroidLicenseValidator from context only for --android-licenses',
       () async {
         var sdkEvaluations = 0;
         var javaEvaluations = 0;
-        final androidContext = AndroidContext(
-          androidSdkBuilder: () {
-            sdkEvaluations++;
-            return FakeAndroidSdk();
-          },
-          androidStudioBuilder: () => null,
-          gradleUtilsBuilder: FakeGradleUtils.new,
-          javaBuilder: () {
-            javaEvaluations++;
-            return FakeJava();
-          },
-        );
         final fakeDoctor = FakeDiagnoseDoctor();
-        final fakeToolContext = FakeToolContext();
         final command = DoctorCommand(
           context: _TestDoctorCommandContext(
-            androidContext: androidContext,
+            androidSdkBuilder: () {
+              sdkEvaluations++;
+              return FakeAndroidSdk();
+            },
             doctor: fakeDoctor,
-            toolContext: fakeToolContext,
+            javaBuilder: () {
+              javaEvaluations++;
+              return FakeJava();
+            },
           ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -938,14 +913,7 @@ void main() {
 
     test('checks remote artifacts when flag provided', () async {
       final fakeDoctor = FakeDiagnoseDoctor();
-      final fakeToolContext = FakeToolContext();
-      final command = DoctorCommand(
-        context: _TestDoctorCommandContext(
-          androidContext: FakeAndroidContext(),
-          doctor: fakeDoctor,
-          toolContext: fakeToolContext,
-        ),
-      );
+      final command = DoctorCommand(context: _TestDoctorCommandContext(doctor: fakeDoctor));
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await runner.run(<String>['doctor', '--check-for-remote-artifacts=1234567890abcdef']);
@@ -955,14 +923,7 @@ void main() {
 
     test('throws ToolExit on missing remote artifacts', () async {
       final fakeDoctor = FakeDiagnoseDoctor(checkRemoteArtifactsResult: true);
-      final fakeToolContext = FakeToolContext();
-      final command = DoctorCommand(
-        context: _TestDoctorCommandContext(
-          androidContext: FakeAndroidContext(),
-          doctor: fakeDoctor,
-          toolContext: fakeToolContext,
-        ),
-      );
+      final command = DoctorCommand(context: _TestDoctorCommandContext(doctor: fakeDoctor));
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await expectLater(
@@ -1627,10 +1588,13 @@ DoctorValidatorsProvider _fakeValidatorsProviderBuilder({ExtensionManager? exten
     FakeDoctorValidatorsProvider();
 
 class _TestDoctorCommandContext extends TestFlutterCommandContext implements DoctorCommandContext {
-  _TestDoctorCommandContext({required this.doctor, super.androidContext, super.toolContext});
+  _TestDoctorCommandContext({required this.doctor, this._androidSdkBuilder, this._javaBuilder});
+
+  final AndroidSdk? Function()? _androidSdkBuilder;
+  final Java? Function()? _javaBuilder;
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  AndroidSdk? get androidSdk => _androidSdkBuilder?.call();
 
   @override
   final Doctor doctor;
@@ -1639,10 +1603,10 @@ class _TestDoctorCommandContext extends TestFlutterCommandContext implements Doc
   late final ExtensionManager extensionManager = FakeExtensionManager();
 
   @override
-  Java? get java => androidContext.java;
+  Java? get java => _javaBuilder?.call();
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  ProcessManager get processManager => FakeProcessManager.empty();
 }
 
 class _TestDoctorValidatorsContext implements DoctorValidatorsContext {

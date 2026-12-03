@@ -13,6 +13,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart';
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
 import 'runner/utils.dart';
@@ -27,20 +28,12 @@ void main() {
   });
 
   test('Help for command line arguments is consistently styled and complete', () {
-    final fakeAndroidContext = FakeAndroidContext(
+    final fakeToolDependencies = _TestGenerateCommandsContext(
       androidSdk: FakeAndroidSdk(),
       androidStudio: FakeAndroidStudio(),
     );
-    final fakeAppleContext = FakeAppleContext();
-    final fakeToolContext = FakeToolContext();
-    final fakeToolDependencies = _TestGenerateCommandsContext(
-      androidContext: fakeAndroidContext,
-      appleContext: fakeAppleContext,
-      toolContext: fakeToolContext,
-    );
     final runner = TestFlutterCommandRunner(
-      analytics: fakeToolDependencies.analytics,
-      toolContext: fakeToolContext,
+      context: TestFlutterCommandRunnerContext.from(fakeToolDependencies),
       verboseHelp: true,
     );
     executable
@@ -56,9 +49,7 @@ void main() {
   });
 
   test('Global arg results are available in FlutterCommands', () async {
-    final toolContext = FakeToolContext();
     final command = DummyFlutterCommand(
-      toolContext: toolContext,
       commandFunction: () async {
         return const FlutterCommandResult(ExitStatus.success);
       },
@@ -66,7 +57,7 @@ void main() {
 
     final runner = TestFlutterCommandRunner(
       analytics: FakeAnalytics(),
-      toolContext: toolContext,
+      context: TestFlutterCommandRunnerContext.from(command.context),
       verboseHelp: true,
     );
 
@@ -78,9 +69,7 @@ void main() {
   });
 
   test('Global arg results are available in FlutterCommands sub commands', () async {
-    final toolContext = FakeToolContext();
     final command = DummyFlutterCommand(
-      toolContext: toolContext,
       commandFunction: () async {
         return const FlutterCommandResult(ExitStatus.success);
       },
@@ -88,7 +77,7 @@ void main() {
 
     final subcommand = DummyFlutterCommand(
       name: 'sub',
-      toolContext: toolContext,
+      context: command.context,
       commandFunction: () async {
         return const FlutterCommandResult(ExitStatus.success);
       },
@@ -98,7 +87,7 @@ void main() {
 
     final runner = TestFlutterCommandRunner(
       analytics: FakeAnalytics(),
-      toolContext: toolContext,
+      context: TestFlutterCommandRunnerContext.from(command.context),
       verboseHelp: true,
     );
 
@@ -115,16 +104,14 @@ void main() {
   });
 
   test('bool? safe argResults', () async {
-    final toolContext = FakeToolContext();
     final command = DummyFlutterCommand(
-      toolContext: toolContext,
       commandFunction: () async {
         return const FlutterCommandResult(ExitStatus.success);
       },
     );
     final runner = TestFlutterCommandRunner(
       analytics: FakeAnalytics(),
-      toolContext: toolContext,
+      context: TestFlutterCommandRunnerContext.from(command.context),
       verboseHelp: true,
     );
     command.argParser.addFlag('key');
@@ -147,16 +134,14 @@ void main() {
   });
 
   test('String? safe argResults', () async {
-    final toolContext = FakeToolContext();
     final command = DummyFlutterCommand(
-      toolContext: toolContext,
       commandFunction: () async {
         return const FlutterCommandResult(ExitStatus.success);
       },
     );
     final runner = TestFlutterCommandRunner(
       analytics: FakeAnalytics(),
-      toolContext: toolContext,
+      context: TestFlutterCommandRunnerContext.from(command.context),
       verboseHelp: true,
     );
     command.argParser.addOption('key');
@@ -175,16 +160,14 @@ void main() {
   });
 
   test('List<String> safe argResults', () async {
-    final toolContext = FakeToolContext();
     final command = DummyFlutterCommand(
-      toolContext: toolContext,
       commandFunction: () async {
         return const FlutterCommandResult(ExitStatus.success);
       },
     );
     final runner = TestFlutterCommandRunner(
       analytics: FakeAnalytics(),
-      toolContext: toolContext,
+      context: TestFlutterCommandRunnerContext.from(command.context),
       verboseHelp: true,
     );
     command.argParser.addMultiOption('key', allowed: <String>['a', 'b', 'c']);
@@ -208,16 +191,14 @@ void main() {
   });
 
   test('wrap-column option updates argParser usageLineLength', () async {
-    final toolContext = FakeToolContext();
     final command = DummyFlutterCommand(
-      toolContext: toolContext,
       commandFunction: () async {
         return const FlutterCommandResult(ExitStatus.success);
       },
     );
     final runner = TestFlutterCommandRunner(
       analytics: FakeAnalytics(),
-      toolContext: toolContext,
+      context: TestFlutterCommandRunnerContext.from(command.context),
       verboseHelp: true,
     );
     runner.addCommand(command);
@@ -480,5 +461,5 @@ class FakeAnalytics extends Fake implements Analytics {
 
 class _TestGenerateCommandsContext extends FakeToolDependencies
     implements executable.GenerateCommandsContext {
-  _TestGenerateCommandsContext({super.androidContext, super.appleContext, super.toolContext});
+  _TestGenerateCommandsContext({super.androidSdk, super.androidStudio});
 }

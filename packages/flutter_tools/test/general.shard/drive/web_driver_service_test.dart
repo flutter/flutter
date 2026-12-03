@@ -10,24 +10,16 @@ import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
-import 'package:flutter_tools/src/base/config.dart';
-import 'package:flutter_tools/src/base/file_system.dart';
-import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/net.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
-import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
-import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/drive/web_driver_service.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
@@ -36,19 +28,18 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
-import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/chrome_constants.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:package_config/package_config.dart';
-import 'package:process/process.dart';
 import 'package:test/fake.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:webdriver/sync_io.dart' as sync_io;
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
 
@@ -574,16 +565,15 @@ WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
   );
 }
 
-class _TestWebDriverServiceContext
-    implements FlutterApplicationPackageFactoryContext, WebDriverServiceContext {
-  _TestWebDriverServiceContext({this._flutterRoot = '', this.webRunnerFactory});
+class _TestWebDriverServiceContext extends TestFlutterCommandContext
+    implements
+        FlutterApplicationPackageFactoryContext,
+        VisualStudioContext,
+        WebDriverServiceContext {
+  _TestWebDriverServiceContext({this._flutterRoot = '', this.webRunnerFactory})
+    : super(featureFlags: TestFeatureFlags(isWebEnabled: true));
 
   final String _flutterRoot;
-
-  final ToolContext toolContext = FakeToolContext();
-
-  @override
-  Analytics get analytics => const NoOpAnalytics();
 
   @override
   AndroidSdk? get androidSdk => null;
@@ -600,7 +590,7 @@ class _TestWebDriverServiceContext
   final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  late final Artifacts artifacts = Artifacts.test();
 
   @override
   late final AssetBundleFactory assetBundleFactory = AssetBundleFactory.defaultInstance(
@@ -617,55 +607,25 @@ class _TestWebDriverServiceContext
   BuildTargets get buildTargets => const BuildTargetsImpl();
 
   @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  final FeatureFlags featureFlags = TestFeatureFlags(isWebEnabled: true);
-
-  @override
   FlutterHookRunner? get flutterHookRunner => null;
 
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  late final ProcessManager processManager = FakeProcessManager.empty();
 
   @override
-  FileSystem get fs => toolContext.fs;
+  late final ProcessUtils processUtils = ProcessUtils(
+    logger: logger,
+    processManager: processManager,
+  );
 
   @override
-  Logger get logger => toolContext.logger;
+  late final ShutdownHooks shutdownHooks = ShutdownHooks();
 
   @override
-  OperatingSystemUtils get os => toolContext.os;
+  late final AnsiTerminal terminal = FakeTerminal();
 
   @override
-  OutputPreferences get outputPreferences => toolContext.outputPreferences;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
-
-  @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
-
-  @override
-  SystemClock get systemClock => toolContext.systemClock;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  @override
-  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
+  VisualStudio get visualStudio => VisualStudio(context: this);
 
   @override
   final WebRunnerFactory? webRunnerFactory;

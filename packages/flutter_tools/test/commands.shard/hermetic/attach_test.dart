@@ -25,7 +25,6 @@ import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/attach.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
@@ -76,32 +75,24 @@ void main() {
     late ProcessInfo processInfo;
     late TestBuildSystem buildSystem;
 
-    FakeToolContext createToolContext({Logger? loggerOverride, ProcessManager? processManager}) =>
-        FakeToolContext(
-          artifacts: artifacts,
-          fs: testFileSystem,
-          logger: loggerOverride ?? logger,
-          platform: platform,
-          processInfo: processInfo,
-          processManager: processManager,
-          signals: signals,
-          stdio: stdio,
-          terminal: terminal,
-        );
-
     _TestAttachCommandContext createAttachContext({
       Logger? loggerOverride,
       ProcessManager? processManager,
     }) => _TestAttachCommandContext(
+      artifacts: artifacts,
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildSystem: buildSystem,
       buildTargets: const BuildTargetsImpl(),
       deviceManager: testDeviceManager,
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(
-        loggerOverride: loggerOverride,
-        processManager: processManager,
-      ),
+      fs: testFileSystem,
+      logger: loggerOverride ?? logger,
+      platform: platform,
+      processInfo: processInfo,
+      processManager: processManager,
+      signals: signals,
+      stdio: stdio,
+      terminal: terminal,
     );
 
     TestFlutterCommandRunner createCommandRunner(AttachCommand command) =>
@@ -115,7 +106,7 @@ void main() {
       testFileSystem = MemoryFileSystem.test();
       testFileSystem.directory('lib').createSync();
       testFileSystem.file(testFileSystem.path.join('lib', 'main.dart')).createSync();
-      artifacts = Artifacts.test(fileSystem: testFileSystem);
+      artifacts = DeferredArtifacts(Artifacts.test(fileSystem: testFileSystem));
       stdio = FakeStdio();
       terminal = FakeTerminal();
       signals = FakeSignals();
@@ -1893,21 +1884,31 @@ class SlowWarningCallbackBufferLogger extends BufferLogger {
 }
 
 class _TestAttachCommandContext extends TestTargetDevicesCommandContext
-    implements AttachCommandContext {
+    implements AttachCommandContext, VisualStudioContext {
   _TestAttachCommandContext({
+    required this.artifacts,
     required this.assetBundleFactory,
     required this.buildSystem,
     required this.buildTargets,
     required super.deviceManager,
     required this.devtoolsLauncher,
-    required ToolContext super.toolContext,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.processInfo,
+    this._processManager,
+    super.signals,
+    super.stdio,
+    super.terminal,
   });
+
+  final ProcessManager? _processManager;
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  final Artifacts artifacts;
 
   @override
   final AssetBundleFactory assetBundleFactory;
@@ -1925,16 +1926,19 @@ class _TestAttachCommandContext extends TestTargetDevicesCommandContext
   FlutterHookRunner? get flutterHookRunner => null;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 
   @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  final ShutdownHooks shutdownHooks = ShutdownHooks();
 
   @override
-  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+  late final VisualStudio visualStudio = VisualStudio(context: this);
 
   @override
   Xcode? get xcode => null;

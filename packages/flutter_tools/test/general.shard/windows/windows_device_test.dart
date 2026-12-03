@@ -248,7 +248,7 @@ WindowsDevice setUpWindowsDevice({
   );
 }
 
-class _TestWindowsDevicesContext implements WindowsDevicesContext {
+class _TestWindowsDevicesContext implements VisualStudioContext, WindowsDevicesContext {
   _TestWindowsDevicesContext({
     this.analytics = const NoOpAnalytics(),
     this._cache,
@@ -319,16 +319,7 @@ class _TestWindowsDevicesContext implements WindowsDevicesContext {
       FlutterProjectFactory(fileSystem: fs, logger: logger, config: config);
 
   @override
-  VisualStudio get visualStudio => VisualStudio(
-    toolContext: FakeToolContext(
-      cache: cache,
-      fs: fs,
-      logger: logger,
-      os: os,
-      platform: platform,
-      processManager: processManager,
-    ),
-  );
+  VisualStudio get visualStudio => VisualStudio(context: this);
 
   @override
   final WindowsWorkflow windowsWorkflow;

@@ -12,7 +12,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/experimental/extension_arg_parser.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
@@ -57,7 +57,7 @@ void main() {
     group('run', () {
       test('checks that Flutter installation is up-to-date', () async {
         final version = FakeFlutterVersion();
-        final toolContext = FakeToolContext(
+        final context = _TestRunnerContext(
           botDetector: const FakeBotDetector(false),
           flutterVersion: version,
           fs: fileSystem,
@@ -65,9 +65,9 @@ void main() {
           platform: platform,
         );
         final runner = createTestCommandRunner(
-          DummyFlutterCommand(toolContext: toolContext),
+          DummyFlutterCommand(context: context),
           null,
-          toolContext,
+          context,
         ) as FlutterCommandRunner;
 
         await runner.run(<String>['dummy']);
@@ -77,7 +77,7 @@ void main() {
 
       test('does not check that Flutter installation is up-to-date with --machine flag', () async {
         final version = FakeFlutterVersion();
-        final toolContext = FakeToolContext(
+        final context = _TestRunnerContext(
           botDetector: const FakeBotDetector(true),
           flutterVersion: version,
           fs: fileSystem,
@@ -85,9 +85,9 @@ void main() {
           platform: platform,
         );
         final runner = createTestCommandRunner(
-          DummyFlutterCommand(toolContext: toolContext),
+          DummyFlutterCommand(context: context),
           null,
-          toolContext,
+          context,
         ) as FlutterCommandRunner;
 
         await runner.run(<String>['dummy', '--machine', '--version']);
@@ -97,7 +97,7 @@ void main() {
 
       test('does not check that Flutter installation is up-to-date with --machine flag present anywhere', () async {
         final version = FakeFlutterVersion();
-        final toolContext = FakeToolContext(
+        final context = _TestRunnerContext(
           botDetector: const FakeBotDetector(true),
           flutterVersion: version,
           fs: fileSystem,
@@ -105,9 +105,9 @@ void main() {
           platform: platform,
         );
         final runner = createTestCommandRunner(
-          _FlutterCommandWithItsOwnMachineFlag(verboseHelp: false, toolContext: toolContext),
+          _FlutterCommandWithItsOwnMachineFlag(verboseHelp: false, context: context),
           null,
-          toolContext,
+          context,
         ) as FlutterCommandRunner;
 
         await runner.run(<String>['dummy-with-machine', '--machine']);
@@ -119,16 +119,16 @@ void main() {
         'does not check that Flutter installation is up-to-date with CI=true in environment',
         () async {
           final version = FakeFlutterVersion();
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             botDetector: const FakeBotDetector(true),
             flutterVersion: version,
             fs: fileSystem,
             platform: platform,
           );
           final runner = createTestCommandRunner(
-            DummyFlutterCommand(toolContext: toolContext),
+            DummyFlutterCommand(context: context),
             null,
-            toolContext,
+            context,
           ) as FlutterCommandRunner;
 
           await runner.run(<String>['dummy', '--version']);
@@ -139,16 +139,16 @@ void main() {
 
       test('checks that Flutter installation is up-to-date with CI=true and --machine when explicit --version-check', () async {
         final version = FakeFlutterVersion();
-        final toolContext = FakeToolContext(
+        final context = _TestRunnerContext(
           botDetector: const FakeBotDetector(true),
           flutterVersion: version,
           fs: fileSystem,
           platform: platform,
         );
         final runner = createTestCommandRunner(
-          DummyFlutterCommand(toolContext: toolContext),
+          DummyFlutterCommand(context: context),
           null,
-          toolContext,
+          context,
         ) as FlutterCommandRunner;
 
         await runner.run(<String>['dummy', '--version', '--machine', '--version-check']);
@@ -160,7 +160,7 @@ void main() {
         'checks that Flutter installation is up-to-date if shell completion to terminal',
         () async {
           final version = FakeFlutterVersion();
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             botDetector: const FakeBotDetector(false),
             flutterVersion: version,
             fs: fileSystem,
@@ -169,10 +169,9 @@ void main() {
           );
           final FlutterCommand command = DummyFlutterCommand(
             name: 'bash-completion',
-            toolContext: toolContext,
+            context: context,
           );
-          final runner =
-              createTestCommandRunner(command, null, toolContext) as FlutterCommandRunner;
+          final runner = createTestCommandRunner(command, null, context) as FlutterCommandRunner;
 
           await runner.run(<String>['bash-completion']);
 
@@ -184,7 +183,7 @@ void main() {
         'does not check that Flutter installation is up-to-date if redirecting shell completion',
         () async {
           final version = FakeFlutterVersion();
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             botDetector: const FakeBotDetector(false),
             flutterVersion: version,
             fs: fileSystem,
@@ -193,10 +192,9 @@ void main() {
           );
           final FlutterCommand command = DummyFlutterCommand(
             name: 'bash-completion',
-            toolContext: toolContext,
+            context: context,
           );
-          final runner =
-              createTestCommandRunner(command, null, toolContext) as FlutterCommandRunner;
+          final runner = createTestCommandRunner(command, null, context) as FlutterCommandRunner;
 
           await runner.run(<String>['bash-completion']);
 
@@ -208,18 +206,14 @@ void main() {
         'does not check that Flutter installation is up-to-date for daemon command by default',
         () async {
           final version = FakeFlutterVersion();
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             botDetector: const FakeBotDetector(false),
             flutterVersion: version,
             fs: fileSystem,
             platform: platform,
           );
-          final FlutterCommand command = DummyFlutterCommand(
-            name: 'daemon',
-            toolContext: toolContext,
-          );
-          final runner =
-              createTestCommandRunner(command, null, toolContext) as FlutterCommandRunner;
+          final FlutterCommand command = DummyFlutterCommand(name: 'daemon', context: context);
+          final runner = createTestCommandRunner(command, null, context) as FlutterCommandRunner;
 
           await runner.run(<String>['daemon']);
 
@@ -229,17 +223,14 @@ void main() {
 
       test('checks that Flutter installation is up-to-date for daemon command when explicit --version-check', () async {
         final version = FakeFlutterVersion();
-        final toolContext = FakeToolContext(
+        final context = _TestRunnerContext(
           botDetector: const FakeBotDetector(false),
           flutterVersion: version,
           fs: fileSystem,
           platform: platform,
         );
-        final FlutterCommand command = DummyFlutterCommand(
-          name: 'daemon',
-          toolContext: toolContext,
-        );
-        final runner = createTestCommandRunner(command, null, toolContext) as FlutterCommandRunner;
+        final FlutterCommand command = DummyFlutterCommand(name: 'daemon', context: context);
+        final runner = createTestCommandRunner(command, null, context) as FlutterCommandRunner;
 
         await runner.run(<String>['daemon', '--version-check']);
 
@@ -249,7 +240,7 @@ void main() {
       test('Fetches tags when --version is used', () async {
         final os = FakeOperatingSystemUtils();
         final version = FakeFlutterVersion();
-        final toolContext = FakeToolContext(
+        final context = _TestRunnerContext(
           botDetector: const FakeBotDetector(true),
           flutterVersion: version,
           fs: fileSystem,
@@ -258,9 +249,9 @@ void main() {
           platform: platform,
         );
         final runner = createTestCommandRunner(
-          DummyFlutterCommand(toolContext: toolContext),
+          DummyFlutterCommand(context: context),
           fakeAnalytics,
-          toolContext,
+          context,
         ) as FlutterCommandRunner;
 
         await runner.run(<String>['--version']);
@@ -281,42 +272,41 @@ void main() {
       // TODO(bkonyi): remove when ready to serve DevTools from DDS.
       group('${FlutterGlobalOptions.kPrintDtd} flag', () {
         test('sets DevtoolsLauncher.printDtdUri to false when not present', () async {
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             cache: Cache.test(processManager: FakeProcessManager.any()),
           );
           final devtoolsLauncher = FakeDevtoolsLauncher()..dtdUri = Uri();
           final runner = TestFlutterCommandRunner(
+            context: context,
             devtoolsLauncher: devtoolsLauncher,
-            toolContext: toolContext,
-          )..addCommand(DummyFlutterCommand(toolContext: toolContext));
+          )..addCommand(DummyFlutterCommand(context: context));
           await runner.run(<String>[]);
           expect(devtoolsLauncher.printDtdUri, false);
         });
 
         test('sets DevtoolsLauncher.printDtdUri to true when present', () async {
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             cache: Cache.test(processManager: FakeProcessManager.any()),
           );
           final devtoolsLauncher = FakeDevtoolsLauncher()..dtdUri = Uri();
           final runner = TestFlutterCommandRunner(
+            context: context,
             devtoolsLauncher: devtoolsLauncher,
-            toolContext: toolContext,
-          )..addCommand(DummyFlutterCommand(toolContext: toolContext));
+          )..addCommand(DummyFlutterCommand(context: context));
           await runner.run(<String>['--${FlutterGlobalOptions.kPrintDtd}']);
           expect(devtoolsLauncher.printDtdUri, true);
         });
       });
 
       test("Doesn't crash on invalid package_config.json file", () async {
-        final toolContext = FakeToolContext(
+        final context = _TestRunnerContext(
           fs: fileSystem,
           outputPreferences: OutputPreferences.test(),
           platform: platform,
           processManager: FakeProcessManager.any(),
         );
-        final runner = createTestCommandRunner(
-          DummyFlutterCommand(toolContext: toolContext),
-        ) as FlutterCommandRunner;
+        final runner =
+            createTestCommandRunner(DummyFlutterCommand(context: context)) as FlutterCommandRunner;
         fileSystem.file('pubspec.yaml').createSync();
         fileSystem.directory('.dart_tool').childFile('package_config.json')
           ..createSync(recursive: true)
@@ -346,7 +336,7 @@ void main() {
         });
 
         test('returns all packages in dev, examples, and packages', () {
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             cache: Cache.test(
               flutterRoot: _kFlutterRoot,
               fileSystem: fileSystem,
@@ -359,7 +349,7 @@ void main() {
             processManager: FakeProcessManager.any(),
           );
           final runner = createTestCommandRunner(
-            DummyFlutterCommand(toolContext: toolContext),
+            DummyFlutterCommand(context: context),
           ) as FlutterCommandRunner;
           final List<String> packagePaths = runner
               .getRepoPackages()
@@ -397,7 +387,7 @@ void main() {
               )
               .createSync(recursive: true);
 
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             cache: Cache.test(
               flutterRoot: _kFlutterRoot,
               fileSystem: fileSystem,
@@ -410,7 +400,7 @@ void main() {
             processManager: FakeProcessManager.any(),
           );
           final runner = createTestCommandRunner(
-            DummyFlutterCommand(toolContext: toolContext),
+            DummyFlutterCommand(context: context),
           ) as FlutterCommandRunner;
           final List<String> packagePaths = runner
               .getRepoPackages()
@@ -427,64 +417,64 @@ void main() {
 
       group('wrapping', () {
         test('checks that output wrapping is turned on when writing to a terminal', () async {
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             fs: fileSystem,
             outputPreferences: OutputPreferences.test(),
             processManager: FakeProcessManager.any(),
             stdio: FakeStdio(hasFakeTerminal: true),
           );
           final runner = createTestCommandRunner(
-            DummyFlutterCommand(toolContext: toolContext),
+            DummyFlutterCommand(context: context),
           ) as FlutterCommandRunner;
-          final fakeCommand = FakeFlutterCommand(toolContext: toolContext);
+          final fakeCommand = FakeFlutterCommand(context: context);
           runner.addCommand(fakeCommand);
           await runner.run(<String>['fake']);
           expect(fakeCommand.preferences.wrapText, isTrue);
         });
 
         test('checks that output wrapping is turned off when not writing to a terminal', () async {
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             fs: fileSystem,
             outputPreferences: OutputPreferences.test(),
             processManager: FakeProcessManager.any(),
             stdio: FakeStdio(hasFakeTerminal: false),
           );
           final runner = createTestCommandRunner(
-            DummyFlutterCommand(toolContext: toolContext),
+            DummyFlutterCommand(context: context),
           ) as FlutterCommandRunner;
-          final fakeCommand = FakeFlutterCommand(toolContext: toolContext);
+          final fakeCommand = FakeFlutterCommand(context: context);
           runner.addCommand(fakeCommand);
           await runner.run(<String>['fake']);
           expect(fakeCommand.preferences.wrapText, isFalse);
         });
 
         test('checks that output wrapping is turned off when set on the command line and writing to a terminal', () async {
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             fs: fileSystem,
             outputPreferences: OutputPreferences.test(),
             processManager: FakeProcessManager.any(),
             stdio: FakeStdio(hasFakeTerminal: true),
           );
           final runner = createTestCommandRunner(
-            DummyFlutterCommand(toolContext: toolContext),
+            DummyFlutterCommand(context: context),
           ) as FlutterCommandRunner;
-          final fakeCommand = FakeFlutterCommand(toolContext: toolContext);
+          final fakeCommand = FakeFlutterCommand(context: context);
           runner.addCommand(fakeCommand);
           await runner.run(<String>['--no-wrap', 'fake']);
           expect(fakeCommand.preferences.wrapText, isFalse);
         });
 
         test('checks that output wrapping is turned on when set on the command line, but not writing to a terminal', () async {
-          final toolContext = FakeToolContext(
+          final context = _TestRunnerContext(
             fs: fileSystem,
             outputPreferences: OutputPreferences.test(),
             processManager: FakeProcessManager.any(),
             stdio: FakeStdio(hasFakeTerminal: false),
           );
           final runner = createTestCommandRunner(
-            DummyFlutterCommand(toolContext: toolContext),
+            DummyFlutterCommand(context: context),
           ) as FlutterCommandRunner;
-          final fakeCommand = FakeFlutterCommand(toolContext: toolContext);
+          final fakeCommand = FakeFlutterCommand(context: context);
           runner.addCommand(fakeCommand);
           await runner.run(<String>['--wrap', 'fake']);
           expect(fakeCommand.preferences.wrapText, isTrue);
@@ -493,13 +483,13 @@ void main() {
 
       group('context', () {
         test('is preserved when provided to constructor', () {
-          final fakeToolContext = FakeToolContext();
-          final commandContext = TestFlutterCommandContext(toolContext: fakeToolContext);
+          final commandContext = TestFlutterCommandContext();
           final command = FakeFlutterCommand(context: commandContext);
-          final runner = TestFlutterCommandRunner(toolContext: fakeToolContext);
+          final runner = TestFlutterCommandRunner(
+            context: TestFlutterCommandRunnerContext.from(commandContext),
+          );
           runner.addCommand(command);
           expect(command.context, same(commandContext));
-          expect(command.context.toolContext, same(fakeToolContext));
         });
       });
 
@@ -591,18 +581,18 @@ void main() {
       });
 
       group('dynamic options initialization', () {
-        FakeToolContext createDynamicOptionsToolContext() => FakeToolContext(
+        _TestRunnerContext createDynamicOptionsContext() => _TestRunnerContext(
           fs: fileSystem,
           platform: platform,
           processManager: FakeProcessManager.any(),
         );
 
         test('initializes dynamic options when command is invoked directly', () async {
-          final FakeToolContext toolContext = createDynamicOptionsToolContext();
-          final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+          final _TestRunnerContext context = createDynamicOptionsContext();
+          final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
           final runner = TestFlutterCommandRunner(
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-            toolContext: toolContext,
           )..addCommand(dynamicCommand);
 
           await runner.run(<String>['dynamic-cmd']);
@@ -611,11 +601,11 @@ void main() {
         });
 
         test('initializes dynamic options when global flags precede command', () async {
-          final FakeToolContext toolContext = createDynamicOptionsToolContext();
-          final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+          final _TestRunnerContext context = createDynamicOptionsContext();
+          final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
           final runner = TestFlutterCommandRunner(
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-            toolContext: toolContext,
           )..addCommand(dynamicCommand);
 
           await runner.run(<String>['--verbose', 'dynamic-cmd']);
@@ -626,11 +616,11 @@ void main() {
         test(
           'initializes dynamic options when options with separate values precede command',
           () async {
-            final FakeToolContext toolContext = createDynamicOptionsToolContext();
-            final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+            final _TestRunnerContext context = createDynamicOptionsContext();
+            final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
             final runner = TestFlutterCommandRunner(
+              context: context,
               featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-              toolContext: toolContext,
             )..addCommand(dynamicCommand);
 
             await runner.run(<String>['-d', 'dummy-device', 'dynamic-cmd']);
@@ -640,11 +630,11 @@ void main() {
         );
 
         test('initializes dynamic options when help command precedes dynamic command', () async {
-          final FakeToolContext toolContext = createDynamicOptionsToolContext();
-          final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+          final _TestRunnerContext context = createDynamicOptionsContext();
+          final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
           final runner = TestFlutterCommandRunner(
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-            toolContext: toolContext,
           )..addCommand(dynamicCommand);
 
           await runner.run(<String>['help', '--verbose', 'dynamic-cmd']);
@@ -653,18 +643,18 @@ void main() {
         });
 
         test('initializes dynamic options on subcommands', () async {
-          final FakeToolContext toolContext = createDynamicOptionsToolContext();
+          final _TestRunnerContext context = createDynamicOptionsContext();
           final dynamicSubcommand = _FakeDynamicFlutterCommand(
             commandName: 'dynamic-sub',
-            toolContext: toolContext,
+            context: context,
           );
           final parentCommand = _FakeParentFlutterCommand(
             subcommand: dynamicSubcommand,
-            toolContext: toolContext,
+            context: context,
           );
           final runner = TestFlutterCommandRunner(
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-            toolContext: toolContext,
           )..addCommand(parentCommand);
 
           await runner.run(<String>['parent-cmd', 'dynamic-sub']);
@@ -675,18 +665,18 @@ void main() {
         test(
           'initializes dynamic options on subcommands with preceding options and flags',
           () async {
-            final FakeToolContext toolContext = createDynamicOptionsToolContext();
+            final _TestRunnerContext context = createDynamicOptionsContext();
             final dynamicSubcommand = _FakeDynamicFlutterCommand(
               commandName: 'dynamic-sub',
-              toolContext: toolContext,
+              context: context,
             );
             final parentCommand = _FakeParentFlutterCommand(
               subcommand: dynamicSubcommand,
-              toolContext: toolContext,
+              context: context,
             );
             final runner = TestFlutterCommandRunner(
+              context: context,
               featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-              toolContext: toolContext,
             )..addCommand(parentCommand);
 
             await runner.run(<String>[
@@ -704,19 +694,19 @@ void main() {
         test(
           'initializes dynamic options when both parent command and subcommand are dynamic',
           () async {
-            final FakeToolContext toolContext = createDynamicOptionsToolContext();
+            final _TestRunnerContext context = createDynamicOptionsContext();
             final dynamicSubcommand = _FakeDynamicFlutterCommand(
               commandName: 'dynamic-sub',
-              toolContext: toolContext,
+              context: context,
             );
             final dynamicParent = _FakeDynamicFlutterCommand(
               commandName: 'dynamic-parent',
               subcommand: dynamicSubcommand,
-              toolContext: toolContext,
+              context: context,
             );
             final runner = TestFlutterCommandRunner(
+              context: context,
               featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-              toolContext: toolContext,
             )..addCommand(dynamicParent);
 
             await runner.run(<String>['dynamic-parent', 'dynamic-sub']);
@@ -729,11 +719,11 @@ void main() {
         test(
           'initializes dynamic options when option contains inline value with spaces or quotes',
           () async {
-            final FakeToolContext toolContext = createDynamicOptionsToolContext();
-            final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+            final _TestRunnerContext context = createDynamicOptionsContext();
+            final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
             final runner = TestFlutterCommandRunner(
+              context: context,
               featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-              toolContext: toolContext,
             )..addCommand(dynamicCommand);
 
             await runner.run(<String>['--device-id="Hello world"', 'dynamic-cmd']);
@@ -743,11 +733,11 @@ void main() {
         );
 
         test('initializes dynamic options when option contains empty inline value', () async {
-          final FakeToolContext toolContext = createDynamicOptionsToolContext();
-          final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+          final _TestRunnerContext context = createDynamicOptionsContext();
+          final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
           final runner = TestFlutterCommandRunner(
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-            toolContext: toolContext,
           )..addCommand(dynamicCommand);
 
           await runner.run(<String>['--device-id=', '-d', 'test', 'dynamic-cmd']);
@@ -756,11 +746,11 @@ void main() {
         });
 
         test('initializes dynamic options when unknown flags precede command', () async {
-          final FakeToolContext toolContext = createDynamicOptionsToolContext();
-          final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+          final _TestRunnerContext context = createDynamicOptionsContext();
+          final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
           final runner = TestFlutterCommandRunner(
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-            toolContext: toolContext,
           )..addCommand(dynamicCommand);
 
           await expectLater(
@@ -772,11 +762,11 @@ void main() {
         });
 
         test('initializes dynamic options when negated flags precede command', () async {
-          final FakeToolContext toolContext = createDynamicOptionsToolContext();
-          final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+          final _TestRunnerContext context = createDynamicOptionsContext();
+          final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
           final runner = TestFlutterCommandRunner(
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-            toolContext: toolContext,
           )..addCommand(dynamicCommand);
 
           await runner.run(<String>['--no-version-check', 'dynamic-cmd']);
@@ -785,18 +775,18 @@ void main() {
         });
 
         test('initializes dynamic options when help command targets a subcommand', () async {
-          final FakeToolContext toolContext = createDynamicOptionsToolContext();
+          final _TestRunnerContext context = createDynamicOptionsContext();
           final dynamicSubcommand = _FakeDynamicFlutterCommand(
             commandName: 'dynamic-sub',
-            toolContext: toolContext,
+            context: context,
           );
           final parentCommand = _FakeParentFlutterCommand(
             subcommand: dynamicSubcommand,
-            toolContext: toolContext,
+            context: context,
           );
           final runner = TestFlutterCommandRunner(
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-            toolContext: toolContext,
           )..addCommand(parentCommand);
 
           await runner.run(<String>['help', '--verbose', 'parent-cmd', 'dynamic-sub']);
@@ -807,11 +797,11 @@ void main() {
         test(
           'does not initialize dynamic options when tool extensions feature flag is disabled',
           () async {
-            final FakeToolContext toolContext = createDynamicOptionsToolContext();
-            final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+            final _TestRunnerContext context = createDynamicOptionsContext();
+            final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
             final runner = TestFlutterCommandRunner(
+              context: context,
               featureFlags: TestFeatureFlags(),
-              toolContext: toolContext,
             )..addCommand(dynamicCommand);
 
             await runner.run(<String>['dynamic-cmd']);
@@ -821,10 +811,10 @@ void main() {
         );
 
         test('does not initialize dynamic options when --no-extensions precedes command', () async {
-          final toolContext = FakeToolContext();
-          final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+          final context = _TestRunnerContext();
+          final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
           final runner = TestFlutterCommandRunner(
-            toolContext: toolContext,
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
           )..addCommand(dynamicCommand);
 
@@ -834,10 +824,10 @@ void main() {
         });
 
         test('does not initialize dynamic options when --no-extensions follows command', () async {
-          final toolContext = FakeToolContext();
-          final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+          final context = _TestRunnerContext();
+          final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
           final runner = TestFlutterCommandRunner(
-            toolContext: toolContext,
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
           )..addCommand(dynamicCommand);
 
@@ -847,17 +837,17 @@ void main() {
         });
 
         test('resolves global options with arguments after a subcommand during dynamic option initialization', () async {
-          final toolContext = FakeToolContext();
+          final context = _TestRunnerContext();
           final dynamicSubcommand = _FakeDynamicFlutterCommand(
             commandName: 'dynamic-sub',
-            toolContext: toolContext,
+            context: context,
           );
           final parentCommand = _FakeParentFlutterCommand(
             subcommand: dynamicSubcommand,
-            toolContext: toolContext,
+            context: context,
           );
           final runner = TestFlutterCommandRunner(
-            toolContext: toolContext,
+            context: context,
             featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
           )..addCommand(parentCommand);
 
@@ -870,10 +860,10 @@ void main() {
         test(
           'initializes dynamic options when --extensions overrides preceding --no-extensions',
           () async {
-            final toolContext = FakeToolContext();
-            final dynamicCommand = _FakeDynamicFlutterCommand(toolContext: toolContext);
+            final context = _TestRunnerContext();
+            final dynamicCommand = _FakeDynamicFlutterCommand(context: context);
             final runner = TestFlutterCommandRunner(
-              toolContext: toolContext,
+              context: context,
               featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
             )..addCommand(dynamicCommand);
 
@@ -886,17 +876,17 @@ void main() {
         test(
           'stops scanning subcommands at -- separator during dynamic option initialization',
           () async {
-            final toolContext = FakeToolContext();
+            final context = _TestRunnerContext();
             final dynamicSubcommand = _FakeDynamicFlutterCommand(
               commandName: 'dynamic-sub',
-              toolContext: toolContext,
+              context: context,
             );
             final parentCommand = _FakeParentFlutterCommand(
               subcommand: dynamicSubcommand,
-              toolContext: toolContext,
+              context: context,
             );
             final runner = TestFlutterCommandRunner(
-              toolContext: toolContext,
+              context: context,
               featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
             )..addCommand(parentCommand);
 
@@ -919,23 +909,20 @@ void main() {
                 .childDirectory('host_debug')
                 .createSync(recursive: true);
             final deferredArtifacts = DeferredArtifacts(Artifacts.test());
-            final localToolContext = FakeToolContext(
+            final localContext = _TestRunnerContext(
               artifacts: deferredArtifacts,
               fs: fileSystem,
               logger: BufferLogger.test(),
               platform: platform,
               processManager: FakeProcessManager.any(),
             );
-            final fakeCommand = FakeFlutterCommand(toolContext: localToolContext);
-            final runner = createTestCommandRunner(
-              fakeCommand,
-              null,
-              localToolContext,
-            ) as FlutterCommandRunner;
+            final fakeCommand = FakeFlutterCommand(context: localContext);
+            final runner =
+                createTestCommandRunner(fakeCommand, null, localContext) as FlutterCommandRunner;
 
             Artifacts? artifactsInsideCommand;
             fakeCommand.onRun = () {
-              artifactsInsideCommand = fakeCommand.context.toolContext.artifacts;
+              artifactsInsideCommand = (fakeCommand.context as ArtifactsProvider).artifacts;
             };
 
             await runner.run(<String>[
@@ -959,9 +946,32 @@ void main() {
   });
 }
 
+class _TestRunnerContext extends TestFlutterCommandRunnerContext
+    implements TargetDevicesCommandContext {
+  _TestRunnerContext({
+    super.artifacts,
+    super.botDetector,
+    super.cache,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.processManager,
+    super.stdio,
+  });
+
+  @override
+  late final Doctor doctor = FakeDoctor();
+
+  @override
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: stdio);
+}
+
 class FakeFlutterCommand extends FlutterCommand<FlutterCommandContext> {
-  FakeFlutterCommand({FlutterCommandContext? context, ToolContext? toolContext})
-    : super(context: context ?? TestFlutterCommandContext(toolContext: toolContext));
+  FakeFlutterCommand({FlutterCommandContext? context})
+    : super(context: context ?? TestFlutterCommandContext());
 
   bool ran = false;
   late OutputPreferences preferences;
@@ -1000,10 +1010,7 @@ class FakeStdio extends Stdio {
 }
 
 final class _FlutterCommandWithItsOwnMachineFlag extends FlutterCommand<FlutterCommandContext> {
-  _FlutterCommandWithItsOwnMachineFlag({
-    required bool verboseHelp,
-    required ToolContext toolContext,
-  }) : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
+  _FlutterCommandWithItsOwnMachineFlag({required bool verboseHelp, required super.context}) {
     CommonOptions.machine.addTo(argParser, verboseHelp: verboseHelp);
   }
 
@@ -1020,8 +1027,7 @@ final class _FlutterCommandWithItsOwnMachineFlag extends FlutterCommand<FlutterC
 }
 
 final class _FakeParentFlutterCommand extends FlutterCommand<FlutterCommandContext> {
-  _FakeParentFlutterCommand({required FlutterCommand subcommand, required ToolContext toolContext})
-    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
+  _FakeParentFlutterCommand({required FlutterCommand subcommand, required super.context}) {
     addSubcommand(subcommand);
   }
 
@@ -1040,10 +1046,10 @@ final class _FakeParentFlutterCommand extends FlutterCommand<FlutterCommandConte
 final class _FakeDynamicFlutterCommand extends FlutterCommand<FlutterCommandContext>
     with ExtensionArgParserMixin<FlutterCommandContext> {
   _FakeDynamicFlutterCommand({
-    required ToolContext toolContext,
+    required super.context,
     this.commandName = 'dynamic-cmd',
     FlutterCommand? subcommand,
-  }) : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
+  }) {
     if (subcommand != null) {
       addSubcommand(subcommand);
     }

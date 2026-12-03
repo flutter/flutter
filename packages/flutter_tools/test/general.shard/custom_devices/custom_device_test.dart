@@ -19,7 +19,6 @@ import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_config.dart';
@@ -784,7 +783,8 @@ class _TestCustomDevicesContext implements CustomDevicesContext {
 
   @override
   late final CustomDevicesConfig customDevicesConfig =
-      _customDevicesConfig ?? toolContext.customDevicesConfig;
+      _customDevicesConfig ??
+      CustomDevicesConfig.test(cache: cache, fileSystem: fs, logger: logger, platform: platform);
 
   @override
   final FeatureFlags featureFlags;
@@ -823,16 +823,6 @@ class _TestCustomDevicesContext implements CustomDevicesContext {
 
   @override
   VisualStudio get visualStudio => _FakeVisualStudio();
-
-  late final ToolContext toolContext = FakeToolContext(
-    artifacts: artifacts,
-    config: config,
-    customDevicesConfig: _customDevicesConfig,
-    flutterVersion: flutterVersion,
-    fs: fs,
-    logger: logger,
-    processManager: processManager,
-  );
 }
 
 class _FakeVisualStudio extends Fake implements VisualStudio {}

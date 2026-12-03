@@ -12,9 +12,8 @@ import 'package:flutter_tools/src/android/gradle_utils.dart'
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_appbundle.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -30,45 +29,21 @@ import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
-    show
-        FakeAndroidContext,
-        FakeFlutterVersion,
-        FakeOperatingSystemUtils,
-        FakeSignals,
-        FakeToolContext,
-        TestFeatureFlags;
+    show FakeFlutterVersion, FakeOperatingSystemUtils, FakeSignals, TestFeatureFlags;
 import '../../src/test_flutter_command_runner.dart';
 
 final localFs = LocalFileSystem.test(signals: FakeSignals());
 const Platform localPlatform = LocalPlatform();
 
-FakeToolContext _createLocalToolContext({
-  Logger? logger,
-  OperatingSystemUtils? os,
-  ProcessInfo? processInfo,
-  ProcessManager? processManager,
-  FlutterProjectFactory? projectFactory,
-}) {
-  final Logger resolvedLogger = logger ?? BufferLogger.test();
-  final ProcessManager resolvedProcessManager = processManager ?? const LocalProcessManager();
+Cache _createLocalCache({required Logger logger, required ProcessManager processManager}) {
   final String flutterRoot = getFlutterRoot();
-  final cache = Cache.test(
+  return Cache.test(
     flutterRoot: flutterRoot,
     rootOverride: localFs.directory(flutterRoot),
     fileSystem: localFs,
-    logger: resolvedLogger,
+    logger: logger,
     platform: localPlatform,
-    processManager: resolvedProcessManager,
-  );
-  return FakeToolContext(
-    cache: cache,
-    fs: localFs,
-    logger: resolvedLogger,
-    os: os ?? FakeOperatingSystemUtils(),
-    platform: localPlatform,
-    processInfo: processInfo,
-    processManager: resolvedProcessManager,
-    projectFactory: projectFactory,
+    processManager: processManager,
   );
 }
 
@@ -76,7 +51,18 @@ Future<String> _createAppProject(
   Directory tempDir, {
   List<String> arguments = const <String>['--no-pub', '--template=app'],
 }) {
-  return createProject(tempDir, arguments: arguments, toolContext: _createLocalToolContext());
+  final logger = BufferLogger.test();
+  const processManager = LocalProcessManager();
+  return createProject(
+    tempDir,
+    arguments: arguments,
+    cache: _createLocalCache(logger: logger, processManager: processManager),
+    fileSystem: localFs,
+    logger: logger,
+    os: FakeOperatingSystemUtils(),
+    platform: localPlatform,
+    processManager: processManager,
+  );
 }
 
 void main() {
@@ -243,10 +229,9 @@ void main() {
       final command = BuildAppBundleCommand(
         context: _TestBuildAppBundleCommandContext(
           androidBuilder: FakeAndroidBuilder(),
-          androidContext: FakeAndroidContext(),
+          logger: BufferLogger.test(),
           templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
           templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
       );
       expect(command.aliases, contains('aab'));
@@ -658,24 +643,20 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
 }) async {
   final Analytics resolvedAnalytics = analytics ?? const NoOpAnalytics();
   final Logger resolvedLogger = logger ?? BufferLogger.test();
+  final ProcessManager resolvedProcessManager = processManager ?? const LocalProcessManager();
   final os = FakeOperatingSystemUtils();
   final String flutterRoot = getFlutterRoot();
-  final FakeToolContext toolContext = _createLocalToolContext(
+  final Cache cache = _createLocalCache(
     logger: resolvedLogger,
-    os: os,
-    processInfo: processInfo,
-    processManager: processManager,
-    projectFactory: projectFactory,
+    processManager: resolvedProcessManager,
   );
-  final androidContext = FakeAndroidContext(
-    androidSdk: androidSdk,
-    gradleUtils: GradleUtils(
-      cache: toolContext.cache,
-      logger: resolvedLogger,
-      operatingSystemUtils: os,
-      platform: localPlatform,
-    ),
+  final gradleUtils = GradleUtils(
+    cache: cache,
+    logger: resolvedLogger,
+    operatingSystemUtils: os,
+    platform: localPlatform,
   );
+  final processUtils = ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger);
   final command = BuildAppBundleCommand(
     context: _TestBuildAppBundleCommandContext(
       analytics: resolvedAnalytics,
@@ -684,28 +665,31 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
           AndroidGradleBuilder(
             context: TestAndroidGradleBuilderContext(
               analytics: resolvedAnalytics,
-              androidSdk: androidContext.androidSdk,
-              androidStudio: androidContext.androidStudio,
-              artifacts: toolContext.artifacts,
-              botDetector: toolContext.botDetector,
-              cache: toolContext.cache,
-              config: toolContext.config,
-              fileSystemUtils: toolContext.fileSystemUtils,
-              fs: toolContext.fs,
-              gradleUtils: androidContext.gradleUtils,
-              java: androidContext.java,
-              logger: toolContext.logger,
-              os: toolContext.os,
-              platform: toolContext.platform,
-              processManager: toolContext.processManager,
-              processUtils: toolContext.processUtils,
+              androidSdk: androidSdk,
+              cache: cache,
+              fs: localFs,
+              gradleUtils: gradleUtils,
+              logger: resolvedLogger,
+              os: os,
+              platform: localPlatform,
+              processManager: resolvedProcessManager,
+              processUtils: processUtils,
             ),
           ),
-      androidContext: androidContext,
+      androidSdk: androidSdk,
+      cache: cache,
       featureFlags: featureFlags,
+      fs: localFs,
+      gradleUtils: gradleUtils,
+      logger: resolvedLogger,
+      os: os,
+      platform: localPlatform,
+      processInfo: processInfo,
+      processManager: resolvedProcessManager,
+      processUtils: processUtils,
+      projectFactory: projectFactory,
       templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
     ),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
@@ -727,25 +711,33 @@ class _TestBuildAppBundleCommandContext extends TestPubAndToolingCommandContext
     implements BuildAppBundleCommandContext {
   _TestBuildAppBundleCommandContext({
     required this.androidBuilder,
+    this.androidSdk,
     super.analytics,
-    super.androidContext,
+    super.cache,
     super.featureFlags,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.platform,
+    super.processInfo,
+    this._processManager,
+    super.processUtils,
+    super.projectFactory,
     super.templatePathProvider,
     super.templateRenderer,
-    super.toolContext,
   });
+
+  final ProcessManager? _processManager;
 
   @override
   final AndroidBuilder androidBuilder;
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  final AndroidSdk? androidSdk;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();
 }
 
 class FakeAndroidSdk extends Fake implements AndroidSdk {

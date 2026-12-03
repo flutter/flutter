@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/utils.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
@@ -109,18 +108,16 @@ void main() {
       return _TestFlutterPluginsContext(
         analytics: analytics,
         cocoaPods: cocoaPods,
+        config: config,
         featureFlags: featureFlags,
+        flutterVersion: flutterVersion,
+        fs: fileSystem ?? fs,
+        logger: logger,
+        os: os,
+        platform: platform,
+        processUtils: processUtils,
+        systemClock: systemClock,
         templateRenderer: templateRenderer,
-        toolContext: FakeToolContext(
-          config: config,
-          flutterVersion: flutterVersion,
-          fs: fileSystem ?? fs,
-          logger: logger,
-          os: os,
-          platform: platform,
-          processUtils: processUtils,
-          systemClock: systemClock,
-        ),
       );
     }
 
@@ -3691,53 +3688,19 @@ final class FakeCocoaPodsCapturesInvalidate extends Fake implements CocoaPods {
   Future<void> setupPodfile(XcodeBasedProject xcodeProject) async {}
 }
 
-class _TestFlutterPluginsContext implements FlutterPluginsContext {
+class _TestFlutterPluginsContext extends FakeToolDependencies implements FlutterPluginsContext {
   _TestFlutterPluginsContext({
-    required this.analytics,
-    required this.cocoaPods,
-    required this.featureFlags,
-    required this.templateRenderer,
-    required this.toolContext,
+    required super.analytics,
+    required super.cocoaPods,
+    required super.config,
+    required super.featureFlags,
+    required super.flutterVersion,
+    required super.fs,
+    required super.logger,
+    required super.os,
+    required super.platform,
+    required super.processUtils,
+    required super.systemClock,
+    required super.templateRenderer,
   });
-
-  @override
-  final Analytics analytics;
-
-  @override
-  final CocoaPods cocoaPods;
-
-  @override
-  final FeatureFlags featureFlags;
-
-  @override
-  final TemplateRenderer templateRenderer;
-
-  final ToolContext toolContext;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
-
-  @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  SystemClock get systemClock => toolContext.systemClock;
 }

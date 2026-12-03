@@ -24,12 +24,10 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../bundle.dart' as bundle;
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/package_map.dart';
 import '../dart/pub.dart';
 import '../device.dart';
-import '../doctor.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
 import '../package_graph.dart';
@@ -199,7 +197,6 @@ abstract interface class FlutterCommandContext
         SignalsProvider,
         StdioProvider,
         SystemClockProvider,
-        ToolContextProvider,
         UserMessagesProvider {}
 
 /// Services required by commands using [PubAndToolingCommandMixin].
@@ -212,7 +209,7 @@ abstract interface class DeviceBasedDevelopmentArtifactsContext
 
 /// Services required by commands using [TargetDevicesCommandMixin].
 abstract interface class TargetDevicesCommandContext
-    implements DeviceBasedDevelopmentArtifactsContext, DoctorProvider {}
+    implements DeviceBasedDevelopmentArtifactsContext, TargetDevicesContext {}
 
 abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<void> {
   FlutterCommand({required this.context, this.verboseHelp = false, this._outputPreferences});
@@ -1403,7 +1400,7 @@ mixin TargetDevicesCommandMixin<C extends TargetDevicesCommandContext> on Flutte
   bool get refreshWirelessDevices => false;
 
   late final _targetDevices = TargetDevices(
-    context: _TargetDevicesCommandAdapter(context),
+    context: context,
     deviceConnectionInterface: deviceConnectionInterface,
   );
 
@@ -1532,33 +1529,3 @@ DevelopmentArtifact? artifactFromTargetPlatform(
 
 /// Returns true if s is either null, empty or is solely made of whitespace characters (as defined by String.trim).
 bool _isBlank(String s) => s.trim().isEmpty;
-
-// Temporary adapter bridging TargetDevicesCommandContext to TargetDevicesContext
-// until TerminalProvider is added to TargetDevicesCommandContext and
-// TestTargetDevicesCommandContext in PR 6.0.
-class _TargetDevicesCommandAdapter implements TargetDevicesContext {
-  _TargetDevicesCommandAdapter(this._context);
-
-  final TargetDevicesCommandContext _context;
-
-  @override
-  DeviceManager get deviceManager => _context.deviceManager;
-
-  @override
-  Doctor get doctor => _context.doctor;
-
-  @override
-  Logger get logger => _context.logger;
-
-  @override
-  Platform get platform => _context.platform;
-
-  @override
-  AnsiTerminal get terminal => switch (_context) {
-    final TerminalProvider provider => provider.terminal,
-    _ => _context.toolContext.terminal,
-  };
-
-  @override
-  UserMessages get userMessages => _context.userMessages;
-}

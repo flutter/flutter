@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/custom_devices.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_config.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
@@ -196,7 +195,6 @@ CustomDevicesCommand createCustomDevicesCommand({
   FileSystem? fileSystem,
   ProcessManager? processManager,
   Logger? logger,
-  ToolContext? toolContext,
   bool featureEnabled = false,
 }) {
   platform ??= FakePlatform();
@@ -226,38 +224,41 @@ CustomDevicesCommand createCustomDevicesCommand({
     },
   );
 
-  final ToolContext effectiveToolContext =
-      toolContext ??
-      FakeToolContext(
-        customDevicesConfig: customDevicesConfig,
-        fs: fileSystem,
-        logger: logger,
-        os: operatingSystemUtils,
-        platform: platform,
-        processManager: processManager,
-        terminal: terminal != null ? terminal(platform) : FakeTerminal(platform: platform),
-      );
-
   return CustomDevicesCommand(
     context: _TestCustomDevicesCommandContext(
+      customDevicesConfig: customDevicesConfig,
       featureFlags: TestFeatureFlags(areCustomDevicesEnabled: featureEnabled),
-      toolContext: effectiveToolContext,
+      fs: fileSystem,
+      logger: logger,
+      os: operatingSystemUtils,
+      platform: platform,
+      processManager: processManager,
+      terminal: terminal != null ? terminal(platform) : FakeTerminal(platform: platform),
     ),
   );
 }
 
 class _TestCustomDevicesCommandContext extends TestFlutterCommandContext
-    implements CustomDevicesCommandContext {
+    implements CustomDevicesCommandContext, VisualStudioContext {
   _TestCustomDevicesCommandContext({
-    required super.toolContext,
-    super.featureFlags,
     this._buildSystem,
+    this._customDevicesConfig,
+    super.featureFlags,
+    super.fs,
+    super.logger,
+    super.os,
+    super.platform,
+    this._processManager,
+    this._terminal,
   });
 
   final BuildSystem? _buildSystem;
+  final CustomDevicesConfig? _customDevicesConfig;
+  final ProcessManager? _processManager;
+  final AnsiTerminal? _terminal;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  Artifacts get artifacts => Artifacts.test();
 
   @override
   late final BuildSystem buildSystem =
@@ -267,19 +268,30 @@ class _TestCustomDevicesCommandContext extends TestFlutterCommandContext
   BuildTargets get buildTargets => const NoOpBuildTargets();
 
   @override
-  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
+  late final CustomDevicesConfig customDevicesConfig =
+      _customDevicesConfig ??
+      CustomDevicesConfig.test(
+        platform: platform,
+        fileSystem: fs,
+        directory: fs.directory('/'),
+        logger: logger,
+        cache: cache,
+      );
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final AnsiTerminal terminal = _terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
 
   @override
-  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
+  late final VisualStudio visualStudio = VisualStudio(context: this);
 }
 
 /// May take platform, logger, processManager and fileSystem from context if
@@ -291,7 +303,6 @@ CommandRunner<void> createCustomDevicesCommandRunner({
   FileSystem? fileSystem,
   ProcessManager? processManager,
   Logger? logger,
-  ToolContext? toolContext,
   bool featureEnabled = false,
 }) {
   final CustomDevicesCommand command = createCustomDevicesCommand(
@@ -301,7 +312,6 @@ CommandRunner<void> createCustomDevicesCommandRunner({
     fileSystem: fileSystem,
     processManager: processManager,
     logger: logger,
-    toolContext: toolContext,
     featureEnabled: featureEnabled,
   );
   return createTestCommandRunner(command);
@@ -1071,7 +1081,8 @@ void main() {
         context: _TestCustomDevicesCommandContext(
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-          toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
+          logger: BufferLogger.test(),
+          processManager: processManager,
         ),
       );
       final DeviceLogReader logReader = await customDevice.getLogReader();

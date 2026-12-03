@@ -34,7 +34,6 @@ void main() {
 
   test('use the nativeAssetsYamlFile when provided', () async {
     final logger = BufferLogger.test();
-    final toolContext = FakeToolContext(fs: fileSystem, logger: logger);
     final device = FakeDevice(targetPlatform: TargetPlatform.darwin, sdkNameAndVersion: 'Macos');
     final residentCompiler = FakeResidentCompiler();
     final flutterDevice = FakeFlutterDevice()
@@ -50,7 +49,7 @@ void main() {
     final ResidentRunner residentRunner = createHotRunner(
       <FlutterDevice>[flutterDevice],
       applicationPackageFactory: FlutterApplicationPackageFactory(
-        context: TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
+        context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem, logger: logger),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
         fileSystem: fileSystem,
@@ -72,7 +71,8 @@ void main() {
         ),
       ),
       target: 'main.dart',
-      toolContext: toolContext,
+      fs: fileSystem,
+      logger: logger,
       analytics: getInitializedFakeAnalyticsInstance(
         fs: MemoryFileSystem.test(),
         fakeFlutterVersion: FakeFlutterVersion(),

@@ -7,13 +7,10 @@ import 'dart:typed_data';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -38,44 +35,35 @@ import '../../src/test_flutter_command_runner.dart';
 
 class _TestBuildIOSCommandContext extends TestPubAndToolingCommandContext
     implements BuildIOSCommandContext {
-  _TestBuildIOSCommandContext({
-    required this._buildSystem,
-    super.appleContext,
-    super.templateRenderer,
-    super.toolContext,
-  });
+  _TestBuildIOSCommandContext({required this._buildSystem, super.logger, super.templateRenderer});
 
   final BuildSystem _buildSystem;
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory = FakeIOSApplicationPackageFactory(
+    cache: cache,
+    config: config,
+    fs: fs,
+    logger: logger,
+    platform: platform,
+    projectFactory: projectFactory,
     templatePathProvider: templatePathProvider,
-    toolContext: toolContext,
   );
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => toolContext.botDetector;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
   BuildSystem get buildSystem => _buildSystem;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  ProcessManager get processManager => FakeProcessManager.empty();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  Xcode get xcode => FakeXcode();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  @override
-  Xcode get xcode => appleContext.xcode;
-
-  @override
-  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+  XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 class FakeXcodeProjectInterpreterWithBuildSettings extends FakeXcodeProjectInterpreter {
@@ -334,10 +322,9 @@ void main() {
 
     final bool supported = BuildIOSArchiveCommand(
       context: _TestBuildIOSCommandContext(
-        appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
+        logger: BufferLogger.test(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
       ),
       verboseHelp: false,
     ).supported;

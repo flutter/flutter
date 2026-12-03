@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/upgrade.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/git.dart';
@@ -58,14 +57,14 @@ void main() {
       gitTag: '1.2.3+hotfix.5.pre.5',
     );
 
-    ToolContext createToolContext({
+    _TestUpgradeCommandContext createUpgradeContext({
       FlutterVersion? flutterVersion,
       ProcessManager? processManagerOverride,
       SystemClock? systemClock,
     }) {
       final ProcessManager resolvedProcessManager = processManagerOverride ?? processManager;
       final String flutterRoot = getFlutterRoot();
-      return FakeToolContext(
+      return _TestUpgradeCommandContext(
         cache: Cache.test(
           flutterRoot: flutterRoot,
           rootOverride: localFs.directory(flutterRoot),
@@ -74,6 +73,7 @@ void main() {
           platform: fakePlatform,
           processManager: resolvedProcessManager,
         ),
+        featureFlags: TestFeatureFlags(),
         flutterVersion: flutterVersion,
         fs: localFs,
         logger: logger,
@@ -91,11 +91,7 @@ void main() {
         });
       logger = BufferLogger.test();
       processManager = FakeProcessManager.empty();
-      final ToolContext toolContext = createToolContext();
-      final UpgradeCommandContext upgradeContext = _TestUpgradeCommandContext(
-        featureFlags: TestFeatureFlags(),
-        toolContext: toolContext,
-      );
+      final UpgradeCommandContext upgradeContext = createUpgradeContext();
       fakeCommandRunner = FakeUpgradeCommandRunner(context: upgradeContext);
       realCommandRunner = UpgradeCommandRunner(context: upgradeContext)
         ..workingDirectory = getFlutterRoot();
@@ -224,10 +220,7 @@ void main() {
 
         final DateTime now = DateTime.now().subtract(const Duration(minutes: 25));
         fakeCommandRunner = FakeUpgradeCommandRunner(
-          context: _TestUpgradeCommandContext(
-            featureFlags: TestFeatureFlags(),
-            toolContext: createToolContext(systemClock: SystemClock.fixed(now)),
-          ),
+          context: createUpgradeContext(systemClock: SystemClock.fixed(now)),
         )..remoteVersion = latestVersion;
 
         processManager.addCommands(<FakeCommand>[
@@ -278,10 +271,7 @@ void main() {
       final now = DateTime.now();
       final DateTime before = now.subtract(const Duration(minutes: 25));
       fakeCommandRunner = FakeUpgradeCommandRunner(
-        context: _TestUpgradeCommandContext(
-          featureFlags: TestFeatureFlags(),
-          toolContext: createToolContext(systemClock: SystemClock.fixed(now)),
-        ),
+        context: createUpgradeContext(systemClock: SystemClock.fixed(now)),
       )..remoteVersion = latestVersion;
 
       processManager.addCommands(<FakeCommand>[
@@ -581,13 +571,9 @@ void main() {
         gitTagVersion: GitTagVersion.parse(upstreamVersion),
       );
 
-      final ToolContext firstPhaseToolContext = createToolContext(
+      final _TestUpgradeCommandContext firstPhaseContext = createUpgradeContext(
         flutterVersion: flutterVersion,
         processManagerOverride: FakeProcessManager.any(),
-      );
-      final firstPhaseContext = _TestUpgradeCommandContext(
-        featureFlags: TestFeatureFlags(),
-        toolContext: firstPhaseToolContext,
       );
       final firstPhaseCommandRunner = FakeUpgradeCommandRunner(context: firstPhaseContext)
         ..alreadyUpToDate = false
@@ -607,13 +593,9 @@ void main() {
       // current branch state.
       expect(flutterVersion.didDeleteVersionFile, true);
 
-      final ToolContext secondPhaseToolContext = createToolContext(
+      final _TestUpgradeCommandContext secondPhaseContext = createUpgradeContext(
         flutterVersion: latestVersion,
         processManagerOverride: FakeProcessManager.any(),
-      );
-      final secondPhaseContext = _TestUpgradeCommandContext(
-        featureFlags: TestFeatureFlags(),
-        toolContext: secondPhaseToolContext,
       );
       final secondPhaseCommandRunner = FakeUpgradeCommandRunner(context: secondPhaseContext)
         ..alreadyUpToDate = false
@@ -790,16 +772,13 @@ void main() {
 
         test('upgrade continue prints welcome message', () async {
           fakeProcessManager = FakeProcessManager.any();
-          final toolContext = FakeToolContext(
+          final upgradeContext = _TestUpgradeCommandContext(
+            featureFlags: TestFeatureFlags(),
             flutterVersion: FakeFlutterVersion(),
             fs: fs,
             logger: logger,
             persistentToolState: PersistentToolState.test(directory: tempDir, logger: logger),
             processManager: fakeProcessManager,
-          );
-          final upgradeContext = _TestUpgradeCommandContext(
-            featureFlags: TestFeatureFlags(),
-            toolContext: toolContext,
           );
           final fakeRunner = FakeUpgradeCommandRunner(context: upgradeContext);
           final upgradeCommand = UpgradeCommand(
@@ -827,28 +806,48 @@ void main() {
 
 class _TestUpgradeCommandContext extends TestFlutterCommandContext
     implements UpgradeCommandContext {
-  _TestUpgradeCommandContext({super.featureFlags, required super.toolContext});
+  _TestUpgradeCommandContext({
+    super.cache,
+    super.featureFlags,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    this._persistentToolState,
+    super.platform,
+    required this.processManager,
+    super.systemClock,
+  });
+
+  final PersistentToolState? _persistentToolState;
 
   @override
-  BotDetector get botDetector => toolContext.botDetector;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
-  Git get git => toolContext.git;
+  late final Git git = Git(currentPlatform: platform, runProcessWith: processUtils);
 
   @override
-  PersistentToolState get persistentToolState => toolContext.persistentToolState;
+  late final PersistentToolState persistentToolState =
+      _persistentToolState ??
+      PersistentToolState.test(
+        directory: fs.systemTempDirectory.createTempSync('persistent_tool_state'),
+        logger: logger,
+      );
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  final ProcessManager processManager;
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 
   @override
   Pub get pub => const ThrowingPub();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final AnsiTerminal terminal = AnsiTerminal(stdio: stdio, platform: platform);
 }
 
 class FakeUpgradeCommandRunner extends UpgradeCommandRunner {

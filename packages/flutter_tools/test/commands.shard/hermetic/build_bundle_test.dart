@@ -5,7 +5,6 @@
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -15,8 +14,6 @@ import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_bundle.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -71,7 +68,7 @@ flutter:
 
   BuildBundleCommand createBuildBundleCommand({
     Analytics? analytics,
-    AndroidContext? androidContext,
+    AndroidSdk? Function()? androidSdkBuilder,
     BuildSystem? buildSystem,
     BundleBuilder? bundleBuilder,
     FeatureFlags? featureFlags,
@@ -81,29 +78,28 @@ flutter:
     bool verboseHelp = false,
   }) {
     final BufferLogger resolvedLogger = logger ?? BufferLogger.test();
-    final ToolContext toolContext = FakeToolContext(
-      cache: Cache.test(
-        rootOverride: fileSystem.directory('/flutter'),
-        logger: resolvedLogger,
-        processManager: processManager ?? FakeProcessManager.any(),
-      ),
-      fs: fileSystem,
-      logger: resolvedLogger,
-      platform: platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/flutter'}),
-      processManager: processManager ?? FakeProcessManager.any(),
-      projectFactory: FlutterProjectFactory(
-        fileSystem: fileSystem,
-        logger: resolvedLogger,
-        config: FakeConfig(),
-      ),
-    );
+    final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
     return BuildBundleCommand(
       context: _TestBuildBundleCommandContext(
         analytics: fakeAnalytics,
-        androidContext: androidContext ?? FakeAndroidContext(),
+        androidSdkBuilder: androidSdkBuilder,
         buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+        cache: Cache.test(
+          rootOverride: fileSystem.directory('/flutter'),
+          logger: resolvedLogger,
+          processManager: resolvedProcessManager,
+        ),
         featureFlags: featureFlags ?? TestFeatureFlags(),
-        toolContext: toolContext,
+        fs: fileSystem,
+        logger: resolvedLogger,
+        platform:
+            platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/flutter'}),
+        processManager: resolvedProcessManager,
+        projectFactory: FlutterProjectFactory(
+          fileSystem: fileSystem,
+          logger: resolvedLogger,
+          config: FakeConfig(),
+        ),
       ),
       verboseHelp: verboseHelp,
       bundleBuilder: bundleBuilder ?? fakeBundleBuilder,
@@ -119,7 +115,7 @@ flutter:
     final CommandRunner<void> runner = createTestCommandRunner(
       effectiveCommand,
       fakeAnalytics,
-      effectiveCommand.context.toolContext,
+      null,
       effectiveCommand.featureFlags,
     );
     await runner.run(<String>[
@@ -527,20 +523,11 @@ flutter:
     ]);
   });
 
-  test('forwards AndroidContext.androidSdk lazily to Environment', () async {
+  test('forwards context.androidSdk lazily to Environment', () async {
     setUpMockProjectFiles();
 
     final fakeAndroidSdk = FakeAndroidSdk();
     var sdkEvaluations = 0;
-    final androidContext = AndroidContext(
-      androidSdkBuilder: () {
-        sdkEvaluations++;
-        return fakeAndroidSdk;
-      },
-      androidStudioBuilder: () => null,
-      gradleUtilsBuilder: FakeGradleUtils.new,
-      javaBuilder: () => null,
-    );
     final logger = BufferLogger.test();
     AndroidSdk? capturedAndroidSdk;
     var evaluatedBeforeEnvironmentAccess = true;
@@ -553,24 +540,25 @@ flutter:
     });
     final command = BuildBundleCommand(
       context: _TestBuildBundleCommandContext(
-        androidContext: androidContext,
+        androidSdkBuilder: () {
+          sdkEvaluations++;
+          return fakeAndroidSdk;
+        },
         buildSystem: buildSystem,
-        featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
-          cache: Cache.test(
-            rootOverride: fileSystem.directory('/flutter'),
-            logger: logger,
-            processManager: FakeProcessManager.any(),
-          ),
-          fs: fileSystem,
+        cache: Cache.test(
+          rootOverride: fileSystem.directory('/flutter'),
           logger: logger,
-          platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/flutter'}),
           processManager: FakeProcessManager.any(),
-          projectFactory: FlutterProjectFactory(
-            fileSystem: fileSystem,
-            logger: logger,
-            config: FakeConfig(),
-          ),
+        ),
+        featureFlags: TestFeatureFlags(),
+        fs: fileSystem,
+        logger: logger,
+        platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/flutter'}),
+        processManager: FakeProcessManager.any(),
+        projectFactory: FlutterProjectFactory(
+          fileSystem: fileSystem,
+          logger: logger,
+          config: FakeConfig(),
         ),
       ),
       verboseHelp: false,
@@ -586,20 +574,25 @@ flutter:
 }
 
 class _TestBuildBundleCommandContext extends TestPubAndToolingCommandContext
-    implements BuildBundleCommandContext {
+    implements BuildBundleCommandContext, VisualStudioContext {
   _TestBuildBundleCommandContext({
     required this.buildSystem,
+    this._androidSdkBuilder,
     super.analytics,
-    super.androidContext,
+    super.cache,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.logger,
+    super.platform,
+    this._processManager,
+    super.projectFactory,
   });
 
-  @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  final AndroidSdk? Function()? _androidSdkBuilder;
+  final ProcessManager? _processManager;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  AndroidSdk? get androidSdk => _androidSdkBuilder?.call();
 
   @override
   final BuildSystem buildSystem;
@@ -608,10 +601,10 @@ class _TestBuildBundleCommandContext extends TestPubAndToolingCommandContext
   BuildTargets get buildTargets => const BuildTargetsImpl();
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();
 
   @override
-  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
+  late final VisualStudio visualStudio = VisualStudio(context: this);
 }
 
 class FakeBundleBuilder extends Fake implements BundleBuilder {

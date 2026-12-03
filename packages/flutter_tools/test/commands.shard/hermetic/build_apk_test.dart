@@ -9,7 +9,6 @@ import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_apk.dart';
@@ -30,8 +29,7 @@ void main() {
   late Platform platform;
   late Cache cache;
   late FakeAnalytics fakeAnalytics;
-  late FakeToolContext toolContext;
-  late FakeAndroidContext androidContext;
+  late FlutterProjectFactory projectFactory;
 
   setUpAll(() {
     Cache.disableLocking();
@@ -48,15 +46,7 @@ void main() {
       fs: fs,
       fakeFlutterVersion: FakeFlutterVersion(),
     );
-    toolContext = FakeToolContext(
-      cache: cache,
-      fs: fs,
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
-      projectFactory: FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig()),
-    );
-    androidContext = FakeAndroidContext(androidSdk: FakeAndroidSdk());
+    projectFactory = FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
   });
 
   void createMinimalProject() {
@@ -91,8 +81,11 @@ flutter:
     final command = BuildApkCommand(
       context: _TestBuildApkCommandContext(
         androidBuilder: FakeAndroidBuilder(),
-        androidContext: FakeAndroidContext(),
-        toolContext: toolContext,
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        projectFactory: projectFactory,
       ),
     );
 
@@ -122,8 +115,12 @@ flutter:
       context: _TestBuildApkCommandContext(
         analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
-        androidContext: androidContext,
-        toolContext: toolContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        projectFactory: projectFactory,
       ),
     );
 
@@ -142,9 +139,13 @@ flutter:
     final command = BuildApkCommand(
       context: _TestBuildApkCommandContext(
         androidBuilder: FakeAndroidBuilder(),
-        androidContext: androidContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
         featureFlags: TestFeatureFlags(isHcppEnabled: true),
-        toolContext: toolContext,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        projectFactory: projectFactory,
       ),
     );
 
@@ -184,8 +185,12 @@ flutter:
       context: _TestBuildApkCommandContext(
         analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
-        androidContext: androidContext,
-        toolContext: toolContext,
+        androidSdk: FakeAndroidSdk(),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        projectFactory: projectFactory,
       ),
     );
 
@@ -236,18 +241,19 @@ class _TestBuildApkCommandContext extends TestPubAndToolingCommandContext
     implements BuildApkCommandContext {
   _TestBuildApkCommandContext({
     required this.androidBuilder,
+    this.androidSdk,
     super.analytics,
-    super.androidContext,
+    super.cache,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.projectFactory,
   });
 
   @override
   final AndroidBuilder androidBuilder;
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  final AndroidSdk? androidSdk;
 }

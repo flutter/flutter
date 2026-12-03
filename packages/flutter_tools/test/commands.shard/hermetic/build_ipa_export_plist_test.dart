@@ -4,12 +4,9 @@
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/commands/build_ios.dart';
@@ -18,11 +15,11 @@ import 'package:flutter_tools/src/ios/code_signing.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:process/process.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
 void main() {
@@ -37,10 +34,9 @@ void main() {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
         context: _TestBuildIOSCommandContext(
-          appleContext: FakeAppleContext(),
           buildSystem: FakeBuildSystem(),
+          logger: BufferLogger.test(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
       );
@@ -64,10 +60,9 @@ void main() {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
         context: _TestBuildIOSCommandContext(
-          appleContext: FakeAppleContext(),
           buildSystem: FakeBuildSystem(),
+          logger: BufferLogger.test(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
       );
@@ -98,10 +93,9 @@ void main() {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
         context: _TestBuildIOSCommandContext(
-          appleContext: FakeAppleContext(),
           buildSystem: FakeBuildSystem(),
+          logger: BufferLogger.test(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
       );
@@ -123,10 +117,9 @@ void main() {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
         context: _TestBuildIOSCommandContext(
-          appleContext: FakeAppleContext(),
           buildSystem: FakeBuildSystem(),
+          logger: BufferLogger.test(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
       );
@@ -149,10 +142,9 @@ void main() {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
         context: _TestBuildIOSCommandContext(
-          appleContext: FakeAppleContext(),
           buildSystem: FakeBuildSystem(),
+          logger: BufferLogger.test(),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
       );
@@ -227,12 +219,7 @@ class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageF
 
 class _TestBuildIOSCommandContext extends TestPubAndToolingCommandContext
     implements BuildIOSCommandContext {
-  _TestBuildIOSCommandContext({
-    required this._buildSystem,
-    super.appleContext,
-    super.templateRenderer,
-    super.toolContext,
-  });
+  _TestBuildIOSCommandContext({required this._buildSystem, super.logger, super.templateRenderer});
 
   final BuildSystem _buildSystem;
 
@@ -240,28 +227,19 @@ class _TestBuildIOSCommandContext extends TestPubAndToolingCommandContext
   late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => toolContext.botDetector;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
   BuildSystem get buildSystem => _buildSystem;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  ProcessManager get processManager => FakeProcessManager.empty();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  Xcode get xcode => FakeXcode();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  @override
-  Xcode get xcode => appleContext.xcode;
-
-  @override
-  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
+  XcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 // Fake implementation for testing dependency injection - simplified without Fake base class

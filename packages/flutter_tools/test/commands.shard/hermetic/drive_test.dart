@@ -28,7 +28,6 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/drive.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
@@ -63,16 +62,6 @@ void main() {
   late FakeDeviceManager fakeDeviceManager;
   late FakeSignals signals;
 
-  FakeToolContext createToolContext({ProcessManager? processManager, Signals? signalsOverride}) =>
-      FakeToolContext(
-        fs: fileSystem,
-        logger: logger,
-        outputPreferences: outputPreferences,
-        platform: platform,
-        processManager: processManager,
-        signals: signalsOverride ?? signals,
-      );
-
   _TestDriveCommandContext createDriveContext({
     ApplicationPackageFactory? applicationPackageFactory,
     DeviceManager? deviceManager,
@@ -86,11 +75,13 @@ void main() {
     buildTargets: const BuildTargetsImpl(),
     deviceManager: deviceManager ?? fakeDeviceManager,
     devtoolsLauncher: FakeDevtoolsLauncher(),
+    fs: fileSystem,
+    logger: logger,
+    outputPreferences: outputPreferences,
+    platform: platform,
+    processManager: processManager,
     pub: pub,
-    toolContext: createToolContext(
-      processManager: processManager,
-      signalsOverride: signalsOverride,
-    ),
+    signals: signalsOverride ?? signals,
   );
 
   TestFlutterCommandRunner createCommandRunner(DriveCommand command) =>
@@ -1218,7 +1209,7 @@ class FakeMacosDevice extends Fake implements Device {
 }
 
 class _TestDriveCommandContext extends TestPubAndTargetDevicesCommandContext
-    implements DriveCommandContext, FlutterApplicationPackageFactoryContext {
+    implements DriveCommandContext, FlutterApplicationPackageFactoryContext, VisualStudioContext {
   _TestDriveCommandContext({
     this._applicationPackageFactory,
     required this.assetBundleFactory,
@@ -1226,21 +1217,27 @@ class _TestDriveCommandContext extends TestPubAndTargetDevicesCommandContext
     required this.buildTargets,
     required super.deviceManager,
     required this.devtoolsLauncher,
+    super.fs,
+    super.logger,
+    super.outputPreferences,
+    super.platform,
+    this._processManager,
     super.pub,
-    required ToolContext super.toolContext,
+    super.signals,
   });
 
   final ApplicationPackageFactory? _applicationPackageFactory;
+  final ProcessManager? _processManager;
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  AndroidSdk? get androidSdk => null;
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory =
       _applicationPackageFactory ?? FlutterApplicationPackageFactory(context: this);
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  late final Artifacts artifacts = DeferredArtifacts(FakeArtifacts(fileSystem: fs));
 
   @override
   final AssetBundleFactory assetBundleFactory;
@@ -1258,22 +1255,16 @@ class _TestDriveCommandContext extends TestPubAndTargetDevicesCommandContext
   FlutterHookRunner? get flutterHookRunner => null;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  late final ShutdownHooks shutdownHooks = ShutdownHooks();
 
   @override
   Xcode? get xcode => null;
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  @override
-  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+  late final VisualStudio visualStudio = VisualStudio(context: this);
 
   @override
   WebRunnerFactory? get webRunnerFactory => null;

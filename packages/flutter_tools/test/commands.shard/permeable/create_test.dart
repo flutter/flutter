@@ -22,23 +22,17 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/net.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/template.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/version.dart' as software;
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/create.dart';
 import 'package:flutter_tools/src/commands/create_base.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/experimental/templates.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_project_metadata.dart';
-import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -134,41 +128,15 @@ CachedArtifacts _createLocalArtifacts({Platform? platform}) {
   );
 }
 
-ToolContext _createToolContext({
-  FileSystem? fs,
-  FlutterVersion? flutterVersion,
-  Platform? platform,
-  ProcessManager? processManager,
-}) {
-  final FileSystem resolvedFs = fs ?? localFs;
-  final Platform resolvedPlatform = platform ?? localPlatform;
-  final ProcessManager resolvedProcessManager = processManager ?? localProcessManager;
-  final String flutterRoot = getFlutterRoot();
-  final cache = Cache.test(
-    flutterRoot: flutterRoot,
-    rootOverride: resolvedFs.directory(flutterRoot),
-    fileSystem: resolvedFs,
-    logger: logger,
-    platform: resolvedPlatform,
-    processManager: resolvedProcessManager,
-  );
-  return FakeToolContext(
-    artifacts: CachedArtifacts(
-      fileSystem: resolvedFs,
-      platform: resolvedPlatform,
-      cache: cache,
-      operatingSystemUtils: FakeOperatingSystemUtils(),
-    ),
-    botDetector: fakeBotDetector,
-    cache: cache,
-    flutterVersion: flutterVersion ?? fakeFlutterVersion,
-    fs: resolvedFs,
-    logger: logger,
-    platform: resolvedPlatform,
-    processManager: resolvedProcessManager,
-    stdio: mockStdio,
-  );
-}
+FlutterProjectFactory _createProjectFactory() => FlutterProjectFactory(
+  config: FakeConfig(),
+  featureFlags: TestFeatureFlags(),
+  fileSystem: localFs,
+  logger: logger,
+  plistParser: FakePlistParser(),
+  xcode: FakeXcode(),
+  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+);
 
 void main() {
   late Directory tempDir;
@@ -541,9 +509,7 @@ void main() {
     final boundsByTemplate = <String, VersionConstraint?>{};
     for (final template in const <String>['package', 'plugin']) {
       final CreateCommand command = createCreateCommand(
-        toolContext: _createToolContext(
-          flutterVersion: FakeFlutterVersion(frameworkVersion: frameworkVersion),
-        ),
+        flutterVersion: FakeFlutterVersion(frameworkVersion: frameworkVersion),
       );
       final CommandRunner<void> runner = _createCommandRunner(command);
       final Directory targetDir = projectDir.childDirectory(template);
@@ -970,7 +936,7 @@ void main() {
 
     await runner.run(<String>['create', '--template=module', '--no-pub', projectDir.path]);
 
-    final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+    final FlutterProject project = _createProjectFactory().fromDirectory(projectDir);
     expect(project.usesAndroidX, true);
   });
 
@@ -1280,9 +1246,7 @@ void main() {
   test('has correct content and formatting with module template', () async {
     final Platform platform = _kNoColorTerminalPlatform();
     final Artifacts artifacts = _createLocalArtifacts(platform: platform);
-    final CreateCommand command = createCreateCommand(
-      toolContext: _createToolContext(platform: platform),
-    );
+    final CreateCommand command = createCreateCommand(platform: platform);
     final CommandRunner<void> runner = _createCommandRunner(command);
 
     await runner.run(<String>[
@@ -1406,9 +1370,7 @@ void main() {
   test('has correct default content and formatting with app template', () async {
     final Platform platform = _kNoColorTerminalPlatform();
     final Artifacts artifacts = _createLocalArtifacts(platform: platform);
-    final CreateCommand command = createCreateCommand(
-      toolContext: _createToolContext(platform: platform),
-    );
+    final CreateCommand command = createCreateCommand(platform: platform);
     final CommandRunner<void> runner = _createCommandRunner(command);
 
     await runner.run(<String>[
@@ -1500,9 +1462,7 @@ void main() {
   test('has correct content and formatting with plugin template', () async {
     final Platform platform = _kNoColorTerminalPlatform();
     final Artifacts artifacts = _createLocalArtifacts(platform: platform);
-    final CreateCommand command = createCreateCommand(
-      toolContext: _createToolContext(platform: platform),
-    );
+    final CreateCommand command = createCreateCommand(platform: platform);
     final CommandRunner<void> runner = _createCommandRunner(command);
 
     await runner.run(<String>[
@@ -1567,10 +1527,8 @@ void main() {
     });
 
     final CreateCommand command = createCreateCommand(
-      toolContext: _createToolContext(
-        platform: _kNoColorTerminalMacOSPlatform(),
-        processManager: fakeProcessManager,
-      ),
+      platform: _kNoColorTerminalMacOSPlatform(),
+      processManager: fakeProcessManager,
     );
     final CommandRunner<void> runner = _createCommandRunner(command);
 
@@ -1609,18 +1567,14 @@ void main() {
     try {
       final Platform platform = _kNoColorTerminalPlatform();
       // Create a project that supports the android platform.
-      final CreateCommand command = createCreateCommand(
-        toolContext: _createToolContext(platform: platform),
-      );
+      final CreateCommand command = createCreateCommand(platform: platform);
       final CommandRunner<void> runner = _createCommandRunner(command);
       await runner.run(<String>['create', '--no-pub', '--platforms=android', projectDir.path]);
 
       // Re-create the same android platform, simulating a later run with a
       // newer Flutter SDK revision.
       mutableFlutterVersion.frameworkRevision = 'fedcba9876543210fedcba9876543210fedcba98';
-      final CreateCommand repeatCommand = createCreateCommand(
-        toolContext: _createToolContext(platform: platform),
-      );
+      final CreateCommand repeatCommand = createCreateCommand(platform: platform);
       final CommandRunner<void> repeatRunner = _createCommandRunner(repeatCommand);
       await repeatRunner.run(<String>[
         'create',
@@ -1790,7 +1744,7 @@ void main() {
   test('has correct content and formatting with macOS app template', () async {
     final CreateCommand command = createCreateCommand(
       featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-      toolContext: _createToolContext(platform: _kNoColorTerminalPlatform()),
+      platform: _kNoColorTerminalPlatform(),
     );
     final CommandRunner<void> runner = _createCommandRunner(command);
 
@@ -1853,12 +1807,11 @@ void main() {
   test(
     'has correct application id for android, bundle id for ios and application id for Linux',
     () async {
-      final ToolContext toolContext = _createToolContext(platform: _kNoColorTerminalPlatform());
-      final FlutterProjectFactory projectFactory = toolContext.projectFactory;
       final CreateCommand command = createCreateCommand(
         featureFlags: TestFeatureFlags(isLinuxEnabled: true),
-        toolContext: toolContext,
+        platform: _kNoColorTerminalPlatform(),
       );
+      final FlutterProjectFactory projectFactory = command.context.projectFactory;
       final CommandRunner<void> runner = _createCommandRunner(command);
 
       String tmpProjectDir = localFs.path.join(tempDir.path, 'hello_flutter');
@@ -2026,7 +1979,7 @@ void main() {
     ], <String>[]);
     projectDir.childDirectory('.ios').deleteSync(recursive: true);
     await _createProject(projectDir, <String>[], <String>[]);
-    final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+    final FlutterProject project = _createProjectFactory().fromDirectory(projectDir);
     expect(
       await project.ios.productBundleIdentifier(BuildInfo.debug),
       'com.bar.foo.flutterProject',
@@ -2062,7 +2015,7 @@ void main() {
     ], <String>[]);
     projectDir.childDirectory('ios').deleteSync(recursive: true);
     await _createProject(projectDir, <String>['--no-pub'], <String>[]);
-    final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+    final FlutterProject project = _createProjectFactory().fromDirectory(projectDir);
     expect(
       await project.ios.productBundleIdentifier(BuildInfo.debug),
       'com.bar.foo.flutterProject',
@@ -2105,7 +2058,7 @@ void main() {
         'ios/Classes/FlutterProjectPlugin.swift',
       ],
     );
-    final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+    final FlutterProject project = _createProjectFactory().fromDirectory(projectDir);
     expect(
       await project.example.ios.productBundleIdentifier(BuildInfo.debug),
       'com.bar.foo.flutterProjectExample',
@@ -2149,7 +2102,7 @@ void main() {
           'ios/Classes/FlutterProjectPlugin.swift',
         ],
       );
-      final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+      final FlutterProject project = _createProjectFactory().fromDirectory(projectDir);
       expect(
         await project.example.ios.productBundleIdentifier(BuildInfo.debug),
         'com.bar.foo.flutterProjectExample',
@@ -2265,9 +2218,7 @@ void main() {
   });
 
   test('invokes pub in online and offline modes', () async {
-    final CreateCommand command = createCreateCommand(
-      toolContext: _createToolContext(processManager: loggingProcessManager),
-    );
+    final CreateCommand command = createCreateCommand(processManager: loggingProcessManager);
     final CommandRunner<void> runner = _createCommandRunner(command);
 
     // Run pub online first in order to populate the pub cache.
@@ -4775,9 +4726,7 @@ To keep the default AGP version $templateAndroidGradlePluginVersion, download a 
         )
         .createSync(recursive: true);
 
-    final CreateCommand command = createCreateCommand(
-      toolContext: _createToolContext(fs: fs, processManager: fakeProcessManager),
-    );
+    final CreateCommand command = createCreateCommand(fs: fs, processManager: fakeProcessManager);
     final CommandRunner<void> runner = _createCommandRunner(command);
 
     await expectLater(
@@ -4897,7 +4846,7 @@ Future<void> _createProject(
   final CreateCommand command = createCreateCommand(
     featureFlags: featureFlags,
     httpClientFactory: httpClientFactory,
-    toolContext: _createToolContext(platform: platform),
+    platform: platform,
   );
   final CommandRunner<void> runner = _createCommandRunner(command, analytics: analytics);
   await runner.run(<String>['create', ...createArgs, dir.path]);
@@ -5001,54 +4950,67 @@ bool _getBooleanValueFromPlist({required File plistFile, String? key}) {
 }
 
 class _TestCocoaPodsContext implements CocoaPodsContext {
-  _TestCocoaPodsContext({required this._toolContext});
-
-  final ToolContext _toolContext;
+  _TestCocoaPodsContext({
+    required this.cache,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+  });
 
   @override
   Analytics get analytics => const NoOpAnalytics();
 
   @override
-  Cache get cache => _toolContext.cache;
+  final Cache cache;
 
   @override
-  FileSystem get fs => _toolContext.fs;
+  final FileSystem fs;
 
   @override
-  Logger get logger => _toolContext.logger;
+  final Logger logger;
 
   @override
-  Platform get platform => _toolContext.platform;
+  final Platform platform;
 
   @override
-  ProcessManager get processManager => _toolContext.processManager;
+  final ProcessManager processManager;
 
   @override
   FakeXcodeProjectInterpreter get xcodeProjectInterpreter => FakeXcodeProjectInterpreter();
 }
 
 class _TestCreateCommandContext extends TestPubAndToolingCommandContext
-    implements CreateCommandContext {
+    implements BotDetectorProvider, CreateCommandContext {
   _TestCreateCommandContext({
+    required this.botDetector,
     required this.java,
+    required this.processManager,
+    required super.artifacts,
+    required super.cache,
     required super.cocoaPods,
     required super.featureFlags,
+    required super.flutterVersion,
+    required super.fs,
     required super.gradleUtils,
+    required super.logger,
+    required super.os,
+    required super.platform,
     required super.plistParser,
     required super.pub,
+    required super.stdio,
     required super.templatePathProvider,
     required super.templateRenderer,
-    required super.toolContext,
   });
+
+  @override
+  final BotDetector botDetector;
 
   @override
   final Java? java;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  final ProcessManager processManager;
 }
 
 CommandRunner<void> _createCommandRunner(CreateCommand command, {Analytics? analytics}) {
@@ -5058,29 +5020,54 @@ CommandRunner<void> _createCommandRunner(CreateCommand command, {Analytics? anal
 }
 
 CreateCommand createCreateCommand({
-  AndroidContext? androidContext,
-  AppleContext? appleContext,
   ExtensionTemplateManager? extensionTemplateManager,
   FeatureFlags? featureFlags,
+  FileSystem? fs,
+  FlutterVersion? flutterVersion,
   HttpClientFactory? httpClientFactory,
   Java? java,
   Net? net,
+  Platform? platform,
+  ProcessManager? processManager,
   Pub? pub,
   TemplateRenderer? templateRenderer,
-  ToolContext? toolContext,
   bool verboseHelp = false,
 }) {
-  final ToolContext resolvedToolContext = toolContext ?? _createToolContext();
+  final FileSystem resolvedFs = fs ?? localFs;
+  final Platform resolvedPlatform = platform ?? localPlatform;
+  final ProcessManager resolvedProcessManager = processManager ?? localProcessManager;
   final FeatureFlags resolvedFeatureFlags = featureFlags ?? TestFeatureFlags();
-  final ToolContext(:Cache cache, :Logger logger, :OperatingSystemUtils os, :Platform platform) =
-      resolvedToolContext;
-  final CocoaPods resolvedCocoaPods =
-      appleContext?.cocoaPods ??
-      CocoaPods(context: _TestCocoaPodsContext(toolContext: resolvedToolContext));
-  final GradleUtils resolvedGradleUtils =
-      androidContext?.gradleUtils ??
-      GradleUtils(cache: cache, logger: logger, operatingSystemUtils: os, platform: platform);
-  final PlistParser resolvedPlistParser = appleContext?.plistParser ?? FakePlistParser();
+  final String flutterRoot = getFlutterRoot();
+  final cache = Cache.test(
+    flutterRoot: flutterRoot,
+    rootOverride: resolvedFs.directory(flutterRoot),
+    fileSystem: resolvedFs,
+    logger: logger,
+    platform: resolvedPlatform,
+    processManager: resolvedProcessManager,
+  );
+  final os = FakeOperatingSystemUtils();
+  final artifacts = CachedArtifacts(
+    fileSystem: resolvedFs,
+    platform: resolvedPlatform,
+    cache: cache,
+    operatingSystemUtils: os,
+  );
+  final resolvedCocoaPods = CocoaPods(
+    context: _TestCocoaPodsContext(
+      cache: cache,
+      fs: resolvedFs,
+      logger: logger,
+      platform: resolvedPlatform,
+      processManager: resolvedProcessManager,
+    ),
+  );
+  final resolvedGradleUtils = GradleUtils(
+    cache: cache,
+    logger: logger,
+    operatingSystemUtils: os,
+    platform: resolvedPlatform,
+  );
   final resolvedTemplatePathProvider = TemplatePathProvider(flutterRoot: cache.flutterRoot);
   final TemplateRenderer resolvedTemplateRenderer =
       templateRenderer ?? const MustacheTemplateRenderer();
@@ -5088,51 +5075,73 @@ CreateCommand createCreateCommand({
       pub ??
       Pub(
         context: _CreateTestPubContext(
+          botDetector: fakeBotDetector,
+          cache: cache,
           featureFlags: resolvedFeatureFlags,
-          toolContext: resolvedToolContext,
+          fs: resolvedFs,
+          logger: logger,
+          platform: resolvedPlatform,
+          processManager: resolvedProcessManager,
         ),
       );
   return CreateCommand(
     context: _TestCreateCommandContext(
+      artifacts: artifacts,
+      botDetector: fakeBotDetector,
+      cache: cache,
       cocoaPods: resolvedCocoaPods,
       featureFlags: resolvedFeatureFlags,
+      flutterVersion: flutterVersion ?? fakeFlutterVersion,
+      fs: resolvedFs,
       gradleUtils: resolvedGradleUtils,
-      java: java ?? androidContext?.java,
-      plistParser: resolvedPlistParser,
+      java: java,
+      logger: logger,
+      os: os,
+      platform: resolvedPlatform,
+      plistParser: FakePlistParser(),
+      processManager: resolvedProcessManager,
       pub: resolvedPub,
+      stdio: mockStdio,
       templatePathProvider: resolvedTemplatePathProvider,
       templateRenderer: resolvedTemplateRenderer,
-      toolContext: resolvedToolContext,
     ),
     extensionTemplateManager: extensionTemplateManager,
-    net: net ?? Net(httpClientFactory: httpClientFactory, logger: logger, platform: platform),
+    net:
+        net ??
+        Net(httpClientFactory: httpClientFactory, logger: logger, platform: resolvedPlatform),
     verboseHelp: verboseHelp,
   );
 }
 
 class _CreateTestPubContext implements PubServiceContext {
-  const _CreateTestPubContext({required this.featureFlags, required this._toolContext});
+  const _CreateTestPubContext({
+    required this.botDetector,
+    required this.cache,
+    required this.featureFlags,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+  });
+
+  @override
+  final BotDetector botDetector;
+
+  @override
+  final Cache cache;
 
   @override
   final FeatureFlags featureFlags;
 
-  final ToolContext _toolContext;
+  @override
+  final FileSystem fs;
 
   @override
-  BotDetector get botDetector => _toolContext.botDetector;
+  final Logger logger;
 
   @override
-  Cache get cache => _toolContext.cache;
+  final Platform platform;
 
   @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessManager get processManager => _toolContext.processManager;
+  final ProcessManager processManager;
 }

@@ -22,7 +22,6 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
 import 'resident_runner_helpers.dart' show TestFlutterDeviceContext, createColdRunner;
 
 void main() {
@@ -109,7 +108,8 @@ void main() {
         applicationBinary: applicationBinary,
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(fs: memoryFileSystem, platform: fakePlatform),
+        fs: memoryFileSystem,
+        platform: fakePlatform,
         traceStartup: true,
       ).run();
 
@@ -135,7 +135,8 @@ void main() {
         applicationBinary: applicationBinary,
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(fs: memoryFileSystem, platform: fakePlatform),
+        fs: memoryFileSystem,
+        platform: fakePlatform,
         traceStartup: true,
       ).run();
 

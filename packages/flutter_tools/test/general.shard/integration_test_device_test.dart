@@ -9,26 +9,18 @@ import 'package:file/file.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
-import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
-import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
-import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/test/integration_test_device.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
-import 'package:process/process.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
@@ -149,13 +141,11 @@ void main() {
   });
 
   test('will not start when package missing', () async {
-    final toolContext = FakeToolContext(artifacts: Artifacts.test());
+    final context = _TestFlutterApplicationPackageFactoryContext(artifacts: Artifacts.test());
     final missingPackageDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
-      ),
-      artifacts: toolContext.artifacts,
-      flutterVersion: toolContext.flutterVersion,
+      applicationPackageFactory: FlutterApplicationPackageFactory(context: context),
+      artifacts: context.artifacts,
+      flutterVersion: context.flutterVersion,
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -164,7 +154,7 @@ void main() {
         launchResult: LaunchResult.succeeded(vmServiceUri: vmServiceUri),
       ),
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      logger: toolContext.logger,
+      logger: context.logger,
       userIdentifier: '',
       compileExpression: null,
     );
@@ -456,45 +446,14 @@ class HangingFakeDartDevelopmentServiceLauncher extends Fake
   final _completer = Completer<void>();
 }
 
-class _TestFlutterApplicationPackageFactoryContext
+class _TestFlutterApplicationPackageFactoryContext extends FakeToolDependencies
     implements FlutterApplicationPackageFactoryContext {
-  _TestFlutterApplicationPackageFactoryContext({required this.toolContext});
+  _TestFlutterApplicationPackageFactoryContext({super.artifacts})
+    : super(
+        plistParser: FakePlistParser(),
+        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      );
 
   @override
   AndroidSdk? get androidSdk => null;
-
-  @override
-  final PlistParser plistParser = FakePlistParser();
-
-  @override
-  final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
-
-  final ToolContext toolContext;
-
-  @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
 }

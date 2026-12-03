@@ -978,11 +978,6 @@ class _TestDevicesCommandContext extends TestTargetDevicesCommandContext
     required super.doctor,
     super.logger,
     super.platform,
-    this._terminal,
+    super.terminal,
   });
-
-  final AnsiTerminal? _terminal;
-
-  @override
-  late final AnsiTerminal terminal = _terminal ?? AnsiTerminal(stdio: stdio, platform: platform);
 }

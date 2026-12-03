@@ -1340,14 +1340,7 @@ void main() {
     final residentRunner = FakeResidentRunner(
       FlutterDevice(
         FakeDevice(),
-        context: TestFlutterDeviceContext(
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(),
-            fs: fs,
-            logger: testLogger,
-            processInfo: processInfo,
-          ),
-        ),
+        context: TestFlutterDeviceContext(artifacts: Artifacts.test(), fs: fs, logger: testLogger),
         targetPlatform: .unsupported,
         buildInfo: BuildInfo.debug,
         generator: FakeResidentCompiler(),
@@ -1722,12 +1715,9 @@ TerminalHandler setUpTerminalHandler(
   final device = FlutterDevice(
     FakeDevice()..supportsScreenshot = supportsScreenshot,
     context: TestFlutterDeviceContext(
-      toolContext: FakeToolContext(
-        artifacts: Artifacts.test(),
-        fs: localFileSystem,
-        logger: testLogger,
-        processInfo: processInfo,
-      ),
+      artifacts: Artifacts.test(),
+      fs: localFileSystem,
+      logger: testLogger,
     ),
     buildInfo: BuildInfo(
       buildMode,

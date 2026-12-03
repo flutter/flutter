@@ -296,31 +296,41 @@ void main() {
     await fs.dispose();
   });
 
-  FakeToolContext createToolContext() => FakeToolContext(
-    artifacts: Artifacts.test(),
-    botDetector: botDetector,
-    cache: Cache.test(
-      flutterRoot: flutterRoot,
-      rootOverride: fs.directory(flutterRoot),
-      fileSystem: fs,
-      processManager: loggingProcessManager,
-      platform: platform,
-    ),
-    fs: fs,
-    logger: logger,
-    os: OperatingSystemUtils(
-      fileSystem: fs,
-      processManager: loggingProcessManager,
-      logger: logger,
-      platform: platform,
-    ),
-    platform: platform,
+  Cache createCache() => Cache.test(
+    flutterRoot: flutterRoot,
+    rootOverride: fs.directory(flutterRoot),
+    fileSystem: fs,
     processManager: loggingProcessManager,
-    projectFactory: FlutterProjectFactory(logger: logger, fileSystem: fs, config: FakeConfig()),
-    shutdownHooks: shutdownHooks,
-    stdio: mockStdio,
-    terminal: FakeTerminal(),
+    platform: platform,
   );
+
+  OperatingSystemUtils createOs() => OperatingSystemUtils(
+    fileSystem: fs,
+    processManager: loggingProcessManager,
+    logger: logger,
+    platform: platform,
+  );
+
+  FlutterProjectFactory createProjectFactory() =>
+      FlutterProjectFactory(logger: logger, fileSystem: fs, config: FakeConfig());
+
+  Future<String> createLocalProject({String name = 'flutter_project', List<String>? arguments}) =>
+      createProject(
+        tempDir,
+        name: name,
+        arguments: arguments,
+        botDetector: botDetector,
+        cache: createCache(),
+        fileSystem: fs,
+        logger: logger,
+        os: createOs(),
+        platform: platform,
+        processManager: loggingProcessManager,
+        projectFactory: createProjectFactory(),
+        shutdownHooks: shutdownHooks,
+        stdio: mockStdio,
+        terminal: FakeTerminal(),
+      );
 
   Pub createPub() => Pub.test(
     flutterRoot: flutterRoot,
@@ -333,14 +343,11 @@ void main() {
   );
 
   Future<Directory> createRootProject() async {
-    return fs.directory(
-      await createProject(tempDir, arguments: <String>['--pub'], toolContext: createToolContext()),
-    );
+    return fs.directory(await createLocalProject(arguments: <String>['--pub']));
   }
 
   WidgetPreviewCommand createWidgetPreviewCommand({
     required Pub pub,
-    required FakeToolContext toolContext,
     DeviceManager? deviceManager,
     FeatureFlags? featureFlags,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
@@ -350,7 +357,7 @@ void main() {
       context: _TestWidgetPreviewCommandContext(
         analytics: fakeAnalytics,
         applicationPackageFactory: _FakeApplicationPackageFactory(),
-        artifacts: toolContext.artifacts,
+        artifacts: Artifacts.test(),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
           fileSystem: fs,
           flutterRoot: flutterRoot,
@@ -359,14 +366,20 @@ void main() {
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         buildTargets: const BuildTargetsImpl(),
+        cache: createCache(),
         deviceManager: deviceManager ?? fakeDeviceManager,
         featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
-        processManager: toolContext.processManager,
+        fs: fs,
+        logger: logger,
+        os: createOs(),
+        platform: platform,
+        processManager: loggingProcessManager,
+        projectFactory: createProjectFactory(),
         pub: pub,
-        shutdownHooks: toolContext.shutdownHooks,
+        shutdownHooks: shutdownHooks,
+        stdio: mockStdio,
         templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-        terminal: toolContext.terminal,
-        toolContext: toolContext,
+        terminal: FakeTerminal(),
       ),
       dtdServicesOverride: fakeDtdServices,
       analysisServerFactoryOverride:
@@ -381,25 +394,18 @@ void main() {
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ResidentRunnerFactory? residentRunnerFactoryOverride,
   }) async {
-    final FakeToolContext toolContext = createToolContext();
     final Pub pub = createPub();
     final FeatureFlags effectiveFeatureFlags = featureFlags ?? TestFeatureFlags(isWebEnabled: true);
-    final runner = TestFlutterCommandRunner(
-      analytics: fakeAnalytics,
+    final WidgetPreviewCommand command = createWidgetPreviewCommand(
       deviceManager: fakeDeviceManager,
       featureFlags: effectiveFeatureFlags,
-      toolContext: toolContext,
+      pub: pub,
+      analysisServerFactoryOverride: analysisServerFactoryOverride,
+      residentRunnerFactoryOverride: residentRunnerFactoryOverride,
     );
-    runner.addCommand(
-      createWidgetPreviewCommand(
-        deviceManager: fakeDeviceManager,
-        featureFlags: effectiveFeatureFlags,
-        pub: pub,
-        toolContext: toolContext,
-        analysisServerFactoryOverride: analysisServerFactoryOverride,
-        residentRunnerFactoryOverride: residentRunnerFactoryOverride,
-      ),
-    );
+    final runner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context, botDetector: botDetector),
+    )..addCommand(command);
     await runner.run(<String>['widget-preview', ...arguments]);
   }
 
@@ -550,11 +556,9 @@ workspace:
   - my_app
 ''');
 
-        final String memberProjectPath = await createProject(
-          tempDir,
+        final String memberProjectPath = await createLocalProject(
           name: 'my_app',
           arguments: <String>['--pub'],
-          toolContext: createToolContext(),
         );
         final Directory memberProjectDir = fs.directory(memberProjectPath);
 
@@ -942,26 +946,25 @@ List<_i1.WidgetPreview> previews() => [
       final Directory rootProject = await createRootProject();
       final fakeResidentRunner = FakeResidentRunner(waitForAppToFinishCompleter: Completer<int>());
 
-      final FakeToolContext toolContext = createToolContext();
       final Pub pub = createPub();
+      final WidgetPreviewCommand command = createWidgetPreviewCommand(
+        pub: pub,
+        residentRunnerFactoryOverride:
+            (
+              FlutterDevice device, {
+              required DebuggingOptions debuggingOptions,
+              required FlutterProject flutterProject,
+              required String projectRootPath,
+              required String target,
+            }) {
+              device.devFS = FakeDevFS();
+              return fakeResidentRunner;
+            },
+      );
       final CommandRunner<void> runner = createTestCommandRunner(
-        createWidgetPreviewCommand(
-          pub: pub,
-          toolContext: toolContext,
-          residentRunnerFactoryOverride:
-              (
-                FlutterDevice device, {
-                required DebuggingOptions debuggingOptions,
-                required FlutterProject flutterProject,
-                required String projectRootPath,
-                required String target,
-              }) {
-                device.devFS = FakeDevFS();
-                return fakeResidentRunner;
-              },
-        ),
+        command,
         fakeAnalytics,
-        toolContext,
+        TestFlutterCommandRunnerContext.from(command.context, botDetector: botDetector),
         TestFeatureFlags(isWebEnabled: true),
       );
 
@@ -1075,8 +1078,14 @@ class _TestWidgetPreviewCommandContext extends TestFlutterCommandContext
     required this.templatePathProvider,
     required this.terminal,
     super.analytics,
+    super.cache,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.logger,
+    super.os,
+    super.platform,
+    super.projectFactory,
+    super.stdio,
   });
 
   @override

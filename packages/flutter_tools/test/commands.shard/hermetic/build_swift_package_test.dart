@@ -80,22 +80,20 @@ void main() {
       codesign: FakeDarwinAddToAppCodesigning(),
       context: _TestBuildSwiftPackageContext(
         analytics: FakeAnalytics(),
+        artifacts: FakeArtifacts(_engineArtifactPath),
         buildSystem: FakeBuildSystem(),
+        cache: FakeCache(fs, _flutterRoot),
         cocoaPods: cocoaPods ?? FakeCocoaPods(),
+        config: Config.test(),
         featureFlags: FakeFeatureFlags(),
+        flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
+        fs: fs,
+        logger: logger,
+        platform: platform ?? FakePlatform(),
+        processManager: processManager,
+        signals: FakeSignals(),
         templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: FakeArtifacts(_engineArtifactPath),
-          cache: FakeCache(fs, _flutterRoot),
-          config: Config.test(),
-          flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
-          fs: fs,
-          logger: logger,
-          platform: platform ?? FakePlatform(),
-          processManager: processManager,
-          signals: FakeSignals(),
-        ),
         xcode: FakeXcode(),
       ),
       verboseHelp: false,
@@ -115,7 +113,7 @@ void main() {
         );
 
         final runner = TestFlutterCommandRunner(
-          toolContext: command.context.toolContext,
+          context: TestFlutterCommandRunnerContext.from(command.context),
           verboseHelp: true,
         );
         runner.addCommand(command);
@@ -143,7 +141,7 @@ void main() {
         );
 
         final runner = TestFlutterCommandRunner(
-          toolContext: command.context.toolContext,
+          context: TestFlutterCommandRunnerContext.from(command.context),
           verboseHelp: true,
         );
         runner.addCommand(command);
@@ -174,7 +172,7 @@ void main() {
           );
 
           final runner = TestFlutterCommandRunner(
-            toolContext: command.context.toolContext,
+            context: TestFlutterCommandRunnerContext.from(command.context),
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -216,7 +214,7 @@ void main() {
           projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
           final runner = TestFlutterCommandRunner(
-            toolContext: command.context.toolContext,
+            context: TestFlutterCommandRunnerContext.from(command.context),
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -256,7 +254,7 @@ void main() {
           projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
           final runner = TestFlutterCommandRunner(
-            toolContext: command.context.toolContext,
+            context: TestFlutterCommandRunnerContext.from(command.context),
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -3403,21 +3401,19 @@ BuildSwiftPackageUtils _createTestUtils({
   return BuildSwiftPackageUtils(
     context: _TestBuildSwiftPackageContext(
       analytics: FakeAnalytics(),
+      artifacts: FakeArtifacts(_engineArtifactPath),
       buildSystem: buildSystem ?? FakeBuildSystem(),
+      cache: FakeCache(fs, _flutterRoot),
       cocoaPods: cocoaPods ?? FakeCocoaPods(),
+      config: Config.test(),
       featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+      flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
+      fs: fs,
+      logger: logger,
+      platform: FakePlatform(),
+      processManager: processManager,
       templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
-        artifacts: FakeArtifacts(_engineArtifactPath),
-        cache: FakeCache(fs, _flutterRoot),
-        config: Config.test(),
-        flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
-        fs: fs,
-        logger: logger,
-        platform: FakePlatform(),
-        processManager: processManager,
-      ),
     ),
     flutterRoot: _flutterRoot,
     project:
@@ -3703,24 +3699,30 @@ class _TestBuildSwiftPackageContext extends TestPubAndToolingCommandContext
     required this._buildSystem,
     this._xcode,
     super.analytics,
+    super.artifacts,
+    super.cache,
     super.cocoaPods,
+    super.config,
     super.featureFlags,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.platform,
+    this._processManager,
+    super.signals,
     super.templatePathProvider,
     super.templateRenderer,
-    super.toolContext,
   });
 
   final BuildSystem _buildSystem;
+  final ProcessManager? _processManager;
   final Xcode? _xcode;
-
-  @override
-  Artifacts get artifacts => toolContext.artifacts;
 
   @override
   BuildSystem get buildSystem => _buildSystem;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
 
   @override
   Xcode? get xcode => _xcode;

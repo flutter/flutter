@@ -23,7 +23,6 @@ import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/desktop_device.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -776,58 +775,58 @@ class _TestMacOSDeviceContext extends _TestDesktopDeviceContext implements MacOS
   Analytics get analytics => const NoOpAnalytics();
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  late final Artifacts artifacts = Artifacts.test();
 
   @override
-  Cache get cache => toolContext.cache;
+  late final Cache cache = Cache.test(
+    fileSystem: fs,
+    logger: logger,
+    platform: platform,
+    processManager: processManager,
+  );
 
   @override
   CocoaPods get cocoaPods => FakeCocoaPods();
 
   @override
-  Config get config => toolContext.config;
+  late final Config config = FakeConfig();
 
   @override
   FeatureFlags get featureFlags => TestFeatureFlags();
 
   @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
 
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  late final FlutterVersion flutterVersion = FakeFlutterVersion();
 
   @override
-  Platform get platform => toolContext.platform;
+  late final Platform platform = FakePlatform();
 
   @override
   PlistParser get plistParser => FakePlistParser();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    logger: logger,
+    processManager: processManager,
+  );
 
   @override
   FlutterProjectFactory get projectFactory =>
       FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
 
   @override
-  SystemClock get systemClock => toolContext.systemClock;
+  SystemClock get systemClock => const SystemClock();
 
   @override
   TemplateRenderer get templateRenderer => FakeTemplateRenderer();
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-
-  late final ToolContext toolContext = FakeToolContext(
-    botDetector: botDetector,
-    fs: fs,
-    logger: logger,
-    os: os,
-    processManager: processManager,
-  );
+  late final AnsiTerminal terminal = FakeTerminal();
 
   @override
-  UserMessages get userMessages => toolContext.userMessages;
+  late final UserMessages userMessages = UserMessages();
 
   @override
   Xcode get xcode => FakeXcode();

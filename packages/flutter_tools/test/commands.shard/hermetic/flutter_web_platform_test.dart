@@ -19,7 +19,6 @@ import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
@@ -186,12 +185,10 @@ void main() {
       ),
       chromiumLauncher: chromiumLauncher,
       context: _TestFlutterWebPlatformContext(
-        toolContext: FakeToolContext(
-          artifacts: artifacts,
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
+        artifacts: artifacts,
+        fs: fileSystem,
+        logger: logger,
+        processManager: processManager,
       ),
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
@@ -308,12 +305,10 @@ void main() {
       ),
       chromiumLauncher: chromiumLauncher,
       context: _TestFlutterWebPlatformContext(
-        toolContext: FakeToolContext(
-          artifacts: artifacts,
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
+        artifacts: artifacts,
+        fs: fileSystem,
+        logger: logger,
+        processManager: processManager,
       ),
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
@@ -423,7 +418,7 @@ void main() {
           ..createSync(recursive: true)
           ..writeAsStringSync('// host.dart.js');
 
-        final toolContext = FakeToolContext(
+        final webPlatformContext = _TestFlutterWebPlatformContext(
           artifacts: testArtifacts,
           cache: FakeCache(fileSystem: testFs, flutterRoot: testFs.directory('flutter').path),
           fs: testFs,
@@ -434,7 +429,7 @@ void main() {
         final File ahemFile =
             testFs.file(
                 testFs.path.join(
-                  toolContext.cache.flutterRoot,
+                  webPlatformContext.cache.flutterRoot,
                   'packages',
                   'flutter_tools',
                   'static',
@@ -454,7 +449,7 @@ void main() {
             treeShakeIcons: false,
           ),
           chromiumLauncher: chromiumLauncher,
-          context: _TestFlutterWebPlatformContext(toolContext: toolContext),
+          context: webPlatformContext,
           crossOriginIsolation: true,
           flutterProject: FlutterProject.fromDirectoryTest(projectDir),
           flutterTesterBinPath: testArtifacts.getArtifactPath(Artifact.flutterTester),
@@ -532,12 +527,10 @@ void main() {
       ),
       chromiumLauncher: recordingLauncher,
       context: _TestFlutterWebPlatformContext(
-        toolContext: FakeToolContext(
-          artifacts: artifacts,
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
+        artifacts: artifacts,
+        fs: fileSystem,
+        logger: logger,
+        processManager: processManager,
       ),
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
@@ -696,39 +689,47 @@ void main() {
 }
 
 class _TestFlutterWebPlatformContext implements FlutterWebPlatformContext {
-  const _TestFlutterWebPlatformContext({required this.toolContext});
+  _TestFlutterWebPlatformContext({
+    required this.artifacts,
+    this._cache,
+    required this.fs,
+    required this.logger,
+    this._platform,
+    required this.processManager,
+  });
 
-  final ToolContext toolContext;
-
-  @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
-  BotDetector get botDetector => toolContext.botDetector;
-
-  @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  Config get config => toolContext.config;
+  final Cache? _cache;
+  final Platform? _platform;
 
   @override
-  FileSystem get fs => toolContext.fs;
+  final Artifacts artifacts;
 
   @override
-  Logger get logger => toolContext.logger;
+  BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
-  Platform get platform => toolContext.platform;
+  late final Cache cache = _cache ?? FakeCache(fileSystem: fs);
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final Config config = FakeConfig();
 
   @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  final FileSystem fs;
 
   @override
-  SystemClock get systemClock => toolContext.systemClock;
+  final Logger logger;
+
+  @override
+  late final Platform platform = _platform ?? FakePlatform();
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final ShutdownHooks shutdownHooks = ShutdownHooks();
+
+  @override
+  SystemClock get systemClock => const SystemClock();
 
   @override
   TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();

@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -461,7 +460,8 @@ void main() {
       context: _TestFlutterDriverServiceContext(
         applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
+        artifacts: Artifacts.test(),
+        processManager: processManager,
       ),
       dartSdkPath: 'dart',
       logFlushDelay: Duration.zero,
@@ -541,12 +541,10 @@ FlutterDriverService setUpDriverService({
       applicationPackageFactory:
           applicationPackageFactory ?? FakeApplicationPackageFactory(FakeApplicationPackage()),
       devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(
-        artifacts: Artifacts.test(),
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
-      ),
+      artifacts: Artifacts.test(),
+      logger: logger,
+      platform: platform,
+      processManager: processManager,
     ),
     dartSdkPath: 'dart',
     vmServiceConnector:
@@ -590,37 +588,54 @@ class _TestFlutterDriverServiceContext implements FlutterDriverServiceContext {
   _TestFlutterDriverServiceContext({
     required this.applicationPackageFactory,
     required this.devtoolsLauncher,
-    required this._toolContext,
-  });
+    Artifacts? artifacts,
+    FlutterVersion? flutterVersion,
+    FileSystem? fs,
+    Logger? logger,
+    Platform? platform,
+    ProcessManager? processManager,
+  }) : artifacts = artifacts ?? Artifacts.test(),
+       flutterVersion = flutterVersion ?? FakeFlutterVersion(),
+       fs = fs ?? MemoryFileSystem.test(),
+       logger = logger ?? BufferLogger.test(),
+       platform = platform ?? FakePlatform(),
+       _processManager = processManager ?? FakeProcessManager.empty();
 
-  final ToolContext _toolContext;
+  final ProcessManager _processManager;
 
   @override
   final ApplicationPackageFactory applicationPackageFactory;
 
   @override
-  Artifacts get artifacts => _toolContext.artifacts;
+  final Artifacts artifacts;
 
   @override
   final DevtoolsLauncher devtoolsLauncher;
 
   @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+  final FlutterVersion flutterVersion;
 
   @override
-  FileSystem get fs => _toolContext.fs;
+  final FileSystem fs;
 
   @override
-  Logger get logger => _toolContext.logger;
+  final Logger logger;
 
   @override
-  Platform get platform => _toolContext.platform;
+  final Platform platform;
 
   @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    logger: logger,
+    processManager: _processManager,
+  );
 
   @override
-  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    fileSystem: fs,
+    logger: logger,
+    config: FakeConfig(),
+  );
 }
 
 class FakeApplicationPackage extends Fake implements ApplicationPackage {

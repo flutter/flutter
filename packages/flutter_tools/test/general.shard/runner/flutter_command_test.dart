@@ -32,7 +32,6 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/run.dart' show RunCommand, RunCommandContext;
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -45,6 +44,7 @@ import 'package:flutter_tools/src/pre_run_validator.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart' show WebDevServerConfig;
 import 'package:flutter_tools/src/web/web_options.dart';
@@ -102,7 +102,7 @@ void main() {
       Cache.enableLocking();
     });
 
-    ToolContext createToolContext({
+    _TestCommandContext createCommandContext({
       Cache? cacheOverride,
       FileSystem? fsOverride,
       FlutterVersion? flutterVersion,
@@ -114,7 +114,7 @@ void main() {
       SystemClock? systemClock,
       AnsiTerminal? terminal,
     }) {
-      return FakeToolContext(
+      return _TestCommandContext(
         cache: cacheOverride,
         fileSystemUtils: fsOverride == null ? fileSystemUtils : null,
         flutterVersion: flutterVersion,
@@ -132,14 +132,14 @@ void main() {
     }
 
     test('help text contains global options', () {
-      final fake = FakeDeprecatedCommand(toolContext: createToolContext());
+      final fake = FakeDeprecatedCommand(context: createCommandContext());
       createTestCommandRunner(fake);
       expect(fake.usage, contains('Global options:\n'));
     });
 
     test('honors shouldUpdateCache false', () async {
       final flutterCommand = DummyFlutterCommand(
-        toolContext: createToolContext(cacheOverride: cache),
+        context: createCommandContext(cacheOverride: cache),
       );
       await flutterCommand.run();
 
@@ -151,7 +151,7 @@ void main() {
     test('honors shouldUpdateCache true', () async {
       final flutterCommand = DummyFlutterCommand(
         shouldUpdateCache: true,
-        toolContext: createToolContext(cacheOverride: cache),
+        context: createCommandContext(cacheOverride: cache),
       );
       await flutterCommand.run();
       // First call for universal, second for the rest
@@ -162,12 +162,9 @@ void main() {
     });
 
     test('cache lock is held during pub get', () async {
-      final ToolContext toolContext = createToolContext(cacheOverride: lockTrackingCache);
-      final flutterCommand = DummyFlutterCommandWithPub(
-        pub: lockCheckingPub,
-        toolContext: toolContext,
-      );
-      final runner = TestFlutterCommandRunner(toolContext: toolContext)..addCommand(flutterCommand);
+      final _TestCommandContext context = createCommandContext(cacheOverride: lockTrackingCache);
+      final flutterCommand = DummyFlutterCommandWithPub(pub: lockCheckingPub, context: context);
+      final runner = TestFlutterCommandRunner(context: context)..addCommand(flutterCommand);
       await runner.run(<String>['dummypub']);
 
       expect(lockCheckingPub.pubGetCalled, isTrue);
@@ -183,7 +180,7 @@ void main() {
 
     test("throws toolExit if flutter_tools source dir doesn't exist", () async {
       final flutterCommand = DummyFlutterCommand(
-        toolContext: createToolContext(
+        context: createCommandContext(
           cacheOverride: cache,
           preRunValidatorOverride: preRunValidator,
         ),
@@ -195,7 +192,7 @@ void main() {
     });
 
     test('deprecated command should warn', () async {
-      final flutterCommand = FakeDeprecatedCommand(toolContext: createToolContext());
+      final flutterCommand = FakeDeprecatedCommand(context: createCommandContext());
       final CommandRunner<void> runner = createTestCommandRunner(flutterCommand);
       await runner.run(<String>['deprecated']);
 
@@ -219,7 +216,7 @@ void main() {
 
     test('does not print Intel Mac warning on macOS ARM64', () async {
       final flutterCommand = DummyFlutterCommand(
-        toolContext: createToolContext(os: FakeOperatingSystemUtils(hostPlatform: .darwin_arm64)),
+        context: createCommandContext(os: FakeOperatingSystemUtils(hostPlatform: .darwin_arm64)),
       );
       await flutterCommand.run();
 
@@ -228,7 +225,7 @@ void main() {
 
     test('prints Intel Mac warning on macOS X64 on every command', () async {
       final flutterCommand = DummyFlutterCommand(
-        toolContext: createToolContext(os: FakeOperatingSystemUtils(hostPlatform: .darwin_x64)),
+        context: createCommandContext(os: FakeOperatingSystemUtils(hostPlatform: .darwin_x64)),
       );
 
       await flutterCommand.run();
@@ -250,7 +247,7 @@ void main() {
 
     test('Intel Mac warning on macOS X64 is not fatal', () async {
       final flutterCommand = DummyFlutterCommand(
-        toolContext: createToolContext(os: FakeOperatingSystemUtils(hostPlatform: .darwin_x64)),
+        context: createCommandContext(os: FakeOperatingSystemUtils(hostPlatform: .darwin_x64)),
       );
       logger.fatalWarnings = true;
 
@@ -264,7 +261,7 @@ void main() {
     test('Intel Mac warning on macOS X64 is not fatal in verbose mode', () async {
       final verboseLogger = VerboseLogger(logger);
       final flutterCommand = DummyFlutterCommand(
-        toolContext: createToolContext(
+        context: createCommandContext(
           loggerOverride: verboseLogger,
           os: FakeOperatingSystemUtils(hostPlatform: .darwin_x64),
         ),
@@ -279,7 +276,7 @@ void main() {
     });
 
     test('prints warning when enable-impeller flag is used with release build', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext())
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext())
         ..registerOptionBundle(const BuildModeOptionsBundle())
         ..argParser.addDescriptor(DebuggingOptionDescriptors.enableImpeller);
 
@@ -293,7 +290,7 @@ void main() {
     });
 
     test('prints warning when no-enable-impeller flag is used with release build', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext())
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext())
         ..registerOptionBundle(const BuildModeOptionsBundle())
         ..argParser.addDescriptor(DebuggingOptionDescriptors.enableImpeller);
 
@@ -307,7 +304,7 @@ void main() {
     });
 
     test('does not print warning when enable-impeller flag is used with debug build', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext())
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext())
         ..registerOptionBundle(const BuildModeOptionsBundle())
         ..argParser.addDescriptor(DebuggingOptionDescriptors.enableImpeller);
 
@@ -318,7 +315,7 @@ void main() {
     });
 
     test('does not print warning when no impeller flags are used with release build', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext())
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext())
         ..registerOptionBundle(const BuildModeOptionsBundle())
         ..argParser.addDescriptor(DebuggingOptionDescriptors.enableImpeller);
 
@@ -329,7 +326,7 @@ void main() {
     });
 
     test('does not fail or warn on command without build mode flags', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext());
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext());
 
       final CommandRunner<void> runner = createTestCommandRunner(flutterCommand);
       await runner.run(<String>['dummy']);
@@ -350,7 +347,7 @@ void main() {
       );
       late final DummyFlutterCommand flutterCommand;
       flutterCommand = DummyFlutterCommand(
-        toolContext: toolDependencies.toolContext,
+        context: TestTargetDevicesCommandContext.from(toolDependencies),
         commandFunction: () async {
           expect(flutterCommand.context.fs, isA<ErrorHandlingFileSystem>());
           return const FlutterCommandResult(ExitStatus.success);
@@ -361,7 +358,7 @@ void main() {
 
     test('finds the target file with default values', () async {
       fileSystem.file('lib/main.dart').createSync(recursive: true);
-      final fakeTargetCommand = FakeTargetCommand(toolContext: createToolContext());
+      final fakeTargetCommand = FakeTargetCommand(context: createCommandContext());
       final CommandRunner<void> runner = createTestCommandRunner(fakeTargetCommand);
       await runner.run(<String>['test']);
 
@@ -370,7 +367,7 @@ void main() {
 
     test('finds the target file with specified value', () async {
       fileSystem.file('lib/foo.dart').createSync(recursive: true);
-      final fakeTargetCommand = FakeTargetCommand(toolContext: createToolContext());
+      final fakeTargetCommand = FakeTargetCommand(context: createCommandContext());
       final CommandRunner<void> runner = createTestCommandRunner(fakeTargetCommand);
       await runner.run(<String>['test', '-t', 'lib/foo.dart']);
 
@@ -378,7 +375,7 @@ void main() {
     });
 
     test('throws tool exit if specified file does not exist', () async {
-      final fakeTargetCommand = FakeTargetCommand(toolContext: createToolContext());
+      final fakeTargetCommand = FakeTargetCommand(context: createCommandContext());
       final CommandRunner<void> runner = createTestCommandRunner(fakeTargetCommand);
 
       expect(() async => runner.run(<String>['test', '-t', 'lib/foo.dart']), throwsToolExit());
@@ -388,15 +385,15 @@ void main() {
       // Crash if called a third time which is unexpected.
       clock.times = <int>[1000, 2000];
 
-      final ToolContext toolContext = createToolContext(systemClock: clock);
+      final _TestCommandContext context = createCommandContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        context: context,
         commandFunction: () async {
           return const FlutterCommandResult(ExitStatus.success);
         },
       );
-      createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
+      createTestCommandRunner(flutterCommand, fakeAnalytics, context);
       await flutterCommand.run();
 
       expect(
@@ -417,15 +414,15 @@ void main() {
       // Crash if called a third time which is unexpected.
       clock.times = <int>[1000, 2000];
 
-      final ToolContext toolContext = createToolContext(systemClock: clock);
+      final _TestCommandContext context = createCommandContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        context: context,
         commandFunction: () async {
           return const FlutterCommandResult(ExitStatus.warning);
         },
       );
-      createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
+      createTestCommandRunner(flutterCommand, fakeAnalytics, context);
       await flutterCommand.run();
 
       expect(
@@ -446,15 +443,15 @@ void main() {
       // Crash if called a third time which is unexpected.
       clock.times = <int>[1000, 2000];
 
-      final ToolContext toolContext = createToolContext(systemClock: clock);
+      final _TestCommandContext context = createCommandContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        context: context,
         commandFunction: () async {
           throwToolExit('fail');
         },
       );
-      createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
+      createTestCommandRunner(flutterCommand, fakeAnalytics, context);
       await expectLater(() => flutterCommand.run(), throwsToolExit());
       expect(
         fakeAnalytics.sentEvents,
@@ -479,7 +476,7 @@ void main() {
     });
 
     test('devToolsServerAddress returns parsed uri', () async {
-      final command = DummyFlutterCommand(toolContext: createToolContext());
+      final command = DummyFlutterCommand(context: createCommandContext());
       command.argParser.addDescriptors(<OptionDescriptor<Object?>>[
         DebuggingOptionDescriptors.enableDevTools,
         DebuggingOptionDescriptors.devToolsServerAddress,
@@ -493,7 +490,7 @@ void main() {
     });
 
     test('devToolsServerAddress returns null for bad input', () async {
-      final command = DummyFlutterCommand(toolContext: createToolContext());
+      final command = DummyFlutterCommand(context: createCommandContext());
       command.argParser.addDescriptors(<OptionDescriptor<Object?>>[
         DebuggingOptionDescriptors.enableDevTools,
         DebuggingOptionDescriptors.devToolsServerAddress,
@@ -543,7 +540,7 @@ void main() {
           completer.complete();
         });
 
-        final ToolContext toolContext = createToolContext(
+        final _TestCommandContext context = createCommandContext(
           signals: FakeSignals(
             subForSigTerm: signalUnderTest,
             exitSignals: <ProcessSignal>[signalUnderTest],
@@ -552,14 +549,14 @@ void main() {
         );
         final flutterCommand = DummyFlutterCommand(
           analytics: fakeAnalytics,
-          toolContext: toolContext,
+          context: context,
           commandFunction: () async {
             final c = Completer<void>();
             await c.future;
             throw UnsupportedError('Unreachable');
           },
         );
-        createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
+        createTestCommandRunner(flutterCommand, fakeAnalytics, context);
 
         unawaited(flutterCommand.run());
         signalController.add(mockSignal);
@@ -588,7 +585,7 @@ void main() {
         });
         final checkLockCompleter = Completer<void>();
         final commandCache = Cache.test(fileSystem: fileSystem, processManager: processManager);
-        final toolContext = FakeToolContext(
+        final context = _TestCommandContext(
           cache: commandCache,
           fs: fileSystem,
           processInfo: processInfo,
@@ -600,7 +597,7 @@ void main() {
           systemClock: clock,
         );
         final flutterCommand = DummyFlutterCommand(
-          toolContext: toolContext,
+          context: context,
           commandFunction: () async {
             await commandCache.lock();
             checkLockCompleter.complete();
@@ -624,12 +621,9 @@ void main() {
       // Crash if called a third time which is unexpected.
       clock.times = <int>[1000, 2000];
 
-      final ToolContext toolContext = createToolContext(systemClock: clock);
-      final flutterCommand = DummyFlutterCommand(
-        analytics: fakeAnalytics,
-        toolContext: toolContext,
-      );
-      createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
+      final _TestCommandContext context = createCommandContext(systemClock: clock);
+      final flutterCommand = DummyFlutterCommand(analytics: fakeAnalytics, context: context);
+      createTestCommandRunner(flutterCommand, fakeAnalytics, context);
       await flutterCommand.run();
 
       expect(
@@ -649,13 +643,13 @@ void main() {
       // Crash if called a third time which is unexpected.
       clock.times = <int>[1000, 2000];
 
-      final ToolContext toolContext = createToolContext(systemClock: clock);
+      final _TestCommandContext context = createCommandContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
         analytics: fakeAnalytics,
         noUsagePath: true,
-        toolContext: toolContext,
+        context: context,
       );
-      createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
+      createTestCommandRunner(flutterCommand, fakeAnalytics, context);
       await flutterCommand.run();
 
       var timingEventCounts = 0;
@@ -684,13 +678,13 @@ void main() {
         endTimeOverride: DateTime.fromMillisecondsSinceEpoch(1500),
       );
 
-      final ToolContext toolContext = createToolContext(systemClock: clock);
+      final _TestCommandContext context = createCommandContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        context: context,
         commandFunction: () async => commandResult,
       );
-      createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
+      createTestCommandRunner(flutterCommand, fakeAnalytics, context);
       await flutterCommand.run();
 
       expect(
@@ -710,15 +704,15 @@ void main() {
       // Crash if called a third time which is unexpected.
       clock.times = <int>[1000, 2000];
 
-      final ToolContext toolContext = createToolContext(systemClock: clock);
+      final _TestCommandContext context = createCommandContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        context: context,
         commandFunction: () async {
           throwToolExit('fail');
         },
       );
-      createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
+      createTestCommandRunner(flutterCommand, fakeAnalytics, context);
 
       await expectLater(() => flutterCommand.run(), throwsToolExit());
       expect(
@@ -737,7 +731,7 @@ void main() {
     test('use packagesPath to generate BuildInfo', () async {
       final flutterCommand = DummyFlutterCommand(
         packagesPath: 'foo',
-        toolContext: createToolContext(),
+        context: createCommandContext(),
       );
       final BuildInfo buildInfo = await flutterCommand.getBuildInfo(
         forcedBuildMode: BuildMode.debug,
@@ -746,7 +740,7 @@ void main() {
     });
 
     test('reports an explicit --[no-]enable-hcpp to gradle so it overrides the manifest', () async {
-      final enabledCommand = DummyHcppFlutterCommand(toolContext: createToolContext());
+      final enabledCommand = DummyHcppFlutterCommand(context: createCommandContext());
       await createTestCommandRunner(enabledCommand).run(<String>['dummy', '--enable-hcpp']);
       final BuildInfo enabledBuildInfo = await enabledCommand.getBuildInfo(
         forcedBuildMode: BuildMode.debug,
@@ -759,7 +753,7 @@ void main() {
 
       // The negation has to be reported too, otherwise gradle cannot tell it apart from the
       // flag being absent and would leave a manifest value of true in place.
-      final disabledCommand = DummyHcppFlutterCommand(toolContext: createToolContext());
+      final disabledCommand = DummyHcppFlutterCommand(context: createCommandContext());
       await createTestCommandRunner(disabledCommand).run(<String>['dummy', '--no-enable-hcpp']);
       final BuildInfo disabledBuildInfo = await disabledCommand.getBuildInfo(
         forcedBuildMode: BuildMode.debug,
@@ -771,7 +765,7 @@ void main() {
       );
 
       // Without the flag nothing is reported, so the manifest decides.
-      final defaultCommand = DummyHcppFlutterCommand(toolContext: createToolContext());
+      final defaultCommand = DummyHcppFlutterCommand(context: createCommandContext());
       await createTestCommandRunner(defaultCommand).run(<String>['dummy']);
       final BuildInfo defaultBuildInfo = await defaultCommand.getBuildInfo(
         forcedBuildMode: BuildMode.debug,
@@ -785,7 +779,7 @@ void main() {
 
     test('reports --[no-]deprecated-js-interop in BuildInfo only when passed', () async {
       Future<bool?> deprecatedJsInteropFor(List<String> args) async {
-        final command = DummyDeprecatedJsInteropFlutterCommand(toolContext: createToolContext());
+        final command = DummyDeprecatedJsInteropFlutterCommand(context: createCommandContext());
         await createTestCommandRunner(command).run(<String>['dummy', ...args]);
         final BuildInfo buildInfo = await command.getBuildInfo(forcedBuildMode: BuildMode.debug);
         return buildInfo.deprecatedJsInterop;
@@ -799,7 +793,7 @@ void main() {
     test(
       'preserves hasOption and typed getters when subclass replaces argParser with a copy',
       () async {
-        final command = _DummyOverriddenArgParserCommand(toolContext: createToolContext());
+        final command = _DummyOverriddenArgParserCommand(context: createCommandContext());
         await createTestCommandRunner(command)
             .run(<String>['dummy', '--filesystem-scheme=org-dartlang-app', '--ipv6']);
         expect(command.hasOption(BuildInfoOptions.fileSystemScheme), isTrue);
@@ -811,15 +805,15 @@ void main() {
     );
 
     test('reports the enable-hcpp feature flag to gradle as the injected default', () async {
-      final ToolContext toolContext = createToolContext();
+      final _TestCommandContext context = createCommandContext();
       final command = DummyHcppFlutterCommand(
         featureFlags: TestFeatureFlags(isHcppEnabled: true),
-        toolContext: toolContext,
+        context: context,
       );
       await createTestCommandRunner(
         command,
         null,
-        toolContext,
+        context,
         TestFeatureFlags(isHcppEnabled: true),
       ).run(<String>['dummy']);
       final BuildInfo buildInfo = await command.getBuildInfo(forcedBuildMode: BuildMode.debug);
@@ -828,15 +822,15 @@ void main() {
     });
 
     test('an explicit --[no-]enable-hcpp overrides the enable-hcpp feature flag default', () async {
-      final ToolContext toolContext = createToolContext();
+      final _TestCommandContext context = createCommandContext();
       final command = DummyHcppFlutterCommand(
         featureFlags: TestFeatureFlags(isHcppEnabled: true),
-        toolContext: toolContext,
+        context: context,
       );
       await createTestCommandRunner(
         command,
         null,
-        toolContext,
+        context,
         TestFeatureFlags(isHcppEnabled: true),
       ).run(<String>['dummy', '--no-enable-hcpp']);
       final BuildInfo buildInfo = await command.getBuildInfo(forcedBuildMode: BuildMode.debug);
@@ -845,7 +839,7 @@ void main() {
     });
 
     test('getBuildInfo defaults when no build options are registered on command', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext());
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext());
       await createTestCommandRunner(flutterCommand).run(<String>['dummy']);
 
       final BuildInfo debugBuildInfo = await flutterCommand.getBuildInfo(
@@ -864,7 +858,7 @@ void main() {
     });
 
     test('getBuildInfo default flag values with options registered', () async {
-      final command = DummyAllBuildOptionsFlutterCommand(toolContext: createToolContext());
+      final command = DummyAllBuildOptionsFlutterCommand(context: createCommandContext());
       await createTestCommandRunner(command).run(<String>['dummy']);
 
       final BuildInfo debugBuildInfo = await command.getBuildInfo(forcedBuildMode: BuildMode.debug);
@@ -878,7 +872,7 @@ void main() {
     });
 
     test('getBuildInfo parses AndroidGradleConfig options and populates toGradleConfig', () async {
-      final command = DummyAllBuildOptionsFlutterCommand(toolContext: createToolContext());
+      final command = DummyAllBuildOptionsFlutterCommand(context: createCommandContext());
       await createTestCommandRunner(command).run(<String>[
         'dummy',
         '--android-project-arg=x=1',
@@ -897,7 +891,7 @@ void main() {
     test(
       'getBuildInfo respects historical ExtraFrontEndOptions and ExtraGenSnapshotOptions aliases',
       () async {
-        final command = DummyAllBuildOptionsFlutterCommand(toolContext: createToolContext());
+        final command = DummyAllBuildOptionsFlutterCommand(context: createCommandContext());
         await createTestCommandRunner(
           command,
         ).run(<String>['dummy', '--ExtraFrontEndOptions=--foo', '--ExtraGenSnapshotOptions=--bar']);
@@ -911,7 +905,7 @@ void main() {
     test('use fileSystemScheme to generate BuildInfo', () async {
       final flutterCommand = DummyFlutterCommand(
         fileSystemScheme: 'foo',
-        toolContext: createToolContext(),
+        context: createCommandContext(),
       );
       final BuildInfo buildInfo = await flutterCommand.getBuildInfo(
         forcedBuildMode: BuildMode.debug,
@@ -922,7 +916,7 @@ void main() {
     test('use fileSystemRoots to generate BuildInfo', () async {
       final flutterCommand = DummyFlutterCommand(
         fileSystemRoots: <String>['foo', 'bar'],
-        toolContext: createToolContext(),
+        context: createCommandContext(),
       );
       final BuildInfo buildInfo = await flutterCommand.getBuildInfo(
         forcedBuildMode: BuildMode.debug,
@@ -931,7 +925,7 @@ void main() {
     });
 
     test('includes initializeFromDill in BuildInfo', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext());
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext());
       flutterCommand.argParser.addDescriptors(const <OptionDescriptor<Object?>>[
         BuildInfoOptions.initializeFromDill,
         BuildInfoOptions.assumeInitializeFromDillUpToDate,
@@ -945,7 +939,7 @@ void main() {
     });
 
     test('includes assumeInitializeFromDillUpToDate in BuildInfo', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext());
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext());
       flutterCommand.argParser.addDescriptors(const <OptionDescriptor<Object?>>[
         BuildInfoOptions.initializeFromDill,
         BuildInfoOptions.assumeInitializeFromDillUpToDate,
@@ -959,7 +953,7 @@ void main() {
     });
 
     test('unsets assumeInitializeFromDillUpToDate in BuildInfo when disabled', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext());
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext());
       flutterCommand.argParser.addDescriptors(const <OptionDescriptor<Object?>>[
         BuildInfoOptions.initializeFromDill,
         BuildInfoOptions.assumeInitializeFromDillUpToDate,
@@ -973,7 +967,7 @@ void main() {
     });
 
     test('sets useLocalCanvasKit in BuildInfo', () async {
-      final flutterCommand = DummyFlutterCommand(toolContext: createToolContext());
+      final flutterCommand = DummyFlutterCommand(context: createCommandContext());
       final CommandRunner<void> runner = createTestCommandRunner(flutterCommand);
       fileSystem.directory('engine/src/out/wasm_release').createSync(recursive: true);
       await runner.run(<String>[
@@ -988,7 +982,7 @@ void main() {
     });
 
     test('dds options', () async {
-      final ddsCommand = FakeDdsCommand(toolContext: createToolContext());
+      final ddsCommand = FakeDdsCommand(context: createCommandContext());
       final CommandRunner<void> runner = createTestCommandRunner(ddsCommand);
       await runner.run(<String>['test', '--dds-port=1']);
       expect(ddsCommand.enableDds, isTrue);
@@ -996,14 +990,14 @@ void main() {
     });
 
     test('dds options --dds', () async {
-      final ddsCommand = FakeDdsCommand(toolContext: createToolContext());
+      final ddsCommand = FakeDdsCommand(context: createCommandContext());
       final CommandRunner<void> runner = createTestCommandRunner(ddsCommand);
       await runner.run(<String>['test', '--dds']);
       expect(ddsCommand.enableDds, isTrue);
     });
 
     test('dds options --no-dds', () async {
-      final ddsCommand = FakeDdsCommand(toolContext: createToolContext());
+      final ddsCommand = FakeDdsCommand(context: createCommandContext());
       final CommandRunner<void> runner = createTestCommandRunner(ddsCommand);
       await runner.run(<String>['test', '--no-dds']);
       expect(ddsCommand.enableDds, isFalse);
@@ -1016,7 +1010,7 @@ void main() {
       test('no device found', () async {
         final flutterCommand = DummyFlutterCommand(
           deviceManager: FakeDeviceManager(),
-          toolContext: createToolContext(),
+          context: createCommandContext(),
         );
         final Device? device = await flutterCommand.findTargetDevice();
         expect(device, isNull);
@@ -1026,7 +1020,7 @@ void main() {
         final deviceManager = FakeDeviceManager()..addAttachedDevice(device1);
         final flutterCommand = DummyFlutterCommand(
           deviceManager: deviceManager,
-          toolContext: createToolContext(),
+          context: createCommandContext(),
         );
         final Device? device = await flutterCommand.findTargetDevice();
         expect(device, device1);
@@ -1039,7 +1033,7 @@ void main() {
           ..specifiedDeviceId = 'all';
         final flutterCommand = DummyFlutterCommand(
           deviceManager: deviceManager,
-          toolContext: createToolContext(),
+          context: createCommandContext(),
         );
         final Device? device = await flutterCommand.findTargetDevice();
         expect(device, isNull);
@@ -1063,7 +1057,7 @@ void main() {
 
         final flutterCommand = DummyFlutterCommand(
           deviceManager: deviceManager,
-          toolContext: createToolContext(terminal: terminal),
+          context: createCommandContext(terminal: terminal),
         );
         final List<Device>? devices = await flutterCommand.findAllTargetDevices();
 
@@ -1077,14 +1071,14 @@ void main() {
           ..addAttachedDevice(device1)
           ..addAttachedDevice(device2);
 
-        final ToolContext toolContext = createToolContext(terminal: terminal);
+        final _TestCommandContext context = createCommandContext(terminal: terminal);
         final flutterCommand = DummyMachineFlutterCommand(
           deviceManager: deviceManager,
-          toolContext: toolContext,
+          context: context,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
-          toolContext: toolContext,
+          context: context,
         )..addCommand(flutterCommand);
         await runner.run(<String>['dummy', '--machine']);
 
@@ -1103,14 +1097,14 @@ void main() {
           ..addAttachedDevice(device1)
           ..addAttachedDevice(device2);
 
-        final ToolContext toolContext = createToolContext(terminal: terminal);
+        final _TestCommandContext context = createCommandContext(terminal: terminal);
         final flutterCommand = DummyMachineFlutterCommand(
           deviceManager: deviceManager,
-          toolContext: toolContext,
+          context: context,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
-          toolContext: toolContext,
+          context: context,
         )..addCommand(flutterCommand);
         await runner.run(<String>['dummy', '--machine']);
 
@@ -1129,7 +1123,7 @@ void main() {
 
         final flutterCommand = DummyFlutterCommand(
           deviceManager: deviceManager,
-          toolContext: createToolContext(terminal: terminal),
+          context: createCommandContext(terminal: terminal),
         );
         final List<Device>? devices = await flutterCommand.findAllTargetDevices(canPrompt: false);
 
@@ -1147,7 +1141,7 @@ void main() {
       late CommandRunner<void> dummyCommandRunner;
 
       setUp(() {
-        dummyCommand = DummyFlutterCommand(toolContext: createToolContext());
+        dummyCommand = DummyFlutterCommand(context: createCommandContext());
         dummyCommand.argParser.addDescriptors(const <OptionDescriptor<Object?>>[
           CommonOptions.dartDefines,
           CommonOptions.dartDefineFromFile,
@@ -1504,7 +1498,7 @@ flutter:
         ''');
 
         final flutterCommand = DummyFlutterCommand(
-          toolContext: createToolContext(
+          context: createCommandContext(
             fsOverride: fileSystem,
             processManagerOverride: FakeProcessManager.empty(),
           ),
@@ -1525,7 +1519,7 @@ flutter:
         ''');
 
         final flutterCommand = DummyFlutterCommand(
-          toolContext: createToolContext(
+          context: createCommandContext(
             fsOverride: fileSystem,
             processManagerOverride: FakeProcessManager.empty(),
           ),
@@ -1547,12 +1541,12 @@ flutter:
       final fs = MemoryFileSystem.test();
       fs.file('lib/main.dart').createSync(recursive: true);
       fs.file('pubspec.yaml').createSync();
-      final toolContext = FakeToolContext(
+      final context = _TestCommandContext(
         fs: fs,
         platform: FakePlatform(environment: <String, String>{kAppFlavor: 'AlreadySet'}),
         processManager: FakeProcessManager.empty(),
       );
-      final CommandRunner<void> runner = _createValidationRunner(toolContext);
+      final CommandRunner<void> runner = _createValidationRunner(context);
       await expectLater(
         runner.run(<String>['run', '--no-pub', '--no-hot']),
         throwsToolExit(
@@ -1565,8 +1559,8 @@ flutter:
       final fs = MemoryFileSystem.test();
       fs.file('lib/main.dart').createSync(recursive: true);
       fs.file('pubspec.yaml').createSync();
-      final toolContext = FakeToolContext(fs: fs, processManager: FakeProcessManager.empty());
-      final CommandRunner<void> runner = _createValidationRunner(toolContext);
+      final context = _TestCommandContext(fs: fs, processManager: FakeProcessManager.empty());
+      final CommandRunner<void> runner = _createValidationRunner(context);
       await expectLater(
         runner.run(<String>['run', '--dart-define=$kAppFlavor=AlreadySet', '--no-pub', '--no-hot']),
         throwsToolExit(
@@ -1582,8 +1576,8 @@ flutter:
       fs.file('config.json')
         ..createSync()
         ..writeAsStringSync('{"$kAppFlavor": "AlreadySet"}');
-      final toolContext = FakeToolContext(fs: fs, processManager: FakeProcessManager.empty());
-      final CommandRunner<void> runner = _createValidationRunner(toolContext);
+      final context = _TestCommandContext(fs: fs, processManager: FakeProcessManager.empty());
+      final CommandRunner<void> runner = _createValidationRunner(context);
       await expectLater(
         runner.run(<String>['run', '--dart-define-from-file=config.json', '--no-pub', '--no-hot']),
         throwsToolExit(
@@ -1608,7 +1602,7 @@ version: 1.2.3+45
         ''');
 
         final flutterCommand = DummyFlutterCommand(
-          toolContext: createToolContext(
+          context: createCommandContext(
             fsOverride: fileSystem,
             processManagerOverride: FakeProcessManager.empty(),
           ),
@@ -1628,7 +1622,7 @@ name: test
         ''');
 
         final flutterCommand = DummyFlutterCommand(
-          toolContext: createToolContext(
+          context: createCommandContext(
             fsOverride: fileSystem,
             processManagerOverride: FakeProcessManager.empty(),
           ),
@@ -1649,12 +1643,12 @@ name: test
         final fs = MemoryFileSystem.test();
         fs.file('lib/main.dart').createSync(recursive: true);
         fs.file('pubspec.yaml').createSync();
-        final toolContext = FakeToolContext(
+        final context = _TestCommandContext(
           fs: fs,
           platform: FakePlatform(environment: <String, String>{kAppBuildName: '1.0.0'}),
           processManager: FakeProcessManager.empty(),
         );
-        final CommandRunner<void> runner = _createValidationRunner(toolContext);
+        final CommandRunner<void> runner = _createValidationRunner(context);
         await expectLater(
           runner.run(<String>['run', '--no-pub', '--no-hot']),
           throwsToolExit(
@@ -1668,8 +1662,8 @@ name: test
         final fs = MemoryFileSystem.test();
         fs.file('lib/main.dart').createSync(recursive: true);
         fs.file('pubspec.yaml').createSync();
-        final toolContext = FakeToolContext(fs: fs, processManager: FakeProcessManager.empty());
-        final CommandRunner<void> runner = _createValidationRunner(toolContext);
+        final context = _TestCommandContext(fs: fs, processManager: FakeProcessManager.empty());
+        final CommandRunner<void> runner = _createValidationRunner(context);
         await expectLater(
           runner.run(<String>['run', '--dart-define=$kAppBuildNumber=42', '--no-pub', '--no-hot']),
           throwsToolExit(
@@ -1683,8 +1677,8 @@ name: test
         final fs = MemoryFileSystem.test();
         fs.file('lib/main.dart').createSync(recursive: true);
         fs.file('pubspec.yaml').createSync();
-        final toolContext = FakeToolContext(fs: fs, processManager: FakeProcessManager.empty());
-        final CommandRunner<void> runner = _createValidationRunner(toolContext);
+        final context = _TestCommandContext(fs: fs, processManager: FakeProcessManager.empty());
+        final CommandRunner<void> runner = _createValidationRunner(context);
         await runner.run(<String>[
           'run',
           '--dart-define=${kAppFlavor}_CUSTOM=foo',
@@ -1706,13 +1700,13 @@ name: test
           fs.file('config.json')
             ..createSync()
             ..writeAsStringSync('{"$dartDefine": "AlreadySet"}');
-          final toolContext = FakeToolContext(
+          final context = _TestCommandContext(
             flutterVersion: FakeFlutterVersion(),
             fs: fs,
             platform: FakePlatform(),
             processManager: FakeProcessManager.any(),
           );
-          final CommandRunner<void> runner = _createValidationRunner(toolContext);
+          final CommandRunner<void> runner = _createValidationRunner(context);
 
           await expectLater(
             runner.run(<String>[
@@ -1750,7 +1744,7 @@ name: test
         fs.file('lib/main.dart').createSync(recursive: true);
         fs.file('pubspec.yaml').createSync();
         fs.file('.packages').createSync();
-        final toolContext = FakeToolContext(
+        final context = _TestCommandContext(
           flutterVersion: FakeFlutterVersion(),
           fs: fs,
           platform: FakePlatform(
@@ -1758,7 +1752,7 @@ name: test
           ),
           processManager: FakeProcessManager.any(),
         );
-        final CommandRunner<void> runner = _createValidationRunner(toolContext);
+        final CommandRunner<void> runner = _createValidationRunner(context);
 
         await expectReturnsNormallyLater(runner.run(<String>['run', '--no-pub', '--no-hot']));
       });
@@ -1766,7 +1760,7 @@ name: test
       test('FLUTTER_VERSION is set in dartDefines', () async {
         final flutterCommand = DummyFlutterCommand(
           packagesPath: 'foo',
-          toolContext: createToolContext(
+          context: createCommandContext(
             flutterVersion: FakeFlutterVersion(),
             processManagerOverride: FakeProcessManager.any(),
           ),
@@ -1780,7 +1774,7 @@ name: test
       test('FLUTTER_CHANNEL is set in dartDefines', () async {
         final flutterCommand = DummyFlutterCommand(
           packagesPath: 'foo',
-          toolContext: createToolContext(
+          context: createCommandContext(
             flutterVersion: FakeFlutterVersion(),
             processManagerOverride: FakeProcessManager.any(),
           ),
@@ -1795,7 +1789,7 @@ name: test
       test('FLUTTER_GIT_URL is set in dartDefines', () async {
         final flutterCommand = DummyFlutterCommand(
           packagesPath: 'foo',
-          toolContext: createToolContext(
+          context: createCommandContext(
             flutterVersion: FakeFlutterVersion(),
             processManagerOverride: FakeProcessManager.any(),
           ),
@@ -1813,7 +1807,7 @@ name: test
       test('FLUTTER_FRAMEWORK_REVISION is set in dartDefines', () async {
         final flutterCommand = DummyFlutterCommand(
           packagesPath: 'foo',
-          toolContext: createToolContext(
+          context: createCommandContext(
             flutterVersion: FakeFlutterVersion(),
             processManagerOverride: FakeProcessManager.any(),
           ),
@@ -1828,7 +1822,7 @@ name: test
       test('FLUTTER_ENGINE_REVISION is set in dartDefines', () async {
         final flutterCommand = DummyFlutterCommand(
           packagesPath: 'foo',
-          toolContext: createToolContext(
+          context: createCommandContext(
             flutterVersion: FakeFlutterVersion(),
             processManagerOverride: FakeProcessManager.any(),
           ),
@@ -1843,7 +1837,7 @@ name: test
       test('FLUTTER_DART_VERSION is set in dartDefines', () async {
         final flutterCommand = DummyFlutterCommand(
           packagesPath: 'foo',
-          toolContext: createToolContext(
+          context: createCommandContext(
             flutterVersion: FakeFlutterVersion(),
             processManagerOverride: FakeProcessManager.any(),
           ),
@@ -1865,13 +1859,13 @@ name: test
         fs.file('config.json')
           ..createSync()
           ..writeAsStringSync('{"FLUTTER_ENABLED_FEATURE_FLAGS": "AlreadySet"}');
-        final toolContext = FakeToolContext(
+        final context = _TestCommandContext(
           flutterVersion: FakeFlutterVersion(),
           fs: fs,
           platform: FakePlatform(),
           processManager: FakeProcessManager.any(),
         );
-        final CommandRunner<void> runner = _createValidationRunner(toolContext);
+        final CommandRunner<void> runner = _createValidationRunner(context);
 
         await expectLater(
           runner.run(<String>[
@@ -1905,7 +1899,7 @@ Use the "flutter config" command to enable feature flags.''',
       });
 
       test('FLUTTER_ENABLED_FEATURE_FLAGS is set in dartDefines', () async {
-        final ToolContext toolContext = createToolContext(
+        final _TestCommandContext context = createCommandContext(
           processManagerOverride: FakeProcessManager.any(),
         );
         const featureFlags = FakeFeatureFlags(
@@ -1918,9 +1912,9 @@ Use the "flutter config" command to enable feature flags.''',
         final flutterCommand = DummyFlutterCommand(
           featureFlags: featureFlags,
           packagesPath: 'foo',
-          toolContext: toolContext,
+          context: context,
         );
-        createTestCommandRunner(flutterCommand, null, toolContext, featureFlags);
+        createTestCommandRunner(flutterCommand, null, context, featureFlags);
         final BuildInfo buildInfo = await flutterCommand.getBuildInfo(
           forcedBuildMode: BuildMode.debug,
         );
@@ -1930,9 +1924,30 @@ Use the "flutter config" command to enable feature flags.''',
   });
 }
 
+class _TestCommandContext extends FakeToolDependencies
+    implements
+        FlutterCommandRunnerContext,
+        PubAndToolingCommandContext,
+        TargetDevicesCommandContext {
+  _TestCommandContext({
+    super.cache,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.processManager,
+    super.signals,
+    super.systemClock,
+    super.terminal,
+  });
+}
+
 class FakeDeprecatedCommand extends FlutterCommand<FlutterCommandContext> {
-  FakeDeprecatedCommand({required ToolContext toolContext})
-    : super(context: TestFlutterCommandContext(toolContext: toolContext));
+  FakeDeprecatedCommand({required super.context});
 
   @override
   String get description => 'A fake command';
@@ -1950,8 +1965,7 @@ class FakeDeprecatedCommand extends FlutterCommand<FlutterCommandContext> {
 }
 
 class FakeTargetCommand extends FlutterCommand<FlutterCommandContext> {
-  FakeTargetCommand({required ToolContext toolContext})
-    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
+  FakeTargetCommand({required super.context}) {
     CommonOptions.target.addTo(argParser);
   }
 
@@ -1971,8 +1985,7 @@ class FakeTargetCommand extends FlutterCommand<FlutterCommandContext> {
 }
 
 class FakeDdsCommand extends FlutterCommand<FlutterCommandContext> {
-  FakeDdsCommand({required ToolContext toolContext})
-    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
+  FakeDdsCommand({required super.context}) {
     registerOptionBundle(const DdsAndDevToolsOptionsBundle(includeDevTools: false));
   }
 
@@ -2048,22 +2061,20 @@ class FakeClock extends Fake implements SystemClock {
   }
 }
 
-CommandRunner<void> _createValidationRunner(ToolContext toolContext) {
+CommandRunner<void> _createValidationRunner(_TestCommandContext context) {
   final deviceManager = FakeDeviceManager()..attachedDevices = <Device>[FakeDevice('name', 'id')];
   return TestFlutterCommandRunner(
+    context: context,
     deviceManager: deviceManager,
     featureFlags: TestFeatureFlags(),
-    toolContext: toolContext,
-  )..addCommand(
-    _TestRunCommandThatOnlyValidates(deviceManager: deviceManager, toolContext: toolContext),
-  );
+  )..addCommand(_TestRunCommandThatOnlyValidates(context: context, deviceManager: deviceManager));
 }
 
 class _TestRunCommandThatOnlyValidates extends RunCommand {
-  _TestRunCommandThatOnlyValidates({required ToolContext toolContext, DeviceManager? deviceManager})
-    : super(
-        context: _TestRunCommandContext(deviceManager: deviceManager, toolContext: toolContext),
-      );
+  _TestRunCommandThatOnlyValidates({
+    required _TestCommandContext context,
+    DeviceManager? deviceManager,
+  }) : super(context: _TestRunCommandContext.from(context, deviceManager: deviceManager));
 
   @override
   Future<WebDevServerConfig?> getWebDevServerConfig() async => null;
@@ -2079,7 +2090,7 @@ class _TestRunCommandThatOnlyValidates extends RunCommand {
 
 class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
     implements RunCommandContext {
-  _TestRunCommandContext({super.deviceManager, super.toolContext});
+  _TestRunCommandContext.from(super.other, {super.deviceManager}) : super.from();
 
   @override
   AndroidSdk? get androidSdk => null;
@@ -2130,7 +2141,7 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   WebRunnerFactory? get webRunnerFactory => null;
 
   @override
-  Xcode? get xcode => appleContext.xcode;
+  Xcode? get xcode => FakeXcode();
 }
 
 class _FakeAndroidWorkflow extends Fake implements AndroidWorkflow {}
@@ -2149,10 +2160,8 @@ class FakeFeature extends Feature {
 
 class DummyFlutterCommandWithPub extends FlutterCommand<PubAndToolingCommandContext>
     with PubAndToolingCommandMixin<PubAndToolingCommandContext> {
-  DummyFlutterCommandWithPub({required ToolContext toolContext, Pub? pub})
-    : super(
-        context: TestPubAndToolingCommandContext(pub: pub, toolContext: toolContext),
-      ) {
+  DummyFlutterCommandWithPub({required FlutterCommandContext context, Pub? pub})
+    : super(context: TestPubAndToolingCommandContext.from(context, pub: pub)) {
     CommonOptions.pub.addTo(argParser);
   }
 
@@ -2270,26 +2279,25 @@ class FakeTerminal extends Fake implements AnsiTerminal {
 }
 
 class DummyMachineFlutterCommand extends DummyFlutterCommand {
-  DummyMachineFlutterCommand({required super.toolContext, super.deviceManager})
-    : super(name: 'dummy') {
+  DummyMachineFlutterCommand({required super.context, super.deviceManager}) : super(name: 'dummy') {
     CommonOptions.machine.addTo(argParser);
   }
 }
 
 class DummyHcppFlutterCommand extends DummyFlutterCommand {
-  DummyHcppFlutterCommand({super.featureFlags, required super.toolContext}) : super(name: 'dummy') {
+  DummyHcppFlutterCommand({super.featureFlags, required super.context}) : super(name: 'dummy') {
     DebuggingOptionDescriptors.enableHcpp.addTo(argParser);
   }
 }
 
 class DummyDeprecatedJsInteropFlutterCommand extends DummyFlutterCommand {
-  DummyDeprecatedJsInteropFlutterCommand({required super.toolContext}) : super(name: 'dummy') {
+  DummyDeprecatedJsInteropFlutterCommand({required super.context}) : super(name: 'dummy') {
     WebOptions.deprecatedJsInterop.addTo(argParser);
   }
 }
 
 class DummyAllBuildOptionsFlutterCommand extends DummyFlutterCommand {
-  DummyAllBuildOptionsFlutterCommand({required super.toolContext}) : super(name: 'dummy') {
+  DummyAllBuildOptionsFlutterCommand({required super.context}) : super(name: 'dummy') {
     registerOptionBundle(const AndroidGradleOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       BuildInfoOptions.trackWidgetCreation,
@@ -2301,8 +2309,7 @@ class DummyAllBuildOptionsFlutterCommand extends DummyFlutterCommand {
 }
 
 class _DummyOverriddenArgParserCommand extends FlutterCommand<FlutterCommandContext> {
-  _DummyOverriddenArgParserCommand({required ToolContext toolContext})
-    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
+  _DummyOverriddenArgParserCommand({required super.context}) {
     registerOptionBundle(const FilesystemOptionsBundle());
     DebuggingOptionDescriptors.ipv6.addTo(argParser);
     final copy = ArgParser(

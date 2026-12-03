@@ -17,11 +17,9 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -87,30 +85,21 @@ void main() {
       tryToDelete(tempDir);
     });
 
-    ToolContext createLocalToolContext() => FakeToolContext(
-      artifacts: localArtifacts,
-      botDetector: fakeBotDetector,
-      cache: localCache,
-      fs: localFs,
+    OperatingSystemUtils createLocalOs() => OperatingSystemUtils(
+      fileSystem: localFs,
       logger: logger,
-      os: OperatingSystemUtils(
-        fileSystem: localFs,
-        logger: logger,
-        platform: localPlatform,
-        processManager: localProcessManager,
-      ),
       platform: localPlatform,
       processManager: localProcessManager,
-      projectFactory: FlutterProjectFactory(
-        config: Config.test(name: Config.kFlutterSettings, logger: logger),
-        featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
-        fileSystem: localFs,
-        logger: logger,
-        plistParser: FakePlistParser(),
-        xcode: FakeXcode(),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-      ),
-      stdio: mockStdio,
+    );
+
+    FlutterProjectFactory createLocalProjectFactory() => FlutterProjectFactory(
+      config: Config.test(name: Config.kFlutterSettings, logger: logger),
+      featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+      fileSystem: localFs,
+      logger: logger,
+      plistParser: FakePlistParser(),
+      xcode: FakeXcode(),
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     );
 
     Future<String> createLocalProject({String name = 'flutter_project', List<String>? arguments}) {
@@ -118,7 +107,15 @@ void main() {
         tempDir,
         name: name,
         arguments: arguments,
-        toolContext: createLocalToolContext(),
+        botDetector: fakeBotDetector,
+        cache: localCache,
+        fileSystem: localFs,
+        logger: logger,
+        os: createLocalOs(),
+        platform: localPlatform,
+        processManager: localProcessManager,
+        projectFactory: createLocalProjectFactory(),
+        stdio: mockStdio,
       );
     }
 
@@ -141,31 +138,34 @@ void main() {
       List<String>? args,
       List<String>? globalArgs,
     }) async {
-      final ToolContext toolContext = createLocalToolContext();
-      final command = PackagesCommand(
-        context: _TestPackagesCommandContext(
-          analytics: fakeAnalytics,
-          artifacts: localArtifacts,
-          botDetector: fakeBotDetector,
-          buildSystem: FlutterBuildSystem(
-            fileSystem: localFs,
-            logger: logger,
-            platform: localPlatform,
-          ),
-          gradleUtils: GradleUtils(
-            cache: localCache,
-            logger: logger,
-            operatingSystemUtils: toolContext.os,
-            platform: localPlatform,
-          ),
-          processManager: localProcessManager,
-          terminal: toolContext.terminal,
-          toolContext: toolContext,
-        ),
-      );
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
+      final OperatingSystemUtils localOs = createLocalOs();
+      final commandContext = _TestPackagesCommandContext(
         analytics: fakeAnalytics,
-        toolContext: toolContext,
+        artifacts: localArtifacts,
+        botDetector: fakeBotDetector,
+        buildSystem: FlutterBuildSystem(
+          fileSystem: localFs,
+          logger: logger,
+          platform: localPlatform,
+        ),
+        cache: localCache,
+        fs: localFs,
+        gradleUtils: GradleUtils(
+          cache: localCache,
+          logger: logger,
+          operatingSystemUtils: localOs,
+          platform: localPlatform,
+        ),
+        logger: logger,
+        os: localOs,
+        platform: localPlatform,
+        processManager: localProcessManager,
+        projectFactory: createLocalProjectFactory(),
+        stdio: mockStdio,
+      );
+      final command = PackagesCommand(context: commandContext);
+      final CommandRunner<void> runner = TestFlutterCommandRunner(
+        context: TestFlutterCommandRunnerContext.from(commandContext),
       )..addCommand(command);
       await runner.run(<String>[
         ...?globalArgs,
@@ -835,25 +835,20 @@ class _TestPackagesCommandContext extends TestPubAndToolingCommandContext
   _TestPackagesCommandContext({
     required this.buildSystem,
     required this.processManager,
-    this._artifacts,
     this._botDetector,
-    this._terminal,
     super.analytics,
+    super.artifacts,
     super.cache,
     super.fs,
     super.gradleUtils,
     super.logger,
+    super.os,
     super.platform,
+    super.projectFactory,
     super.stdio,
-    super.toolContext,
   });
 
-  final Artifacts? _artifacts;
   final BotDetector? _botDetector;
-  final AnsiTerminal? _terminal;
-
-  @override
-  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
 
   @override
   late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
@@ -863,7 +858,4 @@ class _TestPackagesCommandContext extends TestPubAndToolingCommandContext
 
   @override
   final ProcessManager processManager;
-
-  @override
-  late final AnsiTerminal terminal = _terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
 }

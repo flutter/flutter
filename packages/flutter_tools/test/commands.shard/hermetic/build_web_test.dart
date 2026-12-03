@@ -8,14 +8,12 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/build_system/targets/web.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_web.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -491,12 +489,10 @@ void main() {
         context: _TestBuildWebCommandContext(
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           featureFlags: TestFeatureFlags(),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: BufferLogger.test(),
-            platform: fakePlatform,
-            processManager: processManager,
-          ),
+          fs: fileSystem,
+          logger: BufferLogger.test(),
+          platform: fakePlatform,
+          processManager: processManager,
         ),
         verboseHelp: false,
       ).hidden,
@@ -510,12 +506,10 @@ void main() {
         context: _TestBuildWebCommandContext(
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           featureFlags: TestFeatureFlags(isWebEnabled: true),
-          toolContext: FakeToolContext(
-            fs: fileSystem,
-            logger: BufferLogger.test(),
-            platform: fakePlatform,
-            processManager: processManager,
-          ),
+          fs: fileSystem,
+          logger: BufferLogger.test(),
+          platform: fakePlatform,
+          processManager: processManager,
         ),
         verboseHelp: false,
       ).hidden,
@@ -697,22 +691,10 @@ void main() {
     var buildInvoked = false;
     final deferredArtifacts = DeferredArtifacts(Artifacts.test());
     final buildCommand = TestWebBuildCommand(
+      artifacts: deferredArtifacts,
       fileSystem: fileSystem,
       platform: fakePlatform,
       processManager: processManager,
-      toolContext: FakeToolContext(
-        artifacts: deferredArtifacts,
-        cache: FakeCache(),
-        fs: fileSystem,
-        logger: BufferLogger.test(),
-        platform: fakePlatform,
-        processManager: processManager,
-        projectFactory: FlutterProjectFactory(
-          fileSystem: fileSystem,
-          logger: BufferLogger.test(),
-          config: FakeConfig(),
-        ),
-      ),
       buildSystem: TestBuildSystem.all(BuildResult(success: true), (
         Target target,
         Environment environment,
@@ -1160,12 +1142,20 @@ class UrlLauncherPlugin {}
 
 class _TestBuildWebCommandContext extends TestPubAndToolingCommandContext
     implements BuildWebCommandContext {
-  _TestBuildWebCommandContext({required this._buildSystem, super.featureFlags, super.toolContext});
+  _TestBuildWebCommandContext({
+    required this._buildSystem,
+    super.artifacts,
+    super.cache,
+    super.featureFlags,
+    super.fs,
+    super.logger,
+    super.platform,
+    this._processManager,
+    super.projectFactory,
+  });
 
   final BuildSystem _buildSystem;
-
-  @override
-  Artifacts get artifacts => toolContext.artifacts;
+  final ProcessManager? _processManager;
 
   @override
   BuildSystem get buildSystem => _buildSystem;
@@ -1174,41 +1164,34 @@ class _TestBuildWebCommandContext extends TestPubAndToolingCommandContext
   BuildTargets get buildTargets => const BuildTargetsImpl();
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();
 }
 
 class TestWebBuildCommand extends FlutterCommand<BuildWebCommandContext> {
   TestWebBuildCommand({
     required BuildSystem buildSystem,
     required FileSystem fileSystem,
+    Artifacts? artifacts,
     FeatureFlags? featureFlags,
     BufferLogger? logger,
     Platform? platform,
     ProcessManager? processManager,
-    ToolContext? toolContext,
     bool verboseHelp = false,
   }) : this._(
          context: _TestBuildWebCommandContext(
+           artifacts: artifacts,
            buildSystem: buildSystem,
+           cache: FakeCache(),
            featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
-           toolContext:
-               toolContext ??
-               FakeToolContext(
-                 cache: FakeCache(),
-                 fs: fileSystem,
-                 logger: logger ?? BufferLogger.test(),
-                 platform:
-                     platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/'}),
-                 processManager: processManager ?? FakeProcessManager.any(),
-                 projectFactory: FlutterProjectFactory(
-                   fileSystem: fileSystem,
-                   logger: logger ?? BufferLogger.test(),
-                   config: FakeConfig(),
-                 ),
-               ),
+           fs: fileSystem,
+           logger: logger ?? BufferLogger.test(),
+           platform: platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/'}),
+           processManager: processManager ?? FakeProcessManager.any(),
+           projectFactory: FlutterProjectFactory(
+             fileSystem: fileSystem,
+             logger: logger ?? BufferLogger.test(),
+             config: FakeConfig(),
+           ),
          ),
          verboseHelp: verboseHelp,
        );

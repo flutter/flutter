@@ -28,7 +28,6 @@ import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/commands/run.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -45,7 +44,6 @@ import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
-import 'package:process/process.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart' as analytics;
 import 'package:vm_service/vm_service.dart';
@@ -53,6 +51,7 @@ import 'package:vm_service/vm_service.dart';
 import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
@@ -67,24 +66,24 @@ void main() {
     late BufferLogger logger;
     late TestDeviceManager testDeviceManager;
     late FileSystem fileSystem;
-    late FakeToolContext toolContext;
+    late TestPubAndToolingCommandContext baseContext;
 
     setUp(() {
       logger = BufferLogger.test();
       testDeviceManager = TestDeviceManager(logger: logger);
       fileSystem = MemoryFileSystem.test();
-      toolContext = FakeToolContext(fs: fileSystem, logger: logger);
+      baseContext = TestPubAndToolingCommandContext(fs: fileSystem, logger: logger);
     });
 
     test('preserves expected hidden and visible options across verboseHelp modes', () {
-      final defaultCommand = RunCommand(context: _TestRunCommandContext(toolContext: toolContext));
+      final defaultCommand = RunCommand(context: _TestRunCommandContext.from(baseContext));
       expect(defaultCommand.argParser.options['track-widget-creation']?.hide, isFalse);
       expect(defaultCommand.argParser.options['native-null-assertions']?.hide, isTrue);
       expect(defaultCommand.argParser.options['adb-log-filtering']?.hide, isTrue);
 
       final verboseCommand = RunCommand(
         verboseHelp: true,
-        context: _TestRunCommandContext(toolContext: toolContext),
+        context: _TestRunCommandContext.from(baseContext),
       );
       expect(verboseCommand.argParser.options['track-widget-creation']?.hide, isFalse);
       expect(verboseCommand.argParser.options['native-null-assertions']?.hide, isFalse);
@@ -92,7 +91,7 @@ void main() {
     });
 
     test('fails when target not found', () async {
-      final command = RunCommand(context: _TestRunCommandContext(toolContext: toolContext));
+      final command = RunCommand(context: _TestRunCommandContext.from(baseContext));
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await expectLater(
         () => runner.run(<String>['run', '-t', 'abc123', '--no-pub']),
@@ -115,7 +114,7 @@ void main() {
       fileSystem.file('lib/main.dart').createSync(recursive: true);
       fileSystem.currentDirectory = fileSystem.directory('a/b/c')..createSync(recursive: true);
 
-      final command = RunCommand(context: _TestRunCommandContext(toolContext: toolContext));
+      final command = RunCommand(context: _TestRunCommandContext.from(baseContext));
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await expectLater(() => runner.run(<String>['run', '--no-pub']), throwsToolExit());
       expect(
@@ -128,7 +127,7 @@ void main() {
       fileSystem.currentDirectory = fileSystem.directory('a/b/c')..createSync(recursive: true);
       fileSystem.file('lib/main.dart').createSync(recursive: true);
 
-      final command = RunCommand(context: _TestRunCommandContext(toolContext: toolContext));
+      final command = RunCommand(context: _TestRunCommandContext.from(baseContext));
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await expectLater(
         () => runner.run(<String>['run', '--no-pub']),
@@ -138,7 +137,7 @@ void main() {
 
     test('accepts --[no-]deprecated-js-interop', () {
       expectAcceptsDeprecatedJsInteropFlag(
-        RunCommand(context: _TestRunCommandContext(toolContext: toolContext)),
+        RunCommand(context: _TestRunCommandContext.from(baseContext)),
       );
     });
 
@@ -148,7 +147,7 @@ void main() {
       late FakeAnsiTerminal fakeTerminal;
       late FakeStdio fakeStdio;
       late analytics.FakeAnalytics fakeAnalytics;
-      late FakeToolContext toolContext;
+      late TestPubAndToolingCommandContext baseContext;
 
       setUpAll(() {
         Cache.disableLocking();
@@ -171,7 +170,7 @@ void main() {
           fs: fs,
           fakeFlutterVersion: FakeFlutterVersion(),
         );
-        toolContext = FakeToolContext(
+        baseContext = TestPubAndToolingCommandContext(
           artifacts: artifacts,
           fs: fs,
           logger: logger,
@@ -185,10 +184,7 @@ void main() {
         () async {
           testDeviceManager.devices = <Device>[FakeDevice()];
           final RunCommand command = TestRunCommandThatOnlyValidates(
-            context: _TestRunCommandContext(
-              deviceManager: testDeviceManager,
-              toolContext: toolContext,
-            ),
+            context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
           );
           final CommandRunner<void> runner = createTestCommandRunner(command);
           await runner.run(<String>['run', '--no-pub', '--use-application-binary=path/to/binary']);
@@ -202,10 +198,7 @@ void main() {
           () async {
             testDeviceManager.devices = <Device>[FakeDevice()];
             final RunCommand command = TestRunCommandThatOnlyValidates(
-              context: _TestRunCommandContext(
-                deviceManager: testDeviceManager,
-                toolContext: toolContext,
-              ),
+              context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
             );
             final CommandRunner<void> runner = createTestCommandRunner(command);
             final String flagArg = switch (flag) {
@@ -244,10 +237,7 @@ void main() {
       test('succeeds when --use-application-binary is provided with --release and engine config flags for iOS', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
         final RunCommand command = TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -264,10 +254,7 @@ void main() {
       test('succeeds when --use-application-binary is provided with --release and engine config flags for Windows', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
         final RunCommand command = TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -284,10 +271,7 @@ void main() {
       test('succeeds when --use-application-binary is provided with --release and engine config flags for macOS', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
         final RunCommand command = TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -303,10 +287,7 @@ void main() {
 
       test('exits with a user message when no supported devices attached', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         testDeviceManager.devices = <Device>[];
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -321,10 +302,7 @@ void main() {
 
       test('exits and lists available devices when specified device not found', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         final device = FakeDevice(isLocalEmulator: true);
         testDeviceManager
@@ -353,10 +331,7 @@ void main() {
         testDeviceManager.devices = <Device>[device];
 
         final command = TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
@@ -373,10 +348,7 @@ void main() {
         testDeviceManager.devices = <Device>[device];
 
         final command = TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>['run', '--no-pub', '--device-user', '10']);
@@ -385,10 +357,7 @@ void main() {
 
       test('shows unsupported devices when no supported devices are found', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         final mockDevice = FakeDevice(
           targetPlatform: TargetPlatform.android_arm,
@@ -431,10 +400,7 @@ void main() {
 
         final CommandRunner<void> runner = createTestCommandRunner(
           TestRunCommandThatOnlyValidates(
-            context: _TestRunCommandContext(
-              deviceManager: testDeviceManager,
-              toolContext: toolContext,
-            ),
+            context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
           ),
         );
         await runner.run(runCommand);
@@ -451,10 +417,7 @@ void main() {
 
       test('forwards --uninstall-only to DebuggingOptions', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
@@ -478,11 +441,11 @@ void main() {
 
       test('passes device target platform to analytics', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             analytics: fakeAnalytics,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
           ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
@@ -527,11 +490,11 @@ void main() {
             .childFile('AppDelegate.swift')
             .createSync(recursive: true);
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             analytics: fakeAnalytics,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
           ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
@@ -564,10 +527,10 @@ void main() {
       });
 
       group('--machine', () {
-        late FakeToolContext machineToolContext;
+        late TestPubAndToolingCommandContext machineBaseContext;
 
         setUp(() {
-          machineToolContext = FakeToolContext(
+          machineBaseContext = TestPubAndToolingCommandContext(
             artifacts: artifacts,
             fs: fs,
             logger: MachineOutputLogger(parent: logger),
@@ -577,9 +540,9 @@ void main() {
 
         test('can pass --device-user', () async {
           final command = DaemonCapturingRunCommand(
-            context: _TestRunCommandContext(
+            context: _TestRunCommandContext.from(
+              machineBaseContext,
               deviceManager: testDeviceManager,
-              toolContext: machineToolContext,
             ),
           );
           final device = FakeDevice(platformType: PlatformType.android);
@@ -610,10 +573,10 @@ void main() {
 
           test('can pass --web-define', () async {
             final command = RunCommand(
-              context: _TestRunCommandContext(
+              context: _TestRunCommandContext.from(
+                machineBaseContext,
                 deviceManager: testDeviceManager,
                 featureFlags: FakeFeatureFlags(),
-                toolContext: machineToolContext,
                 webRunnerFactory: fakeWebRunnerFactory,
               ),
             );
@@ -641,9 +604,9 @@ void main() {
 
         test('can disable devtools with --no-devtools', () async {
           final command = DaemonCapturingRunCommand(
-            context: _TestRunCommandContext(
+            context: _TestRunCommandContext.from(
+              machineBaseContext,
               deviceManager: testDeviceManager,
-              toolContext: machineToolContext,
             ),
           );
           final device = FakeDevice();
@@ -669,13 +632,11 @@ void main() {
     group('Fatal Logs', () {
       late TestRunCommandWithFakeResidentRunner command;
       late MemoryFileSystem fs;
-      late FakeToolContext toolContext;
 
       setUp(() {
         fs = MemoryFileSystem.test();
-        toolContext = FakeToolContext(fs: fs, logger: logger);
         command = TestRunCommandWithFakeResidentRunner(
-          context: _TestRunCommandContext(toolContext: toolContext),
+          context: _TestRunCommandContext(fs: fs, logger: logger),
         )..fakeResidentRunner = FakeResidentRunner();
       });
 
@@ -731,10 +692,7 @@ void main() {
     test('should only request artifacts corresponding to connected devices', () async {
       Future<Set<DevelopmentArtifact>> getRequiredArtifacts() {
         final command = RunCommand(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         );
         createTestCommandRunner(command);
         return command.requiredArtifacts;
@@ -797,10 +755,10 @@ void main() {
         ];
         final command = TestRunCommandForUsageValues(
           devices: devices,
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
           ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -833,10 +791,10 @@ void main() {
         final devices = <Device>[FakeIOSDevice(sdkNameAndVersion: 'iOS 16.2')];
         final command = TestRunCommandForUsageValues(
           devices: devices,
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
           ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -875,10 +833,10 @@ void main() {
         ];
         final command = TestRunCommandForUsageValues(
           devices: devices,
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
           ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -918,10 +876,10 @@ void main() {
         ];
         final command = TestRunCommandForUsageValues(
           devices: devices,
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
           ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -965,10 +923,10 @@ void main() {
         ];
         final command = TestRunCommandForUsageValues(
           devices: devices,
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
           ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1010,10 +968,10 @@ void main() {
         ];
         final command = TestRunCommandForUsageValues(
           devices: devices,
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
           ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1071,10 +1029,10 @@ void main() {
 
       test('can accept simple, valid values', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1091,10 +1049,10 @@ void main() {
 
       test('throws a ToolExit when no value is provided', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1118,10 +1076,10 @@ void main() {
         fileSystem.file('.dart_tool/package_config.json').createSync(recursive: true);
 
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1142,10 +1100,10 @@ void main() {
       test('throws a ToolExit when using --wasm on a non-web platform', () async {
         testDeviceManager.devices = <Device>[FakeDevice(platformType: PlatformType.android)];
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1158,10 +1116,10 @@ void main() {
 
       test('throws a ToolExit when using the skwasm renderer without --wasm', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1179,10 +1137,10 @@ void main() {
 
       test('accepts headers with commas in them', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1235,10 +1193,10 @@ server:
   port: 9000
 ''');
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1257,10 +1215,10 @@ server:
   port: 9000
 ''');
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1284,10 +1242,10 @@ server:
       value: from-config
 ''');
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1319,10 +1277,10 @@ server:
   port: 9000
 ''');
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1345,10 +1303,10 @@ server:
     cert-key-path: /config/key.pem
 ''');
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1384,10 +1342,10 @@ server:
     cert-key-path: /config/key.pem
 ''');
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1417,10 +1375,10 @@ server:
       test('CLI TLS args work without web_dev_config.yaml file', () async {
         // No web_dev_config.yaml file exists
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1473,10 +1431,10 @@ server:
 
       test('passes base-href to WebDevServerConfig', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1490,10 +1448,10 @@ server:
 
       test('throws ToolExit when base-href does not start with /', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1506,10 +1464,10 @@ server:
 
       test('throws ToolExit when base-href does not end with /', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1522,10 +1480,10 @@ server:
 
       test('base-href defaults to null when not provided', () async {
         final command = RunCommand(
-          context: _TestRunCommandContext(
+          context: _TestRunCommandContext.from(
+            baseContext,
             deviceManager: testDeviceManager,
             featureFlags: FakeFeatureFlags(),
-            toolContext: toolContext,
             webRunnerFactory: fakeWebRunnerFactory,
           ),
         );
@@ -1541,17 +1499,15 @@ server:
 
   group('terminal', () {
     late FakeAnsiTerminal fakeTerminal;
-    late FakeToolContext toolContext;
 
     setUp(() {
       fakeTerminal = FakeAnsiTerminal();
-      toolContext = FakeToolContext(fs: MemoryFileSystem.test(), terminal: fakeTerminal);
     });
 
     test('Flutter run sets terminal singleCharMode to false on exit', () async {
       final residentRunner = FakeResidentRunner();
       final command = TestRunCommandWithFakeResidentRunner(
-        context: _TestRunCommandContext(toolContext: toolContext),
+        context: _TestRunCommandContext(fs: MemoryFileSystem.test(), terminal: fakeTerminal),
       );
       command.fakeResidentRunner = residentRunner;
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1570,7 +1526,7 @@ server:
         fakeTerminal.hasStdin = false;
         final residentRunner = FakeResidentRunner();
         final command = TestRunCommandWithFakeResidentRunner(
-          context: _TestRunCommandContext(toolContext: toolContext),
+          context: _TestRunCommandContext(fs: MemoryFileSystem.test(), terminal: fakeTerminal),
         );
         command.fakeResidentRunner = residentRunner;
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1586,7 +1542,6 @@ server:
   });
 
   test('Flutter run catches catches errors due to vm service disconnection by text and throws a tool exit', () async {
-    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
     final residentRunner = FakeResidentRunner();
     residentRunner.rpcError = RPCError(
       'flutter._listViews',
@@ -1594,7 +1549,7 @@ server:
       '',
     );
     final command = TestRunCommandWithFakeResidentRunner(
-      context: _TestRunCommandContext(toolContext: toolContext),
+      context: _TestRunCommandContext(fs: MemoryFileSystem.test()),
     );
     command.fakeResidentRunner = residentRunner;
     final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1617,7 +1572,6 @@ server:
   });
 
   test('Flutter run catches catches errors due to vm service disconnection by code and throws a tool exit', () async {
-    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
     final residentRunner = FakeResidentRunner();
     residentRunner.rpcError = RPCError(
       'flutter._listViews',
@@ -1625,7 +1579,7 @@ server:
       '',
     );
     final command = TestRunCommandWithFakeResidentRunner(
-      context: _TestRunCommandContext(toolContext: toolContext),
+      context: _TestRunCommandContext(fs: MemoryFileSystem.test()),
     );
     command.fakeResidentRunner = residentRunner;
     final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1648,11 +1602,10 @@ server:
   });
 
   test('Flutter run does not catch other RPC errors', () async {
-    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
     final residentRunner = FakeResidentRunner();
     residentRunner.rpcError = RPCError('flutter._listViews', RPCErrorKind.kInvalidParams.code, '');
     final command = TestRunCommandWithFakeResidentRunner(
-      context: _TestRunCommandContext(toolContext: toolContext),
+      context: _TestRunCommandContext(fs: MemoryFileSystem.test()),
     );
     command.fakeResidentRunner = residentRunner;
     final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1661,9 +1614,11 @@ server:
   });
 
   test('Configures web connection options to use web sockets by default', () async {
-    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
     final command = RunCommand(
-      context: _TestRunCommandContext(featureFlags: FakeFeatureFlags(), toolContext: toolContext),
+      context: _TestRunCommandContext(
+        featureFlags: FakeFeatureFlags(),
+        fs: MemoryFileSystem.test(),
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(() => runner.run(<String>['run', '--no-pub']), throwsToolExit());
@@ -1676,8 +1631,7 @@ server:
   });
 
   test('flags propagate to debugging options', () async {
-    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
-    final command = RunCommand(context: _TestRunCommandContext(toolContext: toolContext));
+    final command = RunCommand(context: _TestRunCommandContext(fs: MemoryFileSystem.test()));
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(
       () => runner.run(<String>[
@@ -1730,11 +1684,12 @@ server:
   });
 
   test('usingCISystem can also be set by environment LUCI_CI', () async {
-    final toolContext = FakeToolContext(
-      fs: MemoryFileSystem.test(),
-      platform: FakePlatform(environment: <String, String>{'LUCI_CI': 'True'}),
+    final command = RunCommand(
+      context: _TestRunCommandContext(
+        fs: MemoryFileSystem.test(),
+        platform: FakePlatform(environment: <String, String>{'LUCI_CI': 'True'}),
+      ),
     );
-    final command = RunCommand(context: _TestRunCommandContext(toolContext: toolContext));
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(() => runner.run(<String>['run']), throwsToolExit());
 
@@ -1744,8 +1699,7 @@ server:
   });
 
   test('wasm mode selects skwasm renderer by default', () async {
-    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
-    final command = RunCommand(context: _TestRunCommandContext(toolContext: toolContext));
+    final command = RunCommand(context: _TestRunCommandContext(fs: MemoryFileSystem.test()));
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(() => runner.run(<String>['run', '-d chrome', '--wasm']), throwsToolExit());
 
@@ -1756,9 +1710,12 @@ server:
   });
 
   test('fails when "--web-launch-url" is not supported', () async {
-    final toolContext = FakeToolContext(fs: MemoryFileSystem.test(), logger: BufferLogger.test());
     final command = RunCommand(
-      context: _TestRunCommandContext(featureFlags: FakeFeatureFlags(), toolContext: toolContext),
+      context: _TestRunCommandContext(
+        featureFlags: FakeFeatureFlags(),
+        fs: MemoryFileSystem.test(),
+        logger: BufferLogger.test(),
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(
@@ -1783,7 +1740,7 @@ server:
     late BufferLogger logger;
     late TestDeviceManager testDeviceManager;
     late FileSystem fileSystem;
-    late FakeToolContext toolContext;
+    late TestPubAndToolingCommandContext baseContext;
 
     setUp(() {
       logger = BufferLogger.test();
@@ -1799,17 +1756,14 @@ server:
       libDir.createSync();
       final File mainFile = libDir.childFile('main.dart');
       mainFile.writeAsStringSync('void main() {}');
-      toolContext = FakeToolContext(fs: fileSystem, logger: logger);
+      baseContext = TestPubAndToolingCommandContext(fs: fileSystem, logger: logger);
     });
     // TODO(nshahan): Safe to remove after
     // https://github.com/flutter/flutter/issues/142060.
     test('no warning triggered when web hot reload flag not present', () async {
       final CommandRunner<void> runner = createTestCommandRunner(
         TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         ),
       );
       await runner.run(<String>['run']);
@@ -1821,10 +1775,7 @@ server:
       () async {
         final CommandRunner<void> runner = createTestCommandRunner(
           TestRunCommandThatOnlyValidates(
-            context: _TestRunCommandContext(
-              deviceManager: testDeviceManager,
-              toolContext: toolContext,
-            ),
+            context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
           ),
         );
         await runner.run(<String>['run', '--web-experimental-hot-reload']);
@@ -1846,10 +1797,7 @@ server:
       () async {
         final CommandRunner<void> runner = createTestCommandRunner(
           TestRunCommandThatOnlyValidates(
-            context: _TestRunCommandContext(
-              deviceManager: testDeviceManager,
-              toolContext: toolContext,
-            ),
+            context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
           ),
         );
         await runner.run(<String>['run', '--no-web-experimental-hot-reload']);
@@ -1873,10 +1821,7 @@ server:
     test('warning triggered when --build flag is passed', () async {
       final CommandRunner<void> runner = createTestCommandRunner(
         TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         ),
       );
       await runner.run(<String>['run', '--build']);
@@ -1893,10 +1838,7 @@ server:
     test('warning triggered when --no-build flag is passed', () async {
       final CommandRunner<void> runner = createTestCommandRunner(
         TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         ),
       );
       await runner.run(<String>['run', '--no-build']);
@@ -1913,10 +1855,7 @@ server:
     test('no warning triggered when --build or --no-build flag is not passed', () async {
       final CommandRunner<void> runner = createTestCommandRunner(
         TestRunCommandThatOnlyValidates(
-          context: _TestRunCommandContext(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          ),
+          context: _TestRunCommandContext.from(baseContext, deviceManager: testDeviceManager),
         ),
       );
       await runner.run(<String>['run']);
@@ -1926,7 +1865,7 @@ server:
   });
 
   test('RunCommand registers --flavor, --track-widget-creation, and AndroidGradleOptionsBundle without AndroidBuildOptionsBundle flags', () {
-    final command = RunCommand(context: _TestRunCommandContext(toolContext: FakeToolContext()));
+    final command = RunCommand(context: _TestRunCommandContext());
 
     expect(command.argParser.options, contains('flavor'));
     expect(command.argParser.options, contains('track-widget-creation'));
@@ -2308,12 +2247,20 @@ class _FakeVisualStudio extends Fake implements VisualStudio {}
 class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
     implements FlutterApplicationPackageFactoryContext, RunCommandContext {
   _TestRunCommandContext({
+    super.featureFlags,
+    super.fs,
+    super.logger,
+    super.platform,
+    super.terminal,
+  }) : _webRunnerFactory = null;
+
+  _TestRunCommandContext.from(
+    super.other, {
     super.analytics,
     super.deviceManager,
     super.featureFlags,
-    ToolContext? toolContext,
     this._webRunnerFactory,
-  }) : super(toolContext: toolContext ?? FakeToolContext());
+  }) : super.from();
 
   final WebRunnerFactory? _webRunnerFactory;
 
@@ -2330,9 +2277,6 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   late final ApplicationPackageFactory applicationPackageFactory = FlutterApplicationPackageFactory(
     context: this,
   );
-
-  @override
-  Artifacts get artifacts => toolContext.artifacts;
 
   @override
   late final AssetBundleFactory assetBundleFactory = _FakeAssetBundleFactory();
@@ -2356,16 +2300,10 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   Java? get java => null;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = FakeProcessManager.any();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
-
-  @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final ShutdownHooks shutdownHooks = ShutdownHooks();
 
   @override
   late final VisualStudio visualStudio = _FakeVisualStudio();

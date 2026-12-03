@@ -22,7 +22,6 @@ import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -95,7 +94,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -132,7 +133,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -190,7 +193,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -226,7 +231,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -261,7 +268,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -296,7 +305,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -331,7 +342,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -366,7 +379,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -403,7 +418,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -440,7 +457,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -477,7 +496,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -514,7 +535,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -551,7 +574,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -584,7 +609,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -620,7 +647,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -657,7 +686,9 @@ void main() {
         'device-123',
         context: _TestIOSDeviceContext(
           featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+          fs: fileSystem,
+          logger: logger,
+          platform: macPlatform,
           analytics: FakeAnalytics(),
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
@@ -699,7 +730,9 @@ void main() {
             'device-123',
             context: _TestIOSDeviceContext(
               featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-              toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
+              fs: fileSystem,
+              logger: logger,
+              platform: platform,
               analytics: FakeAnalytics(),
               cocoaPods: FakeCocoaPods(),
               plistParser: FakePlistParser(),
@@ -802,7 +835,9 @@ void main() {
           '123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -860,7 +895,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -900,7 +937,9 @@ void main() {
             'device-123',
             context: _TestIOSDeviceContext(
               featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-              toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+              fs: fileSystem,
+              logger: logger,
+              platform: macPlatform,
               analytics: FakeAnalytics(),
               cocoaPods: FakeCocoaPods(),
               plistParser: FakePlistParser(),
@@ -942,7 +981,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -983,7 +1024,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -1028,7 +1071,9 @@ void main() {
           'device-123',
           context: _TestIOSDeviceContext(
             featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-            toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: macPlatform),
+            fs: fileSystem,
+            logger: logger,
+            platform: macPlatform,
             analytics: FakeAnalytics(),
             cocoaPods: FakeCocoaPods(),
             plistParser: FakePlistParser(),
@@ -1115,12 +1160,10 @@ void main() {
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          toolContext: FakeToolContext(
-            fs: testFileSystem,
-            logger: logger,
-            platform: macPlatform,
-            processManager: fakeProcessManager,
-          ),
+          fs: testFileSystem,
+          logger: logger,
+          platform: macPlatform,
+          processManager: fakeProcessManager,
           mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             analytics: const NoOpAnalytics(),
             logger: logger,
@@ -1153,12 +1196,10 @@ void main() {
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          toolContext: FakeToolContext(
-            fs: testFileSystem,
-            logger: logger,
-            platform: macPlatform,
-            processManager: fakeProcessManager,
-          ),
+          fs: testFileSystem,
+          logger: logger,
+          platform: macPlatform,
+          processManager: fakeProcessManager,
           mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             analytics: const NoOpAnalytics(),
             logger: logger,
@@ -1502,12 +1543,10 @@ void main() {
           cocoaPods: FakeCocoaPods(),
           plistParser: FakePlistParser(),
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          toolContext: FakeToolContext(
-            fs: testFileSystem,
-            logger: logger,
-            platform: macPlatform,
-            processManager: fakeProcessManager,
-          ),
+          fs: testFileSystem,
+          logger: logger,
+          platform: macPlatform,
+          processManager: fakeProcessManager,
           mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             analytics: const NoOpAnalytics(),
             logger: logger,
@@ -1729,59 +1768,74 @@ class _TestIOSDeviceContext implements IOSDeviceContext {
     required this.analytics,
     required this.cocoaPods,
     required this.featureFlags,
+    required this.fs,
+    required this.logger,
     required this.mdnsVmServiceDiscovery,
+    required this.platform,
     required this.plistParser,
+    ProcessManager? processManager,
     required this.templateRenderer,
-    required this.toolContext,
     required this.xcode,
     required this.xcodeProjectInterpreter,
-  });
+  }) : _processManager = processManager ?? FakeProcessManager.any();
+
+  final ProcessManager _processManager;
 
   @override
   final Analytics analytics;
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  late final Artifacts artifacts = FakeArtifacts(fileSystem: fs);
   @override
-  BotDetector get botDetector => toolContext.botDetector;
+  final BotDetector botDetector = const FakeBotDetector(false);
   @override
-  Cache get cache => toolContext.cache;
+  late final Cache cache = FakeCache(fileSystem: fs);
   @override
   final CocoaPods cocoaPods;
   @override
-  Config get config => toolContext.config;
+  final Config config = FakeConfig();
   @override
   final FeatureFlags featureFlags;
   @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  final FlutterVersion flutterVersion = FakeFlutterVersion();
   @override
-  FileSystem get fs => toolContext.fs;
+  final FileSystem fs;
   @override
-  Logger get logger => toolContext.logger;
+  final Logger logger;
   @override
   final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
   @override
-  OperatingSystemUtils get os => toolContext.os;
+  final OperatingSystemUtils os = FakeOperatingSystemUtils();
   @override
-  Platform get platform => toolContext.platform;
+  final Platform platform;
   @override
   final PlistParser plistParser;
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: _processManager,
+    logger: logger,
+  );
   @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    config: config,
+    featureFlags: featureFlags,
+    fileSystem: fs,
+    logger: logger,
+    plistParser: plistParser,
+    xcode: xcode,
+    xcodeProjectInterpreter: xcodeProjectInterpreter,
+  );
   @override
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  final ShutdownHooks shutdownHooks = ShutdownHooks();
   @override
-  SystemClock get systemClock => toolContext.systemClock;
+  final SystemClock systemClock = const SystemClock();
   @override
   final TemplateRenderer templateRenderer;
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
-  final ToolContext toolContext;
+  late final AnsiTerminal terminal = AnsiTerminal(platform: platform, stdio: FakeStdio());
   @override
-  UserMessages get userMessages => toolContext.userMessages;
+  final UserMessages userMessages = UserMessages();
   @override
   final Xcode xcode;
   @override

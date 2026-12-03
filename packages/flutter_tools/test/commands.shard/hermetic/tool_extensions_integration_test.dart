@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
@@ -76,17 +77,14 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
-      final configCommand = ConfigCommand(
-        context: _TestConfigCommandContext(
-          androidContext: FakeAndroidContext(),
-          extensionManager: manager,
-          featureFlags: featureFlags,
-          toolContext: toolContext,
-        ),
+      final configContext = _TestConfigCommandContext(
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        logger: logger,
       );
+      final configCommand = ConfigCommand(context: configContext);
       final runner = TestFlutterCommandRunner(
-        toolContext: toolContext,
+        context: TestFlutterCommandRunnerContext.from(configContext),
         featureFlags: featureFlags,
         extensionManager: manager,
       )..addCommand(configCommand);
@@ -162,17 +160,14 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
-      final configCommand = ConfigCommand(
-        context: _TestConfigCommandContext(
-          androidContext: FakeAndroidContext(),
-          extensionManager: manager,
-          featureFlags: featureFlags,
-          toolContext: toolContext,
-        ),
+      final configContext = _TestConfigCommandContext(
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        logger: logger,
       );
+      final configCommand = ConfigCommand(context: configContext);
       final runner = TestFlutterCommandRunner(
-        toolContext: toolContext,
+        context: TestFlutterCommandRunnerContext.from(configContext),
         featureFlags: featureFlags,
         extensionManager: manager,
       )..addCommand(configCommand);
@@ -263,17 +258,14 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
-      final configCommand = ConfigCommand(
-        context: _TestConfigCommandContext(
-          androidContext: FakeAndroidContext(),
-          extensionManager: manager,
-          featureFlags: featureFlags,
-          toolContext: toolContext,
-        ),
+      final configContext = _TestConfigCommandContext(
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        logger: logger,
       );
+      final configCommand = ConfigCommand(context: configContext);
       final runner = TestFlutterCommandRunner(
-        toolContext: toolContext,
+        context: TestFlutterCommandRunnerContext.from(configContext),
         featureFlags: featureFlags,
         extensionManager: manager,
       )..addCommand(configCommand);
@@ -305,7 +297,7 @@ void main() {
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
+      final probeContext = TestFlutterCommandContext(featureFlags: featureFlags, logger: logger);
       final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
@@ -314,15 +306,15 @@ void main() {
       final discovery = ExtensionDevices(
         extensionBuildManager: buildManager,
         extensionManager: manager,
-        fileSystem: toolContext.fs,
+        fileSystem: probeContext.fs,
         logger: logger,
       );
       final probeCommand = _ExtensionDevicesProbeCommand(
-        context: TestFlutterCommandContext(featureFlags: featureFlags, toolContext: toolContext),
+        context: probeContext,
         discovery: discovery,
       );
       final runner = TestFlutterCommandRunner(
-        toolContext: toolContext,
+        context: TestFlutterCommandRunnerContext.from(probeContext),
         featureFlags: featureFlags,
         extensionManager: manager,
       )..addCommand(probeCommand);
@@ -337,33 +329,31 @@ void main() {
 }
 
 class _TestConfigCommandContext extends TestFlutterCommandContext implements ConfigCommandContext {
-  _TestConfigCommandContext({
-    required this.extensionManager,
-    super.androidContext,
-    super.featureFlags,
-    super.toolContext,
-  });
+  _TestConfigCommandContext({required this.extensionManager, super.featureFlags, super.logger});
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  AndroidSdk? get androidSdk => null;
 
   @override
-  AndroidStudio? get androidStudio => androidContext.androidStudio;
+  AndroidStudio? get androidStudio => null;
 
   @override
   final ExtensionManager extensionManager;
 
   @override
-  Java? get java => androidContext.java;
+  Java? get java => null;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  late final ProcessManager processManager = FakeProcessManager.any();
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 
   @override
-  AnsiTerminal get terminal => toolContext.terminal;
+  late final AnsiTerminal terminal = AnsiTerminal(stdio: stdio, platform: platform);
 }
 
 final class _ExtensionDevicesProbeCommand extends FlutterCommand<FlutterCommandContext> {
@@ -417,7 +407,7 @@ class _TestDoctorValidatorsContext implements DoctorValidatorsContext {
   final FeatureFlags featureFlags;
 
   @override
-  final FileSystem fs = FakeToolContext().fs;
+  final FileSystem fs = MemoryFileSystem.test();
 
   @override
   final FlutterVersion flutterVersion = FakeFlutterVersion();

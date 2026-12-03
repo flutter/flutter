@@ -16,7 +16,6 @@ import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -29,6 +28,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../src/common.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 
@@ -383,31 +383,32 @@ class _TestProcessPodsContext implements ProcessPodsContext {
   @override
   final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
 
-  late final ToolContext toolContext = FakeToolContext(fs: fs, logger: logger);
+  @override
+  late final Cache cache = FakeCache(fileSystem: fs);
 
   @override
-  Cache get cache => toolContext.cache;
+  final Config config = FakeConfig();
 
   @override
-  Config get config => toolContext.config;
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
 
   @override
-  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+  final FlutterVersion flutterVersion = FakeFlutterVersion();
 
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  final OperatingSystemUtils os = FakeOperatingSystemUtils();
 
   @override
-  OperatingSystemUtils get os => toolContext.os;
+  final Platform platform = FakePlatform();
 
   @override
-  Platform get platform => toolContext.platform;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: FakeProcessManager.any(),
+    logger: logger,
+  );
 
   @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  SystemClock get systemClock => toolContext.systemClock;
+  final SystemClock systemClock = const SystemClock();
 }
 
 class FakeFlutterManifest extends Fake implements FlutterManifest {

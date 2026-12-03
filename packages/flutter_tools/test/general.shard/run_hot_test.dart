@@ -56,9 +56,7 @@ void main() {
         <FlutterDevice>[flutterDevice],
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            context: TestFlutterApplicationPackageFactoryContext(
-              toolContext: FakeToolContext(fs: fileSystem),
-            ),
+            context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
           ),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -69,7 +67,7 @@ void main() {
           ),
           buildTargets: const BuildTargetsImpl(),
           featureFlags: TestFeatureFlags(),
-          toolContext: FakeToolContext(fs: fileSystem),
+          fs: fileSystem,
           analytics: _FakeAnalytics(),
         ),
         target: 'main.dart',
@@ -87,9 +85,7 @@ void main() {
         <FlutterDevice>[flutterDevice],
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            context: TestFlutterApplicationPackageFactoryContext(
-              toolContext: FakeToolContext(fs: fileSystem),
-            ),
+            context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
           ),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -100,7 +96,7 @@ void main() {
           ),
           buildTargets: const BuildTargetsImpl(),
           featureFlags: TestFeatureFlags(),
-          toolContext: FakeToolContext(fs: fileSystem),
+          fs: fileSystem,
           analytics: _FakeAnalytics(),
         ),
         target: 'main.dart',
@@ -118,9 +114,7 @@ void main() {
         <FlutterDevice>[flutterDevice],
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            context: TestFlutterApplicationPackageFactoryContext(
-              toolContext: FakeToolContext(fs: fileSystem),
-            ),
+            context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
           ),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -131,7 +125,7 @@ void main() {
           ),
           buildTargets: const BuildTargetsImpl(),
           featureFlags: TestFeatureFlags(),
-          toolContext: FakeToolContext(fs: fileSystem),
+          fs: fileSystem,
           analytics: _FakeAnalytics(),
         ),
         target: 'main.dart',
@@ -161,9 +155,7 @@ void main() {
         flutterDevices,
         context: TestResidentRunnerContext(
           applicationPackageFactory: FlutterApplicationPackageFactory(
-            context: TestFlutterApplicationPackageFactoryContext(
-              toolContext: FakeToolContext(fs: fileSystem),
-            ),
+            context: TestFlutterApplicationPackageFactoryContext(fs: fileSystem),
           ),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -174,7 +166,7 @@ void main() {
           ),
           buildTargets: const BuildTargetsImpl(),
           featureFlags: TestFeatureFlags(),
-          toolContext: FakeToolContext(fs: fileSystem),
+          fs: fileSystem,
           analytics: _FakeAnalytics(),
         ),
         target: 'main.dart',

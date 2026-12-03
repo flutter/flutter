@@ -156,13 +156,6 @@ name: my_app
     BuildSystem? buildSystem,
     DebuggingOptions? debuggingOptions,
   }) {
-    final toolContext = test_fakes.FakeToolContext(
-      config: config,
-      fs: fileSystem,
-      logger: logger,
-      processManager: processManager,
-      systemClock: systemClock,
-    );
     return ResidentWebRunner(
       flutterDevice,
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -176,7 +169,11 @@ name: my_app
               platform: FakePlatform(),
               logger: BufferLogger.test(),
             ),
-        toolContext: toolContext,
+        config: config,
+        fs: fileSystem,
+        logger: logger,
+        processManager: processManager,
+        systemClock: systemClock,
       ),
     );
   }
@@ -192,7 +189,7 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
 
@@ -215,7 +212,7 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
 
@@ -230,7 +227,7 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
@@ -242,7 +239,7 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
 
@@ -419,7 +416,8 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
+        fs: fileSystem,
+        logger: logger,
       ),
     );
 
@@ -438,7 +436,7 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
 
@@ -457,7 +455,8 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
+        fs: fileSystem,
+        logger: logger,
       ),
     );
 
@@ -485,7 +484,8 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
+        fs: fileSystem,
+        logger: logger,
       ),
     );
 
@@ -704,7 +704,7 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
     fakeVmServiceHost = FakeVmServiceHost(requests: kStartPausedAndAttachExpectations.toList());
@@ -1252,7 +1252,7 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
 
@@ -1282,7 +1282,7 @@ name: my_app
         context: TestWebRunnerContext(
           analytics: fakeAnalytics,
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+          fs: fileSystem,
         ),
       );
 
@@ -1313,7 +1313,7 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
 
@@ -1530,7 +1530,8 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
+        fs: fileSystem,
+        logger: logger,
       ),
     );
 
@@ -1565,7 +1566,8 @@ name: my_app
       context: TestWebRunnerContext(
         analytics: fakeAnalytics,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem, logger: logger),
+        fs: fileSystem,
+        logger: logger,
       ),
     );
 
@@ -1601,7 +1603,7 @@ name: my_app
           platform: FakePlatform(),
           logger: BufferLogger.test(),
         ),
-        toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+        fs: fileSystem,
       ),
     );
 
@@ -1840,7 +1842,7 @@ flutter:
           ) {
             expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
           }),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+          fs: fileSystem,
         ),
       );
 
@@ -1867,7 +1869,7 @@ flutter:
           ) {
             expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
           }),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+          fs: fileSystem,
         ),
       );
 
@@ -1900,7 +1902,7 @@ flutter:
           ) {
             expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
           }),
-          toolContext: test_fakes.FakeToolContext(fs: fileSystem),
+          fs: fileSystem,
         ),
       );
 
@@ -1934,10 +1936,8 @@ flutter:
               capturedConfig = target.compileConfigs.first;
             }
           }),
-          toolContext: test_fakes.FakeToolContext(
-            fs: fileSystem,
-            systemClock: SystemClock.fixed(DateTime(2001)),
-          ),
+          fs: fileSystem,
+          systemClock: SystemClock.fixed(DateTime(2001)),
         ),
       );
 
@@ -1978,10 +1978,8 @@ flutter:
               capturedConfig = target.compileConfigs.first;
             }
           }),
-          toolContext: test_fakes.FakeToolContext(
-            fs: fileSystem,
-            systemClock: SystemClock.fixed(DateTime(2001)),
-          ),
+          fs: fileSystem,
+          systemClock: SystemClock.fixed(DateTime(2001)),
         ),
       );
 
@@ -2033,10 +2031,8 @@ flutter:
                 capturedConfig = target.compileConfigs.first;
               }
             }),
-            toolContext: test_fakes.FakeToolContext(
-              fs: fileSystem,
-              systemClock: SystemClock.fixed(DateTime(2001)),
-            ),
+            fs: fileSystem,
+            systemClock: SystemClock.fixed(DateTime(2001)),
           ),
         );
 
@@ -2169,10 +2165,8 @@ flutter:
           analytics: fakeAnalytics,
           assetBundleFactory: FakeAssetBundleFactory(),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          toolContext: test_fakes.FakeToolContext(
-            fs: fileSystem,
-            systemClock: SystemClock.fixed(DateTime(2001)),
-          ),
+          fs: fileSystem,
+          systemClock: SystemClock.fixed(DateTime(2001)),
         ),
       );
 

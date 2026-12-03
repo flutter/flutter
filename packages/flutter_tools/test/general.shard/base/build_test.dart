@@ -7,11 +7,10 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/build.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/macos/xcode.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' show FakeToolContext;
+import '../../src/test_xcode.dart';
 
 void main() {
   const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
@@ -120,7 +119,7 @@ void main() {
       snapshotter = AOTSnapshotter(
         fileSystem: fileSystem,
         logger: BufferLogger.test(),
-        xcode: Xcode.test(toolContext: FakeToolContext.macosHost(processManager: processManager)),
+        xcode: createTestXcode(processManager: processManager),
         artifacts: artifacts,
         processManager: processManager,
         windowsLinkerPath: r'C:\VS\link.exe',
@@ -631,7 +630,7 @@ void main() {
       final snapshotter = AOTSnapshotter(
         fileSystem: fileSystem,
         logger: logger,
-        xcode: Xcode.test(toolContext: FakeToolContext.macosHost(processManager: processManager)),
+        xcode: createTestXcode(processManager: processManager),
         artifacts: artifacts,
         processManager: processManager,
         windowsLinkerPath: r'C:\VS\does-not-exist\link.exe',

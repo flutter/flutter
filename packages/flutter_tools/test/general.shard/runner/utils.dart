@@ -4,7 +4,6 @@
 
 import 'dart:async';
 
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -30,19 +29,30 @@ class DummyFlutterCommand extends FlutterCommand<TargetDevicesCommandContext>
     TargetDevicesCommandContext? context,
     Analytics? analytics,
     FeatureFlags? featureFlags,
-    ToolContext? toolContext,
     DeviceManager? deviceManager,
     Doctor? doctor,
   }) : super(
          context:
-             context ??
-             TestTargetDevicesCommandContext(
-               analytics: analytics,
-               deviceManager: deviceManager,
-               doctor: doctor,
-               featureFlags: featureFlags,
-               toolContext: toolContext,
-             ),
+             context != null &&
+                 analytics == null &&
+                 deviceManager == null &&
+                 doctor == null &&
+                 featureFlags == null
+             ? context
+             : context != null
+             ? TestTargetDevicesCommandContext.from(
+                 context,
+                 analytics: analytics,
+                 deviceManager: deviceManager,
+                 doctor: doctor,
+                 featureFlags: featureFlags,
+               )
+             : TestTargetDevicesCommandContext(
+                 analytics: analytics,
+                 deviceManager: deviceManager,
+                 doctor: doctor,
+                 featureFlags: featureFlags,
+               ),
        );
 
   @override

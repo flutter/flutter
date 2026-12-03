@@ -9,24 +9,17 @@ import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
-import 'package:flutter_tools/src/base/config.dart';
-import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
-import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
-import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
-import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
@@ -36,7 +29,7 @@ import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
-    show FakeDevtoolsLauncher, FakePlistParser, FakeTerminal, FakeToolContext, TestFeatureFlags;
+    show FakeDevtoolsLauncher, FakePlistParser, FakeTerminal, TestFeatureFlags;
 import '../../src/test_build_system.dart';
 
 void main() {
@@ -51,14 +44,13 @@ void main() {
     final server = DaemonServer(
       context: _TestAppDaemonContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          context: _TestFlutterApplicationPackageFactoryContext(toolContext: FakeToolContext()),
+          context: _TestFlutterApplicationPackageFactoryContext(),
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(),
       ),
       port: 123,
       logger: logger,
@@ -86,14 +78,13 @@ void main() {
     final server = DaemonServer(
       context: _TestAppDaemonContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          context: _TestFlutterApplicationPackageFactoryContext(toolContext: FakeToolContext()),
+          context: _TestFlutterApplicationPackageFactoryContext(),
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(),
       ),
       port: 123,
       logger: logger,
@@ -120,14 +111,13 @@ void main() {
     final server = DaemonServer(
       context: _TestAppDaemonContext(
         applicationPackageFactory: FlutterApplicationPackageFactory(
-          context: _TestFlutterApplicationPackageFactoryContext(toolContext: FakeToolContext()),
+          context: _TestFlutterApplicationPackageFactoryContext(),
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(),
       ),
       port: 123,
       logger: logger,
@@ -147,10 +137,8 @@ void main() {
   });
 }
 
-class _TestFlutterApplicationPackageFactoryContext
+class _TestFlutterApplicationPackageFactoryContext extends TestFlutterCommandContext
     implements FlutterApplicationPackageFactoryContext {
-  _TestFlutterApplicationPackageFactoryContext({required this.toolContext});
-
   @override
   AndroidSdk? get androidSdk => null;
 
@@ -160,34 +148,14 @@ class _TestFlutterApplicationPackageFactoryContext
   @override
   final TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: '');
 
-  final ToolContext toolContext;
+  @override
+  late final ProcessManager processManager = FakeProcessManager.empty();
 
   @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  late final ProcessUtils processUtils = ProcessUtils(
+    logger: logger,
+    processManager: processManager,
+  );
 }
 
 class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaemonContext {
@@ -198,7 +166,6 @@ class _TestAppDaemonContext extends TestFlutterCommandContext implements AppDaem
     required this.buildTargets,
     required this.devtoolsLauncher,
     super.featureFlags,
-    super.toolContext,
   });
 
   @override

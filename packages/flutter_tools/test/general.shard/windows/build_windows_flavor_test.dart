@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -170,28 +169,25 @@ void main() {
       buildCommand('Release', flavor: 'apple'),
     ]);
 
-    final toolContext = FakeToolContext(
-      cache: Cache.test(
-        rootOverride: fileSystem.directory(flutterRoot),
-        logger: BufferLogger.test(),
-        processManager: processManager,
-      ),
-      fs: fileSystem,
-      logger: BufferLogger.test(),
-      os: FakeOperatingSystemUtils(),
-      platform: windowsPlatform,
-      processManager: processManager,
-      projectFactory: FlutterProjectFactory(
-        fileSystem: fileSystem,
-        logger: BufferLogger.test(),
-        config: FakeConfig(),
-      ),
-    );
     final command = BuildWindowsCommand(
       context: _TestBuildWindowsCommandContext(
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        cache: Cache.test(
+          rootOverride: fileSystem.directory(flutterRoot),
+          logger: BufferLogger.test(),
+          processManager: processManager,
+        ),
         featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-        toolContext: toolContext,
+        fs: fileSystem,
+        logger: BufferLogger.test(),
+        os: FakeOperatingSystemUtils(),
+        platform: windowsPlatform,
+        processUtils: ProcessUtils(processManager: processManager, logger: BufferLogger.test()),
+        projectFactory: FlutterProjectFactory(
+          fileSystem: fileSystem,
+          logger: BufferLogger.test(),
+          config: FakeConfig(),
+        ),
         visualStudio: fakeVisualStudio,
       ),
       verboseHelp: false,
@@ -217,28 +213,25 @@ void main() {
       buildCommand('Release'),
     ]);
 
-    final toolContext = FakeToolContext(
-      cache: Cache.test(
-        rootOverride: fileSystem.directory(flutterRoot),
-        logger: BufferLogger.test(),
-        processManager: processManager,
-      ),
-      fs: fileSystem,
-      logger: BufferLogger.test(),
-      os: FakeOperatingSystemUtils(),
-      platform: windowsPlatform,
-      processManager: processManager,
-      projectFactory: FlutterProjectFactory(
-        fileSystem: fileSystem,
-        logger: BufferLogger.test(),
-        config: FakeConfig(),
-      ),
-    );
     final command = BuildWindowsCommand(
       context: _TestBuildWindowsCommandContext(
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        cache: Cache.test(
+          rootOverride: fileSystem.directory(flutterRoot),
+          logger: BufferLogger.test(),
+          processManager: processManager,
+        ),
         featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-        toolContext: toolContext,
+        fs: fileSystem,
+        logger: BufferLogger.test(),
+        os: FakeOperatingSystemUtils(),
+        platform: windowsPlatform,
+        processUtils: ProcessUtils(processManager: processManager, logger: BufferLogger.test()),
+        projectFactory: FlutterProjectFactory(
+          fileSystem: fileSystem,
+          logger: BufferLogger.test(),
+          config: FakeConfig(),
+        ),
         visualStudio: fakeVisualStudio,
       ),
       verboseHelp: false,
@@ -261,21 +254,21 @@ class _TestBuildWindowsCommandContext extends TestPubAndToolingCommandContext
   _TestBuildWindowsCommandContext({
     required this._buildSystem,
     required this._visualStudio,
+    super.cache,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.logger,
+    super.os,
+    super.platform,
+    super.processUtils,
+    super.projectFactory,
   });
 
   final BuildSystem _buildSystem;
   final VisualStudio _visualStudio;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
-
-  @override
   BuildSystem get buildSystem => _buildSystem;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   VisualStudio get visualStudio => _visualStudio;

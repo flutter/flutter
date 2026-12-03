@@ -16,7 +16,6 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
@@ -84,7 +83,9 @@ void main() {
       await FlutterApplicationPackageFactory(
         context: _TestFlutterApplicationPackageFactoryContext(
           androidSdk: sdk,
-          toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
         ),
       ).getPackageForPlatform(TargetPlatform.android_arm, applicationBinary: apkFile);
       final logger = BufferLogger.test();
@@ -154,7 +155,9 @@ void main() {
       await FlutterApplicationPackageFactory(
         context: _TestFlutterApplicationPackageFactoryContext(
           androidSdk: sdk,
-          toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
         ),
       ).getPackageForPlatform(TargetPlatform.android_arm, applicationBinary: apkFile);
       final logger = BufferLogger.test();
@@ -313,7 +316,9 @@ void main() {
       final ApplicationPackage applicationPackage = (await FlutterApplicationPackageFactory(
         context: _TestFlutterApplicationPackageFactoryContext(
           androidSdk: sdk,
-          toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
         ),
       ).getPackageForPlatform(TargetPlatform.android_arm, applicationBinary: apkFile))!;
       expect(applicationPackage.name, 'app-debug.apk');
@@ -343,7 +348,9 @@ void main() {
       await FlutterApplicationPackageFactory(
         context: _TestFlutterApplicationPackageFactoryContext(
           androidSdk: sdk,
-          toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
         ),
       ).getPackageForPlatform(
         TargetPlatform.android_arm,
@@ -359,7 +366,9 @@ void main() {
       await FlutterApplicationPackageFactory(
         context: _TestFlutterApplicationPackageFactoryContext(
           androidSdk: sdk,
-          toolContext: FakeToolContext(cache: cache, fs: fs, processManager: fakeProcessManager),
+          cache: cache,
+          fs: fs,
+          processManager: fakeProcessManager,
         ),
       ).getPackageForPlatform(TargetPlatform.android_arm);
       expect(fakeProcessManager, hasNoRemainingExpectations);
@@ -638,20 +647,23 @@ void main() {
     late BufferLogger logger;
     late FakeOperatingSystemUtils os;
     late FakePlistParser testPlistParser;
-    late FakeToolContext toolContext;
+
+    _TestFlutterApplicationPackageFactoryContext createContext({
+      TemplatePathProvider templatePathProvider = const TemplatePathProvider(flutterRoot: ''),
+    }) => _TestFlutterApplicationPackageFactoryContext(
+      config: Config.test(),
+      fs: fileSystem,
+      logger: logger,
+      os: os,
+      platform: FakePlatform(operatingSystem: 'macos'),
+      templatePathProvider: templatePathProvider,
+    );
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
       logger = BufferLogger.test();
       os = FakeOperatingSystemUtils();
       testPlistParser = FakePlistParser();
-      toolContext = FakeToolContext(
-        config: Config.test(),
-        fs: fileSystem,
-        logger: logger,
-        os: os,
-        platform: FakePlatform(operatingSystem: 'macos'),
-      );
     });
 
     test('Error on non-existing file', () {
@@ -812,7 +824,7 @@ void main() {
       final iosApp = await IOSApp.fromIosProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
-        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
+        context: createContext(),
       ) as BuildableIOSApp?;
 
       expect(iosApp, null);
@@ -824,7 +836,7 @@ void main() {
       final iosApp = await IOSApp.fromIosProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
-        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
+        context: createContext(),
       ) as BuildableIOSApp?;
 
       expect(iosApp, null);
@@ -837,7 +849,7 @@ void main() {
       final iosApp = await IOSApp.fromIosProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
-        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
+        context: createContext(),
       ) as BuildableIOSApp?;
 
       expect(iosApp, null);
@@ -855,7 +867,7 @@ void main() {
       final iosApp = await IOSApp.fromIosProject(
         FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).ios,
         null,
-        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
+        context: createContext(),
       ) as BuildableIOSApp?;
 
       expect(iosApp, null);
@@ -867,7 +879,7 @@ void main() {
         IosProject.fromFlutter(FlutterProject.fromDirectoryTest(fileSystem.currentDirectory)),
         'com.foo.bar',
         'Name.With.Dots',
-        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
+        context: createContext(),
       );
       expect(iosApp.name, 'Name.With.Dots');
       expect(iosApp.archiveBundleOutputPath, 'build/ios/archive/Name.With.Dots.xcarchive');
@@ -884,7 +896,7 @@ void main() {
         IosProject.fromFlutter(FlutterProject.fromDirectoryTest(fileSystem.currentDirectory)),
         'com.foo.bar',
         'Runner',
-        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
+        context: createContext(),
       );
       final String iconDirSuffix = fileSystem.path.join(
         'Runner',
@@ -901,9 +913,8 @@ void main() {
         ),
         'com.foo.bar',
         'Runner',
-        context: _TestFlutterApplicationPackageFactoryContext(
+        context: createContext(
           templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-          toolContext: toolContext,
         ),
       );
       final String iconDirSuffix = fileSystem.path.join(
@@ -953,9 +964,8 @@ void main() {
         ),
         'com.foo.bar',
         'Runner',
-        context: _TestFlutterApplicationPackageFactoryContext(
+        context: createContext(
           templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-          toolContext: toolContext,
         ),
       );
       final String iconDirSuffix = fileSystem.path.join(
@@ -980,7 +990,7 @@ void main() {
         IosProject.fromFlutter(FlutterProject.fromDirectoryTest(fileSystem.currentDirectory)),
         'com.foo.bar',
         'Runner',
-        context: _TestFlutterApplicationPackageFactoryContext(toolContext: toolContext),
+        context: createContext(),
       );
       final String launchImageDirSuffix = fileSystem.path.join(
         'Runner',
@@ -997,9 +1007,8 @@ void main() {
         ),
         'com.foo.bar',
         'Runner',
-        context: _TestFlutterApplicationPackageFactoryContext(
+        context: createContext(
           templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-          toolContext: toolContext,
         ),
       );
       final String launchImageDirSuffix = fileSystem.path.join(
@@ -1049,9 +1058,8 @@ void main() {
         ),
         'com.foo.bar',
         'Runner',
-        context: _TestFlutterApplicationPackageFactoryContext(
+        context: createContext(
           templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-          toolContext: toolContext,
         ),
       );
       final String launchImageDirSuffix = fileSystem.path.join(
@@ -1385,48 +1393,68 @@ class _TestAndroidApkContext implements AndroidApkContext {
 class _TestFlutterApplicationPackageFactoryContext
     implements FlutterApplicationPackageFactoryContext {
   _TestFlutterApplicationPackageFactoryContext({
-    required this.toolContext,
     this.androidSdk,
+    Cache? cache,
+    Config? config,
+    required this.fs,
+    Logger? logger,
+    OperatingSystemUtils? os,
+    Platform? platform,
+    ProcessManager? processManager,
     this.templatePathProvider = const TemplatePathProvider(flutterRoot: ''),
-  });
+  }) : cache = cache ?? FakeCache(fileSystem: fs),
+       config = config ?? FakeConfig(),
+       logger = logger ?? BufferLogger.test(),
+       os = os ?? FakeOperatingSystemUtils(),
+       platform = platform ?? FakePlatform(),
+       processManager = processManager ?? FakeProcessManager.any();
 
   @override
   final AndroidSdk? androidSdk;
 
   @override
+  final Cache cache;
+
+  @override
+  final Config config;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final OperatingSystemUtils os;
+
+  @override
+  final Platform platform;
+
+  @override
   final PlistParser plistParser = FakePlistParser();
 
   @override
+  final ProcessManager processManager;
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
+
+  @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    config: config,
+    featureFlags: TestFeatureFlags(),
+    fileSystem: fs,
+    logger: logger,
+    plistParser: plistParser,
+    xcode: FakeXcode(),
+    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+  );
+
+  @override
   final TemplatePathProvider templatePathProvider;
-
-  final ToolContext toolContext;
-
-  @override
-  Cache get cache => toolContext.cache;
-
-  @override
-  Config get config => toolContext.config;
-
-  @override
-  FileSystem get fs => toolContext.fs;
-
-  @override
-  Logger get logger => toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => toolContext.os;
-
-  @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
-
-  @override
-  ProcessUtils get processUtils => toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
 }
 
 class FakeAndroidSdkVersion extends Fake implements AndroidSdkVersion {

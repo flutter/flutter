@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/assemble.dart';
@@ -853,25 +854,25 @@ void main() {
       );
 
       Target? builtTarget;
-      final toolContext = FakeToolContext(
-        artifacts: Artifacts.test(fileSystem: fs),
-        cache: Cache.test(processManager: FakeProcessManager.any()),
-        fs: fs,
-        logger: logger,
-        processManager: FakeProcessManager.any(),
-      );
+      final assembleArtifacts = Artifacts.test(fileSystem: fs);
+      final assembleCache = Cache.test(processManager: FakeProcessManager.any());
+      final ProcessManager assembleProcessManager = FakeProcessManager.any();
 
       final defaultCommand = AssembleCommand(
         context: _TestAssembleCommandContext(
+          artifacts: assembleArtifacts,
           buildSystem: TestBuildSystem.all(BuildResult(success: true), (
             Target target,
             Environment environment,
           ) {
             builtTarget = target;
           }),
+          cache: assembleCache,
           extensionBuildManager: buildManager,
           featureFlags: featureFlags,
-          toolContext: toolContext,
+          fs: fs,
+          logger: logger,
+          processManager: assembleProcessManager,
         ),
       );
       final CommandRunner<void> defaultRunner = createTestCommandRunner(defaultCommand);
@@ -890,15 +891,19 @@ void main() {
 
       final customCommand = AssembleCommand(
         context: _TestAssembleCommandContext(
+          artifacts: assembleArtifacts,
           buildSystem: TestBuildSystem.all(BuildResult(success: true), (
             Target target,
             Environment environment,
           ) {
             builtTarget = target;
           }),
+          cache: assembleCache,
           extensionBuildManager: buildManager,
           featureFlags: featureFlags,
-          toolContext: toolContext,
+          fs: fs,
+          logger: logger,
+          processManager: assembleProcessManager,
         ),
       );
       final CommandRunner<void> customRunner = createTestCommandRunner(customCommand);
@@ -943,15 +948,13 @@ void main() {
       final command = AssembleCommand(
         context: _TestAssembleCommandContext(
           buildSystem: buildSystem,
+          artifacts: Artifacts.test(fileSystem: fs),
+          cache: Cache.test(processManager: FakeProcessManager.any()),
           extensionBuildManager: buildManager,
           featureFlags: featureFlags,
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(fileSystem: fs),
-            cache: Cache.test(processManager: FakeProcessManager.any()),
-            fs: fs,
-            logger: logger,
-            processManager: FakeProcessManager.any(),
-          ),
+          fs: fs,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
         ),
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1138,15 +1141,13 @@ void main() {
               expect(customTarget.depfiles, equals(<String>['custom_assemble.d']));
             }
           }),
+          artifacts: Artifacts.test(fileSystem: fs),
+          cache: Cache.test(processManager: FakeProcessManager.any()),
           extensionBuildManager: buildManager,
           featureFlags: featureFlags,
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(fileSystem: fs),
-            cache: Cache.test(processManager: FakeProcessManager.any()),
-            fs: fs,
-            logger: logger,
-            processManager: FakeProcessManager.any(),
-          ),
+          fs: fs,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
         ),
       );
       final CommandRunner<void> assembleRunner = createTestCommandRunner(
@@ -1267,19 +1268,23 @@ void main() {
 }
 
 class _TestAssembleCommandContext extends TestFlutterCommandContext
-    implements AssembleCommandContext {
+    implements AssembleCommandContext, VisualStudioContext {
   _TestAssembleCommandContext({
+    required this.artifacts,
     required this.buildSystem,
+    super.cache,
     required this.extensionBuildManager,
     super.featureFlags,
-    super.toolContext,
+    super.fs,
+    super.logger,
+    required this.processManager,
   });
 
   @override
   AndroidSdk? get androidSdk => null;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  final Artifacts artifacts;
 
   @override
   final BuildSystem buildSystem;
@@ -1288,10 +1293,16 @@ class _TestAssembleCommandContext extends TestFlutterCommandContext
   final ExtensionBuildManager extensionBuildManager;
 
   @override
-  ProcessManager get processManager => toolContext.processManager;
+  final ProcessManager processManager;
 
   @override
-  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(context: this);
 
   @override
   Xcode? get xcode => null;

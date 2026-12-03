@@ -16,16 +16,9 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
-import 'package:flutter_tools/src/context/android_context.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/flutter_device_manager.dart';
-import 'package:flutter_tools/src/ios/ios_workflow.dart';
-import 'package:flutter_tools/src/ios/plist_parser.dart';
-import 'package:flutter_tools/src/ios/simulators.dart';
-import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
-import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
 import 'package:flutter_tools/src/macos/xcdevice.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/pre_run_validator.dart';
@@ -80,8 +73,8 @@ void main() {
       fs.file('/pubspec.yaml').createSync();
     });
 
-    test('successfully bootstraps all contexts with core overrides', () async {
-      // Set up mock Android SDK directory to verify eager location works with overridden FS
+    test('successfully bootstraps all dependencies with core overrides', () async {
+      // Set up mock Android SDK directory to verify location works with overridden FS
       fs.directory('/home/user/Android/Sdk/licenses').createSync(recursive: true);
 
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
@@ -92,24 +85,17 @@ void main() {
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      expect(dependencies.toolContext, isNotNull);
-      expect(dependencies.appleContext, isNotNull);
-      expect(dependencies.androidContext, isNotNull);
-
       // Verify that core overrides were correctly propagated
       fs.file('/test_override.txt').writeAsStringSync('propagated');
-      expect(
-        dependencies.toolContext.fs.file('/test_override.txt').readAsStringSync(),
-        'propagated',
-      );
+      expect(dependencies.fs.file('/test_override.txt').readAsStringSync(), 'propagated');
 
-      expect(dependencies.toolContext.logger, same(logger));
-      expect(dependencies.toolContext.platform, same(platform));
-      expect(dependencies.toolContext.processManager, isA<ErrorHandlingProcessManager>());
+      expect(dependencies.logger, same(logger));
+      expect(dependencies.platform, same(platform));
+      expect(dependencies.processManager, isA<ErrorHandlingProcessManager>());
 
       // Verify that other platform-independent dependencies are constructed
       expect(dependencies.analytics, isNotNull);
-      expect(dependencies.toolContext.botDetector, isNotNull);
+      expect(dependencies.botDetector, isNotNull);
       expect(dependencies.buildSystem, isNotNull);
       expect(dependencies.buildTargets, isA<NoOpBuildTargets>());
       expect(dependencies.crashReporter, isNotNull);
@@ -117,40 +103,29 @@ void main() {
       expect(dependencies.doctor, isNotNull);
       expect(dependencies.emulatorManager, isNotNull);
       expect(dependencies.featureFlags, isNotNull);
-      expect(dependencies.toolContext.cache, isNotNull);
-      expect(dependencies.toolContext.config, isNotNull);
-      expect(dependencies.toolContext.git, isNotNull);
-      expect(dependencies.toolContext.processUtils, isNotNull);
-      expect(dependencies.toolContext.projectFactory, isNotNull);
-      expect(dependencies.toolContext.shutdownHooks, isNotNull);
-      expect(dependencies.toolContext.stdio, isNotNull);
-      expect(dependencies.toolContext.systemClock, isNotNull);
-      expect(dependencies.toolContext.terminal, isNotNull);
-      expect(dependencies.toolContext.userMessages, isNotNull);
+      expect(dependencies.cache, isNotNull);
+      expect(dependencies.config, isNotNull);
+      expect(dependencies.git, isNotNull);
+      expect(dependencies.processUtils, isNotNull);
+      expect(dependencies.projectFactory, isNotNull);
+      expect(dependencies.shutdownHooks, isNotNull);
+      expect(dependencies.stdio, isNotNull);
+      expect(dependencies.systemClock, isNotNull);
+      expect(dependencies.terminal, isNotNull);
+      expect(dependencies.userMessages, isNotNull);
 
-      // Verify AppleContext
-      final AppleContext(
-        cocoaPods: CocoaPods cocoaPods,
-        cocoapodsValidator: CocoaPodsValidator cocoapodsValidator,
-        iosSimulatorUtils: IOSSimulatorUtils iosSimulatorUtils,
-        iosWorkflow: IOSWorkflow iosWorkflow,
-        plistParser: PlistParser plistParser,
-        xcdevice: XCDevice xcdevice,
-        xcode: Xcode xcode,
-        xcodeProjectInterpreter: XcodeProjectInterpreter xcodeProjectInterpreter,
-      ) = dependencies.appleContext;
+      // Verify Apple services
+      expect(dependencies.cocoaPods, isNotNull);
+      expect(dependencies.cocoapodsValidator, isNotNull);
+      expect(dependencies.iosSimulatorUtils, isNotNull);
+      expect(dependencies.iosWorkflow, isNotNull);
+      expect(dependencies.plistParser, isNotNull);
+      expect(dependencies.xcdevice, isNotNull);
+      expect(dependencies.xcode, isNotNull);
+      expect(dependencies.xcodeProjectInterpreter, isNotNull);
 
-      expect(cocoaPods, isNotNull);
-      expect(cocoapodsValidator, isNotNull);
-      expect(iosSimulatorUtils, isNotNull);
-      expect(iosWorkflow, isNotNull);
-      expect(plistParser, isNotNull);
-      expect(xcdevice, isNotNull);
-      expect(xcode, isNotNull);
-      expect(xcodeProjectInterpreter, isNotNull);
-
-      // Verify AndroidContext
-      expect(dependencies.androidContext.gradleUtils, isNotNull);
+      // Verify Android services
+      expect(dependencies.gradleUtils, isNotNull);
     });
 
     test('defers XCDevice construction until accessed and memoizes across reads', () async {
@@ -166,19 +141,19 @@ void main() {
 
       final int hooksAfterBootstrap = shutdownHooks.registeredHooks.length;
 
-      final XCDevice xcdevice1 = dependencies.appleContext.xcdevice;
+      final XCDevice xcdevice1 = dependencies.xcdevice;
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
 
-      final XCDevice xcdevice2 = dependencies.appleContext.xcdevice;
+      final XCDevice xcdevice2 = dependencies.xcdevice;
       expect(xcdevice1, same(xcdevice2));
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
 
-      final Xcode xcode1 = dependencies.appleContext.xcode;
-      final Xcode xcode2 = dependencies.appleContext.xcode;
+      final Xcode xcode1 = dependencies.xcode;
+      final Xcode xcode2 = dependencies.xcode;
       expect(xcode1, same(xcode2));
 
-      final CocoaPods pods1 = dependencies.appleContext.cocoaPods;
-      final CocoaPods pods2 = dependencies.appleContext.cocoaPods;
+      final CocoaPods pods1 = dependencies.cocoaPods;
+      final CocoaPods pods2 = dependencies.cocoaPods;
       expect(pods1, same(pods2));
     });
 
@@ -196,8 +171,8 @@ void main() {
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      expect(dependencies.androidContext.androidSdk, same(mockSdk));
-      expect(dependencies.androidContext.androidStudio, same(mockStudio));
+      expect(dependencies.androidSdk, same(mockSdk));
+      expect(dependencies.androidStudio, same(mockStudio));
     });
 
     test('respects explicit overrides for BuildTargets', () async {
@@ -271,25 +246,14 @@ void main() {
         xcodeProjectInterpreter: mockXcodeProjectInterpreter,
       );
 
-      final AppleContext(
-        cocoaPods: CocoaPods cocoaPods,
-        cocoapodsValidator: CocoaPodsValidator cocoapodsValidator,
-        iosSimulatorUtils: IOSSimulatorUtils iosSimulatorUtils,
-        iosWorkflow: IOSWorkflow iosWorkflow,
-        plistParser: PlistParser plistParser,
-        xcdevice: XCDevice xcdevice,
-        xcode: Xcode xcode,
-        xcodeProjectInterpreter: XcodeProjectInterpreter xcodeProjectInterpreter,
-      ) = dependencies.appleContext;
-
-      expect(cocoaPods, same(mockCocoaPods));
-      expect(cocoapodsValidator, same(mockCocoaPodsValidator));
-      expect(iosSimulatorUtils, same(mockIOSSimulatorUtils));
-      expect(iosWorkflow, same(mockIOSWorkflow));
-      expect(plistParser, same(mockPlistParser));
-      expect(xcdevice, same(mockXCDevice));
-      expect(xcode, same(mockXcode));
-      expect(xcodeProjectInterpreter, same(mockXcodeProjectInterpreter));
+      expect(dependencies.cocoaPods, same(mockCocoaPods));
+      expect(dependencies.cocoapodsValidator, same(mockCocoaPodsValidator));
+      expect(dependencies.iosSimulatorUtils, same(mockIOSSimulatorUtils));
+      expect(dependencies.iosWorkflow, same(mockIOSWorkflow));
+      expect(dependencies.plistParser, same(mockPlistParser));
+      expect(dependencies.xcdevice, same(mockXCDevice));
+      expect(dependencies.xcode, same(mockXcode));
+      expect(dependencies.xcodeProjectInterpreter, same(mockXcodeProjectInterpreter));
     });
 
     test('resolves DeferredArtifacts to local engine artifacts', () async {
@@ -301,7 +265,7 @@ void main() {
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      if (dependencies.toolContext.artifacts case final DeferredArtifacts artifacts) {
+      if (dependencies.artifacts case final DeferredArtifacts artifacts) {
         expect(artifacts.usesLocalArtifacts, isFalse);
 
         final localArtifacts = Artifacts.testLocalEngine(
@@ -314,7 +278,7 @@ void main() {
         expect(artifacts.localEngineInfo, isNotNull);
         expect(artifacts.localEngineInfo?.localTargetName, 'host_debug');
       } else {
-        fail('Expected dependencies.toolContext.artifacts to be DeferredArtifacts');
+        fail('Expected dependencies.artifacts to be DeferredArtifacts');
       }
     });
 
@@ -349,7 +313,7 @@ void main() {
       // Querying emulator discoverers evaluates AndroidSdk lazily and does not
       // trigger Java or AndroidStudio evaluation.
       await dependencies.emulatorManager.getAllAvailableEmulators();
-      expect(dependencies.androidContext.androidSdk, isNotNull);
+      expect(dependencies.androidSdk, isNotNull);
       expect(strictProcessManager, hasNoRemainingExpectations);
 
       // Building Doctor validators evaluates Java through the shared
@@ -363,8 +327,8 @@ void main() {
         ),
       );
       expect(dependencies.doctor.validators, isNotEmpty);
-      final Java? java = dependencies.androidContext.java;
-      final AndroidStudio? studio = dependencies.androidContext.androidStudio;
+      final Java? java = dependencies.java;
+      final AndroidStudio? studio = dependencies.androidStudio;
       expect(strictProcessManager, hasNoRemainingExpectations);
       expect(studio?.directory, studioInstallPath);
       expect(java?.javaSource, JavaSource.androidStudio);
@@ -387,8 +351,8 @@ void main() {
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      expect(dependencies.androidContext.java, same(mockJava));
-      expect(dependencies.androidContext.gradleUtils, same(mockGradle));
+      expect(dependencies.java, same(mockJava));
+      expect(dependencies.gradleUtils, same(mockGradle));
     });
 
     test(
@@ -407,7 +371,7 @@ void main() {
           templateRenderer: FakeTemplateRenderer(),
         );
 
-        final PreRunValidator preRunValidator = dependencies.toolContext.preRunValidator;
+        final PreRunValidator preRunValidator = dependencies.preRunValidator;
         expect(preRunValidator, isA<NoOpPreRunValidator>());
         preRunValidator.validate();
       },
@@ -425,209 +389,7 @@ void main() {
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      expect(dependencies.toolContext.preRunValidator, isNot(isA<NoOpPreRunValidator>()));
-    });
-  });
-
-  group('AndroidContext', () {
-    test(
-      'evaluates androidSdk, androidStudio, gradleUtils, and java lazily and memoizes results',
-      () {
-        var sdkEvaluations = 0;
-        var studioEvaluations = 0;
-        var gradleEvaluations = 0;
-        var javaEvaluations = 0;
-
-        final mockSdk = FakeAndroidSdk();
-        final mockStudio = FakeAndroidStudio();
-        final mockGradle = FakeGradleUtils();
-        final mockJava = FakeJava();
-
-        final context = AndroidContext(
-          androidSdkBuilder: () {
-            sdkEvaluations++;
-            return mockSdk;
-          },
-          androidStudioBuilder: () {
-            studioEvaluations++;
-            return mockStudio;
-          },
-          gradleUtilsBuilder: () {
-            gradleEvaluations++;
-            return mockGradle;
-          },
-          javaBuilder: () {
-            javaEvaluations++;
-            return mockJava;
-          },
-        );
-
-        // No factory has been invoked upon instantiation.
-        expect(sdkEvaluations, 0);
-        expect(studioEvaluations, 0);
-        expect(gradleEvaluations, 0);
-        expect(javaEvaluations, 0);
-
-        // Accessing androidSdk multiple times evaluates factory exactly once.
-        expect(context.androidSdk, same(mockSdk));
-        expect(context.androidSdk, same(mockSdk));
-        expect(sdkEvaluations, 1);
-        expect(studioEvaluations, 0);
-        expect(gradleEvaluations, 0);
-        expect(javaEvaluations, 0);
-
-        // Accessing androidStudio multiple times evaluates factory exactly once.
-        expect(context.androidStudio, same(mockStudio));
-        expect(context.androidStudio, same(mockStudio));
-        expect(studioEvaluations, 1);
-        expect(gradleEvaluations, 0);
-        expect(javaEvaluations, 0);
-
-        // Accessing gradleUtils multiple times evaluates factory exactly once.
-        expect(context.gradleUtils, same(mockGradle));
-        expect(context.gradleUtils, same(mockGradle));
-        expect(gradleEvaluations, 1);
-        expect(javaEvaluations, 0);
-
-        // Accessing java multiple times evaluates factory exactly once.
-        expect(context.java, same(mockJava));
-        expect(context.java, same(mockJava));
-        expect(javaEvaluations, 1);
-      },
-    );
-
-    test('memoizes null results without re-invoking factory closures', () {
-      var sdkEvaluations = 0;
-      var studioEvaluations = 0;
-      var javaEvaluations = 0;
-
-      final context = AndroidContext(
-        androidSdkBuilder: () {
-          sdkEvaluations++;
-          return null;
-        },
-        androidStudioBuilder: () {
-          studioEvaluations++;
-          return null;
-        },
-        gradleUtilsBuilder: FakeGradleUtils.new,
-        javaBuilder: () {
-          javaEvaluations++;
-          return null;
-        },
-      );
-
-      expect(context.androidSdk, isNull);
-      expect(context.androidSdk, isNull);
-      expect(sdkEvaluations, 1);
-
-      expect(context.androidStudio, isNull);
-      expect(context.androidStudio, isNull);
-      expect(studioEvaluations, 1);
-
-      expect(context.java, isNull);
-      expect(context.java, isNull);
-      expect(javaEvaluations, 1);
-    });
-  });
-
-  group('AppleContext', () {
-    test('evaluates all dependencies lazily and memoizes results', () {
-      var cocoaPodsEvaluations = 0;
-      var cocoapodsValidatorEvaluations = 0;
-      var iosSimulatorUtilsEvaluations = 0;
-      var iosWorkflowEvaluations = 0;
-      var plistParserEvaluations = 0;
-      var xcdeviceEvaluations = 0;
-      var xcodeEvaluations = 0;
-      var xcodeProjectInterpreterEvaluations = 0;
-
-      final mockCocoaPods = FakeCocoaPods();
-      final mockCocoaPodsValidator = FakeCocoaPodsValidator();
-      final mockIOSSimulatorUtils = FakeIOSSimulatorUtils();
-      final mockIOSWorkflow = FakeIOSWorkflow();
-      final mockPlistParser = FakePlistParser();
-      final mockXCDevice = FakeXCDevice();
-      final mockXcode = FakeXcode();
-      final mockXcodeProjectInterpreter = FakeXcodeProjectInterpreter();
-
-      final context = AppleContext(
-        cocoaPodsBuilder: () {
-          cocoaPodsEvaluations++;
-          return mockCocoaPods;
-        },
-        cocoapodsValidatorBuilder: () {
-          cocoapodsValidatorEvaluations++;
-          return mockCocoaPodsValidator;
-        },
-        iosSimulatorUtilsBuilder: () {
-          iosSimulatorUtilsEvaluations++;
-          return mockIOSSimulatorUtils;
-        },
-        iosWorkflowBuilder: () {
-          iosWorkflowEvaluations++;
-          return mockIOSWorkflow;
-        },
-        plistParserBuilder: () {
-          plistParserEvaluations++;
-          return mockPlistParser;
-        },
-        xcdeviceBuilder: () {
-          xcdeviceEvaluations++;
-          return mockXCDevice;
-        },
-        xcodeBuilder: () {
-          xcodeEvaluations++;
-          return mockXcode;
-        },
-        xcodeProjectInterpreterBuilder: () {
-          xcodeProjectInterpreterEvaluations++;
-          return mockXcodeProjectInterpreter;
-        },
-      );
-
-      // No builder has been invoked upon instantiation.
-      expect(cocoaPodsEvaluations, 0);
-      expect(cocoapodsValidatorEvaluations, 0);
-      expect(iosSimulatorUtilsEvaluations, 0);
-      expect(iosWorkflowEvaluations, 0);
-      expect(plistParserEvaluations, 0);
-      expect(xcdeviceEvaluations, 0);
-      expect(xcodeEvaluations, 0);
-      expect(xcodeProjectInterpreterEvaluations, 0);
-
-      // Accessing properties multiple times evaluates builder exactly once.
-      expect(context.cocoaPods, same(mockCocoaPods));
-      expect(context.cocoaPods, same(mockCocoaPods));
-      expect(cocoaPodsEvaluations, 1);
-
-      expect(context.cocoapodsValidator, same(mockCocoaPodsValidator));
-      expect(context.cocoapodsValidator, same(mockCocoaPodsValidator));
-      expect(cocoapodsValidatorEvaluations, 1);
-
-      expect(context.iosSimulatorUtils, same(mockIOSSimulatorUtils));
-      expect(context.iosSimulatorUtils, same(mockIOSSimulatorUtils));
-      expect(iosSimulatorUtilsEvaluations, 1);
-
-      expect(context.iosWorkflow, same(mockIOSWorkflow));
-      expect(context.iosWorkflow, same(mockIOSWorkflow));
-      expect(iosWorkflowEvaluations, 1);
-
-      expect(context.plistParser, same(mockPlistParser));
-      expect(context.plistParser, same(mockPlistParser));
-      expect(plistParserEvaluations, 1);
-
-      expect(context.xcdevice, same(mockXCDevice));
-      expect(context.xcdevice, same(mockXCDevice));
-      expect(xcdeviceEvaluations, 1);
-
-      expect(context.xcode, same(mockXcode));
-      expect(context.xcode, same(mockXcode));
-      expect(xcodeEvaluations, 1);
-
-      expect(context.xcodeProjectInterpreter, same(mockXcodeProjectInterpreter));
-      expect(context.xcodeProjectInterpreter, same(mockXcodeProjectInterpreter));
-      expect(xcodeProjectInterpreterEvaluations, 1);
+      expect(dependencies.preRunValidator, isNot(isA<NoOpPreRunValidator>()));
     });
   });
 
@@ -678,20 +440,6 @@ void main() {
       expect(deps.xcode, isNotNull);
       expect(deps.xcodeProjectInterpreter, isNotNull);
 
-      // Verify legacy context wrappers return the same cached instances.
-      expect(deps.androidContext.androidSdk, same(deps.androidSdk));
-      expect(deps.androidContext.androidStudio, same(deps.androidStudio));
-      expect(deps.androidContext.gradleUtils, same(deps.gradleUtils));
-      expect(deps.androidContext.java, same(deps.java));
-      expect(deps.appleContext.cocoaPods, same(deps.cocoaPods));
-      expect(deps.appleContext.cocoapodsValidator, same(deps.cocoapodsValidator));
-      expect(deps.appleContext.iosSimulatorUtils, same(deps.iosSimulatorUtils));
-      expect(deps.appleContext.iosWorkflow, same(deps.iosWorkflow));
-      expect(deps.appleContext.plistParser, same(deps.plistParser));
-      expect(deps.appleContext.xcdevice, same(deps.xcdevice));
-      expect(deps.appleContext.xcode, same(deps.xcode));
-      expect(deps.appleContext.xcodeProjectInterpreter, same(deps.xcodeProjectInterpreter));
-
       // Verify optional providers remain nullable without silent NoOp defaults.
       expect(deps.flutterHookRunner, isNull);
       expect(deps.nativeAssetsBuilder, isNull);
@@ -724,64 +472,28 @@ void main() {
     });
 
     test('ToolDependencies.from preserves laziness and propagates fs override', () async {
-      var sdkEvaluations = 0;
-      var cocoaPodsEvaluations = 0;
+      final shutdownHooks = ShutdownHooks();
+      final strictProcessManager = FakeProcessManager.empty();
 
-      final base = ToolDependencies(
+      final ToolDependencies base = await ToolDependencies.bootstrap(
         analytics: const NoOpAnalytics(),
-        androidBuilder: FakeToolDependencies().androidBuilder,
-        androidContext: AndroidContext(
-          androidSdkBuilder: () {
-            sdkEvaluations++;
-            return FakeAndroidSdk();
-          },
-          androidStudioBuilder: () => null,
-          gradleUtilsBuilder: FakeGradleUtils.new,
-          javaBuilder: () => null,
-        ),
-        androidWorkflow: FakeToolDependencies().androidWorkflow,
-        appleContext: AppleContext(
-          cocoaPodsBuilder: () {
-            cocoaPodsEvaluations++;
-            return FakeCocoaPods();
-          },
-          cocoapodsValidatorBuilder: FakeCocoaPodsValidator.new,
-          iosSimulatorUtilsBuilder: FakeIOSSimulatorUtils.new,
-          iosWorkflowBuilder: FakeIOSWorkflow.new,
-          plistParserBuilder: FakePlistParser.new,
-          xcdeviceBuilder: FakeXCDevice.new,
-          xcodeBuilder: FakeXcode.new,
-          xcodeProjectInterpreterBuilder: FakeXcodeProjectInterpreter.new,
-        ),
-        applicationPackageFactory: FakeToolDependencies().applicationPackageFactory,
-        assetBundleFactory: FakeToolDependencies().assetBundleFactory,
-        buildSystem: FakeBuildSystem(),
-        buildTargets: FakeBuildTargets(),
-        crashReporter: FakeCrashReporter(),
-        deviceManager: FakeDeviceManager(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        doctor: FakeDoctor(),
-        emulatorManager: FakeEmulatorManager(),
-        extensionBuildManager: FakeToolDependencies().extensionBuildManager,
-        extensionCleanManager: FakeToolDependencies().extensionCleanManager,
-        extensionManager: FakeExtensionManager(),
-        featureFlags: TestFeatureFlags(),
-        macOSWorkflow: FakeToolDependencies().macOSWorkflow,
-        mdnsVmServiceDiscovery: FakeToolDependencies().mdnsVmServiceDiscovery,
-        pub: FakeToolDependencies().pub,
-        templatePathProvider: FakeToolDependencies().templatePathProvider,
+        flutterVersion: _StubFlutterVersion(),
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: strictProcessManager,
+        shutdownHooks: shutdownHooks,
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fs, platform: platform),
-        windowsWorkflow: FakeToolDependencies().windowsWorkflow,
       );
 
+      final int hooksAfterBootstrap = shutdownHooks.registeredHooks.length;
       final overrideFs = MemoryFileSystem.test();
       final wrapped = _FsOverrideToolDependencies(base, fsOverride: overrideFs);
       final execDeps = ExecutableToolDependencies(base);
 
       expect(execDeps, isA<RunToolContext>());
-      expect(sdkEvaluations, 0);
-      expect(cocoaPodsEvaluations, 0);
+      expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap));
+      expect(strictProcessManager, hasNoRemainingExpectations);
 
       expect(wrapped.fs, same(overrideFs));
       overrideFs.directory('/work/override_check_01').createSync(recursive: true);
@@ -792,10 +504,16 @@ void main() {
       expect(uniqueDir.fileSystem, same(overrideFs));
       expect(uniqueDir.basename, 'override_check_02');
 
+      // Creating the SDK directory after ToolDependencies.from proves androidSdk
+      // was not evaluated eagerly by ToolDependencies.from.
+      fs.directory('/home/user/Android/Sdk/licenses').createSync(recursive: true);
       expect(wrapped.androidSdk, same(base.androidSdk));
-      expect(sdkEvaluations, 1);
-      expect(execDeps.cocoaPods, same(base.cocoaPods));
-      expect(cocoaPodsEvaluations, 1);
+      expect(wrapped.androidSdk, isNotNull);
+
+      // Reading xcdevice through execDeps triggers the lazy builder exactly once
+      // and shares the cached instance with base.
+      expect(execDeps.xcdevice, same(base.xcdevice));
+      expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
     });
   });
 
@@ -803,33 +521,30 @@ void main() {
     test('provides hermetic base defaults and shares instances across from()', () {
       final base = TestFlutterCommandContext();
       expect(base.signals, isA<FakeSignals>());
-      expect(base.toolContext.fs, same(base.fs));
-      expect(base.toolContext.logger, same(base.logger));
-      expect(base.toolContext.cache, same(base.cache));
-      expect(base.toolContext.signals, same(base.signals));
-      expect(
-        () => base.toolContext.processManager.runSync(<String>['echo', 'hi']),
-        throwsA(isA<TestFailure>()),
-      );
+      expect(base.fs, isNotNull);
+      expect(base.logger, isNotNull);
+      expect(base.cache, isNotNull);
 
       final pubCtx = TestPubAndToolingCommandContext.from(base);
       expect(pubCtx.fs, same(base.fs));
       expect(pubCtx.logger, same(base.logger));
-      expect(pubCtx.appleContext.cocoaPods, same(pubCtx.cocoaPods));
-      expect(pubCtx.androidContext.gradleUtils, same(pubCtx.gradleUtils));
+      expect(pubCtx.cocoaPods, isNotNull);
+      expect(pubCtx.gradleUtils, isNotNull);
 
       final devicesCtx = TestTargetDevicesCommandContext.from(base);
       expect(devicesCtx.fs, same(base.fs));
       expect(devicesCtx.deviceManager, isNotNull);
       expect(devicesCtx.doctor, isNotNull);
+      expect(devicesCtx.terminal, isNotNull);
 
       final bothCtx = TestPubAndTargetDevicesCommandContext.from(pubCtx);
       expect(bothCtx.cocoaPods, same(pubCtx.cocoaPods));
       expect(bothCtx.pub, same(pubCtx.pub));
+      expect(bothCtx.terminal, same(pubCtx.terminal));
 
       final runnerCtx = TestFlutterCommandRunnerContext.from(devicesCtx);
       expect(runnerCtx.deviceManager, same(devicesCtx.deviceManager));
-      expect(runnerCtx.toolContext.artifacts, same(runnerCtx.artifacts));
+      expect(runnerCtx.artifacts, isNotNull);
     });
   });
 }

@@ -5,21 +5,17 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/user_messages.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../ios/xcodeproj.dart';
 import '../xcode_project.dart';
 
@@ -63,29 +59,7 @@ class Xcode {
 
   /// Create an [Xcode] for testing.
   @visibleForTesting
-  factory Xcode.test({
-    XcodeContext? context,
-    ToolContext? toolContext,
-    XcodeProjectInterpreter? xcodeProjectInterpreter,
-  }) {
-    assert(
-      (context != null) ^ (toolContext != null),
-      'Provide exactly one of context or toolContext.',
-    );
-    if (context != null) {
-      return Xcode(context: context);
-    }
-    final ToolContext legacyToolContext = toolContext!;
-    return Xcode(
-      context: _LegacyXcodeContext(
-        legacyToolContext,
-        xcodeProjectInterpreter ??
-            XcodeProjectInterpreter.test(
-              context: _LegacyXcodeProjectInterpreterContext(legacyToolContext),
-            ),
-      ),
-    );
-  }
+  factory Xcode.test({required XcodeContext context}) => Xcode(context: context);
 
   final XcodeContext _context;
 
@@ -301,60 +275,6 @@ class Xcode {
     final String versionString = runResult.stdout.trim();
     return Version.parse(versionString);
   }
-}
-
-class _LegacyXcodeProjectInterpreterContext implements XcodeProjectInterpreterContext {
-  _LegacyXcodeProjectInterpreterContext(this._toolContext);
-
-  final ToolContext _toolContext;
-
-  @override
-  Analytics get analytics => const NoOpAnalytics();
-
-  @override
-  Config get config => _toolContext.config;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  OperatingSystemUtils get os => _toolContext.os;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
-}
-
-class _LegacyXcodeContext implements XcodeContext {
-  _LegacyXcodeContext(this._toolContext, this.xcodeProjectInterpreter);
-
-  final ToolContext _toolContext;
-
-  @override
-  final XcodeProjectInterpreter xcodeProjectInterpreter;
-
-  @override
-  Cache get cache => _toolContext.cache;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
-
-  @override
-  UserMessages get userMessages => _toolContext.userMessages;
 }
 
 /// Determines the iOS [EnvironmentType] from [sdkroot].

@@ -60,8 +60,10 @@ change needs an exception, say why in a comment at the site.
 
 - Do not reintroduce ambient global singletons or Zone-based context lookups
   in `lib/`. Pass `FileSystem`, `Logger`, `ProcessManager`, `Platform`,
-  `Analytics`, and similar dependencies in through the constructor (or via
-  `ToolContext`) or as method parameters.
+  `Analytics`, and similar dependencies in through the constructor (either as
+  plain `required` parameters or via a narrow composable `*Context` interface
+  composed of `*Provider` interfaces, wired at the composition root by
+  `ToolDependencies`) or as method parameters.
 - Use `test` with explicit dependency injection and fakes from `test/src/`.
 
 #### Host I/O

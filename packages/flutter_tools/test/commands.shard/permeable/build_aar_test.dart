@@ -11,8 +11,8 @@ import 'package:flutter_tools/src/android/gradle.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -45,39 +45,30 @@ void main() {
     await localFs.dispose();
   });
 
-  FakeToolContext createLocalToolContext({
-    Logger? logger,
-    OperatingSystemUtils? os,
-    ProcessManager? processManager,
-    FlutterProjectFactory? projectFactory,
-  }) {
-    final Logger resolvedLogger = logger ?? BufferLogger.test();
-    final ProcessManager resolvedProcessManager = processManager ?? const LocalProcessManager();
+  Cache createLocalCache({required Logger logger, required ProcessManager processManager}) {
     final String flutterRoot = getFlutterRoot();
-    final cache = Cache.test(
+    return Cache.test(
       flutterRoot: flutterRoot,
       rootOverride: localFs.directory(flutterRoot),
       fileSystem: localFs,
-      logger: resolvedLogger,
+      logger: logger,
       platform: localPlatform,
-      processManager: resolvedProcessManager,
-    );
-    return FakeToolContext(
-      cache: cache,
-      fs: localFs,
-      logger: resolvedLogger,
-      os: os ?? FakeOperatingSystemUtils(),
-      platform: localPlatform,
-      processManager: resolvedProcessManager,
-      projectFactory: projectFactory,
+      processManager: processManager,
     );
   }
 
   Future<String> createModuleProject(Directory tempDir) {
+    final logger = BufferLogger.test();
+    const processManager = LocalProcessManager();
     return createProject(
       tempDir,
       arguments: <String>['--no-pub', '--template=module'],
-      toolContext: createLocalToolContext(),
+      cache: createLocalCache(logger: logger, processManager: processManager),
+      fileSystem: localFs,
+      logger: logger,
+      os: FakeOperatingSystemUtils(),
+      platform: localPlatform,
+      processManager: processManager,
     );
   }
 
@@ -104,22 +95,21 @@ void main() {
   }) async {
     final Analytics resolvedAnalytics = analytics ?? const NoOpAnalytics();
     final Logger resolvedLogger = logger ?? BufferLogger.test();
+    final ProcessManager resolvedProcessManager = processManager ?? const LocalProcessManager();
     final os = FakeOperatingSystemUtils();
-    final FakeToolContext toolContext = createLocalToolContext(
+    final Cache cache = createLocalCache(
       logger: resolvedLogger,
-      os: os,
-      processManager: processManager,
-      projectFactory: projectFactory,
+      processManager: resolvedProcessManager,
     );
-    final androidContext = FakeAndroidContext(
-      androidSdk: androidSdk,
-      androidStudio: androidStudio,
-      gradleUtils: GradleUtils(
-        cache: toolContext.cache,
-        logger: resolvedLogger,
-        operatingSystemUtils: os,
-        platform: localPlatform,
-      ),
+    final gradleUtils = GradleUtils(
+      cache: cache,
+      logger: resolvedLogger,
+      operatingSystemUtils: os,
+      platform: localPlatform,
+    );
+    final processUtils = ProcessUtils(
+      processManager: resolvedProcessManager,
+      logger: resolvedLogger,
     );
     final command = BuildAarCommand(
       context: _TestBuildAarCommandContext(
@@ -129,27 +119,29 @@ void main() {
             AndroidGradleBuilder(
               context: TestAndroidGradleBuilderContext(
                 analytics: resolvedAnalytics,
-                androidSdk: androidContext.androidSdk,
-                androidStudio: androidContext.androidStudio,
-                artifacts: toolContext.artifacts,
-                botDetector: toolContext.botDetector,
-                cache: toolContext.cache,
-                config: toolContext.config,
-                fileSystemUtils: toolContext.fileSystemUtils,
-                fs: toolContext.fs,
-                gradleUtils: androidContext.gradleUtils,
-                java: androidContext.java,
-                logger: toolContext.logger,
-                os: toolContext.os,
-                platform: toolContext.platform,
-                processManager: toolContext.processManager,
-                processUtils: toolContext.processUtils,
+                androidSdk: androidSdk,
+                androidStudio: androidStudio,
+                cache: cache,
+                fs: localFs,
+                gradleUtils: gradleUtils,
+                logger: resolvedLogger,
+                os: os,
+                platform: localPlatform,
+                processManager: resolvedProcessManager,
+                processUtils: processUtils,
               ),
             ),
-        androidContext: androidContext,
+        androidSdk: androidSdk,
+        cache: cache,
         featureFlags: featureFlags,
+        fs: localFs,
+        gradleUtils: gradleUtils,
+        logger: resolvedLogger,
+        os: os,
+        platform: localPlatform,
+        processUtils: processUtils,
+        projectFactory: projectFactory,
         pub: pub,
-        toolContext: toolContext,
       ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(
@@ -605,12 +597,7 @@ void main() {
         final logger = BufferLogger.test();
         final os = FakeOperatingSystemUtils();
         final projectFactory = FakeFlutterProjectFactory(tempDir);
-        final FakeToolContext toolContext = createLocalToolContext(
-          logger: logger,
-          os: os,
-          processManager: processManager,
-          projectFactory: projectFactory,
-        );
+        final Cache cache = createLocalCache(logger: logger, processManager: processManager);
         final String projectPath = await createModuleProject(tempDir);
         final FlutterProject project = FlutterProject.fromDirectory(
           localFs.directory(projectPath),
@@ -618,11 +605,11 @@ void main() {
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
           context: _TestAndroidProjectToolingContext(
-            cache: toolContext.cache,
-            fileSystemUtils: toolContext.fileSystemUtils,
-            fs: toolContext.fs,
+            cache: cache,
+            fileSystemUtils: FileSystemUtils(fileSystem: localFs, platform: localPlatform),
+            fs: localFs,
             gradleUtils: GradleUtils(
-              cache: toolContext.cache,
+              cache: cache,
               logger: logger,
               operatingSystemUtils: os,
               platform: localPlatform,
@@ -660,12 +647,7 @@ void main() {
         final logger = BufferLogger.test();
         final os = FakeOperatingSystemUtils();
         final projectFactory = FakeFlutterProjectFactory(tempDir);
-        final FakeToolContext toolContext = createLocalToolContext(
-          logger: logger,
-          os: os,
-          processManager: processManager,
-          projectFactory: projectFactory,
-        );
+        final Cache cache = createLocalCache(logger: logger, processManager: processManager);
         final String projectPath = await createModuleProject(tempDir);
         final FlutterProject project = FlutterProject.fromDirectory(
           localFs.directory(projectPath),
@@ -673,11 +655,11 @@ void main() {
         );
         await project.android.ensureReadyForPlatformSpecificTooling(
           context: _TestAndroidProjectToolingContext(
-            cache: toolContext.cache,
-            fileSystemUtils: toolContext.fileSystemUtils,
-            fs: toolContext.fs,
+            cache: cache,
+            fileSystemUtils: FileSystemUtils(fileSystem: localFs, platform: localPlatform),
+            fs: localFs,
             gradleUtils: GradleUtils(
-              cache: toolContext.cache,
+              cache: cache,
               logger: logger,
               operatingSystemUtils: os,
               platform: localPlatform,
@@ -806,16 +788,23 @@ class _TestBuildAarCommandContext extends TestPubAndToolingCommandContext
     implements BuildAarCommandContext {
   _TestBuildAarCommandContext({
     required this.androidBuilder,
+    this.androidSdk,
     super.analytics,
-    super.androidContext,
+    super.cache,
     super.featureFlags,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.platform,
+    super.processUtils,
+    super.projectFactory,
     super.pub,
-    super.toolContext,
   });
 
   @override
   final AndroidBuilder androidBuilder;
 
   @override
-  AndroidSdk? get androidSdk => androidContext.androidSdk;
+  final AndroidSdk? androidSdk;
 }
