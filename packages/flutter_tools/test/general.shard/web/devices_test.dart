@@ -228,7 +228,7 @@ void main() {
 
   test('Chrome device is not listed when Chrome cannot be run', () async {
     final processManager = FakeProcessManager.empty();
-    processManager.excludedExecutables = <String>{kLinuxExecutable};
+    processManager.excludedExecutables = <String>{kLinuxExecutable, ...kLinuxChromiumExecutables};
     final WebDevices webDevices = _createWebDevices(processManager: processManager);
 
     expect(await webDevices.pollingGetDevices(), isNot(contains(isA<GoogleChromeDevice>())));
@@ -263,6 +263,25 @@ void main() {
 
     // Verify caching works correctly.
     expect(await chromeDevice.sdkNameAndVersion, 'ABC');
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Chrome uses chromium on linux when google-chrome cannot be run', () async {
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>['chromium', '--version'],
+        stdout: 'Chromium 120.0.6099.224',
+      ),
+    ]);
+    processManager.excludedExecutables = <String>{kLinuxExecutable};
+    final WebDevices webDevices = _createWebDevices(processManager: processManager);
+
+    final GoogleChromeDevice chromeDevice = (await webDevices.pollingGetDevices())
+        .whereType<GoogleChromeDevice>()
+        .first;
+
+    expect(await chromeDevice.isSupported(), true);
+    expect(await chromeDevice.sdkNameAndVersion, 'Chromium 120.0.6099.224');
     expect(processManager, hasNoRemainingExpectations);
   });
 
