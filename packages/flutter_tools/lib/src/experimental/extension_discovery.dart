@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:stream_channel/isolate_channel.dart';
 
 import '../base/logger.dart';
+import '../base/terminal.dart';
 
 /// Typedef for an in-process extension isolate entrypoint function.
 ///
@@ -36,6 +37,14 @@ class ExtensionConnection {
 
   /// Fallback extension name used when an extension does not report one in its capabilities.
   static const defaultExtensionName = 'unknown_extension';
+
+  static final _ansiSgrPattern = RegExp(r'^\x1B\[[0-9;:]*m$');
+  static final _terminalControlPattern = RegExp(
+    r'\x1B\[[\x30-\x3F]*[\x20-\x2F]*[\x40-\x7E]|'
+    r'\x1B\][^\x07\x1B\r\n]*(?:\x07|\x1B\\)?|'
+    r'\x1B[\x20-\x2F]*[\x30-\x7E]|'
+    r'[\x00-\x08\x0B-\x1F\x7F-\x9F]',
+  );
 
   // Bounded grace period for `extension.shutdown` RPCs so extensions can
   // terminate child processes and tunnels before the isolate is killed
@@ -108,6 +117,13 @@ class ExtensionConnection {
     if (isDisposed) {
       throw StateError('ExtensionConnection has been disposed.');
     }
+    if (method == ToolExtensionEntryPoint.logNotificationMethod) {
+      throw ArgumentError.value(
+        method,
+        'method',
+        'Notifications for "${ToolExtensionEntryPoint.logNotificationMethod}" are handled by ExtensionConnection and routed to the host Logger.',
+      );
+    }
     final StreamController<Map<String, Object?>>
     controller = _notificationControllers.putIfAbsent(method, () {
       final newController = StreamController<Map<String, Object?>>.broadcast();
@@ -147,6 +163,8 @@ class ExtensionConnection {
     } on json_rpc.RpcException catch (error) {
       if (error.code == ToolExtensionException.domainErrorCode) {
         throw ToolExtensionException(error.message);
+      } else if (error.code == ToolExtensionException.unsupportedCapabilityErrorCode) {
+        throw UnsupportedError(error.message);
       }
       _logger.printTrace('ExtensionConnection RPC request "$method" failed with error: $error');
       rethrow;
@@ -225,6 +243,60 @@ class ExtensionConnection {
     );
   }
 
+  static String _sanitizeLogMessage(String message, {required bool supportsColor}) {
+    var hasSgrSequence = false;
+    final String sanitized = message.replaceAllMapped(_terminalControlPattern, (Match match) {
+      final String sequence = match.group(0)!;
+      if (supportsColor && _ansiSgrPattern.hasMatch(sequence)) {
+        hasSgrSequence = true;
+        return sequence;
+      }
+      return '';
+    });
+    if (hasSgrSequence) {
+      return '$sanitized${AnsiTerminal.resetAll}';
+    }
+    return sanitized;
+  }
+
+  static void _handleLogNotification(
+    json_rpc.Parameters params, {
+    required String extensionName,
+    required Logger logger,
+  }) {
+    final Object? rawValue = params.value;
+    if (rawValue is! Map<String, Object?>) {
+      logger.printWarning(
+        'Extension "$extensionName" sent malformed "${ToolExtensionEntryPoint.logNotificationMethod}" notification: expected Map<String, Object?>.',
+      );
+      return;
+    }
+    final ExtensionLogMessage logMessage;
+    try {
+      logMessage = ExtensionLogMessage.fromJson(rawValue);
+    } on FormatException catch (error) {
+      logger.printWarning(
+        'Extension "$extensionName" sent malformed "${ToolExtensionEntryPoint.logNotificationMethod}" notification: $error',
+      );
+      return;
+    }
+    final String message = _sanitizeLogMessage(
+      logMessage.message,
+      supportsColor: logger.supportsColor,
+    );
+    final formatted = '[$extensionName] $message';
+    switch (logMessage.level) {
+      case .trace:
+        logger.printTrace(formatted);
+      case .info:
+        logger.printStatus(formatted);
+      case .warning:
+        logger.printWarning(formatted);
+      case .error:
+        logger.printError(formatted);
+    }
+  }
+
   static void _validateCapabilitiesMatchConfig(
     ToolExtensionCapabilities capabilities,
     ExtensionPackageConfig expectedConfig, {
@@ -298,6 +370,19 @@ class ExtensionConnection {
     });
 
     Isolate? isolate;
+    List<json_rpc.Parameters>? pendingLogNotifications = <json_rpc.Parameters>[];
+    String currentExtensionName = extensionName ?? defaultExtensionName;
+
+    void flushPendingLogNotifications() {
+      final pending = pendingLogNotifications;
+      if (pending == null) {
+        return;
+      }
+      pendingLogNotifications = null;
+      for (final json_rpc.Parameters params in pending) {
+        _handleLogNotification(params, extensionName: currentExtensionName, logger: logger);
+      }
+    }
 
     try {
       isolate = await isolateLauncher(receivePort.sendPort, errorPort.sendPort, exitPort.sendPort);
@@ -305,11 +390,23 @@ class ExtensionConnection {
       final channel = IsolateChannel<Object?>.connectReceive(receivePort);
       final peer = json_rpc.Peer.withoutJson(channel);
 
+      peer.registerMethod(ToolExtensionEntryPoint.logNotificationMethod, (
+        json_rpc.Parameters params,
+      ) {
+        if (pendingLogNotifications case final List<json_rpc.Parameters> pending) {
+          pending.add(params);
+          return;
+        }
+        _handleLogNotification(params, extensionName: currentExtensionName, logger: logger);
+      });
+
       unawaited(peer.listen());
 
       logger.printTrace('ExtensionConnection querying extension.getCapabilities...');
       final Object? responseObj = await Future.any<Object?>([
-        peer.sendRequest(ToolExtensionEntryPoint.getCapabilitiesMethod),
+        peer.sendRequest(ToolExtensionEntryPoint.getCapabilitiesMethod, <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
+        }),
         errorCompleter.future,
       ]).timeout(timeout);
       if (responseObj is! Map<String, Object?>) {
@@ -324,6 +421,16 @@ class ExtensionConnection {
 
       final String resolvedExtensionName =
           extensionName ?? capabilities.extensionName ?? defaultExtensionName;
+      currentExtensionName = resolvedExtensionName;
+      flushPendingLogNotifications();
+      if (capabilities.protocolVersion > kExtensionProtocolVersion) {
+        throw StateError(
+          'Extension "$resolvedExtensionName" requires tool extension protocol version '
+          '${capabilities.protocolVersion}, but this Flutter SDK only supports up to '
+          'version $kExtensionProtocolVersion. Upgrade Flutter or pin a compatible version '
+          'of "$resolvedExtensionName".',
+        );
+      }
       if (expectedConfig != null) {
         _validateCapabilitiesMatchConfig(
           capabilities,
@@ -342,6 +449,7 @@ class ExtensionConnection {
         receivePort: receivePort,
       );
     } on TimeoutException {
+      flushPendingLogNotifications();
       logger.printTrace('ExtensionConnection handshake timed out.');
       receivePort.close();
       errorPort.close();
@@ -349,6 +457,7 @@ class ExtensionConnection {
       isolate?.kill(priority: Isolate.immediate);
       throw TimeoutException('Handshake with tool extension isolate timed out.');
     } on Object catch (error) {
+      flushPendingLogNotifications();
       logger.printTrace('ExtensionConnection spawn failed with error: $error');
       receivePort.close();
       errorPort.close();
