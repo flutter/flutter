@@ -711,7 +711,7 @@ class _TestBuildAppBundleCommandContext extends TestPubAndToolingCommandContext
     implements BuildAppBundleCommandContext {
   _TestBuildAppBundleCommandContext({
     required this.androidBuilder,
-    this.androidSdk,
+    AndroidSdk? androidSdk,
     super.analytics,
     super.cache,
     super.featureFlags,
@@ -726,7 +726,7 @@ class _TestBuildAppBundleCommandContext extends TestPubAndToolingCommandContext
     super.projectFactory,
     super.templatePathProvider,
     super.templateRenderer,
-  });
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk);
 
   final ProcessManager? _processManager;
 
@@ -734,7 +734,7 @@ class _TestBuildAppBundleCommandContext extends TestPubAndToolingCommandContext
   final AndroidBuilder androidBuilder;
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();

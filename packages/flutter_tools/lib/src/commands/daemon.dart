@@ -58,13 +58,13 @@ abstract interface class AppDaemonContext
 /// Dependencies required by [DaemonCommand].
 abstract interface class DaemonCommandContext
     implements
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         AndroidWorkflowProvider,
         AppDaemonContext,
         DeviceManagerProvider,
         FlutterCommandContext,
         IOSWorkflowProvider,
-        JavaProvider,
+        JavaLocatorProvider,
         WebRunnerFactoryProvider {}
 
 /// A server process command. This command will start up a long-lived server.
@@ -113,11 +113,11 @@ class DaemonCommand extends FlutterCommand<DaemonCommandContext> {
 
       await DaemonServer(
         context: context,
-        androidSdk: context.androidSdk,
+        androidSdkLocator: context.androidSdkLocator,
         androidWorkflow: context.androidWorkflow,
         deviceManager: context.deviceManager,
         iosWorkflow: context.iosWorkflow,
-        java: context.java,
+        javaLocator: context.javaLocator,
         logger: StdoutLogger(
           terminal: terminal,
           stdio: stdio,
@@ -135,11 +135,11 @@ class DaemonCommand extends FlutterCommand<DaemonCommandContext> {
         logger: logger,
       ),
       context: context,
-      androidSdk: context.androidSdk,
+      androidSdkLocator: context.androidSdkLocator,
       androidWorkflow: context.androidWorkflow,
       deviceManager: context.deviceManager,
       iosWorkflow: context.iosWorkflow,
-      java: context.java,
+      javaLocator: context.javaLocator,
       notifyingLogger: asLogger<NotifyingLogger>(logger),
       webRunnerFactory: context.webRunnerFactory,
     );
@@ -157,12 +157,12 @@ class DaemonServer {
   DaemonServer({
     required this._context,
     required this.logger,
-    this.androidSdk,
+    this.androidSdkLocator = const AndroidSdkLocator.fixed(null),
     this.androidWorkflow,
     @visibleForTesting this._bind = ServerSocket.bind,
     this.deviceManager,
     this.iosWorkflow,
-    this.java,
+    this.javaLocator = const JavaLocator.fixed(null),
     this.notifyingLogger,
     this.port,
     this.webRunnerFactory,
@@ -180,8 +180,8 @@ class DaemonServer {
 
   final DeviceManager? deviceManager;
   final IOSWorkflow? iosWorkflow;
-  final Java? java;
-  final AndroidSdk? androidSdk;
+  final JavaLocator javaLocator;
+  final AndroidSdkLocator androidSdkLocator;
   final AndroidWorkflow? androidWorkflow;
 
   final Future<ServerSocket> Function(InternetAddress address, int port) _bind;
@@ -217,11 +217,11 @@ class DaemonServer {
           logger: logger,
         ),
         context: _context,
-        androidSdk: androidSdk,
+        androidSdkLocator: androidSdkLocator,
         androidWorkflow: androidWorkflow,
         deviceManager: deviceManager,
         iosWorkflow: iosWorkflow,
-        java: java,
+        javaLocator: javaLocator,
         notifyingLogger: notifyingLogger,
         webRunnerFactory: webRunnerFactory,
       );
@@ -248,12 +248,12 @@ class Daemon {
   Daemon(
     this.connection, {
     required this._context,
-    AndroidSdk? androidSdk,
+    AndroidSdkLocator androidSdkLocator = const AndroidSdkLocator.fixed(null),
     AndroidWorkflow? androidWorkflow,
     DeviceManager? deviceManager,
     FileTransfer fileTransfer = const FileTransfer(),
     IOSWorkflow? iosWorkflow,
-    Java? java,
+    JavaLocator javaLocator = const JavaLocator.fixed(null),
     this.logToStdout = false,
     this.notifyingLogger,
     WebRunnerFactory? webRunnerFactory,
@@ -263,7 +263,10 @@ class Daemon {
     final Xcode xcode = _context.xcode;
     final AndroidWorkflow workflow =
         androidWorkflow ??
-        AndroidWorkflow(androidSdkBuilder: () => androidSdk, featureFlags: featureFlags);
+        AndroidWorkflow(
+          androidSdkBuilder: () => androidSdkLocator.androidSdk,
+          featureFlags: featureFlags,
+        );
     final IOSWorkflow resolvedIOSWorkflow =
         iosWorkflow ?? IOSWorkflow(featureFlags: featureFlags, xcode: xcode, platform: platform);
 
@@ -283,8 +286,8 @@ class Daemon {
         androidWorkflow: workflow,
         iosWorkflow: resolvedIOSWorkflow,
         xcode: xcode,
-        androidSdk: androidSdk,
-        java: java,
+        androidSdkLocator: androidSdkLocator,
+        javaLocator: javaLocator,
       ),
     );
     registerDomain(
@@ -312,11 +315,11 @@ class Daemon {
         logger: logger,
       ),
       context: context,
-      androidSdk: context.androidSdk,
+      androidSdkLocator: context.androidSdkLocator,
       androidWorkflow: context.androidWorkflow,
       deviceManager: context.deviceManager,
       iosWorkflow: context.iosWorkflow,
-      java: context.java,
+      javaLocator: context.javaLocator,
       logToStdout: true,
       notifyingLogger: (logger is NotifyingLogger)
           ? logger
@@ -1793,19 +1796,19 @@ class EmulatorDomain extends Domain {
     required AndroidWorkflow androidWorkflow,
     required IOSWorkflow iosWorkflow,
     required Xcode xcode,
-    AndroidSdk? androidSdk,
+    AndroidSdkLocator androidSdkLocator = const AndroidSdkLocator.fixed(null),
     EmulatorManager? emulatorManager,
-    Java? java,
+    JavaLocator javaLocator = const JavaLocator.fixed(null),
   }) : super(daemon, 'emulator') {
     emulators =
         emulatorManager ??
         EmulatorManager(
           context: _EmulatorDomainContext(
             context,
-            androidSdk: androidSdk,
+            androidSdkLocator: androidSdkLocator,
             androidWorkflow: androidWorkflow,
             iosWorkflow: iosWorkflow,
-            java: java,
+            javaLocator: javaLocator,
             xcode: xcode,
           ),
         );
@@ -2002,17 +2005,17 @@ class ProxyDomain extends Domain {
 class _EmulatorDomainContext implements EmulatorManagerContext {
   _EmulatorDomainContext(
     this._context, {
-    required this.androidSdk,
+    required this.androidSdkLocator,
     required this.androidWorkflow,
     required this.iosWorkflow,
-    required this.java,
+    required this.javaLocator,
     required this.xcode,
   });
 
   final AppDaemonContext _context;
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   final AndroidWorkflow androidWorkflow;
@@ -2024,7 +2027,7 @@ class _EmulatorDomainContext implements EmulatorManagerContext {
   final IOSWorkflow iosWorkflow;
 
   @override
-  final Java? java;
+  final JavaLocator javaLocator;
 
   @override
   Logger get logger => _context.logger;

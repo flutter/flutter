@@ -623,7 +623,7 @@ class _TestAssembleCommandContext extends TestFlutterCommandContext
   final ProcessManager? _processManager;
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   late final Artifacts artifacts = _artifacts ?? Artifacts.test();

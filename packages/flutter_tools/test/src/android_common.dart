@@ -41,8 +41,10 @@ class TestAndroidGradleBuilderContext
     implements AndroidApkContext, AndroidGradleBuilderContext, AndroidSdkContext {
   TestAndroidGradleBuilderContext({
     Analytics? analytics,
-    this.androidSdk,
-    this.androidStudio,
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
+    AndroidStudio? androidStudio,
+    AndroidStudioLocator? androidStudioLocator,
     this._artifacts,
     BotDetector? botDetector,
     this._cache,
@@ -50,16 +52,29 @@ class TestAndroidGradleBuilderContext
     file_system.FileSystem? fs,
     this._fileSystemUtils,
     this._gradleUtils,
-    this.java,
+    Java? java,
+    JavaLocator? javaLocator,
     Logger? logger,
     this._os,
     Platform? platform,
     ProcessManager? processManager,
     this._processUtils,
-  }) : analytics = analytics ?? const NoOpAnalytics(),
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       assert(
+         androidStudio == null || androidStudioLocator == null,
+         'Cannot provide both androidStudio and androidStudioLocator.',
+       ),
+       assert(java == null || javaLocator == null, 'Cannot provide both java and javaLocator.'),
+       analytics = analytics ?? const NoOpAnalytics(),
+       androidSdkLocator = androidSdkLocator ?? AndroidSdkLocator.fixed(androidSdk),
+       androidStudioLocator = androidStudioLocator ?? AndroidStudioLocator.fixed(androidStudio),
        botDetector = botDetector ?? const FakeBotDetector(false),
        config = config ?? Config.test(),
        fs = fs ?? MemoryFileSystem.test(),
+       javaLocator = javaLocator ?? JavaLocator.fixed(java),
        logger = logger ?? BufferLogger.test(),
        platform = platform ?? FakePlatform(),
        processManager = processManager ?? FakeProcessManager.any();
@@ -68,10 +83,10 @@ class TestAndroidGradleBuilderContext
   final Analytics analytics;
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
-  final AndroidStudio? androidStudio;
+  final AndroidStudioLocator androidStudioLocator;
 
   final Artifacts? _artifacts;
 
@@ -104,7 +119,7 @@ class TestAndroidGradleBuilderContext
   late final GradleUtils gradleUtils = _gradleUtils ?? FakeGradleUtils();
 
   @override
-  final Java? java;
+  final JavaLocator javaLocator;
 
   @override
   final Logger logger;

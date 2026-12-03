@@ -1948,11 +1948,11 @@ class _TestDaemonCommandContext extends _TestAppDaemonContext implements DaemonC
   _TestDaemonCommandContext({super.buildSystem, super.buildTargets});
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   late final AndroidWorkflow androidWorkflow = AndroidWorkflow(
-    androidSdkBuilder: () => androidSdk,
+    androidSdkBuilder: () => androidSdkLocator.androidSdk,
     featureFlags: featureFlags,
   );
 
@@ -1963,7 +1963,7 @@ class _TestDaemonCommandContext extends _TestAppDaemonContext implements DaemonC
   late final IOSWorkflow iosWorkflow = FakeIOSWorkflow();
 
   @override
-  Java? get java => null;
+  JavaLocator get javaLocator => const JavaLocator.fixed(null);
 
   @override
   WebRunnerFactory? get webRunnerFactory => null;

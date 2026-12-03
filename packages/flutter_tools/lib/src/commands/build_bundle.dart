@@ -18,7 +18,7 @@ import 'build.dart';
 
 /// Dependencies required by [BuildBundleCommand].
 abstract interface class BuildBundleCommandContext
-    implements AndroidSdkProvider, BundleBuilderContext, PubAndToolingCommandContext {}
+    implements AndroidSdkLocatorProvider, BundleBuilderContext, PubAndToolingCommandContext {}
 
 class BuildBundleCommand extends BuildSubCommand<BuildBundleCommandContext> {
   BuildBundleCommand({required super.context, required super.verboseHelp, this._bundleBuilder}) {
@@ -144,7 +144,10 @@ class BuildBundleCommand extends BuildSubCommand<BuildBundleCommandContext> {
     final BuildInfo buildInfo = await getBuildInfo();
     final BundleBuilder bundleBuilder =
         _bundleBuilder ??
-        BundleBuilder(androidSdkBuilder: () => context.androidSdk, context: context);
+        BundleBuilder(
+          androidSdkBuilder: () => context.androidSdkLocator.androidSdk,
+          context: context,
+        );
 
     await bundleBuilder.build(
       buildInfo: buildInfo,

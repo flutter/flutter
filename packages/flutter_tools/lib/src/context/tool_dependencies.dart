@@ -103,9 +103,9 @@ class ToolDependencies
         AndroidBuilderProvider,
         AndroidGradleBuilderContext,
         AndroidSdkContext,
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         AndroidStudioContext,
-        AndroidStudioProvider,
+        AndroidStudioLocatorProvider,
         AndroidWorkflowProvider,
         ApplicationPackageFactoryProvider,
         ArtifactsProvider,
@@ -142,7 +142,7 @@ class ToolDependencies
         IOSSimulatorUtilsContext,
         IOSSimulatorUtilsProvider,
         IOSWorkflowProvider,
-        JavaProvider,
+        JavaLocatorProvider,
         LocalEngineLocatorProvider,
         LoggerProvider,
         MDnsVmServiceDiscoveryProvider,
@@ -180,8 +180,8 @@ class ToolDependencies
   ToolDependencies({
     required this.analytics,
     required AndroidBuilder androidBuilder,
-    AndroidSdk? androidSdk,
-    AndroidStudio? androidStudio,
+    required this.androidSdkLocator,
+    required this.androidStudioLocator,
     required this.androidWorkflow,
     required ApplicationPackageFactory applicationPackageFactory,
     required this.artifacts,
@@ -209,7 +209,7 @@ class ToolDependencies
     required GradleUtils gradleUtils,
     required IOSSimulatorUtils iosSimulatorUtils,
     required IOSWorkflow iosWorkflow,
-    Java? java,
+    required this.javaLocator,
     required this.localEngineLocator,
     required this.logger,
     required this.macOSWorkflow,
@@ -242,8 +242,6 @@ class ToolDependencies
     this._visualStudioBuilder,
     this.webRunnerFactory,
   }) : _androidBuilderBuilder = (() => androidBuilder),
-       _androidSdkBuilder = (() => androidSdk),
-       _androidStudioBuilder = (() => androidStudio),
        _applicationPackageFactoryBuilder = (() => applicationPackageFactory),
        _cocoaPodsBuilder = (() => cocoaPods),
        _cocoapodsValidatorBuilder = (() => cocoapodsValidator),
@@ -253,7 +251,6 @@ class ToolDependencies
        _gradleUtilsBuilder = (() => gradleUtils),
        _iosSimulatorUtilsBuilder = (() => iosSimulatorUtils),
        _iosWorkflowBuilder = (() => iosWorkflow),
-       _javaBuilder = (() => java),
        _plistParserBuilder = (() => plistParser),
        _pubBuilder = (() => pub),
        _xcdeviceBuilder = (() => xcdevice),
@@ -263,8 +260,8 @@ class ToolDependencies
   ToolDependencies._({
     required this.analytics,
     required this._androidBuilderBuilder,
-    required this._androidSdkBuilder,
-    required this._androidStudioBuilder,
+    required this.androidSdkLocator,
+    required this.androidStudioLocator,
     required this.androidWorkflow,
     required this._applicationPackageFactoryBuilder,
     required this.artifacts,
@@ -293,7 +290,7 @@ class ToolDependencies
     required this._gradleUtilsBuilder,
     required this._iosSimulatorUtilsBuilder,
     required this._iosWorkflowBuilder,
-    required this._javaBuilder,
+    required this.javaLocator,
     required this.localEngineLocator,
     required this.logger,
     required this.macOSWorkflow,
@@ -335,8 +332,8 @@ class ToolDependencies
   ToolDependencies.from(ToolDependencies other)
     : analytics = other.analytics,
       _androidBuilderBuilder = (() => other.androidBuilder),
-      _androidSdkBuilder = (() => other.androidSdk),
-      _androidStudioBuilder = (() => other.androidStudio),
+      androidSdkLocator = other.androidSdkLocator,
+      androidStudioLocator = other.androidStudioLocator,
       androidWorkflow = other.androidWorkflow,
       _applicationPackageFactoryBuilder = (() => other.applicationPackageFactory),
       artifacts = other.artifacts,
@@ -365,7 +362,7 @@ class ToolDependencies
       _gradleUtilsBuilder = (() => other.gradleUtils),
       _iosSimulatorUtilsBuilder = (() => other.iosSimulatorUtils),
       _iosWorkflowBuilder = (() => other.iosWorkflow),
-      _javaBuilder = (() => other.java),
+      javaLocator = other.javaLocator,
       localEngineLocator = other.localEngineLocator,
       logger = other.logger,
       macOSWorkflow = other.macOSWorkflow,
@@ -398,8 +395,6 @@ class ToolDependencies
       _xcodeProjectInterpreterBuilder = (() => other.xcodeProjectInterpreter);
 
   final AndroidBuilder Function() _androidBuilderBuilder;
-  final AndroidSdk? Function() _androidSdkBuilder;
-  final AndroidStudio? Function() _androidStudioBuilder;
   final ApplicationPackageFactory Function() _applicationPackageFactoryBuilder;
   final CocoaPods Function() _cocoaPodsBuilder;
   final CocoaPodsValidator Function() _cocoapodsValidatorBuilder;
@@ -409,7 +404,6 @@ class ToolDependencies
   final GradleUtils Function() _gradleUtilsBuilder;
   final IOSSimulatorUtils Function() _iosSimulatorUtilsBuilder;
   final IOSWorkflow Function() _iosWorkflowBuilder;
-  final Java? Function() _javaBuilder;
   final PlistParser Function() _plistParserBuilder;
   final Pub Function() _pubBuilder;
   final VisualStudio Function()? _visualStudioBuilder;
@@ -425,13 +419,13 @@ class ToolDependencies
   @override
   late final AndroidBuilder androidBuilder = _androidBuilderBuilder();
 
-  /// Discovers, validates, and manages the local Android SDK and platform tools.
+  /// Locates and caches the local Android SDK installation.
   @override
-  late final AndroidSdk? androidSdk = _androidSdkBuilder();
+  final AndroidSdkLocator androidSdkLocator;
 
-  /// Discovers and inspects local Android Studio installations and embedded JDK paths.
+  /// Locates and caches local Android Studio installations.
   @override
-  late final AndroidStudio? androidStudio = _androidStudioBuilder();
+  final AndroidStudioLocator androidStudioLocator;
 
   /// Evaluates host readiness and toolchain requirements for Android workflows.
   @override
@@ -550,9 +544,9 @@ class ToolDependencies
   @override
   late final IOSWorkflow iosWorkflow = _iosWorkflowBuilder();
 
-  /// Discovers and validates the active Java Development Kit (JDK) binary.
+  /// Locates and caches the local Java JDK installation.
   @override
-  late final Java? java = _javaBuilder();
+  final JavaLocator javaLocator;
 
   /// Locates local engine builds specified via command-line flags.
   @override
@@ -1037,7 +1031,7 @@ class ToolDependencies
 
     // 11. Platform Workflows and Extensions
     final finalAndroidWorkflow = AndroidWorkflow(
-      androidSdkBuilder: () => toolDependencies.androidSdk,
+      androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
       featureFlags: finalFeatureFlags,
     );
 
@@ -1076,9 +1070,12 @@ class ToolDependencies
       analytics: finalAnalytics,
       androidBuilderBuilder: () =>
           androidBuilder ?? AndroidGradleBuilder(context: toolDependencies),
-      androidSdkBuilder: () => androidSdk ?? AndroidSdk.locateAndroidSdk(context: toolDependencies),
-      androidStudioBuilder: () =>
-          androidStudio ?? AndroidStudio.latestValid(context: toolDependencies),
+      androidSdkLocator: androidSdk != null
+          ? AndroidSdkLocator.fixed(androidSdk)
+          : AndroidSdkLocator(() => AndroidSdk.locateAndroidSdk(context: toolDependencies)),
+      androidStudioLocator: androidStudio != null
+          ? AndroidStudioLocator.fixed(androidStudio)
+          : AndroidStudioLocator(() => AndroidStudio.latestValid(context: toolDependencies)),
       androidWorkflow: finalAndroidWorkflow,
       applicationPackageFactoryBuilder: () =>
           applicationPackageFactory ?? FlutterApplicationPackageFactory(context: toolDependencies),
@@ -1137,16 +1134,18 @@ class ToolDependencies
             xcode: toolDependencies.xcode,
             platform: finalPlatform,
           ),
-      javaBuilder: () =>
-          java ??
-          Java.find(
-            androidStudioBuilder: () => toolDependencies.androidStudio,
-            config: finalConfig,
-            fileSystem: finalFS,
-            logger: finalLogger,
-            platform: finalPlatform,
-            processManager: finalProcessManager,
-          ),
+      javaLocator: java != null
+          ? JavaLocator.fixed(java)
+          : JavaLocator(
+              () => Java.find(
+                androidStudioBuilder: () => toolDependencies.androidStudioLocator.androidStudio,
+                config: finalConfig,
+                fileSystem: finalFS,
+                logger: finalLogger,
+                platform: finalPlatform,
+                processManager: finalProcessManager,
+              ),
+            ),
       localEngineLocator: finalLocalEngineLocator,
       logger: finalLogger,
       macOSWorkflow: finalMacOSWorkflow,

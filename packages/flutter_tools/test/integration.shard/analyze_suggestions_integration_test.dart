@@ -202,13 +202,13 @@ class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
     super.cache,
     super.config,
     super.fs,
-    required this.java,
+    required Java? java,
     super.logger,
     super.os,
     super.platform,
     required this.processManager,
     required super.terminal,
-  });
+  }) : javaLocator = JavaLocator.fixed(java);
 
   @override
   AndroidBuilder get androidBuilder => throw UnimplementedError('androidBuilder');
@@ -223,7 +223,7 @@ class _TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
   );
 
   @override
-  final Java? java;
+  final JavaLocator javaLocator;
 
   @override
   final ProcessManager processManager;

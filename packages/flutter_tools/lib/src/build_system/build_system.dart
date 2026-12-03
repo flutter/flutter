@@ -341,7 +341,7 @@ class CompositeTarget extends Target {
 ///        ..writeAsStringSync('non_debug');
 ///    }
 /// ```
-class Environment implements AndroidSdkProvider {
+class Environment implements AndroidSdkLocator {
   /// Create a new [Environment] object.
   ///
   /// [engineVersion] should be set to null for local engine builds.

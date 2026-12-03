@@ -572,10 +572,10 @@ final class FakeConfigurationExtension extends ConfigurationExtension {
 
 class _TestConfigCommandContext extends TestFlutterCommandContext implements ConfigCommandContext {
   _TestConfigCommandContext({
-    required this.androidSdk,
-    required this.androidStudio,
+    required AndroidSdk? androidSdk,
+    required AndroidStudio? androidStudio,
     required this.extensionManager,
-    required this.java,
+    required Java? java,
     required this.processManager,
     required this.processUtils,
     required this.terminal,
@@ -586,19 +586,21 @@ class _TestConfigCommandContext extends TestFlutterCommandContext implements Con
     super.fs,
     super.logger,
     super.platform,
-  });
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk),
+       androidStudioLocator = AndroidStudioLocator.fixed(androidStudio),
+       javaLocator = JavaLocator.fixed(java);
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
-  final AndroidStudio? androidStudio;
+  final AndroidStudioLocator androidStudioLocator;
 
   @override
   final ExtensionManager extensionManager;
 
   @override
-  final Java? java;
+  final JavaLocator javaLocator;
 
   @override
   final ProcessManager processManager;

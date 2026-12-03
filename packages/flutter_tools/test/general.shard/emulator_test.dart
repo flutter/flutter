@@ -478,19 +478,20 @@ class TestEmulatorManager extends EmulatorManager {
 
 class _TestEmulatorManagerContext implements EmulatorManagerContext {
   _TestEmulatorManagerContext({
-    required this.androidSdk,
+    required AndroidSdk? androidSdk,
     required this.androidWorkflow,
     required this.fs,
     required this.iosWorkflow,
-    required this.java,
+    required Java? java,
     required this.logger,
     required this.platform,
     required this.processManager,
     required this.xcode,
-  });
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk),
+       javaLocator = JavaLocator.fixed(java);
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   final AndroidWorkflow androidWorkflow;
@@ -502,7 +503,7 @@ class _TestEmulatorManagerContext implements EmulatorManagerContext {
   final IOSWorkflow iosWorkflow;
 
   @override
-  final Java? java;
+  final JavaLocator javaLocator;
 
   @override
   final Logger logger;

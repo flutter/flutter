@@ -241,7 +241,7 @@ class _TestBuildApkCommandContext extends TestPubAndToolingCommandContext
     implements BuildApkCommandContext {
   _TestBuildApkCommandContext({
     required this.androidBuilder,
-    this.androidSdk,
+    AndroidSdk? androidSdk,
     super.analytics,
     super.cache,
     super.featureFlags,
@@ -249,11 +249,11 @@ class _TestBuildApkCommandContext extends TestPubAndToolingCommandContext
     super.logger,
     super.platform,
     super.projectFactory,
-  });
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk);
 
   @override
   final AndroidBuilder androidBuilder;
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 }

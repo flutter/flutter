@@ -52,7 +52,7 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
         }
         return AndroidApk.fromApk(
           applicationBinary,
-          androidSdk: _context.androidSdk!,
+          androidSdk: _context.androidSdkLocator.androidSdk!,
           context: _context,
         );
       case .ios:

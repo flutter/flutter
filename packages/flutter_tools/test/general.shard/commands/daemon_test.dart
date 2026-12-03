@@ -140,7 +140,7 @@ void main() {
 class _TestFlutterApplicationPackageFactoryContext extends TestFlutterCommandContext
     implements FlutterApplicationPackageFactoryContext {
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   final PlistParser plistParser = FakePlistParser();

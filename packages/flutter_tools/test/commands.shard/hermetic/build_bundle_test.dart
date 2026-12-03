@@ -68,7 +68,7 @@ flutter:
 
   BuildBundleCommand createBuildBundleCommand({
     Analytics? analytics,
-    AndroidSdk? Function()? androidSdkBuilder,
+    AndroidSdkLocator androidSdkLocator = const AndroidSdkLocator.fixed(null),
     BuildSystem? buildSystem,
     BundleBuilder? bundleBuilder,
     FeatureFlags? featureFlags,
@@ -82,7 +82,7 @@ flutter:
     return BuildBundleCommand(
       context: _TestBuildBundleCommandContext(
         analytics: fakeAnalytics,
-        androidSdkBuilder: androidSdkBuilder,
+        androidSdkLocator: androidSdkLocator,
         buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
         cache: Cache.test(
           rootOverride: fileSystem.directory('/flutter'),
@@ -540,10 +540,10 @@ flutter:
     });
     final command = BuildBundleCommand(
       context: _TestBuildBundleCommandContext(
-        androidSdkBuilder: () {
+        androidSdkLocator: AndroidSdkLocator(() {
           sdkEvaluations++;
           return fakeAndroidSdk;
-        },
+        }),
         buildSystem: buildSystem,
         cache: Cache.test(
           rootOverride: fileSystem.directory('/flutter'),
@@ -577,7 +577,7 @@ class _TestBuildBundleCommandContext extends TestPubAndToolingCommandContext
     implements BuildBundleCommandContext, VisualStudioContext {
   _TestBuildBundleCommandContext({
     required this.buildSystem,
-    this._androidSdkBuilder,
+    this.androidSdkLocator = const AndroidSdkLocator.fixed(null),
     super.analytics,
     super.cache,
     super.featureFlags,
@@ -588,11 +588,10 @@ class _TestBuildBundleCommandContext extends TestPubAndToolingCommandContext
     super.projectFactory,
   });
 
-  final AndroidSdk? Function()? _androidSdkBuilder;
   final ProcessManager? _processManager;
 
   @override
-  AndroidSdk? get androidSdk => _androidSdkBuilder?.call();
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   final BuildSystem buildSystem;

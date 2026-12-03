@@ -20,11 +20,11 @@ import '../runner/flutter_command.dart';
 /// Dependencies required by [DoctorCommand].
 abstract interface class DoctorCommandContext
     implements
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         DoctorProvider,
         ExtensionManagerProvider,
         FlutterCommandContext,
-        JavaProvider,
+        JavaLocatorProvider,
         ProcessManagerProvider {}
 
 /// The `flutter doctor` command, which displays diagnostic information about the
@@ -81,8 +81,8 @@ class DoctorCommand extends FlutterCommand<DoctorCommandContext> {
     AndroidLicenseValidator? androidLicenseValidator;
     if (androidLicenses) {
       final DoctorCommandContext(
-        :AndroidSdk? androidSdk,
-        :Java? java,
+        :AndroidSdkLocator androidSdkLocator,
+        :JavaLocator javaLocator,
         :Logger logger,
         :Platform platform,
         :ProcessManager processManager,
@@ -90,8 +90,8 @@ class DoctorCommand extends FlutterCommand<DoctorCommandContext> {
         :UserMessages userMessages,
       ) = context;
       androidLicenseValidator = AndroidLicenseValidator(
-        androidSdk: androidSdk,
-        java: java,
+        androidSdk: androidSdkLocator.androidSdk,
+        java: javaLocator.java,
         logger: logger,
         platform: platform,
         processManager: processManager,

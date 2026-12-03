@@ -672,8 +672,35 @@ class AndroidSdkVersion implements Comparable<AndroidSdkVersion> {
   }
 }
 
-/// Provides lazy access to the configured [AndroidSdk].
-abstract interface class AndroidSdkProvider {
-  /// The configured [AndroidSdk], or `null` if no Android SDK is available.
+/// Locates and caches the host [AndroidSdk], if installed.
+abstract interface class AndroidSdkLocator {
+  /// Creates a locator backed by a lazy [locate] callback (memoized on first read).
+  factory AndroidSdkLocator(AndroidSdk? Function() locate) = _LazyAndroidSdkLocator;
+
+  /// Creates a locator returning a fixed [androidSdk] value.
+  const factory AndroidSdkLocator.fixed(AndroidSdk? androidSdk) = _FixedAndroidSdkLocator;
+
+  /// The discovered [AndroidSdk], or `null` if none is installed.
   AndroidSdk? get androidSdk;
+}
+
+final class _LazyAndroidSdkLocator implements AndroidSdkLocator {
+  _LazyAndroidSdkLocator(this._locate);
+
+  final AndroidSdk? Function() _locate;
+
+  @override
+  late final AndroidSdk? androidSdk = _locate();
+}
+
+final class _FixedAndroidSdkLocator implements AndroidSdkLocator {
+  const _FixedAndroidSdkLocator(this.androidSdk);
+
+  @override
+  final AndroidSdk? androidSdk;
+}
+
+/// Provides access to [AndroidSdkLocator] from a composable context.
+abstract interface class AndroidSdkLocatorProvider {
+  AndroidSdkLocator get androidSdkLocator;
 }

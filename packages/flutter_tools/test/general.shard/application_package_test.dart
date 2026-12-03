@@ -1336,17 +1336,18 @@ class FakeAndroidSdk extends Fake implements AndroidSdk {
 
 class _TestAndroidApkContext implements AndroidApkContext {
   _TestAndroidApkContext({
-    this.androidSdk,
+    AndroidSdk? androidSdk,
     Config? config,
     required this.fs,
     required this.logger,
     required this.processManager,
     ProcessUtils? processUtils,
-  }) : config = config ?? Config.test(),
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk),
+       config = config ?? Config.test(),
        processUtils = processUtils ?? ProcessUtils(processManager: processManager, logger: logger);
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   final Config config;
@@ -1367,7 +1368,7 @@ class _TestAndroidApkContext implements AndroidApkContext {
 class _TestFlutterApplicationPackageFactoryContext
     implements FlutterApplicationPackageFactoryContext {
   _TestFlutterApplicationPackageFactoryContext({
-    this.androidSdk,
+    AndroidSdk? androidSdk,
     Cache? cache,
     Config? config,
     required this.fs,
@@ -1377,7 +1378,8 @@ class _TestFlutterApplicationPackageFactoryContext
     PlistParser? plistParser,
     ProcessManager? processManager,
     this.templatePathProvider = const TemplatePathProvider(flutterRoot: ''),
-  }) : cache = cache ?? FakeCache(fileSystem: fs),
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk),
+       cache = cache ?? FakeCache(fileSystem: fs),
        config = config ?? FakeConfig(),
        logger = logger ?? BufferLogger.test(),
        os = os ?? FakeOperatingSystemUtils(),
@@ -1386,7 +1388,7 @@ class _TestFlutterApplicationPackageFactoryContext
        processManager = processManager ?? FakeProcessManager.any();
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   final Cache cache;

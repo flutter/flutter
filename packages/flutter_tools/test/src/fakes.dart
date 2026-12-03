@@ -1261,8 +1261,10 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   FakeToolDependencies({
     this._analytics,
     this._androidBuilder,
-    this._androidSdk,
-    this._androidStudio,
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
+    AndroidStudio? androidStudio,
+    AndroidStudioLocator? androidStudioLocator,
     this._androidWorkflow,
     this._applicationPackageFactory,
     this._artifacts,
@@ -1292,7 +1294,8 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._gradleUtils,
     this._iosSimulatorUtils,
     this._iosWorkflow,
-    this._java,
+    Java? java,
+    JavaLocator? javaLocator,
     this._localEngineLocator,
     this._logger,
     this._macOSWorkflow,
@@ -1323,12 +1326,21 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._xcdevice,
     this._xcode,
     this._xcodeProjectInterpreter,
-  });
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       assert(
+         androidStudio == null || androidStudioLocator == null,
+         'Cannot provide both androidStudio and androidStudioLocator.',
+       ),
+       assert(java == null || javaLocator == null, 'Cannot provide both java and javaLocator.'),
+       androidSdkLocator = androidSdkLocator ?? AndroidSdkLocator.fixed(androidSdk),
+       androidStudioLocator = androidStudioLocator ?? AndroidStudioLocator.fixed(androidStudio),
+       javaLocator = javaLocator ?? JavaLocator.fixed(java);
 
   final Analytics? _analytics;
   final AndroidBuilder? _androidBuilder;
-  final AndroidSdk? _androidSdk;
-  final AndroidStudio? _androidStudio;
   final AndroidWorkflow? _androidWorkflow;
   final ApplicationPackageFactory? _applicationPackageFactory;
   final Artifacts? _artifacts;
@@ -1357,7 +1369,6 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   final GradleUtils? _gradleUtils;
   final IOSSimulatorUtils? _iosSimulatorUtils;
   final IOSWorkflow? _iosWorkflow;
-  final Java? _java;
   final LocalEngineLocator? _localEngineLocator;
   final Logger? _logger;
   final MacOSWorkflow? _macOSWorkflow;
@@ -1395,15 +1406,18 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   AndroidBuilder get androidBuilder => _androidBuilder ?? _FakeAndroidBuilder();
 
   @override
-  AndroidSdk? get androidSdk => _androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
-  AndroidStudio? get androidStudio => _androidStudio;
+  final AndroidStudioLocator androidStudioLocator;
 
   @override
   late final AndroidWorkflow androidWorkflow =
       _androidWorkflow ??
-      AndroidWorkflow(androidSdkBuilder: () => androidSdk, featureFlags: featureFlags);
+      AndroidWorkflow(
+        androidSdkBuilder: () => androidSdkLocator.androidSdk,
+        featureFlags: featureFlags,
+      );
 
   @override
   ApplicationPackageFactory get applicationPackageFactory =>
@@ -1518,7 +1532,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   late final IOSWorkflow iosWorkflow = _iosWorkflow ?? FakeIOSWorkflow();
 
   @override
-  Java? get java => _java;
+  final JavaLocator javaLocator;
 
   @override
   late final LocalEngineLocator localEngineLocator =

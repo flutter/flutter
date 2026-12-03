@@ -189,9 +189,9 @@ void main() {
   });
 
   test('does not look up AndroidSdk when running data-only build hooks', () async {
-    final androidSdkProvider = _CountingAndroidSdkProvider(androidSdk: _FakeAndroidSdk());
+    final androidSdkLocator = _CountingAndroidSdkLocator(androidSdk: _FakeAndroidSdk());
     final (:DartHooksResult buildResult, results: _) = await runFlutterSpecificBuildHooks(
-      androidSdkProvider: androidSdkProvider,
+      androidSdkLocator: androidSdkLocator,
       environmentDefines: <String, String>{
         kBuildMode: BuildMode.debug.cliName,
         kMinSdkVersion: minSdkVersion,
@@ -211,13 +211,13 @@ void main() {
       visualStudio: null,
     );
     expect(buildResult.codeAssets, isEmpty);
-    expect(androidSdkProvider.lookupCount, 0);
+    expect(androidSdkLocator.lookupCount, 0);
   });
 
   test('looks up AndroidSdk when building code assets on Android', () async {
-    final androidSdkProvider = _CountingAndroidSdkProvider(androidSdk: _FakeAndroidSdk());
+    final androidSdkLocator = _CountingAndroidSdkLocator(androidSdk: _FakeAndroidSdk());
     final (:DartHooksResult buildResult, results: _) = await runFlutterSpecificBuildHooks(
-      androidSdkProvider: androidSdkProvider,
+      androidSdkLocator: androidSdkLocator,
       environmentDefines: <String, String>{
         kBuildMode: BuildMode.debug.cliName,
         kMinSdkVersion: minSdkVersion,
@@ -237,7 +237,7 @@ void main() {
       visualStudio: null,
     );
     expect(buildResult.codeAssets, isEmpty);
-    expect(androidSdkProvider.lookupCount, 1);
+    expect(androidSdkLocator.lookupCount, 1);
   });
 }
 
@@ -264,8 +264,8 @@ class _DelegatingCCompilerConfigBuildRunner extends FakeFlutterNativeAssetsBuild
   );
 }
 
-class _CountingAndroidSdkProvider implements AndroidSdkProvider {
-  _CountingAndroidSdkProvider({this._androidSdk});
+class _CountingAndroidSdkLocator implements AndroidSdkLocator {
+  _CountingAndroidSdkLocator({this._androidSdk});
 
   final AndroidSdk? _androidSdk;
   int lookupCount = 0;

@@ -23,7 +23,7 @@ abstract interface class ProjectValidatorContext
         FeatureFlagsProvider,
         FileSystemProvider,
         GitProvider,
-        JavaProvider,
+        JavaLocatorProvider,
         LoggerProvider,
         PlatformProvider,
         ProcessManagerProvider {}
@@ -169,7 +169,7 @@ class GeneralInfoProjectValidator extends ProjectValidator {
     }
     result.add(
       await project.android.validateJavaAndGradleAgpVersions(
-        java: _context.java,
+        java: _context.javaLocator.java,
         logger: _context.logger,
         processManager: _context.processManager,
       ),

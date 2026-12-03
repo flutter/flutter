@@ -46,7 +46,7 @@ class _TestCreateCommandContext extends TestPubAndToolingCommandContext
   });
 
   @override
-  Java? get java => null;
+  JavaLocator get javaLocator => const JavaLocator.fixed(null);
 
   @override
   final ProcessManager processManager;

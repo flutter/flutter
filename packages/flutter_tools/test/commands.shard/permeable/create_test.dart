@@ -4984,7 +4984,7 @@ class _TestCreateCommandContext extends TestPubAndToolingCommandContext
     implements BotDetectorProvider, CreateCommandContext {
   _TestCreateCommandContext({
     required this.botDetector,
-    required this.java,
+    required Java? java,
     required this.processManager,
     required super.artifacts,
     required super.cache,
@@ -5001,13 +5001,13 @@ class _TestCreateCommandContext extends TestPubAndToolingCommandContext
     required super.stdio,
     required super.templatePathProvider,
     required super.templateRenderer,
-  });
+  }) : javaLocator = JavaLocator.fixed(java);
 
   @override
   final BotDetector botDetector;
 
   @override
-  final Java? java;
+  final JavaLocator javaLocator;
 
   @override
   final ProcessManager processManager;

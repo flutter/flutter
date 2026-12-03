@@ -19,7 +19,7 @@ import 'build.dart';
 abstract interface class BuildApkCommandContext
     implements
         AndroidBuilderProvider,
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         PubAndToolingCommandContext,
         TerminalProvider {}
 
@@ -127,7 +127,7 @@ class BuildApkCommand extends BuildSubCommand<BuildApkCommandContext> {
   @override
   Future<FlutterCommandResult> runCommand() async {
     final BuildApkCommandContext(:Logger logger, :Terminal terminal) = context;
-    if (context.androidSdk == null) {
+    if (context.androidSdkLocator.androidSdk == null) {
       exitWithNoSdkMessage(analytics: analytics, logger: logger);
     }
     final BuildInfo buildInfo = await getBuildInfo();

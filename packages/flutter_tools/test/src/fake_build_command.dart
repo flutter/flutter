@@ -44,7 +44,8 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
     implements BuildCommandContext, VisualStudioContext {
   TestBuildCommandContext({
     this._androidBuilder,
-    this._androidSdk,
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
     this._applicationPackageFactory,
     this._artifacts,
     this._botDetector,
@@ -81,10 +82,13 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
     super.templatePathProvider,
     super.templateRenderer,
     super.userMessages,
-  });
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       androidSdkLocator = androidSdkLocator ?? AndroidSdkLocator.fixed(androidSdk);
 
   final AndroidBuilder? _androidBuilder;
-  final AndroidSdk? _androidSdk;
   final ApplicationPackageFactory? _applicationPackageFactory;
   final Artifacts? _artifacts;
   final BotDetector? _botDetector;
@@ -102,7 +106,7 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
   late final AndroidBuilder androidBuilder = _androidBuilder ?? FakeAndroidBuilder();
 
   @override
-  AndroidSdk? get androidSdk => _androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory =

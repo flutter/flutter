@@ -106,7 +106,7 @@ var _kDefaultTargets = <Target>[
 /// Dependencies required by [AssembleCommand].
 abstract interface class AssembleCommandContext
     implements
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         ArtifactsProvider,
         BuildSystemProvider,
         ExtensionBuildManagerProvider,
@@ -349,7 +349,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       logger: logger,
       processManager: processManager,
       analytics: analytics,
-      androidSdkBuilder: () => context.androidSdk,
+      androidSdkBuilder: () => context.androidSdkLocator.androidSdk,
       featureFlags: context.featureFlags,
       platform: platform,
       projectFactory: projectFactory,

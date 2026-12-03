@@ -918,9 +918,9 @@ void main() {
         ),
       );
 
-      expect(toolDependencies.androidSdk, isNotNull);
-      expect(toolDependencies.java?.javaHome, '/opt/android-studio/jbr');
-      expect(toolDependencies.androidStudio?.directory, '/opt/android-studio');
+      expect(toolDependencies.androidSdkLocator.androidSdk, isNotNull);
+      expect(toolDependencies.javaLocator.java?.javaHome, '/opt/android-studio/jbr');
+      expect(toolDependencies.androidStudioLocator.androidStudio?.directory, '/opt/android-studio');
       expect(strictProcessManager, hasNoRemainingExpectations);
     });
 

@@ -460,5 +460,5 @@ class _TestFlutterApplicationPackageFactoryContext extends FakeToolDependencies
       );
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 }

@@ -31,11 +31,11 @@ import '../version.dart';
 /// Dependencies required by [ConfigCommand].
 abstract interface class ConfigCommandContext
     implements
-        AndroidSdkProvider,
-        AndroidStudioProvider,
+        AndroidSdkLocatorProvider,
+        AndroidStudioLocatorProvider,
         ExtensionManagerProvider,
         FlutterCommandContext,
-        JavaProvider,
+        JavaLocatorProvider,
         ProcessManagerProvider,
         ProcessUtilsProvider,
         TerminalProvider {}
@@ -339,15 +339,15 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     };
 
     // Ensure we send any calculated ones, if overrides don't exist.
-    final AndroidStudio? androidStudio = context.androidStudio;
+    final AndroidStudio? androidStudio = context.androidStudioLocator.androidStudio;
     if (results['android-studio-dir'] == null && androidStudio != null) {
       results['android-studio-dir'] = androidStudio.directory;
     }
-    final AndroidSdk? androidSdk = context.androidSdk;
+    final AndroidSdk? androidSdk = context.androidSdkLocator.androidSdk;
     if (results['android-sdk'] == null && androidSdk != null) {
       results['android-sdk'] = androidSdk.directory.path;
     }
-    final Java? java = context.java;
+    final Java? java = context.javaLocator.java;
     if (results['jdk-dir'] == null && java != null) {
       results['jdk-dir'] = java.javaHome;
     }

@@ -2265,11 +2265,11 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   final WebRunnerFactory? _webRunnerFactory;
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   late final AndroidWorkflow androidWorkflow = AndroidWorkflow(
-    androidSdkBuilder: () => androidSdk,
+    androidSdkBuilder: () => androidSdkLocator.androidSdk,
     featureFlags: featureFlags,
   );
 
@@ -2297,7 +2297,7 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   late final IOSWorkflow iosWorkflow = FakeIOSWorkflow();
 
   @override
-  Java? get java => null;
+  JavaLocator get javaLocator => const JavaLocator.fixed(null);
 
   @override
   late final ProcessManager processManager = FakeProcessManager.any();

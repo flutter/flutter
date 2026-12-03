@@ -19,11 +19,11 @@ import 'ios/ios_emulators.dart';
 /// Dependencies required by [EmulatorManager].
 abstract interface class EmulatorManagerContext
     implements
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         AndroidWorkflowProvider,
         FileSystemProvider,
         IOSEmulatorsContext,
-        JavaProvider,
+        JavaLocatorProvider,
         ProcessManagerProvider {}
 
 /// A class to get all available emulators.
@@ -31,10 +31,8 @@ class EmulatorManager {
   EmulatorManager({required this._context});
 
   final EmulatorManagerContext _context;
-  late final AndroidSdk? _androidSdk = _context.androidSdk;
-  late final Java? _java = _context.java;
   late final AndroidEmulators _androidEmulators = AndroidEmulators(
-    androidSdkBuilder: () => _context.androidSdk,
+    androidSdkBuilder: () => _context.androidSdkLocator.androidSdk,
     androidWorkflow: _context.androidWorkflow,
     fileSystem: _context.fs,
     logger: _context.logger,
@@ -108,7 +106,7 @@ class EmulatorManager {
       }
     }
     final String emulatorName = name!;
-    final String? avdManagerPath = _androidSdk?.avdManagerPath;
+    final String? avdManagerPath = _context.androidSdkLocator.androidSdk?.avdManagerPath;
     if (avdManagerPath == null || !_androidEmulators.canLaunchAnything) {
       return CreateEmulatorResult(
         emulatorName,
@@ -164,7 +162,7 @@ class EmulatorManager {
       sdkId,
       '-d',
       device,
-    ], environment: _java?.environment);
+    ], environment: _context.javaLocator.java?.environment);
     return CreateEmulatorResult(
       emulatorName,
       success: runResult.exitCode == 0,
@@ -179,7 +177,7 @@ class EmulatorManager {
     final args = <String>[avdManagerPath, 'list', 'device', '-c'];
     final RunResult runResult = await _context.processUtils.run(
       args,
-      environment: _java?.environment,
+      environment: _context.javaLocator.java?.environment,
     );
     if (runResult.exitCode != 0) {
       return null;
@@ -206,7 +204,7 @@ class EmulatorManager {
     final args = <String>[avdManagerPath, 'create', 'avd', '-n', 'temp'];
     final RunResult runResult = await _context.processUtils.run(
       args,
-      environment: _java?.environment,
+      environment: _context.javaLocator.java?.environment,
     );
 
     // Get the list of IDs that match our criteria

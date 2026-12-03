@@ -220,7 +220,7 @@ class TestResidentRunnerContext extends TestFlutterDeviceContext
 class TestFlutterApplicationPackageFactoryContext
     implements FlutterApplicationPackageFactoryContext {
   TestFlutterApplicationPackageFactoryContext({
-    this.androidSdk,
+    AndroidSdk? androidSdk,
     this._cache,
     this._config,
     this._fs,
@@ -232,7 +232,8 @@ class TestFlutterApplicationPackageFactoryContext
     this._processUtils,
     this._projectFactory,
     TemplatePathProvider? templatePathProvider,
-  }) : plistParser = plistParser ?? FakePlistParser(),
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk),
+       plistParser = plistParser ?? FakePlistParser(),
        templatePathProvider = templatePathProvider ?? const TemplatePathProvider(flutterRoot: '');
 
   final Cache? _cache;
@@ -246,7 +247,7 @@ class TestFlutterApplicationPackageFactoryContext
   final FlutterProjectFactory? _projectFactory;
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   final PlistParser plistParser;

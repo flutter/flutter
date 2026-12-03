@@ -90,7 +90,7 @@ class _CreateProjectContext extends TestPubAndToolingCommandContext
   late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
 
   @override
-  Java? get java => null;
+  JavaLocator get javaLocator => const JavaLocator.fixed(null);
 
   @override
   late final ProcessManager processManager = _processManager ?? FakeProcessManager.any();

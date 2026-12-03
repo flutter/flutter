@@ -47,7 +47,7 @@ const kPlatformHelp =
 abstract interface class CreateCommandContext
     implements
         FlutterCommandContext,
-        JavaProvider,
+        JavaLocatorProvider,
         ProcessManagerProvider,
         ProjectToolingContext,
         PubProvider,
@@ -883,7 +883,7 @@ Your $application code is in $relativeAppMain.
 
     // Show warning for Java/AGP or Java/Gradle incompatibility if building for
     // Android and Java version has been detected.
-    final Java? java = context.java;
+    final Java? java = context.javaLocator.java;
     if (includeAndroid && java != null && java.version != null && template is FlutterTemplateType) {
       _printIncompatibleJavaAgpGradleVersionsWarning(
         fs: fs,

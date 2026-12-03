@@ -886,15 +886,15 @@ void main() {
         final fakeDoctor = FakeDiagnoseDoctor();
         final command = DoctorCommand(
           context: _TestDoctorCommandContext(
-            androidSdkBuilder: () {
+            androidSdkLocator: AndroidSdkLocator(() {
               sdkEvaluations++;
               return FakeAndroidSdk();
-            },
+            }),
             doctor: fakeDoctor,
-            javaBuilder: () {
+            javaLocator: JavaLocator(() {
               javaEvaluations++;
               return FakeJava();
-            },
+            }),
           ),
         );
         final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -1588,13 +1588,14 @@ DoctorValidatorsProvider _fakeValidatorsProviderBuilder({ExtensionManager? exten
     FakeDoctorValidatorsProvider();
 
 class _TestDoctorCommandContext extends TestFlutterCommandContext implements DoctorCommandContext {
-  _TestDoctorCommandContext({required this.doctor, this._androidSdkBuilder, this._javaBuilder});
-
-  final AndroidSdk? Function()? _androidSdkBuilder;
-  final Java? Function()? _javaBuilder;
+  _TestDoctorCommandContext({
+    required this.doctor,
+    this.androidSdkLocator = const AndroidSdkLocator.fixed(null),
+    this.javaLocator = const JavaLocator.fixed(null),
+  });
 
   @override
-  AndroidSdk? get androidSdk => _androidSdkBuilder?.call();
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   final Doctor doctor;
@@ -1603,7 +1604,7 @@ class _TestDoctorCommandContext extends TestFlutterCommandContext implements Doc
   late final ExtensionManager extensionManager = FakeExtensionManager();
 
   @override
-  Java? get java => _javaBuilder?.call();
+  final JavaLocator javaLocator;
 
   @override
   ProcessManager get processManager => FakeProcessManager.empty();
@@ -1620,11 +1621,11 @@ class _TestDoctorValidatorsContext implements DoctorValidatorsContext {
   }) : flutterVersion = flutterVersion ?? FakeFlutterVersion();
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   late final AndroidWorkflow androidWorkflow = AndroidWorkflow(
-    androidSdkBuilder: () => androidSdk,
+    androidSdkBuilder: () => androidSdkLocator.androidSdk,
     featureFlags: featureFlags,
   );
 
@@ -1656,7 +1657,7 @@ class _TestDoctorValidatorsContext implements DoctorValidatorsContext {
   final IOSWorkflow iosWorkflow = FakeIOSWorkflow();
 
   @override
-  Java? get java => null;
+  JavaLocator get javaLocator => const JavaLocator.fixed(null);
 
   @override
   final Logger logger = BufferLogger.test();

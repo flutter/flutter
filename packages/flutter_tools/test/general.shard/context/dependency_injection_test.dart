@@ -171,8 +171,8 @@ void main() {
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      expect(dependencies.androidSdk, same(mockSdk));
-      expect(dependencies.androidStudio, same(mockStudio));
+      expect(dependencies.androidSdkLocator.androidSdk, same(mockSdk));
+      expect(dependencies.androidStudioLocator.androidStudio, same(mockStudio));
     });
 
     test('respects explicit overrides for BuildTargets', () async {
@@ -313,7 +313,7 @@ void main() {
       // Querying emulator discoverers evaluates AndroidSdk lazily and does not
       // trigger Java or AndroidStudio evaluation.
       await dependencies.emulatorManager.getAllAvailableEmulators();
-      expect(dependencies.androidSdk, isNotNull);
+      expect(dependencies.androidSdkLocator.androidSdk, isNotNull);
       expect(strictProcessManager, hasNoRemainingExpectations);
 
       // Building Doctor validators evaluates Java through the shared
@@ -327,8 +327,8 @@ void main() {
         ),
       );
       expect(dependencies.doctor.validators, isNotEmpty);
-      final Java? java = dependencies.java;
-      final AndroidStudio? studio = dependencies.androidStudio;
+      final Java? java = dependencies.javaLocator.java;
+      final AndroidStudio? studio = dependencies.androidStudioLocator.androidStudio;
       expect(strictProcessManager, hasNoRemainingExpectations);
       expect(studio?.directory, studioInstallPath);
       expect(java?.javaSource, JavaSource.androidStudio);
@@ -351,7 +351,7 @@ void main() {
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      expect(dependencies.java, same(mockJava));
+      expect(dependencies.javaLocator.java, same(mockJava));
       expect(dependencies.gradleUtils, same(mockGradle));
     });
 
@@ -421,8 +421,8 @@ void main() {
 
       // Read every lazy service getter to detect any LateInitializationError cycles.
       expect(deps.androidBuilder, isNotNull);
-      expect(() => deps.androidSdk, returnsNormally);
-      expect(() => deps.androidStudio, returnsNormally);
+      expect(() => deps.androidSdkLocator.androidSdk, returnsNormally);
+      expect(() => deps.androidStudioLocator.androidStudio, returnsNormally);
       expect(deps.applicationPackageFactory, isNotNull);
       expect(deps.cocoaPods, isNotNull);
       expect(deps.cocoapodsValidator, isNotNull);
@@ -432,7 +432,7 @@ void main() {
       expect(deps.gradleUtils, isNotNull);
       expect(deps.iosSimulatorUtils, isNotNull);
       expect(deps.iosWorkflow, isNotNull);
-      expect(() => deps.java, returnsNormally);
+      expect(() => deps.javaLocator.java, returnsNormally);
       expect(deps.plistParser, isNotNull);
       expect(deps.pub, isNotNull);
       expect(deps.visualStudio, isNotNull);
@@ -507,13 +507,55 @@ void main() {
       // Creating the SDK directory after ToolDependencies.from proves androidSdk
       // was not evaluated eagerly by ToolDependencies.from.
       fs.directory('/home/user/Android/Sdk/licenses').createSync(recursive: true);
-      expect(wrapped.androidSdk, same(base.androidSdk));
-      expect(wrapped.androidSdk, isNotNull);
+      expect(wrapped.androidSdkLocator, same(base.androidSdkLocator));
+      expect(wrapped.androidSdkLocator.androidSdk, same(base.androidSdkLocator.androidSdk));
+      expect(wrapped.androidSdkLocator.androidSdk, isNotNull);
 
       // Reading xcdevice through execDeps triggers the lazy builder exactly once
       // and shares the cached instance with base.
       expect(execDeps.xcdevice, same(base.xcdevice));
       expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
+    });
+
+    test('AndroidSdkLocator, AndroidStudioLocator, and JavaLocator support lazy memoization and fixed values', () {
+      var sdkCalls = 0;
+      final fakeSdk = FakeAndroidSdk();
+      final lazySdk = AndroidSdkLocator(() {
+        sdkCalls++;
+        return fakeSdk;
+      });
+      expect(sdkCalls, 0);
+      expect(lazySdk.androidSdk, same(fakeSdk));
+      expect(lazySdk.androidSdk, same(fakeSdk));
+      expect(sdkCalls, 1);
+      expect(const AndroidSdkLocator.fixed(null).androidSdk, isNull);
+      expect(AndroidSdkLocator.fixed(fakeSdk).androidSdk, same(fakeSdk));
+
+      var studioCalls = 0;
+      final fakeStudio = FakeAndroidStudio();
+      final lazyStudio = AndroidStudioLocator(() {
+        studioCalls++;
+        return fakeStudio;
+      });
+      expect(studioCalls, 0);
+      expect(lazyStudio.androidStudio, same(fakeStudio));
+      expect(lazyStudio.androidStudio, same(fakeStudio));
+      expect(studioCalls, 1);
+      expect(const AndroidStudioLocator.fixed(null).androidStudio, isNull);
+      expect(AndroidStudioLocator.fixed(fakeStudio).androidStudio, same(fakeStudio));
+
+      var javaCalls = 0;
+      final fakeJava = FakeJava();
+      final lazyJava = JavaLocator(() {
+        javaCalls++;
+        return fakeJava;
+      });
+      expect(javaCalls, 0);
+      expect(lazyJava.java, same(fakeJava));
+      expect(lazyJava.java, same(fakeJava));
+      expect(javaCalls, 1);
+      expect(const JavaLocator.fixed(null).java, isNull);
+      expect(JavaLocator.fixed(fakeJava).java, same(fakeJava));
     });
   });
 

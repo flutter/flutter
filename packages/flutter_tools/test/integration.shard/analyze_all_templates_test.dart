@@ -123,7 +123,7 @@ class _TestCreateCommandContext extends TestFlutterCommandContext implements Cre
       GradleUtils(cache: cache, logger: logger, operatingSystemUtils: os, platform: platform);
 
   @override
-  Java? get java => null;
+  JavaLocator get javaLocator => const JavaLocator.fixed(null);
 
   @override
   PlistParser get plistParser => FakePlistParser();

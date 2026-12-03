@@ -17,7 +17,7 @@ import 'build.dart';
 
 /// Dependencies required by [BuildAarCommand].
 abstract interface class BuildAarCommandContext
-    implements AndroidBuilderProvider, AndroidSdkProvider, PubAndToolingCommandContext {}
+    implements AndroidBuilderProvider, AndroidSdkLocatorProvider, PubAndToolingCommandContext {}
 
 class BuildAarCommand extends BuildSubCommand<BuildAarCommandContext> {
   BuildAarCommand({required super.context, super.verboseHelp = false}) {
@@ -117,7 +117,7 @@ class BuildAarCommand extends BuildSubCommand<BuildAarCommandContext> {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    if (context.androidSdk == null) {
+    if (context.androidSdkLocator.androidSdk == null) {
       exitWithNoSdkMessage(analytics: analytics, logger: context.logger);
     }
     final androidBuildInfo = <AndroidBuildInfo>{};

@@ -56,7 +56,7 @@ import 'windows/windows_workflow.dart';
 /// Dependencies required by [DoctorValidatorsProvider].
 abstract interface class DoctorValidatorsContext
     implements
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         AndroidWorkflowProvider,
         ArtifactsProvider,
         CacheProvider,
@@ -67,7 +67,7 @@ abstract interface class DoctorValidatorsContext
         FlutterVersionProvider,
         IOSSimulatorUtilsProvider,
         IOSWorkflowProvider,
-        JavaProvider,
+        JavaLocatorProvider,
         LoggerProvider,
         OperatingSystemUtilsProvider,
         PlatformProvider,
@@ -134,8 +134,8 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
 
   GroupedValidator _createAndroidValidators() {
     final DoctorValidatorsContext(
-      :AndroidSdk? androidSdk,
-      :Java? java,
+      :AndroidSdkLocator androidSdkLocator,
+      :JavaLocator javaLocator,
       :Logger logger,
       :OperatingSystemUtils os,
       :Platform platform,
@@ -143,6 +143,8 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
       :Stdio stdio,
       :UserMessages userMessages,
     ) = _context;
+    final AndroidSdk? androidSdk = androidSdkLocator.androidSdk;
+    final Java? java = javaLocator.java;
     return GroupedValidator(<DoctorValidator>[
       AndroidValidator(
         androidSdk: androidSdk,

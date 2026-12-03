@@ -21,7 +21,7 @@ abstract interface class GradleErrorHandlerContext
         BotDetectorProvider,
         FileSystemProvider,
         utils.GradleUtilsProvider,
-        JavaProvider,
+        JavaLocatorProvider,
         LoggerProvider,
         PlatformProvider,
         ProcessUtilsProvider {}
@@ -287,7 +287,7 @@ final flavorUndefinedHandler = GradleHandledError(
       }) async {
         final GradleErrorHandlerContext(
           :utils.GradleUtils gradleUtils,
-          :Java? java,
+          :JavaLocator javaLocator,
           :Logger logger,
           :ProcessUtils processUtils,
         ) = context;
@@ -296,7 +296,7 @@ final flavorUndefinedHandler = GradleHandledError(
           <String>[gradleUtils.getExecutable(project), 'app:tasks', '--all', '--console=auto'],
           throwOnError: true,
           workingDirectory: project.android.hostAppGradleRoot.path,
-          environment: java?.gradleEnvironment,
+          environment: javaLocator.java?.gradleEnvironment,
         );
         // Extract build types and product flavors.
         final variants = <String>{};

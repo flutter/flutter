@@ -23,7 +23,7 @@ import 'gradle.dart';
 /// Dependencies required by [AndroidApk].
 abstract interface class AndroidApkContext
     implements
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         ConfigProvider,
         FileSystemProvider,
         LoggerProvider,
@@ -143,7 +143,7 @@ class AndroidApk extends ApplicationPackage implements PrebuiltApplicationPackag
       if (apkFile.existsSync()) {
         // Grab information from the .apk. The gradle build script might alter
         // the application Id, so we need to look at what was actually built.
-        final AndroidSdk? androidSdk = context.androidSdk;
+        final AndroidSdk? androidSdk = context.androidSdkLocator.androidSdk;
         if (androidSdk == null) {
           logger.printError(_aaptNotFound);
         } else {

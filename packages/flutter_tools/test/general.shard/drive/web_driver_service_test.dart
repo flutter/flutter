@@ -576,7 +576,7 @@ class _TestWebDriverServiceContext extends TestFlutterCommandContext
   final String _flutterRoot;
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory = FlutterApplicationPackageFactory(

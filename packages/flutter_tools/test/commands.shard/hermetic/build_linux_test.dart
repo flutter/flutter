@@ -773,7 +773,7 @@ class _TestBuildCommandContext extends TestPubAndToolingCommandContext
   late final AndroidBuilder androidBuilder = FakeAndroidBuilder();
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();

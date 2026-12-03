@@ -35,7 +35,7 @@ import 'windows/windows_device.dart';
 abstract interface class FlutterDeviceManagerContext
     implements
         AndroidBuilderProvider,
-        AndroidSdkProvider,
+        AndroidSdkLocatorProvider,
         AndroidWorkflowProvider,
         ApplicationPackageFactoryProvider,
         CacheProvider,
@@ -76,7 +76,7 @@ class FlutterDeviceManager extends DeviceManager {
     return <DeviceDiscovery>[
       AndroidDevices(
         androidBuilder: _context.androidBuilder,
-        androidSdkBuilder: () => _context.androidSdk,
+        androidSdkBuilder: () => _context.androidSdkLocator.androidSdk,
         androidWorkflow: _context.androidWorkflow,
         applicationPackageFactory: _context.applicationPackageFactory,
         fileSystem: fs,

@@ -28,16 +28,16 @@ class _TestConfigCommandContext extends TestFlutterCommandContext implements Con
   _TestConfigCommandContext({required this.extensionManager, super.featureFlags, super.logger});
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
-  AndroidStudio? get androidStudio => null;
+  AndroidStudioLocator get androidStudioLocator => const AndroidStudioLocator.fixed(null);
 
   @override
   final ExtensionManager extensionManager;
 
   @override
-  Java? get java => null;
+  JavaLocator get javaLocator => const JavaLocator.fixed(null);
 
   @override
   late final ProcessManager processManager = FakeProcessManager.empty();

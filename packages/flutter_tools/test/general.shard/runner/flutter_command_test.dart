@@ -2093,7 +2093,7 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   _TestRunCommandContext.from(super.other, {super.deviceManager}) : super.from();
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   late final AndroidWorkflow androidWorkflow = _FakeAndroidWorkflow();
@@ -2123,7 +2123,7 @@ class _TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   late final IOSWorkflow iosWorkflow = FakeIOSWorkflow();
 
   @override
-  Java? get java => null;
+  JavaLocator get javaLocator => const JavaLocator.fixed(null);
 
   @override
   late final ProcessManager processManager = FakeProcessManager.empty();

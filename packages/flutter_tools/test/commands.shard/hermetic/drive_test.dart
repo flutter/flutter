@@ -1230,7 +1230,7 @@ class _TestDriveCommandContext extends TestPubAndTargetDevicesCommandContext
   final ProcessManager? _processManager;
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory =

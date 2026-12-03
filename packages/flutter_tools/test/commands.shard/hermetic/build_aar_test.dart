@@ -147,18 +147,18 @@ class _TestBuildAarCommandContext extends TestPubAndToolingCommandContext
     implements BuildAarCommandContext {
   _TestBuildAarCommandContext({
     required this.androidBuilder,
-    this.androidSdk,
+    AndroidSdk? androidSdk,
     super.analytics,
     super.cache,
     super.fs,
     super.logger,
     super.platform,
     super.projectFactory,
-  });
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk);
 
   @override
   final AndroidBuilder androidBuilder;
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 }

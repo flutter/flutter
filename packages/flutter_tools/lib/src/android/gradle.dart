@@ -50,8 +50,8 @@ import 'migrations/top_level_gradle_build_file_migration.dart';
 abstract interface class AndroidGradleBuilderContext
     implements
         AnalyticsProvider,
-        AndroidSdkProvider,
-        AndroidStudioProvider,
+        AndroidSdkLocatorProvider,
+        AndroidStudioLocatorProvider,
         ArtifactsProvider,
         CacheProvider,
         FileSystemUtilsProvider,
@@ -179,9 +179,9 @@ class AndroidGradleBuilder implements AndroidBuilder {
 
   Analytics get _analytics => _context.analytics;
   GradleUtils get _gradleUtils => _context.gradleUtils;
-  Java? get _java => _context.java;
-  AndroidStudio? get _androidStudio => _context.androidStudio;
-  AndroidSdk? get _androidSdk => _context.androidSdk;
+  Java? get _java => _context.javaLocator.java;
+  AndroidStudio? get _androidStudio => _context.androidStudioLocator.androidStudio;
+  AndroidSdk? get _androidSdk => _context.androidSdkLocator.androidSdk;
 
   /// Builds the AAR and POM files for the current Flutter module or plugin.
   @override

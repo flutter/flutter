@@ -1281,7 +1281,7 @@ class _TestAssembleCommandContext extends TestFlutterCommandContext
   });
 
   @override
-  AndroidSdk? get androidSdk => null;
+  AndroidSdkLocator get androidSdkLocator => const AndroidSdkLocator.fixed(null);
 
   @override
   final Artifacts artifacts;

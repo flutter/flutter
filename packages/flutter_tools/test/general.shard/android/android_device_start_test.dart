@@ -1224,13 +1224,13 @@ class FakeAndroidBuilder extends Fake implements AndroidBuilder {
 class _TestFlutterApplicationPackageFactoryContext
     implements FlutterApplicationPackageFactoryContext {
   _TestFlutterApplicationPackageFactoryContext({
-    required this.androidSdk,
+    required AndroidSdk? androidSdk,
     required this.fs,
     required this.processManager,
-  });
+  }) : androidSdkLocator = AndroidSdkLocator.fixed(androidSdk);
 
   @override
-  final AndroidSdk? androidSdk;
+  final AndroidSdkLocator androidSdkLocator;
 
   @override
   late final Cache cache = FakeCache(fileSystem: fs);
