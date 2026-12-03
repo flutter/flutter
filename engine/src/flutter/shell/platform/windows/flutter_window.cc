@@ -537,7 +537,13 @@ void FlutterWindow::SetDirectManipulationNeedsUpdate(bool needs_update) {
     }
   } else {
     direct_manipulation_timer_running_ = false;
-    windows_proc_table_->KillTimer(window_handle_, kDirectManipulationTimer);
+    if (!windows_proc_table_->KillTimer(window_handle_,
+                                        kDirectManipulationTimer)) {
+      // The next successful SetTimer call replaces any timer still registered
+      // with this HWND and timer ID.
+      const DWORD error = ::GetLastError();
+      FML_LOG(ERROR) << "Failed to stop DirectManipulation timer: " << error;
+    }
   }
 }
 
