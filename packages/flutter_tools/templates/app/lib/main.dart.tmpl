@@ -46,7 +46,7 @@ class MyApp extends StatelessWidget {
   // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
-    // This is the seed color for the theme of your application.
+    // This is the seed color used to generate the light and dark themes below.
     //
     // TRY THIS: Try running your application with "flutter run". You'll see
     // the application has a purple toolbar. Then, without quitting the app,
@@ -65,6 +65,7 @@ class MyApp extends StatelessWidget {
 
     return MaterialApp(
       title: 'Flutter Demo',
+      // This follows the device's light/dark setting. Try .light or .dark.
       themeMode: .system,
       theme: ThemeData(colorScheme: .fromSeed(seedColor: seedColor)),
       darkTheme: ThemeData(
