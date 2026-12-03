@@ -166,6 +166,40 @@ TEST(FlutterPlatformViewController, TestCreatePlatformViewFactoryReturnsNil) {
   EXPECT_EQ([platformViewController platformViewWithID:2], nil);
 }
 
+// Verifies that a create call returns an error, and doesn't create a platform view, when its
+// creation params aren't typed data. An explicit Dart null arrives as NSNull.
+TEST(FlutterPlatformViewController, TestCreatePlatformViewInvalidCreationParams) {
+  // Use id so we can access handleMethodCall method.
+  id platformViewController = [[FlutterPlatformViewController alloc] init];
+  [platformViewController registerViewFactory:[TestFlutterPlatformViewFactory alloc]
+                                       withId:@"MockPlatformView"];
+
+  NSArray* invalidParams = @[ [NSNull null], @"not typed data" ];
+  int64_t viewId = 2;
+  for (id params in invalidParams) {
+    FlutterMethodCall* methodCall =
+        [FlutterMethodCall methodCallWithMethodName:@"create"
+                                          arguments:@{
+                                            @"id" : @(viewId),
+                                            @"viewType" : @"MockPlatformView",
+                                            @"params" : params,
+                                          }];
+
+    __block NSString* errorCode = nil;
+    FlutterResult result = ^(id result) {
+      if ([result isKindOfClass:[FlutterError class]]) {
+        errorCode = ((FlutterError*)result).code;
+      }
+    };
+    [platformViewController handleMethodCall:methodCall result:result];
+
+    EXPECT_TRUE([errorCode isEqualToString:@"invalid_creation_params"])
+        << "params: " << [params description].UTF8String;
+    EXPECT_EQ([platformViewController platformViewWithID:viewId], nil);
+    viewId++;
+  }
+}
+
 TEST(FlutterPlatformViewController, TestCreateAndDispose) {
   // Use id so we can access handleMethodCall method.
   id platformViewController = [[FlutterPlatformViewController alloc] init];
