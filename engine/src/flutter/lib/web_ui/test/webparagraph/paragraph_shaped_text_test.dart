@@ -33,7 +33,6 @@ class _ParagraphCase {
     this.minLines = 1,
     this.expectEllipsis = false,
     this.expectRedAndGreenPixels = false,
-    this.expectExactPixels = true,
   });
 
   final String name;
@@ -45,7 +44,6 @@ class _ParagraphCase {
   final int minLines;
   final bool expectEllipsis;
   final bool expectRedAndGreenPixels;
-  final bool expectExactPixels;
 }
 
 WebParagraph _buildAndLayout(_ParagraphCase testCase) {
@@ -134,17 +132,56 @@ void _expectModeSpansAndClusters(
   }
   for (final ParagraphSpan span in paragraph.spans) {
     if (span is TextSpan) {
-      expect(span.usesShapedText, expectedShapedText);
-    }
-  }
-  for (final WebCluster cluster in layout.allClusters) {
-    if (cluster is TextCluster) {
-      expect(cluster.glyphRun != null, expectedShapedText);
+      expect(span.debugUsesShapedText, expectedShapedText);
     }
   }
   for (final WebCluster cluster in layout.ellipsisClusters) {
-    if (cluster is TextCluster) {
-      expect(cluster.glyphRun != null, expectedShapedText);
+    expect((cluster as TextCluster).span.debugUsesShapedText, expectedShapedText);
+  }
+}
+
+// Painting draws each block as one range of its span's clusters, so every block's clusters must
+// be consecutive span clusters in logical order, even in multi-word RTL spans where the browser
+// returns words right to left. Covers RTL, mixed BiDi and ellipsis blocks.
+void _expectBlocksAreSpanClusterRanges(WebParagraph paragraph, String name) {
+  final TextLayout layout = paragraph.getLayout();
+  for (final TextLine line in layout.lines) {
+    for (final LineBlock block in line.visualBlocks) {
+      if (block is! TextBlock) {
+        continue;
+      }
+      expect(block.clusterRange.isEmpty, isFalse, reason: '$name: block ${block.textRange}');
+      final List<WebCluster> clusters;
+      if (block is EllipsisBlock) {
+        clusters = block.span.extractClusters();
+        expect(block.clusterRange.start, 0, reason: '$name: ellipsis block start');
+        expect(block.clusterRange.end, clusters.length, reason: '$name: ellipsis block end');
+      } else {
+        clusters = layout.allClusters;
+      }
+      final first = clusters[block.clusterRange.start] as TextCluster;
+      for (int i = block.clusterRange.start; i < block.clusterRange.end; i++) {
+        final cluster = clusters[i] as TextCluster;
+        final int offset = i - block.clusterRange.start;
+        expect(
+          identical(cluster.span, block.span),
+          isTrue,
+          reason: '$name: block ${block.textRange} cluster $i span',
+        );
+        expect(
+          cluster.indexInSpan,
+          first.indexInSpan + offset,
+          reason: '$name: block ${block.textRange} cluster $i indexInSpan',
+        );
+        if (offset > 0) {
+          final WebCluster previous = clusters[i - 1];
+          expect(
+            cluster.start,
+            greaterThanOrEqualTo(previous.end),
+            reason: '$name: block ${block.textRange} cluster $i start ${cluster.start}',
+          );
+        }
+      }
     }
   }
 }
@@ -238,6 +275,24 @@ Future<void> testMain() async {
       ellipsis: '...',
       expectEllipsis: true,
     ),
+    _ParagraphCase(
+      name: 'Multi-span ellipsis with short first span',
+      spans: <_SpanSpec>[
+        _SpanSpec(
+          'A',
+          style: WebTextStyle(
+            fontFamily: 'Roboto',
+            fontSize: 24,
+            color: const ui.Color(0xFF0000FF),
+          ),
+        ),
+        const _SpanSpec(' long overflowing text that needs ellipsis truncation'),
+      ],
+      constraintWidth: 150,
+      maxLines: 1,
+      ellipsis: '...',
+      expectEllipsis: true,
+    ),
     const _ParagraphCase(
       name: 'Trailing spaces',
       spans: <_SpanSpec>[_SpanSpec('word   next   ')],
@@ -277,21 +332,36 @@ Future<void> testMain() async {
         ),
       ],
       constraintWidth: 240,
-      // Batched fillGlyphRuns draws each shadow over the whole block before the next shadow
-      // (matching SkParagraph), whereas legacy fillTextCluster draws all shadows per cluster.
       expectRedAndGreenPixels: true,
-      expectExactPixels: false,
+    ),
+    const _ParagraphCase(
+      name: 'RTL wrapped with ellipsis',
+      spans: <_SpanSpec>[_SpanSpec('مرحبا بالعالم في فلاتر مرحبا بالعالم في فلاتر')],
+      constraintWidth: 140,
+      textDirection: ui.TextDirection.rtl,
+      maxLines: 2,
+      ellipsis: '...',
+      minLines: 2,
+      expectEllipsis: true,
+    ),
+    const _ParagraphCase(
+      name: 'Mixed BiDi wrapped in RTL paragraph',
+      spans: <_SpanSpec>[_SpanSpec('مرحبا Hello world 123 بالعالم Flutter فلاتر')],
+      constraintWidth: 150,
+      textDirection: ui.TextDirection.rtl,
+      minLines: 2,
     ),
   ];
 
   // Verifies the active Canvas2D shaping path (ShapedText on Chromium 160+ or legacy TextCluster
-  // on older Chrome) populates cluster backing objects and paints non-empty pixels.
+  // on older Chrome), block cluster ranges, and non-empty painting.
   test('Active shaping API matches browser feature detection and paints', () async {
     expect(browserSupportsWebParagraph, isTrue);
 
     for (final testCase in cases) {
       final WebParagraph paragraph = _buildAndLayout(testCase);
       _expectModeSpansAndClusters(paragraph, expectedShapedText: browserSupportsShapedText);
+      _expectBlocksAreSpanClusterRanges(paragraph, testCase.name);
 
       final Uint8List pixels = await _renderParagraphPixels(paragraph, 320, 140);
       _expectCaseInvariants(paragraph, pixels, testCase);
@@ -340,6 +410,8 @@ Future<void> testMain() async {
           try {
             _expectModeSpansAndClusters(shaped, expectedShapedText: true);
             _expectModeSpansAndClusters(legacy, expectedShapedText: false);
+            _expectBlocksAreSpanClusterRanges(shaped, '${testCase.name} (ShapedText)');
+            _expectBlocksAreSpanClusterRanges(legacy, '${testCase.name} (TextCluster)');
 
             expect(shaped.width, legacy.width, reason: '${testCase.name}: width');
             expect(shaped.height, legacy.height, reason: '${testCase.name}: height');
@@ -429,13 +501,11 @@ Future<void> testMain() async {
             final Uint8List legacyPixels = await _renderParagraphPixels(legacy, 320, 140);
             _expectCaseInvariants(shaped, shapedPixels, testCase);
             _expectCaseInvariants(legacy, legacyPixels, testCase);
-            if (testCase.expectExactPixels) {
-              expect(
-                shapedPixels,
-                legacyPixels,
-                reason: '${testCase.name}: pixel mismatch between ShapedText and TextCluster',
-              );
-            }
+            expect(
+              shapedPixels,
+              legacyPixels,
+              reason: '${testCase.name}: pixel mismatch between ShapedText and TextCluster',
+            );
           } finally {
             shaped.dispose();
             legacy.dispose();

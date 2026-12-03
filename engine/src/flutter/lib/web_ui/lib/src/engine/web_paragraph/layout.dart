@@ -241,17 +241,13 @@ class TextLayout {
     // Prepare ellipsis block in case we need to get metrics for it
     EllipsisBlock? ellipsisBlock;
     if (ellipsisClusters.isNotEmpty) {
-      final ellipsisSpan = TextSpan(
-        start: ellipsisClusters.first.start,
-        end: ellipsisClusters.last.end,
-        style: ellipsisClusters.first.style,
-        text: paragraph.paragraphStyle.ellipsis!,
-        textDirection: _ellipsisBidiLevel!.isEven ? ui.TextDirection.ltr : ui.TextDirection.rtl,
-      );
+      // Reuse the already-shaped ellipsis span owned by ellipsisClusters so block.span matches
+      // each cluster's span without shaping the ellipsis a second time.
+      final TextSpan ellipsisSpan = (ellipsisClusters.first as TextCluster).span;
       ellipsisBlock = EllipsisBlock(
         ellipsisSpan,
         _ellipsisBidiLevel!,
-        ClusterRange(start: 0, end: ellipsisSpan.size),
+        ClusterRange(start: 0, end: ellipsisClusters.length),
         ui.TextRange(start: 0, end: ellipsisSpan.text.length),
         ui.TextRange(start: 0, end: ellipsisSpan.text.length),
         0.0,
@@ -1175,8 +1171,6 @@ abstract class WebCluster {
 
   WebTextStyle get style;
 
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y);
-
   @override
   String toString() {
     return 'WebCluster [$start:$end)';
@@ -1184,17 +1178,7 @@ abstract class WebCluster {
 }
 
 class TextCluster extends WebCluster {
-  TextCluster(this.span, DomTextCluster cluster)
-    : _textCluster = cluster,
-      _glyphRun = null,
-      startInSpan = cluster.start,
-      endInSpan = cluster.end;
-
-  TextCluster.fromGlyphRun(this.span, DomGlyphRun glyphRun)
-    : _textCluster = null,
-      _glyphRun = glyphRun,
-      startInSpan = glyphRun.start,
-      endInSpan = glyphRun.end;
+  TextCluster(this.span, this.startInSpan, this.endInSpan, this.indexInSpan);
 
   @override
   final TextSpan span;
@@ -1207,22 +1191,11 @@ class TextCluster extends WebCluster {
   @override
   final int endInSpan;
 
+  /// Position among the clusters of [span], used to draw a range of them in one call.
+  final int indexInSpan;
+
   @override
   late final ui.Rect advance = span.getClusterSelection(this);
-
-  final DomTextCluster? _textCluster;
-  final DomGlyphRun? _glyphRun;
-
-  DomGlyphRun? get glyphRun => _glyphRun;
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    if (_glyphRun != null) {
-      context.fillGlyphRun(_glyphRun, /*left:*/ x, /*top:*/ y);
-    } else {
-      context.fillTextCluster(_textCluster!, /*left:*/ x, /*top:*/ y);
-    }
-  }
 
   @override
   String toString() {
@@ -1253,11 +1226,6 @@ class EmptyCluster extends WebCluster {
   String toString() {
     return 'EmptyCluster [$start:$end)';
   }
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    throw UnsupportedError('We should not call "addToContext" on an EmptyCluster');
-  }
 }
 
 class PlaceholderCluster extends WebCluster {
@@ -1276,11 +1244,6 @@ class PlaceholderCluster extends WebCluster {
 
   @override
   late final ui.Rect advance = ui.Rect.fromLTWH(0, 0, span.width, span.height);
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    throw UnsupportedError('We should not call "addToContext" on an PlaceholderCluster');
-  }
 }
 
 // This is the minimal range of cluster that belongs to the same bidi run and to the same style block
@@ -1393,30 +1356,20 @@ class TextBlock extends LineBlock {
   @override
   double spanShiftFromLineStart;
 
-  int get visualClusterStart => isLtr ? clusterRange.start : clusterRange.end - 1;
-
-  int get visualClusterEnd => isLtr ? clusterRange.end : clusterRange.start - 1;
-
-  /// Returns a list of pairs of clusters and their directions in the visual order.
-  Iterable<(WebCluster, bool)> getTextClustersInVisualOrder(TextLayout layout) sync* {
-    final int start = visualClusterStart;
-    final int end = visualClusterEnd;
-    final step = isLtr ? 1 : -1;
-    for (var i = start; i != end; i += step) {
-      final WebCluster clusterText = this is EllipsisBlock
-          ? layout.ellipsisClusters[i]
-          : layout.allClusters[i];
-      yield (
-        clusterText,
-        // We shape ellipsis with default direction coming from the attaching block
-        // and all the other blocks with the default paragraph direction.
-        // The reason for shaping ellipsis this way is that we literally attach it to the block
-        // that overflows and we want to keep all the styling attributes (including text direction) consistent.
-        this is EllipsisBlock
-            ? isLtr
-            : layout.paragraph.paragraphStyle.textDirection == ui.TextDirection.ltr,
-      );
-    }
+  /// Draws the block's clusters relative to the span start, with the fill and shadow state
+  /// already set on [context].
+  ///
+  /// Blocks never cross spans and span clusters are in logical order, so the block is one
+  /// contiguous range of the span's clusters.
+  void fillClusters(DomCanvasRenderingContext2D context, TextLayout layout) {
+    // addLine only builds text blocks for non-empty cluster ranges.
+    assert(clusterRange.isNotEmpty);
+    final int first = (layout.allClusters[clusterRange.start] as TextCluster).indexInSpan;
+    assert(
+      (layout.allClusters[clusterRange.end - 1] as TextCluster).indexInSpan - first ==
+          clusterRange.size - 1,
+    );
+    span.fillClusters(context, first, first + clusterRange.size);
   }
 
   ClusterRange clusterRangeWithoutWhitespaces;
@@ -1510,6 +1463,14 @@ class EllipsisBlock extends TextBlock {
     super.shiftFromLineStart,
     super.shiftFromSpanStart,
   );
+
+  // An ellipsis block owns its dedicated span and always paints all of its clusters.
+  @override
+  void fillClusters(DomCanvasRenderingContext2D context, TextLayout layout) {
+    assert(clusterRange.isNotEmpty);
+    assert(clusterRange.start == 0);
+    span.fillClusters(context, 0, clusterRange.size);
+  }
 }
 
 class TextLine {

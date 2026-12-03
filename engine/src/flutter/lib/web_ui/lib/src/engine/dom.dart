@@ -1220,8 +1220,6 @@ extension type DomCanvasRenderingContext2D._(JSObject _) implements JSObject {
 
   external DomShapedText shapeText(String text);
 
-  external void fillGlyphRun(DomGlyphRun glyphRun, double x, double y);
-
   external void fillGlyphRuns(JSArray<DomGlyphRun> glyphRuns, double x, double y);
 }
 
@@ -1715,9 +1713,8 @@ extension type DomTextMetrics._(JSObject _) implements JSObject {
 extension type DomShapedText._(JSObject _) implements JSObject {
   external double get width;
 
-  @JS('glyphClusters')
-  external JSArray<DomGlyphRun> _glyphClusters();
-  List<DomGlyphRun> glyphClusters() => _glyphClusters().toDart;
+  // Kept as a JS array so a range of runs goes to fillGlyphRuns without a Dart copy.
+  external JSArray<DomGlyphRun> glyphClusters();
 
   external DomRectReadOnly actualBoundingBox(int start, int end);
 
@@ -2820,7 +2817,8 @@ bool browserSupportsShapedText = _shapedTextConstructor != null && _glyphRunCons
 extension type DomGlyphRun._(JSObject _) implements JSObject {
   external int get start;
   external int get end;
-  external double get x;
-  external double get y;
-  external double get width;
+}
+
+extension DomGlyphRunArrayExtension on JSArray<DomGlyphRun> {
+  external JSArray<DomGlyphRun> slice(int start, int end);
 }
