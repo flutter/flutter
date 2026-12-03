@@ -17,7 +17,6 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -853,19 +852,6 @@ class _TestFlutterPlatformContext implements FlutterPlatformContext {
 
   @override
   final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
-
-  @override
-  late final ToolContext toolContext = FakeToolContext(
-    artifacts: artifacts,
-    cache: cache,
-    config: config,
-    flutterVersion: flutterVersion,
-    fs: fs,
-    logger: logger,
-    platform: platform,
-    processManager: processManager,
-    shutdownHooks: shutdownHooks,
-  );
 }
 
 class _FakeApplicationPackage extends Fake implements ApplicationPackage {}

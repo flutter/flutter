@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_web.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/web/compile.dart';
@@ -1170,7 +1171,7 @@ class _TestBuildWebCommandContext extends TestPubAndToolingCommandContext
   BuildSystem get buildSystem => _buildSystem;
 
   @override
-  late final BuildTargets buildTargets = FakeBuildTargets();
+  BuildTargets get buildTargets => const BuildTargetsImpl();
 
   @override
   ProcessManager get processManager => toolContext.processManager;

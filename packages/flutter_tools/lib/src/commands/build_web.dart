@@ -2,15 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import '../artifacts.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
-import '../base/process.dart';
-import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../isolated/build_targets.dart';
 import '../runner/flutter_command.dart';
 import '../web/compile.dart';
 import '../web/content_hash.dart';
@@ -21,13 +15,7 @@ import 'build.dart';
 
 /// Dependencies required by [BuildWebCommand].
 abstract interface class BuildWebCommandContext
-    implements
-        ArtifactsProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
-        ProcessManagerProvider,
-        PubAndToolingCommandContext,
-        TerminalProvider {}
+    implements PubAndToolingCommandContext, WebCompileContext {}
 
 class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
   BuildWebCommand({required super.context, required super.verboseHelp}) {
@@ -207,13 +195,7 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
 
     final Map<String, String> webDefines = extractWebDefines();
 
-    final webBuilder = WebBuilder(
-      analytics: analytics,
-      buildSystem: context.buildSystem,
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: context.featureFlags,
-      toolContext: context.toolContext,
-    );
+    final webBuilder = WebBuilder(context: context);
     await webBuilder.buildWeb(
       project,
       targetFile,

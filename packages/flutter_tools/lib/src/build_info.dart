@@ -17,7 +17,6 @@ import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/os.dart';
 import 'base/platform.dart';
-import 'context/tool_context.dart';
 import 'convert.dart';
 import 'darwin/darwin.dart';
 
@@ -910,15 +909,12 @@ String getWebBuildDirectory({required Config config, required FileSystem fileSys
 /// different flavors can coexist on disk without overwriting each other.
 String getLinuxBuildDirectory(
   TargetPlatform? targetPlatform, {
-  required ToolContext toolContext,
+  required Config config,
+  required FileSystem fileSystem,
+  required OperatingSystemUtils operatingSystemUtils,
+  required Platform platform,
   String? flavor,
 }) {
-  final ToolContext(
-    :Config config,
-    fs: FileSystem fileSystem,
-    os: OperatingSystemUtils operatingSystemUtils,
-    :Platform platform,
-  ) = toolContext;
   final CpuArch cpuArch =
       targetPlatform?.cpuArch ??
       getCurrentHostPlatform(

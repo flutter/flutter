@@ -254,6 +254,9 @@ class _TestFlutterTesterDeviceContext implements FlutterTesterDeviceContext {
   BuildTargets get buildTargets => const BuildTargetsImpl();
 
   @override
+  final Config config = Config.test();
+
+  @override
   final FeatureFlags featureFlags = TestFeatureFlags();
 
   @override

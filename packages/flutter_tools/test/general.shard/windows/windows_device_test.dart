@@ -3,19 +3,22 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/windows/application_package.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools/src/windows/windows_device.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:test/fake.dart';
@@ -258,26 +261,37 @@ class _TestWindowsDevicesContext implements WindowsDevicesContext {
   }) : featureFlags = featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
        fs = fs ?? MemoryFileSystem.test(),
        logger = logger ?? BufferLogger.test(),
+       platform = platform ?? FakePlatform(operatingSystem: 'windows'),
        processManager = processManager ?? FakeProcessManager.any(),
        windowsWorkflow =
            windowsWorkflow ??
            WindowsWorkflow(
              featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
              platform: platform ?? FakePlatform(operatingSystem: 'windows'),
-           ),
-       _platform = platform;
+           );
 
   final Cache? _cache;
-  final Platform? _platform;
 
   @override
   final Analytics analytics;
 
   @override
+  Artifacts get artifacts => Artifacts.test();
+
+  @override
   BotDetector get botDetector => const FakeBotDetector(false);
 
   @override
+  late final Cache cache = _cache ?? Cache.test(processManager: processManager);
+
+  @override
+  final Config config = FakeConfig();
+
+  @override
   final FeatureFlags featureFlags;
+
+  @override
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
 
   @override
   final FileSystem fs;
@@ -289,20 +303,31 @@ class _TestWindowsDevicesContext implements WindowsDevicesContext {
   final OperatingSystemUtils os = FakeOperatingSystemUtils();
 
   @override
+  final Platform platform;
+
+  @override
   final ProcessManager processManager;
 
   @override
-  FlutterProjectFactory get projectFactory =>
-      FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 
   @override
-  late final ToolContext toolContext = FakeToolContext(
-    cache: _cache,
-    fs: fs,
-    logger: logger,
-    os: os,
-    platform: _platform,
-    processManager: processManager,
+  FlutterProjectFactory get projectFactory =>
+      FlutterProjectFactory(fileSystem: fs, logger: logger, config: config);
+
+  @override
+  VisualStudio get visualStudio => VisualStudio(
+    toolContext: FakeToolContext(
+      cache: cache,
+      fs: fs,
+      logger: logger,
+      os: os,
+      platform: platform,
+      processManager: processManager,
+    ),
   );
 
   @override

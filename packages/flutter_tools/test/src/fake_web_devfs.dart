@@ -34,37 +34,36 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 class _TestWebDevFSContext implements WebDevFSContext {
-  _TestWebDevFSContext(this.toolContext);
+  _TestWebDevFSContext(this._toolContext);
+
+  final ToolContext _toolContext;
 
   @override
-  final ToolContext toolContext;
+  Artifacts get artifacts => _toolContext.artifacts;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  Cache get cache => _toolContext.cache;
 
   @override
-  Cache get cache => toolContext.cache;
+  Config get config => _toolContext.config;
 
   @override
-  Config get config => toolContext.config;
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
 
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  FileSystem get fs => _toolContext.fs;
 
   @override
-  FileSystem get fs => toolContext.fs;
+  Logger get logger => _toolContext.logger;
 
   @override
-  Logger get logger => toolContext.logger;
+  OperatingSystemUtils get os => _toolContext.os;
 
   @override
-  OperatingSystemUtils get os => toolContext.os;
+  Platform get platform => _toolContext.platform;
 
   @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
+  ProcessManager get processManager => _toolContext.processManager;
 }
 
 /// Helper function to create a [WebDevFS] with sensible defaults.

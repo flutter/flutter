@@ -172,9 +172,6 @@ class TestWebRunnerContext extends TestResidentRunnerContext implements WebRunne
 
   @override
   SystemClock get systemClock => _toolContext.systemClock;
-
-  @override
-  ToolContext get toolContext => _toolContext;
 }
 
 HotRunner createHotRunner(

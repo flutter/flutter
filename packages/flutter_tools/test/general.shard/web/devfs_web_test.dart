@@ -32,6 +32,7 @@ import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/module_metadata.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/web_template.dart';
 import 'package:logging/logging.dart' as logging;
 import 'package:meta/meta.dart';
@@ -138,7 +139,15 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: toolContext,
+        context: _TestWebAssetServerContext(
+          artifacts: artifacts,
+          cache: cache,
+          config: config,
+          fs: fs,
+          flutterVersion: flutterVersion,
+          logger: logger,
+          platform: platform,
+        ),
         webRenderer: WebRendererMode.canvaskit,
         useLocalCanvasKit: false,
       );
@@ -385,7 +394,7 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
         config: config,
         fs: fs,
@@ -410,7 +419,7 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
         config: config,
         fs: fs,
@@ -437,7 +446,7 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
           config: config,
           fs: fs,
@@ -463,7 +472,7 @@ void main() {
         InternetAddress.loopbackIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
           config: config,
           fs: fs,
@@ -529,7 +538,7 @@ void main() {
       InternetAddress.loopbackIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
         config: config,
         fs: fs,
@@ -1595,7 +1604,7 @@ void main() {
       const DartDevelopmentServiceConfiguration(enable: false),
       Uri.base,
       null,
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: Artifacts.test(),
         cache: Cache.test(processManager: FakeProcessManager.any()),
         config: config,
@@ -1632,7 +1641,7 @@ void main() {
       const DartDevelopmentServiceConfiguration(enable: false),
       Uri.base,
       null,
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: Artifacts.test(),
         cache: Cache.test(processManager: FakeProcessManager.any()),
         config: config,
@@ -1879,7 +1888,7 @@ void main() {
       InternetAddress.anyIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
         config: config,
         fs: fs,
@@ -1947,7 +1956,7 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
           config: config,
           fs: fs,
@@ -1999,7 +2008,7 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
           config: config,
           fs: fs,
@@ -2058,7 +2067,7 @@ void main() {
         InternetAddress.anyIPv4,
         <String, String>{},
         <String, String>{},
-        toolContext: FakeToolContext(
+        context: _TestWebAssetServerContext(
           artifacts: artifacts,
           config: config,
           fs: fs,
@@ -2113,7 +2122,7 @@ const config = {
       InternetAddress.anyIPv4,
       <String, String>{},
       <String, String>{},
-      toolContext: FakeToolContext(
+      context: _TestWebAssetServerContext(
         artifacts: artifacts,
         config: config,
         fs: fs,
@@ -2281,4 +2290,39 @@ const config = {
       await webDevFS.destroy();
     }, artifactsOverride: Artifacts.test());
   }
+}
+
+class _TestWebAssetServerContext implements WebAssetServerContext {
+  _TestWebAssetServerContext({
+    required this.artifacts,
+    this._cache,
+    required this.config,
+    required this.flutterVersion,
+    required this.fs,
+    required this.logger,
+    Platform? platform,
+  }) : platform = platform ?? FakePlatform();
+
+  final Cache? _cache;
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  late final Cache cache = _cache ?? Cache.test(processManager: FakeProcessManager.any());
+
+  @override
+  final Config config;
+
+  @override
+  final FlutterVersion flutterVersion;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
 }

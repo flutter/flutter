@@ -10,13 +10,13 @@ import '../base/net.dart';
 import '../base/platform.dart';
 import '../base/time.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../devfs.dart';
 import '../device.dart';
 import '../hook_runner.dart';
 import '../project.dart';
 import '../resident_runner.dart';
 import '../version.dart';
+import 'compile.dart';
 
 /// Dependencies required by the web asset server.
 abstract interface class WebAssetServerContext
@@ -27,8 +27,7 @@ abstract interface class WebAssetServerContext
         FileSystemProvider,
         FlutterVersionProvider,
         LoggerProvider,
-        PlatformProvider,
-        ToolContextProvider {}
+        PlatformProvider {}
 
 /// Dependencies required by web [DevFS] implementations.
 abstract interface class WebDevFSContext implements DevFSContext, WebAssetServerContext {}
@@ -40,6 +39,7 @@ abstract interface class WebRunnerContext
         FlutterHookRunnerProvider,
         ResidentRunnerContext,
         SystemClockProvider,
+        WebCompileContext,
         WebDevFSContext {}
 
 // Hack to hide web imports for google3.

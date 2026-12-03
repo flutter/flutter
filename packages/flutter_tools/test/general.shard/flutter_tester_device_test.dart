@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
@@ -13,7 +14,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -148,7 +148,7 @@ void main() {
           'APP_NAME': '',
           'FLUTTER_TEST_IMPELLER': 'true',
           'PATH':
-              '${FakeNativeAssetsBuilder().windowsBuildDirectory(project, toolContext: FakeToolContext(fs: fileSystem))};${platform.environment['PATH']}',
+              '${FakeNativeAssetsBuilder().windowsBuildDirectory(project, config: Config.test(), fileSystem: fileSystem)};${platform.environment['PATH']}',
         },
       ),
     );
@@ -405,19 +405,26 @@ void main() {
 class _TestFlutterTesterTestDeviceContext implements FlutterTesterTestDeviceContext {
   _TestFlutterTesterTestDeviceContext({
     required this.artifacts,
+    required this.config,
     required this.flutterVersion,
+    required this.fs,
     required this.logger,
     required this.nativeAssetsBuilder,
     required this.platform,
     required this.processManager,
-    required this.toolContext,
   });
 
   @override
   final Artifacts artifacts;
 
   @override
+  final Config config;
+
+  @override
   final FlutterVersion flutterVersion;
+
+  @override
+  final FileSystem fs;
 
   @override
   final Logger logger;
@@ -430,9 +437,6 @@ class _TestFlutterTesterTestDeviceContext implements FlutterTesterTestDeviceCont
 
   @override
   final ProcessManager processManager;
-
-  @override
-  final ToolContext toolContext;
 }
 
 /// A Flutter Tester device.
@@ -456,19 +460,13 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
          id: 999,
          context: _TestFlutterTesterTestDeviceContext(
            artifacts: Artifacts.test(),
+           config: Config.test(),
            flutterVersion: FakeFlutterVersion(),
+           fs: fileSystem,
            logger: BufferLogger.test(),
            nativeAssetsBuilder: FakeNativeAssetsBuilder(),
            platform: platform,
            processManager: processManager,
-           toolContext: FakeToolContext(
-             artifacts: Artifacts.test(),
-             flutterVersion: FakeFlutterVersion(),
-             fs: fileSystem,
-             logger: BufferLogger.test(),
-             platform: platform,
-             processManager: processManager,
-           ),
          ),
          flutterTesterBinPath: '/',
          debuggingOptions: DebuggingOptions.enabled(
@@ -534,6 +532,9 @@ class FakeFontConfigManager extends Fake implements FontConfigManager {
 
 class FakeNativeAssetsBuilder extends Fake implements TestCompilerNativeAssetsBuilder {
   @override
-  String windowsBuildDirectory(FlutterProject project, {required ToolContext toolContext}) =>
-      r'C:\native_assets\path';
+  String windowsBuildDirectory(
+    FlutterProject project, {
+    required Config config,
+    required FileSystem fileSystem,
+  }) => r'C:\native_assets\path';
 }

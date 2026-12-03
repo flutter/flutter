@@ -4,13 +4,20 @@
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/build_system/targets/web.dart';
+import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -67,20 +74,13 @@ environement:
     });
 
     final webBuilder = WebBuilder(
-      analytics: fakeAnalytics,
-      buildSystem: buildSystem,
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: TestFeatureFlags(),
-      toolContext: FakeToolContext(
+      context: _TestWebCompileContext(
+        analytics: fakeAnalytics,
         artifacts: FakeArtifacts(fileSystem: fileSystem),
-        cache: FakeCache(fileSystem: fileSystem),
-        config: FakeConfig(),
+        buildSystem: buildSystem,
         flutterVersion: flutterVersion,
         fs: fileSystem,
         logger: logger,
-        platform: FakePlatform(),
-        processManager: FakeProcessManager.any(),
-        terminal: FakeTerminal(),
       ),
     );
     await webBuilder.buildWeb(
@@ -134,20 +134,13 @@ environement:
     );
 
     final webBuilder = WebBuilder(
-      analytics: fakeAnalytics,
-      buildSystem: buildSystem,
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: TestFeatureFlags(),
-      toolContext: FakeToolContext(
+      context: _TestWebCompileContext(
+        analytics: fakeAnalytics,
         artifacts: FakeArtifacts(fileSystem: fileSystem),
-        cache: FakeCache(fileSystem: fileSystem),
-        config: FakeConfig(),
+        buildSystem: buildSystem,
         flutterVersion: flutterVersion,
         fs: fileSystem,
         logger: logger,
-        platform: FakePlatform(),
-        processManager: FakeProcessManager.any(),
-        terminal: FakeTerminal(),
       ),
     );
     await expectLater(
@@ -191,20 +184,13 @@ environement:
         ]);
 
         final webBuilder = WebBuilder(
-          analytics: fakeAnalytics,
-          buildSystem: buildSystem,
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: TestFeatureFlags(),
-          toolContext: FakeToolContext(
+          context: _TestWebCompileContext(
+            analytics: fakeAnalytics,
             artifacts: FakeArtifacts(fileSystem: fileSystem),
-            cache: FakeCache(fileSystem: fileSystem),
-            config: FakeConfig(),
+            buildSystem: buildSystem,
             flutterVersion: flutterVersion,
             fs: fileSystem,
             logger: logger,
-            platform: FakePlatform(),
-            processManager: FakeProcessManager.any(),
-            terminal: FakeTerminal(),
           ),
         );
         final compilerConfigs = <WebCompilerConfig>[
@@ -291,24 +277,17 @@ environement:
       });
 
       final webBuilder = WebBuilder(
-        analytics: fakeAnalytics,
-        buildSystem: buildSystem,
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
+        context: _TestWebCompileContext(
+          analytics: fakeAnalytics,
           artifacts: Artifacts.testLocalEngine(
             localEngine: 'out/host_debug_unopt',
             localEngineHost: 'out/host_debug_unopt',
             fileSystem: fileSystem,
           ),
-          cache: FakeCache(fileSystem: fileSystem),
-          config: FakeConfig(),
+          buildSystem: buildSystem,
           flutterVersion: flutterVersion,
           fs: fileSystem,
           logger: logger,
-          platform: FakePlatform(),
-          processManager: FakeProcessManager.any(),
-          terminal: FakeTerminal(),
         ),
       );
       await webBuilder.buildWeb(
@@ -319,4 +298,61 @@ environement:
       );
     },
   );
+}
+
+class _TestWebCompileContext implements WebCompileContext {
+  _TestWebCompileContext({
+    required this.analytics,
+    required this.artifacts,
+    required this.buildSystem,
+    required this.flutterVersion,
+    required this.fs,
+    required this.logger,
+  });
+
+  @override
+  final Analytics analytics;
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  BuildTargets get buildTargets => const BuildTargetsImpl();
+
+  @override
+  late final Cache cache = FakeCache(fileSystem: fs);
+
+  @override
+  final Config config = FakeConfig();
+
+  @override
+  final FeatureFlags featureFlags = TestFeatureFlags();
+
+  @override
+  final FlutterVersion flutterVersion;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform = FakePlatform();
+
+  @override
+  final ProcessManager processManager = FakeProcessManager.any();
+
+  @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    fileSystem: fs,
+    logger: logger,
+    config: config,
+  );
+
+  @override
+  final AnsiTerminal terminal = FakeTerminal();
 }

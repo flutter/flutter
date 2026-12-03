@@ -8,6 +8,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
@@ -21,12 +22,30 @@ import '../build_info.dart';
 import '../cache.dart';
 import '../cmake.dart';
 import '../cmake_project.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
 import '../migrations/cmake_custom_command_migration.dart';
 import '../migrations/cmake_native_assets_migration.dart';
+import '../reporting/analytics_provider.dart';
+
+/// Dependencies required by [buildLinux].
+abstract interface class BuildLinuxContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        TerminalProvider,
+        UserMessagesProvider {}
 
 // Matches the following error and warning patterns:
 // - <file path>:<line>:<column>: (fatal) error: <error...>
@@ -42,26 +61,26 @@ final errorMatcher = RegExp(
 Future<void> buildLinux(
   LinuxProject linuxProject,
   BuildInfo buildInfo, {
-  required Analytics analytics,
-  required FeatureFlags featureFlags,
+  required BuildLinuxContext context,
   required TargetPlatform targetPlatform,
-  required ToolContext toolContext,
   String? target,
   SizeAnalyzer? sizeAnalyzer,
   bool needCrossBuild = false,
   String targetSysroot = '/',
   bool configOnly = false,
 }) async {
-  final ToolContext(
+  final BuildLinuxContext(
     :Artifacts artifacts,
     :Cache cache,
+    :Config config,
+    :FeatureFlags featureFlags,
     :FileSystem fs,
     :FileSystemUtils fileSystemUtils,
     :Logger logger,
     :OperatingSystemUtils os,
     :Platform platform,
-    :AnsiTerminal terminal,
-  ) = toolContext;
+    :Terminal terminal,
+  ) = context;
   target ??= 'lib/main.dart';
   if (!linuxProject.cmakeFile.existsSync()) {
     throwToolExit(
@@ -100,7 +119,14 @@ Future<void> buildLinux(
   final Directory platformBuildDirectory = fs
       .directory(linuxProject.parent.directory.path)
       .childDirectory(
-        getLinuxBuildDirectory(targetPlatform, flavor: buildInfo.flavor, toolContext: toolContext),
+        getLinuxBuildDirectory(
+          targetPlatform,
+          config: config,
+          fileSystem: fs,
+          operatingSystemUtils: os,
+          platform: platform,
+          flavor: buildInfo.flavor,
+        ),
       );
   final Directory buildDirectory = platformBuildDirectory.childDirectory(buildModeName);
   try {
@@ -111,13 +137,12 @@ Future<void> buildLinux(
       needCrossBuild,
       targetPlatform,
       targetSysroot,
-      analytics: analytics,
-      toolContext: toolContext,
+      context: context,
     );
     if (configOnly) {
       return;
     }
-    await _runBuild(buildDirectory, analytics: analytics, toolContext: toolContext);
+    await _runBuild(buildDirectory, context: context);
   } finally {
     status.cancel();
   }
@@ -152,8 +177,11 @@ Future<void> buildLinux(
         fs.path.join(
           getLinuxBuildDirectory(
             targetPlatform,
+            config: config,
+            fileSystem: fs,
+            operatingSystemUtils: os,
+            platform: platform,
             flavor: buildInfo.flavor,
-            toolContext: toolContext,
           ),
           'release',
           'bundle',
@@ -186,14 +214,14 @@ Future<void> _runCmake(
   bool needCrossBuild,
   TargetPlatform targetPlatform,
   String targetSysroot, {
-  required Analytics analytics,
-  required ToolContext toolContext,
+  required BuildLinuxContext context,
 }) async {
-  final ToolContext(
+  final BuildLinuxContext(
+    :Analytics analytics,
     :ProcessManager processManager,
     :ProcessUtils processUtils,
     :UserMessages userMessages,
-  ) = toolContext;
+  ) = context;
   final sw = Stopwatch()..start();
 
   await buildDir.create(recursive: true);
@@ -241,12 +269,9 @@ Future<void> _runCmake(
   );
 }
 
-Future<void> _runBuild(
-  Directory buildDir, {
-  required Analytics analytics,
-  required ToolContext toolContext,
-}) async {
-  final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
+Future<void> _runBuild(Directory buildDir, {required BuildLinuxContext context}) async {
+  final BuildLinuxContext(:Analytics analytics, :Logger logger, :ProcessUtils processUtils) =
+      context;
   final sw = Stopwatch()..start();
 
   int result;

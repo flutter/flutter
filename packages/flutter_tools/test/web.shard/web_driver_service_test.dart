@@ -67,7 +67,6 @@ void main() {
 }
 
 class _TestWebDriverServiceContext implements WebDriverServiceContext {
-  @override
   final ToolContext toolContext = FakeToolContext();
 
   @override

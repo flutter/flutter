@@ -285,13 +285,7 @@ class ResidentWebRunner extends ResidentRunner<WebRunnerContext> {
           flutterDevice!.generator!.accept();
           cacheInitialDillCompilation();
         } else {
-          final webBuilder = WebBuilder(
-            analytics: analytics,
-            buildSystem: buildSystem,
-            buildTargets: buildTargets,
-            featureFlags: featureFlags,
-            toolContext: context.toolContext,
-          );
+          final webBuilder = WebBuilder(context: context);
           await webBuilder.buildWeb(
             flutterProject,
             target,
@@ -445,13 +439,7 @@ class ResidentWebRunner extends ResidentRunner<WebRunnerContext> {
       } else {
         report = null;
         try {
-          final webBuilder = WebBuilder(
-            analytics: analytics,
-            buildSystem: buildSystem,
-            buildTargets: buildTargets,
-            featureFlags: featureFlags,
-            toolContext: context.toolContext,
-          );
+          final webBuilder = WebBuilder(context: context);
           await webBuilder.buildWeb(
             flutterProject,
             target,

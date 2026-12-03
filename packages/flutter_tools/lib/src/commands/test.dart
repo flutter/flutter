@@ -30,7 +30,6 @@ import '../web/compile.dart';
 import '../web/web_constants.dart';
 import '../web/web_debug_config.dart';
 import '../web/web_options.dart';
-import '../windows/visual_studio.dart';
 
 /// Dependencies required by [TestCommand].
 abstract interface class TestCommandContext
@@ -40,7 +39,7 @@ abstract interface class TestCommandContext
         FlutterTestRunnerContext,
         PubAndToolingCommandContext,
         TargetDevicesCommandContext,
-        VisualStudioProvider {}
+        TestCompilerNativeAssetsContext {}
 
 /// The name of the directory where Integration Tests are placed.
 ///
@@ -581,11 +580,7 @@ class TestCommand extends FlutterCommand<TestCommandContext>
             nativeAssetsManifest: null,
             flutterHookResult: null,
           ) // Don't build for host when running integration tests.
-        : (await nativeAssetsBuilder?.buildWithHookResult(
-                buildInfo,
-                featureFlags: context.featureFlags,
-                toolContext: context.toolContext,
-              ) ??
+        : (await nativeAssetsBuilder?.buildWithHookResult(buildInfo, context: context) ??
               (nativeAssetsManifest: null, flutterHookResult: null));
     String? testAssetPath;
     if (buildTestAssets) {

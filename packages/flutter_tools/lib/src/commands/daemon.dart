@@ -48,7 +48,12 @@ const protocolVersion = '0.6.1';
 /// Lean dependencies required by [Daemon] for app lifecycle (`AppDomain`) and
 /// shared daemon domains used by `flutter attach` and `flutter run`.
 abstract interface class AppDaemonContext
-    implements DevtoolsLauncherProvider, FlutterDeviceContext, StdioProvider, WebRunnerContext {}
+    implements
+        DevtoolsLauncherProvider,
+        FlutterDeviceContext,
+        StdioProvider,
+        ToolContextProvider,
+        WebRunnerContext {}
 
 /// Dependencies required by [DaemonCommand].
 abstract interface class DaemonCommandContext
