@@ -10,11 +10,13 @@ import static org.mockito.Mockito.*;
 import static org.robolectric.shadows.ShadowLooper.shadowMainLooper;
 
 import android.app.Presentation;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.MutableContextWrapper;
 import android.content.res.AssetManager;
 import android.graphics.SurfaceTexture;
 import android.media.Image;
+import android.media.ImageReader;
 import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -52,9 +54,12 @@ import io.flutter.view.TextureRegistry;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -1885,6 +1890,232 @@ public class PlatformViewsControllerTest {
   }
 
   @Test
+  @Config(
+      shadows = {
+        ShadowSurfaceViewWithLifecycle.class,
+        ShadowFlutterJNIWithSurfaceLifecycle.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void surfaceDestroyed_retainsOneImagePerHybridLayerUntilNextPacket() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+    final int overlaySurfaceId = 1;
+    final FlutterJNI jni = new FlutterJNI();
+    final FlutterView flutterView =
+        attachWithHybridPlatformView(jni, platformViewsController, platformViewId);
+    final ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder holder =
+        (ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder)
+            ((FlutterSurfaceView) flutterView.getChildAt(0)).getHolder();
+    final CountingImageStore images = new CountingImageStore();
+
+    // Two frames, so that the second has replaced the first as it does in steady state.
+    int[] readerIds = images.createLayers();
+    presentHybridFrame(
+        platformViewsController, images.store, readerIds, platformViewId, overlaySurfaceId);
+    presentHybridFrame(
+        platformViewsController, images.store, readerIds, platformViewId, overlaySurfaceId);
+    assertEquals(2, images.openImages.size());
+    assertEquals(2, images.openReaders.size());
+
+    // The app goes to the background: the engine destroys its layers, which retires their
+    // readers, and Android destroys the root surface.
+    images.destroyLayers(readerIds);
+    holder.destroySurface();
+    shadowMainLooper().idle();
+
+    // What stays allocated while the app is stopped: the image each layer is showing, and the
+    // reader that image came from.
+    assertEquals(2, images.openImages.size());
+    assertEquals(2, images.openReaders.size());
+    assertEquals(0, images.store.getActiveReaderCount());
+    assertEquals(0, images.store.getPendingImageCount());
+
+    // The app returns: the engine creates new layers and the next packet replaces the frame.
+    final Set<Image> retainedImages = new HashSet<>(images.openImages);
+    final Set<ImageReader> retainedReaders = new HashSet<>(images.openReaders);
+    holder.createSurface();
+    readerIds = images.createLayers();
+    presentHybridFrame(
+        platformViewsController, images.store, readerIds, platformViewId, overlaySurfaceId);
+
+    assertEquals(2, images.openImages.size());
+    assertEquals(2, images.openReaders.size());
+    assertTrue(Collections.disjoint(images.openImages, retainedImages));
+    assertTrue(Collections.disjoint(images.openReaders, retainedReaders));
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowSurfaceViewWithLifecycle.class,
+        ShadowFlutterJNIWithSurfaceLifecycle.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void onTrimMemory_releasesHybridCompositionFrameRetainedAcrossSurfaceLoss() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+    final int overlaySurfaceId = 1;
+    final FlutterJNI jni = new FlutterJNI();
+    final FlutterViewWithVisibility flutterView =
+        attachWithHybridPlatformView(jni, platformViewsController, platformViewId);
+    final FlutterSurfaceView rootSurface = (FlutterSurfaceView) flutterView.getChildAt(0);
+    final ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder holder =
+        (ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder) rootSurface.getHolder();
+    final CountingImageStore images = new CountingImageStore();
+
+    int[] readerIds = images.createLayers();
+    presentHybridFrame(
+        platformViewsController, images.store, readerIds, platformViewId, overlaySurfaceId);
+    final View platformViewParent = platformViewsController.getPlatformViewParent(platformViewId);
+
+    // The app goes to the background.
+    flutterView.setVisibleToUser(false);
+    images.destroyLayers(readerIds);
+    holder.destroySurface();
+    shadowMainLooper().idle();
+
+    // The UI being hidden is every trip to the background, which is what the frame is kept for.
+    platformViewsController.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+    assertEquals(2, images.openImages.size());
+
+    // The process is now a candidate for reclaim: give back what the next packet rebuilds.
+    platformViewsController.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND);
+    assertEquals(0, images.openImages.size());
+    assertEquals(0, images.openReaders.size());
+    assertNull(flutterView.getHybridCompositionBackgroundView());
+    assertEquals(0, platformViewsController.getHybridOverlayViews().size());
+    assertEquals(View.GONE, platformViewParent.getVisibility());
+    assertEquals(1.0f, rootSurface.getAlpha(), 0.0f);
+
+    // The engine's session is still active, so the first packet on the new surface rebuilds it.
+    flutterView.setVisibleToUser(true);
+    holder.createSurface();
+    readerIds = images.createLayers();
+    presentHybridFrame(
+        platformViewsController, images.store, readerIds, platformViewId, overlaySurfaceId);
+    assertNotNull(flutterView.getHybridCompositionBackgroundView());
+    assertEquals(1, platformViewsController.getHybridOverlayViews().size());
+    assertEquals(View.VISIBLE, platformViewParent.getVisibility());
+    assertEquals(0.0f, rootSurface.getAlpha(), 0.0f);
+    assertEquals(2, images.openImages.size());
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowSurfaceViewWithLifecycle.class,
+        ShadowFlutterJNIWithSurfaceLifecycle.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void onTrimMemory_keepsRetainedHybridCompositionFrameOnceViewIsVisibleAgain() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+    final int overlaySurfaceId = 1;
+    final FlutterJNI jni = new FlutterJNI();
+    final FlutterViewWithVisibility flutterView =
+        attachWithHybridPlatformView(jni, platformViewsController, platformViewId);
+    final FlutterSurfaceView rootSurface = (FlutterSurfaceView) flutterView.getChildAt(0);
+    final ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder holder =
+        (ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder) rootSurface.getHolder();
+    final CountingImageStore images = new CountingImageStore();
+
+    int[] readerIds = images.createLayers();
+    presentHybridFrame(
+        platformViewsController, images.store, readerIds, platformViewId, overlaySurfaceId);
+    final HybridLayerView bgView = flutterView.getHybridCompositionBackgroundView();
+    final View platformViewParent = platformViewsController.getPlatformViewParent(platformViewId);
+
+    // The app goes to the background and comes back. The window has a new surface and is visible
+    // again, showing the kept frame, and the engine's first frame has not arrived yet.
+    flutterView.setVisibleToUser(false);
+    images.destroyLayers(readerIds);
+    holder.destroySurface();
+    shadowMainLooper().idle();
+    holder.createSurface();
+    flutterView.setVisibleToUser(true);
+    assertFalse(flutterView.hasRenderedFirstFrame());
+
+    // Android runs a trim callback after it has drawn a frame, so one can run right here. The
+    // frame is what the user is looking at and has to stay.
+    platformViewsController.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND);
+
+    assertSame(bgView, flutterView.getHybridCompositionBackgroundView());
+    assertEquals(View.VISIBLE, bgView.getVisibility());
+    assertEquals(1, platformViewsController.getHybridOverlayViews().size());
+    assertEquals(View.VISIBLE, platformViewParent.getVisibility());
+    assertEquals(0.0f, rootSurface.getAlpha(), 0.0f);
+    assertEquals(2, images.openImages.size());
+
+    // The first packet then replaces the kept frame as usual.
+    final Set<Image> keptImages = new HashSet<>(images.openImages);
+    readerIds = images.createLayers();
+    presentHybridFrame(
+        platformViewsController, images.store, readerIds, platformViewId, overlaySurfaceId);
+    assertEquals(2, images.openImages.size());
+    assertTrue(Collections.disjoint(images.openImages, keptImages));
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowSurfaceViewWithLifecycle.class,
+        ShadowFlutterJNIWithSurfaceLifecycle.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void onTrimMemory_releasesOnlyWhenNoFrameIsRenderedAndViewIsHidden() {
+    final int released = 0;
+    final int kept = 2;
+    // No frame on the current surface, and the user cannot see the view: give the frame back.
+    assertEquals(released, openImagesAfterBackgroundTrim(false, false, false));
+    // Right after a stop the view is hidden before the window reports it.
+    assertEquals(released, openImagesAfterBackgroundTrim(false, true, false));
+    // On the way back the view is shown before the window is.
+    assertEquals(released, openImagesAfterBackgroundTrim(false, false, true));
+    // Visible again and showing the kept frame: nothing would redraw it until the next packet.
+    assertEquals(kept, openImagesAfterBackgroundTrim(false, true, true));
+    // Flutter is rendering to a live surface. Hidden or not, no new surface is coming whose
+    // first frame would rebuild the views.
+    assertEquals(kept, openImagesAfterBackgroundTrim(true, false, false));
+    assertEquals(kept, openImagesAfterBackgroundTrim(true, true, true));
+  }
+
+  /**
+   * Presents a Hybrid Composition frame with two layers, puts the view in the given state, sends a
+   * background trim, and returns how many images are still open: 2 if the frame was kept, 0 if it
+   * was released.
+   */
+  private static int openImagesAfterBackgroundTrim(
+      boolean firstFrameRendered, boolean windowVisible, boolean shown) {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+    final int overlaySurfaceId = 1;
+    final FlutterJNI jni = new FlutterJNI();
+    final FlutterViewWithVisibility flutterView =
+        attachWithHybridPlatformView(jni, platformViewsController, platformViewId);
+    final CountingImageStore images = new CountingImageStore();
+    final int[] readerIds = images.createLayers();
+    presentHybridFrame(
+        platformViewsController, images.store, readerIds, platformViewId, overlaySurfaceId);
+    if (firstFrameRendered) {
+      jni.onFirstFrame();
+    } else {
+      // The root surface is gone, and the engine's layers with it.
+      images.destroyLayers(readerIds);
+      ((ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder)
+              ((FlutterSurfaceView) flutterView.getChildAt(0)).getHolder())
+          .destroySurface();
+      shadowMainLooper().idle();
+    }
+    assertEquals(firstFrameRendered, flutterView.hasRenderedFirstFrame());
+    flutterView.windowVisible = windowVisible;
+    flutterView.shown = shown;
+
+    platformViewsController.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND);
+
+    return images.openImages.size();
+  }
+
+  @Test
   public void checkInputConnectionProxy_falseIfViewIsNull() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
     boolean shouldProxying = platformViewsController.checkInputConnectionProxy(null);
@@ -2264,6 +2495,62 @@ public class PlatformViewsControllerTest {
         /*messageData=*/ 0);
   }
 
+  /** Attaches a {@link FlutterView} and creates one Hybrid Composition platform view in it. */
+  private static FlutterViewWithVisibility attachWithHybridPlatformView(
+      FlutterJNI jni, PlatformViewsController platformViewsController, int platformViewId) {
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(mock(View.class));
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    jni.attachToNative();
+    // FlutterEngine does this; it is how FlutterJNI reaches the controller.
+    jni.setPlatformViewsController(platformViewsController);
+    platformViewsController.setFlutterJNI(jni);
+    final FlutterViewWithVisibility flutterView =
+        new FlutterViewWithVisibility(ApplicationProvider.getApplicationContext());
+    attachToFlutterView(jni, platformViewsController, flutterView);
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+    return flutterView;
+  }
+
+  /**
+   * Presents one frame with a background and one overlay, taking the images from {@code store} the
+   * way {@link FlutterJNI} does for the image IDs in a packet.
+   */
+  private static void presentHybridFrame(
+      PlatformViewsController platformViewsController,
+      HybridImageStore store,
+      int[] readerIds,
+      int platformViewId,
+      int overlaySurfaceId) {
+    final HybridImageStore.AcquiredImage background =
+        store.takeImage(store.acquireLatestImage(readerIds[0]));
+    final HybridImageStore.AcquiredImage overlay =
+        store.takeImage(store.acquireLatestImage(readerIds[1]));
+    platformViewsController.onBeginHybridFrame(background.image, background::release);
+    platformViewsController.onDisplayHybridPlatformView(
+        platformViewId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        /* viewWidth=*/ 10,
+        /* viewHeight=*/ 10,
+        /* mutatorsStack=*/ new FlutterMutatorsStack());
+    platformViewsController.onDisplayHybridOverlaySurface(
+        overlaySurfaceId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        overlay.image,
+        overlay::release);
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ false, /* removeBackgroundAfterTraversal=*/ false);
+  }
+
   private static FlutterView attach(
       FlutterJNI jni, PlatformViewsController platformViewsController) {
     final Context context = ApplicationProvider.getApplicationContext();
@@ -2614,6 +2901,87 @@ public class PlatformViewsControllerTest {
     @Implementation
     public void invokePlatformMessageResponseCallback(
         int responseId, ByteBuffer message, int position) {}
+  }
+
+  /**
+   * A {@link FlutterView} that is not in a window, and reports the visibility a test gives it. It
+   * starts out on screen.
+   */
+  private static final class FlutterViewWithVisibility extends FlutterView {
+    boolean windowVisible = true;
+    boolean shown = true;
+
+    FlutterViewWithVisibility(Context context) {
+      super(context, new FlutterSurfaceView(context));
+    }
+
+    void setVisibleToUser(boolean visible) {
+      windowVisible = visible;
+      shown = visible;
+    }
+
+    @Override
+    public int getWindowVisibility() {
+      return windowVisible ? View.VISIBLE : View.GONE;
+    }
+
+    @Override
+    public boolean isShown() {
+      return shown;
+    }
+  }
+
+  /**
+   * A {@link HybridImageStore} that counts the readers and images it has open, which is the
+   * graphics memory Hybrid Composition holds.
+   */
+  private static final class CountingImageStore {
+    final Set<ImageReader> openReaders = new HashSet<>();
+    final Set<Image> openImages = new HashSet<>();
+    final HybridImageStore store =
+        new HybridImageStore(this::createReader, /* disableFence= */ true);
+
+    private ImageReader createReader(int width, int height) {
+      final ImageReader reader = mock(ImageReader.class);
+      when(reader.getSurface()).thenReturn(mock(Surface.class));
+      when(reader.acquireLatestImage()).thenAnswer(invocation -> createImage());
+      doAnswer(
+              invocation -> {
+                openReaders.remove(reader);
+                return null;
+              })
+          .when(reader)
+          .close();
+      openReaders.add(reader);
+      return reader;
+    }
+
+    private Image createImage() {
+      final Image image = mock(Image.class);
+      doAnswer(
+              invocation -> {
+                openImages.remove(image);
+                return null;
+              })
+          .when(image)
+          .close();
+      openImages.add(image);
+      return image;
+    }
+
+    /** Creates the readers of a background layer and an overlay layer, as the engine does. */
+    int[] createLayers() {
+      return new int[] {
+        store.createSurface(100, 100).getId(), store.createSurface(100, 100).getId()
+      };
+    }
+
+    /** Retires the readers, as the engine does when it destroys its layers. */
+    void destroyLayers(int[] readerIds) {
+      for (int readerId : readerIds) {
+        store.retireSurface(readerId);
+      }
+    }
   }
 
   /** A {@link SurfaceView} shadow whose surface a test can destroy and create again. */
