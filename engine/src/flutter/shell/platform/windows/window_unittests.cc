@@ -3,7 +3,9 @@
 // found in the LICENSE file.
 
 #include <array>
+#include <string>
 
+#include "flutter/fml/logging.h"
 #include "flutter/fml/macros.h"
 #include "flutter/shell/platform/windows/testing/mock_direct_manipulation.h"
 #include "flutter/shell/platform/windows/testing/mock_text_input_manager.h"
@@ -170,6 +172,33 @@ TEST_F(DirectManipulationPollingTest,
   Interact(DIRECTMANIPULATION_INTERACTION_END);
   ASSERT_TRUE(::testing::Mock::VerifyAndClearExpectations(windows_proc_table_));
   window_.InjectWindowMessage(WM_TIMER, kTimerId, 0);
+}
+
+TEST_F(DirectManipulationPollingTest,
+       FailedTimerCancellationIgnoresTicksAndAllowsRestart) {
+  const HWND hwnd = window_.GetWindowHandle();
+  EXPECT_CALL(*windows_proc_table_, SetTimer(hwnd, kTimerId, 14, nullptr))
+      .WillOnce(Return(UINT_PTR{1}));
+  Interact(DIRECTMANIPULATION_INTERACTION_BEGIN);
+  EXPECT_CALL(*windows_proc_table_, KillTimer(hwnd, kTimerId)).WillOnce([] {
+    ::SetLastError(ERROR_INVALID_WINDOW_HANDLE);
+    return FALSE;
+  });
+  fml::testing::LogCapture log;
+  Interact(DIRECTMANIPULATION_INTERACTION_END);
+  EXPECT_THAT(log.str(), ::testing::HasSubstr(
+                             "Failed to stop DirectManipulation timer: " +
+                             std::to_string(ERROR_INVALID_WINDOW_HANDLE)));
+  ASSERT_TRUE(::testing::Mock::VerifyAndClearExpectations(windows_proc_table_));
+
+  EXPECT_CALL(*owner_, Update()).Times(0);
+  window_.InjectWindowMessage(WM_TIMER, kTimerId, 0);
+  EXPECT_CALL(*windows_proc_table_, SetTimer(hwnd, kTimerId, 14, nullptr))
+      .WillOnce(Return(UINT_PTR{1}));
+  Interact(DIRECTMANIPULATION_INTERACTION_BEGIN);
+  EXPECT_CALL(*windows_proc_table_, KillTimer(hwnd, kTimerId))
+      .WillOnce(Return(TRUE));
+  Interact(DIRECTMANIPULATION_INTERACTION_END);
 }
 
 TEST_F(DirectManipulationPollingTest,
