@@ -31,6 +31,7 @@ class PackagesCommand extends FlutterCommand {
   PackagesCommand({
     required BuildSystem buildSystem,
     required ToolContext toolContext,
+    Pub? pub,
     super.verboseHelp,
   }) : super(toolContext: toolContext) {
     addSubcommand(
@@ -40,6 +41,7 @@ class PackagesCommand extends FlutterCommand {
         PubContext.pubGet,
         buildSystem: buildSystem,
         toolContext: toolContext,
+        pub: pub,
       ),
     );
     addSubcommand(
@@ -49,6 +51,7 @@ class PackagesCommand extends FlutterCommand {
         PubContext.pubUpgrade,
         buildSystem: buildSystem,
         toolContext: toolContext,
+        pub: pub,
       ),
     );
     addSubcommand(
@@ -58,6 +61,7 @@ class PackagesCommand extends FlutterCommand {
         PubContext.pubAdd,
         buildSystem: buildSystem,
         toolContext: toolContext,
+        pub: pub,
       ),
     );
     addSubcommand(
@@ -67,6 +71,7 @@ class PackagesCommand extends FlutterCommand {
         PubContext.pubRemove,
         buildSystem: buildSystem,
         toolContext: toolContext,
+        pub: pub,
       ),
     );
     addSubcommand(PackagesTestCommand(toolContext: toolContext));
@@ -281,11 +286,13 @@ class PackagesGetCommand extends FlutterCommand {
     this._context, {
     required this._buildSystem,
     required ToolContext toolContext,
+    this._pub,
   }) : _toolContext = toolContext,
        super(toolContext: toolContext);
 
   final ToolContext _toolContext;
   final BuildSystem _buildSystem;
+  final Pub? _pub;
 
   @override
   ArgParser argParser = ArgParser.allowAnything();
@@ -310,7 +317,7 @@ class PackagesGetCommand extends FlutterCommand {
     return '${runner!.executableName} pub $_commandName [<arguments...>]';
   }
 
-  late final Pub _pub = _createPub(_toolContext);
+  late final Pub _pubInstance = _pub ?? _createPub(_toolContext);
 
   /// An [ArgParser] that accepts all options and flags that the
   ///
@@ -384,7 +391,7 @@ class PackagesGetCommand extends FlutterCommand {
     final List<String> subArgs = rest.toList()..removeWhere((String arg) => arg == '--');
     final timer = Stopwatch()..start();
     try {
-      await _pub.interactively(
+      await _pubInstance.interactively(
         <String>[
           name,
           ...subArgs,
@@ -594,5 +601,4 @@ Pub _createPub(ToolContext toolContext) => Pub(
   logger: toolContext.logger,
   platform: toolContext.platform,
   processManager: toolContext.processManager,
-  stdio: toolContext.stdio,
 );

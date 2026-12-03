@@ -282,8 +282,37 @@ void main() {
         processManager.lastCommand,
         containsAllInOrder(<String>['pub', '--suppress-analytics', 'outdated', '--json']),
       );
+      expect(processManager.lastStartMode, io.ProcessStartMode.inheritStdio);
     },
   );
+
+  testWithoutContext('interactive pub subcommands inherit stdio', () async {
+    final toolContext = FakeToolContext(
+      fs: fileSystem,
+      logger: logger,
+      processManager: processManager,
+    );
+    fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
+    final command = PackagesCommand(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+      toolContext: toolContext,
+    );
+    final CommandRunner<void> runner = createTestCommandRunner(command);
+
+    for (final args in const <List<String>>[
+      <String>['pub', 'cache', 'clean'],
+      <String>['pub', 'pub', 'cache', 'clean'],
+      <String>['pub', 'get'],
+    ]) {
+      processManager.lastStartMode = null;
+      await runner.run(args);
+      expect(
+        processManager.lastStartMode,
+        io.ProcessStartMode.inheritStdio,
+        reason: 'Expected "${args.join(' ')}" to inherit stdio.',
+      );
+    }
+  });
 }
 
 class _PubTestProcessManager extends Fake implements ProcessManager {
@@ -291,6 +320,7 @@ class _PubTestProcessManager extends Fake implements ProcessManager {
 
   final FileSystem fileSystem;
   List<String>? lastCommand;
+  io.ProcessStartMode? lastStartMode;
 
   @override
   bool canRun(Object? executable, {String? workingDirectory}) => true;
@@ -306,6 +336,7 @@ class _PubTestProcessManager extends Fake implements ProcessManager {
   }) async {
     final stringCommand = <String>[for (final e in command) e.toString()];
     lastCommand = stringCommand;
+    lastStartMode = mode;
     String? dir;
     const directoryFlagPrefix = '--directory=';
     for (final (index, arg) in stringCommand.indexed) {
