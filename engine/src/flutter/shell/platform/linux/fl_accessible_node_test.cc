@@ -514,7 +514,9 @@ TEST_F(FlAccessibleNodeTest, SurvivesParentDestruction) {
 TEST_F(FlAccessibleNodeTest, ParentCoordinatesDoNotAddAncestorOrigin) {
   g_autoptr(FlAccessibleNode) parent = fl_accessible_node_new(engine, 456, 0);
   g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 456, 1);
-  fl_accessible_node_set_extents(parent, 70, 90, 300, 200);
+  fl_accessible_node_set_extents(parent, 0, 0, 300, 200);
+  FlutterTransformation parent_transform = {1, 0, 70, 0, 1, 90, 0, 0, 1};
+  fl_accessible_node_set_transform(parent, &parent_transform);
   fl_accessible_node_set_extents(child, 11, 13, 60, 40);
   fl_accessible_node_set_parent(child, ATK_OBJECT(parent), 0);
   gint x, y, width, height;

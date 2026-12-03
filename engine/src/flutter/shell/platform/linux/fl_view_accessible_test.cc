@@ -188,7 +188,7 @@ TEST_F(FlViewAccessibleTest, ReorderChildren) {
   FlutterSemanticsNode2* nodes1[4] = {&root_node, &child1_node, &child2_node,
                                       &child3_node};
   FlutterSemanticsUpdate2 update1 = {.node_count = 4, .nodes = nodes1};
-  fl_view_accessible_handle_update_semantics(accessible, &update1);
+  fl_view_accessible_handle_update_semantics(accessible, &update1, 1);
 
   AtkObject* root_object =
       atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
@@ -210,7 +210,7 @@ TEST_F(FlViewAccessibleTest, ReorderChildren) {
   root_node.children_in_traversal_order = children2;
   FlutterSemanticsNode2* nodes2[1] = {&root_node};
   FlutterSemanticsUpdate2 update2 = {.node_count = 1, .nodes = nodes2};
-  fl_view_accessible_handle_update_semantics(accessible, &update2);
+  fl_view_accessible_handle_update_semantics(accessible, &update2, 1);
   check_children({"child 3", "child 2", "child 1"});
 
   // Insert at the start.
@@ -224,7 +224,7 @@ TEST_F(FlViewAccessibleTest, ReorderChildren) {
 
     FlutterSemanticsNode2* nodes3[2] = {&root_node, &child4_node};
     FlutterSemanticsUpdate2 update3 = {.node_count = 2, .nodes = nodes3};
-    fl_view_accessible_handle_update_semantics(accessible, &update3);
+    fl_view_accessible_handle_update_semantics(accessible, &update3, 1);
   }
   check_children({"child 4", "child 3", "child 2", "child 1"});
 }
@@ -250,7 +250,7 @@ TEST_F(FlViewAccessibleTest, RemovedNodesAreFreed) {
   FlutterSemanticsNode2* nodes[4] = {&root_node, &child1_node, &child2_node,
                                      &grandchild_node};
   FlutterSemanticsUpdate2 update = {.node_count = 4, .nodes = nodes};
-  fl_view_accessible_handle_update_semantics(accessible, &update);
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
 
   g_autoptr(AtkObject) root_object =
       atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
@@ -277,7 +277,7 @@ TEST_F(FlViewAccessibleTest, RemovedNodesAreFreed) {
   child2_node.children_in_traversal_order = child2_children;
   FlutterSemanticsNode2* nodes2[2] = {&root_node, &child2_node};
   FlutterSemanticsUpdate2 update2 = {.node_count = 2, .nodes = nodes2};
-  fl_view_accessible_handle_update_semantics(accessible, &update2);
+  fl_view_accessible_handle_update_semantics(accessible, &update2, 1);
 
   EXPECT_EQ(child1_object, nullptr);
   ASSERT_NE(grandchild_object, nullptr);
@@ -287,7 +287,7 @@ TEST_F(FlViewAccessibleTest, RemovedNodesAreFreed) {
   child2_node.child_count = 0;
   FlutterSemanticsNode2* nodes3[1] = {&child2_node};
   FlutterSemanticsUpdate2 update3 = {.node_count = 1, .nodes = nodes3};
-  fl_view_accessible_handle_update_semantics(accessible, &update3);
+  fl_view_accessible_handle_update_semantics(accessible, &update3, 1);
 
   EXPECT_EQ(grandchild_object, nullptr);
 
@@ -298,7 +298,7 @@ TEST_F(FlViewAccessibleTest, RemovedNodesAreFreed) {
   FlutterSemanticsNode2 child3_node = {.id = 444, .flags2 = &flags};
   FlutterSemanticsNode2* nodes4[2] = {&root_node, &child3_node};
   FlutterSemanticsUpdate2 update4 = {.node_count = 2, .nodes = nodes4};
-  fl_view_accessible_handle_update_semantics(accessible, &update4);
+  fl_view_accessible_handle_update_semantics(accessible, &update4, 1);
 
   AtkObject* child3_object = atk_object_ref_accessible_child(root_object, 1);
   g_object_unref(child3_object);
@@ -312,7 +312,7 @@ TEST_F(FlViewAccessibleTest, RemovedNodesAreFreed) {
   child2_node.children_in_traversal_order = child2_children2;
   FlutterSemanticsNode2* nodes5[2] = {&root_node, &child2_node};
   FlutterSemanticsUpdate2 update5 = {.node_count = 2, .nodes = nodes5};
-  fl_view_accessible_handle_update_semantics(accessible, &update5);
+  fl_view_accessible_handle_update_semantics(accessible, &update5, 1);
 
   EXPECT_EQ(child2_object, nullptr);
   EXPECT_EQ(child3_object, nullptr);
@@ -596,4 +596,80 @@ TEST_F(FlViewAccessibleTest, ExtentsScaledOddPhysicalCoordinatesRound) {
   EXPECT_EQ(y, 2);
   EXPECT_EQ(width, 50);
   EXPECT_EQ(height, 25);
+}
+
+TEST_F(FlViewAccessibleTest, OffscreenParentExtentsPreservesMinInt) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  int32_t root_children[] = {1, 2};
+  FlutterSemanticsFlags flags = {};
+  FlutterSemanticsNode2 root_node = {
+      .id = 0,
+      .label = "root",
+      .rect = {0, 0, 1600, 1200},
+      .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+      .child_count = 2,
+      .children_in_traversal_order = root_children,
+      .flags2 = &flags,
+      .identifier = ""};
+  FlutterSemanticsNode2 button_node = {
+      .id = 1,
+      .label = "button",
+      .rect = {0, 0, 400, 80},
+      .transform = {2, 0, 0, 0, 2, 400, 0, 0, 1},
+      .flags2 = &flags,
+      .identifier = ""};
+  FlutterSemanticsNode2 negative_node = {
+      .id = 2,
+      .label = "negative",
+      .rect = {-20, -40, 80, 20},
+      .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+      .flags2 = &flags,
+      .identifier = ""};
+  FlutterSemanticsNode2* nodes[3] = {&root_node, &button_node, &negative_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 3, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update, 2);
+
+  g_autoptr(FlAccessibleNode) view_parent =
+      fl_accessible_node_new(engine, 456, 0);
+  fl_accessible_node_set_extents(view_parent, G_MININT, G_MININT, 800, 600);
+  atk_object_set_parent(ATK_OBJECT(accessible), ATK_OBJECT(view_parent));
+
+  g_autoptr(AtkObject) root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  g_autoptr(AtkObject) button_object =
+      atk_object_ref_accessible_child(root_object, 0);
+  g_autoptr(AtkObject) negative_object =
+      atk_object_ref_accessible_child(root_object, 1);
+
+  gint x = 0, y = 0, width = 0, height = 0;
+  for (AtkCoordType coord_type : {ATK_XY_WINDOW, ATK_XY_SCREEN}) {
+    atk_component_get_extents(ATK_COMPONENT(button_object), &x, &y, &width,
+                              &height, coord_type);
+    EXPECT_EQ(x, G_MININT);
+    EXPECT_EQ(y, G_MININT);
+    EXPECT_EQ(width, 400);
+    EXPECT_EQ(height, 80);
+
+    atk_component_get_extents(ATK_COMPONENT(negative_object), &x, &y, &width,
+                              &height, coord_type);
+    EXPECT_EQ(x, G_MININT);
+    EXPECT_EQ(y, G_MININT);
+    EXPECT_EQ(width, 50);
+    EXPECT_EQ(height, 30);
+  }
+
+  atk_component_get_extents(ATK_COMPONENT(button_object), &x, &y, &width,
+                            &height, ATK_XY_PARENT);
+  EXPECT_EQ(x, 0);
+  EXPECT_EQ(y, 200);
+  EXPECT_EQ(width, 400);
+  EXPECT_EQ(height, 80);
+
+  atk_component_get_extents(ATK_COMPONENT(negative_object), &x, &y, &width,
+                            &height, ATK_XY_PARENT);
+  EXPECT_EQ(x, -10);
+  EXPECT_EQ(y, -20);
+  EXPECT_EQ(width, 50);
+  EXPECT_EQ(height, 30);
 }

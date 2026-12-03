@@ -375,6 +375,30 @@ static void transform_rect(gdouble* left,
   *bottom = max_y;
 }
 
+static gint clamp_to_gint(gdouble value) {
+  if (std::isnan(value)) {
+    return 0;
+  }
+  const gdouble rounded = std::round(value);
+  if (rounded <= static_cast<gdouble>(G_MININT)) {
+    return G_MININT;
+  }
+  if (rounded >= static_cast<gdouble>(G_MAXINT)) {
+    return G_MAXINT;
+  }
+  return static_cast<gint>(rounded);
+}
+
+static gint clamp_i64_to_gint(gint64 value) {
+  if (value <= G_MININT) {
+    return G_MININT;
+  }
+  if (value >= G_MAXINT) {
+    return G_MAXINT;
+  }
+  return static_cast<gint>(value);
+}
+
 // Computes the axis-aligned bounding box of `node` relative to the root view's
 // origin in GTK logical coordinates by transforming through ancestor
 // `FlAccessibleNode` transforms and dividing by the owning `FlViewAccessible`'s
@@ -395,8 +419,8 @@ static void get_view_extents(FlAccessibleNode* node,
 
   gdouble left = priv->x;
   gdouble top = priv->y;
-  gdouble right = priv->x + priv->width;
-  gdouble bottom = priv->y + priv->height;
+  gdouble right = left + priv->width;
+  gdouble bottom = top + priv->height;
   gint scale_factor = 1;
 
   // Walk up the ancestor chain applying each node's transform without adding
@@ -461,10 +485,12 @@ static void fl_accessible_node_get_extents(AtkComponent* component,
   get_view_extents(self, &left, &top, &right, &bottom,
                    coord_type == ATK_XY_PARENT ? nullptr : &top_parent);
 
-  gint out_x = static_cast<gint>(std::round(left));
-  gint out_y = static_cast<gint>(std::round(top));
-  const gint out_width = static_cast<gint>(std::round(right)) - out_x;
-  const gint out_height = static_cast<gint>(std::round(bottom)) - out_y;
+  gint out_x = clamp_to_gint(left);
+  gint out_y = clamp_to_gint(top);
+  const gint out_width =
+      clamp_i64_to_gint(static_cast<gint64>(clamp_to_gint(right)) - out_x);
+  const gint out_height =
+      clamp_i64_to_gint(static_cast<gint64>(clamp_to_gint(bottom)) - out_y);
 
   if (coord_type == ATK_XY_PARENT) {
     FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
@@ -476,21 +502,27 @@ static void fl_accessible_node_get_extents(AtkComponent* component,
       gdouble parent_bottom = 0;
       get_view_extents(FL_ACCESSIBLE_NODE(parent), &parent_left, &parent_top,
                        &parent_right, &parent_bottom, nullptr);
-      out_x -= static_cast<gint>(std::round(parent_left));
-      out_y -= static_cast<gint>(std::round(parent_top));
+      out_x = clamp_i64_to_gint(static_cast<gint64>(out_x) -
+                                clamp_to_gint(parent_left));
+      out_y = clamp_i64_to_gint(static_cast<gint64>(out_y) -
+                                clamp_to_gint(parent_top));
     }
   } else if (top_parent != nullptr && ATK_IS_COMPONENT(top_parent)) {
     gint parent_x = 0;
     gint parent_y = 0;
-    gint parent_width = 0;
-    gint parent_height = 0;
+    gint parent_width = -1;
+    gint parent_height = -1;
     atk_component_get_extents(ATK_COMPONENT(top_parent), &parent_x, &parent_y,
                               &parent_width, &parent_height, coord_type);
-    // ATK sets extents to -1 when they cannot be obtained (for example, an
-    // unparented FlViewAccessible).
-    if (parent_width >= 0 && parent_height >= 0) {
-      out_x += parent_x;
-      out_y += parent_y;
+    if (parent_x == G_MININT || parent_y == G_MININT) {
+      // GTK sets x/y to G_MININT when the widget is offscreen or not drawable.
+      out_x = G_MININT;
+      out_y = G_MININT;
+    } else if (parent_width >= 0 && parent_height >= 0) {
+      // ATK sets extents to -1 when they cannot be obtained (for example, an
+      // unparented FlViewAccessible).
+      out_x = clamp_i64_to_gint(static_cast<gint64>(out_x) + parent_x);
+      out_y = clamp_i64_to_gint(static_cast<gint64>(out_y) + parent_y);
     }
   }
 
