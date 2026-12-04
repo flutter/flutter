@@ -84,6 +84,9 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
   /// rasterizing.
   Completer<void>? _firstFrameCompleter = Completer<void>();
 
+  /// Settlement futures for all currently in-flight scene renders.
+  final Set<Future<void>> _pendingRenders = <Future<void>>{};
+
   /// The [EnginePlatformDispatcher] singleton.
   static EnginePlatformDispatcher get instance => _instance;
   static final EnginePlatformDispatcher _instance = EnginePlatformDispatcher();
@@ -796,15 +799,30 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
       if (isFirstFrameRender) {
         _pendingFirstFrameRenders++;
       }
+      final renderSettled = Completer<void>();
+      _pendingRenders.add(renderSettled.future);
       try {
         await sceneRender;
       } finally {
+        _pendingRenders.remove(renderSettled.future);
+        renderSettled.complete();
         if (isFirstFrameRender) {
           _pendingFirstFrameRenders--;
           _completeFirstFrameIfRendered();
         }
       }
     }
+  }
+
+  /// Returns a [Future] that completes once all currently in-flight scene
+  /// renders have settled.
+  ///
+  /// Renders started after this call are not waited on.
+  Future<void> waitForPendingRenders() {
+    if (_pendingRenders.isEmpty) {
+      return Future<void>.value();
+    }
+    return Future.wait<void>(List<Future<void>>.of(_pendingRenders));
   }
 
   /// Completes [_firstFrameCompleter] once the first frame is done building and

@@ -19,6 +19,14 @@ void debugOverrideDevicePixelRatio(double? value) {
   EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(value);
 }
 
+/// Returns a [Future] that completes once all currently in-flight scene renders
+/// have settled.
+///
+/// Renders started after this call are not waited on.
+Future<void> debugWaitForPendingRenders() {
+  return EnginePlatformDispatcher.instance.waitForPendingRenders();
+}
+
 final class TestEnvironment {
   const TestEnvironment({
     this.ignorePlatformMessages = false,

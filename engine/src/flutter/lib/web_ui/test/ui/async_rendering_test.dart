@@ -309,4 +309,100 @@ void testMain() {
 
     expect(warnings, contains(contains('Cannot render platform views: 124')));
   });
+
+  test('waitForPendingRenders completes immediately when no renders are in flight', () async {
+    final ownDispatcher = EnginePlatformDispatcher();
+    addTearDown(ownDispatcher.dispose);
+
+    await expectLater(ownDispatcher.waitForPendingRenders(), completes);
+    await expectLater(ui_web.debugWaitForPendingRenders(), completes);
+  });
+
+  test('waitForPendingRenders waits for in-flight renders and ignores later ones', () async {
+    final ownDispatcher = EnginePlatformDispatcher();
+    addTearDown(ownDispatcher.dispose);
+
+    final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+    final displayFactory = DisplayCanvasFactory<DisplayCanvas>(
+      createCanvas: () => FakeDisplayCanvas(),
+    );
+    final firstPrepare = Completer<void>();
+    final testRasterizer = TestRasterizer(view, displayFactory)..prepareCompleter = firstPrepare;
+    final ViewRasterizer originalRasterizer = renderer.rasterizers[view.viewId]!;
+    renderer.rasterizers[view.viewId] = testRasterizer;
+    addTearDown(() => renderer.rasterizers[view.viewId] = originalRasterizer);
+
+    Future<void> startRender() {
+      final ui.Scene scene = ui.SceneBuilder().build();
+      addTearDown(scene.dispose);
+      late final Future<void> rendered;
+      ownDispatcher.onDrawFrame = () {
+        rendered = ownDispatcher.render(scene, view);
+      };
+      ownDispatcher.invokeOnDrawFrame();
+      return rendered;
+    }
+
+    final Future<void> firstRender = startRender();
+    var settled = false;
+    final Future<void> waitFirst = ownDispatcher.waitForPendingRenders().then((_) {
+      settled = true;
+    });
+
+    // A render started after waitForPendingRenders() must not block it.
+    final secondPrepare = Completer<void>();
+    testRasterizer.prepareCompleter = secondPrepare;
+    final Future<void> secondRender = startRender();
+
+    await Future<void>.delayed(Duration.zero);
+    expect(settled, isFalse);
+
+    firstPrepare.complete();
+    await firstRender;
+    await waitFirst;
+    expect(settled, isTrue);
+
+    // A new waitForPendingRenders() call waits for the still-pending second render.
+    var secondSettled = false;
+    final Future<void> waitSecond = ownDispatcher.waitForPendingRenders().then((_) {
+      secondSettled = true;
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(secondSettled, isFalse);
+
+    secondPrepare.complete();
+    await secondRender;
+    await waitSecond;
+    expect(secondSettled, isTrue);
+  });
+
+  test('waitForPendingRenders settles normally when a render fails', () async {
+    final ownDispatcher = EnginePlatformDispatcher();
+    addTearDown(ownDispatcher.dispose);
+
+    final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+    final displayFactory = DisplayCanvasFactory<DisplayCanvas>(
+      createCanvas: () => FakeDisplayCanvas(),
+    );
+    final prepareCompleter = Completer<void>();
+    final testRasterizer = TestRasterizer(view, displayFactory)
+      ..prepareCompleter = prepareCompleter;
+    final ViewRasterizer originalRasterizer = renderer.rasterizers[view.viewId]!;
+    renderer.rasterizers[view.viewId] = testRasterizer;
+    addTearDown(() => renderer.rasterizers[view.viewId] = originalRasterizer);
+
+    final ui.Scene scene = ui.SceneBuilder().build();
+    addTearDown(scene.dispose);
+    late final Future<void> renderFuture;
+    ownDispatcher.onDrawFrame = () {
+      renderFuture = ownDispatcher.render(scene, view);
+    };
+    ownDispatcher.invokeOnDrawFrame();
+
+    final Future<void> waitFuture = ownDispatcher.waitForPendingRenders();
+    prepareCompleter.completeError(StateError('render failed'));
+
+    await expectLater(renderFuture, throwsStateError);
+    await expectLater(waitFuture, completes);
+  });
 }
