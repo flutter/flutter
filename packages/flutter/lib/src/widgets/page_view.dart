@@ -19,6 +19,7 @@ import 'debug.dart';
 import 'framework.dart';
 import 'notification_listener.dart';
 import 'page_storage.dart';
+import 'scroll_activity.dart';
 import 'scroll_configuration.dart';
 import 'scroll_context.dart';
 import 'scroll_controller.dart';
@@ -384,9 +385,17 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
       return;
     }
     final double? oldPage = page;
+    final double oldViewportFraction = _viewportFraction;
     _viewportFraction = value;
     if (oldPage != null) {
       forcePixels(getPixelsFromPage(oldPage));
+      // A ballistic simulation, such as the one that follows a fling, targets
+      // pixels computed with the old viewport fraction. Restart it from the
+      // new pixels, scaling the velocity to the new page size, so that it
+      // settles on a page.
+      if (activity is BallisticScrollActivity) {
+        goBallistic(activity!.velocity * value / oldViewportFraction);
+      }
     }
   }
 
