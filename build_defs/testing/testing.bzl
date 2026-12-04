@@ -825,7 +825,8 @@ _display_test = rule(
         ),
         "gtest_parallel": attr.bool(
             doc = "Run the binary through gtest-parallel under the display, as run_tests.py runs the suites of its " +
-                  "run_cc_tests list (the Linux shell's); the Impeller suites run whole.",
+                  "run_cc_tests list (the Linux shell's). impeller_unittests, which run_tests.py puts through " +
+                  "the runner as well, does not use it yet (bazel_mapping.dart's testRuns).",
         ),
         "_wrapper": attr.label(
             default = "//engine/src/flutter/testing:xvfb_run.sh",
@@ -868,8 +869,10 @@ def flutter_display_test(name, size = None, timeout = None, shard_count = None, 
         xvfb_run.sh).
       gtest_parallel: run the binary through gtest-parallel under the
         display, as flutter_cc_test does without one: run_tests.py's
-        run_cc_tests suites (the Linux shell's); the Impeller suites, which
-        their builder runs whole, keep the default.
+        run_cc_tests suites (the Linux shell's). The Impeller suites keep
+        the default: impeller_dart_unittests as run_tests.py runs it,
+        impeller_unittests in the runner's place for now (bazel_mapping.dart's
+        testRuns).
       tags: tags of the test.
       visibility: visibility of the test.
       **kwargs: the binary's attributes (cc_test's: srcs, deps, copts, ...).

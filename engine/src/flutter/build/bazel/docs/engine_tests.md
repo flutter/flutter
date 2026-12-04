@@ -264,8 +264,8 @@ cores -- a test that leaks state into its process, or fails the second time
 round, fails there, and a single-process run would not see it. The
 twenty-eight suites of that list on a Linux host (`gtestParallelSuites` in
 bazel_mapping.dart; every suite `bazel test //engine/src/flutter/...` has
-except the two Impeller ones, whose builders run the binaries whole, and the
-smoke tests of the Bazel setup itself) are therefore `flutter_cc_test`
+except the two Impeller ones, of which more below, and the smoke tests of
+the Bazel setup itself) are therefore `flutter_cc_test`
 (testing.bzl) -- a `cc_binary` and a test target that runs it through
 `testing/gtest_parallel_run.sh` under the synced Python -- or, for the GTK
 shell's, `flutter_display_test(gtest_parallel = True)`, the runner under the
@@ -290,6 +290,22 @@ the machine (a 50 ms test took 5 s; the display-list suite ran past its
 timeout) -- so each suite reserves eight CPUs from Bazel (`tags = ["cpu:8"]`)
 and gives the runner the same eight workers: the same processes and
 repeats, three suites at a time on a 24-core host.
+
+Some suites are not yet run as the script runs them. `run_tests.py` puts
+`impeller_unittests` through gtest-parallel with `--repeat=2` as well
+(`--type impeller` on Linux, `run_cc_tests` on a Mac). The Bazel test runs
+the binary whole in sixteen shards (`testShardCounts`): every test once, a
+shard's tests in one process. A test that fails only the second time round,
+or passes only beside the tests of its shard, shows in the script's run and
+not in Bazel's. The same holds on a Mac for four of the five suites the
+script's list has there alone (`accessibility_unittests`,
+`availability_version_check_unittests`, `framework_common_unittests`,
+`spring_animation_unittests`), whose Bazel tests run the binaries whole.
+The fifth, `framework_common_swift_unittests`, stays whole on purpose: it
+is a Swift Testing binary, in which the runner finds no googletest to list
+and so runs nothing (`[0/0]` in upstream's bot log), while the binary run
+whole runs its tests. `impeller_dart_unittests`, the other Impeller suite,
+the script runs whole itself.
 
 ## The benchmarks (`--type benchmarks`)
 
