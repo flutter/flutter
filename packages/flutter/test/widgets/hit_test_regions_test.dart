@@ -12,6 +12,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/src/foundation/_features.dart';
+import 'package:flutter/src/rendering/hit_test_regions.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,7 +29,7 @@ const double _devicePixelRatio = 2.0;
 /// Rects are deduplicated because some widgets, such as [ModalBarrier], are
 /// built from several nested boxes that each claim the same rect.
 Map<int, Set<Rect>> _lastRegions() {
-  final Float64List payload = RendererBinding.instance.rootPipelineOwner.debugLastHitTestRegions!;
+  final Float64List payload = _lastPayload()!;
   double logicalAt(int i) => payload[i] / _devicePixelRatio;
   final regions = <int, Set<Rect>>{};
   for (var i = 0; i < payload.length;) {
@@ -39,6 +41,10 @@ Map<int, Set<Rect>> _lastRegions() {
   }
   return regions;
 }
+
+/// The payload cached by the last frame's pass, or null if it computed none.
+Float64List? _lastPayload() =>
+    debugLastHitTestRegionsFor(RendererBinding.instance.rootPipelineOwner);
 
 Widget _platformView(
   int viewId, {
@@ -112,12 +118,13 @@ void main() {
   // Must reset through addTearDown: the binding verifies that debug variables
   // are unset before tearDown callbacks run.
   void enablePass(WidgetTester tester) {
+    final bool wasEnabled = isAutomaticPointerInterceptorsEnabled;
     debugEnableHitTestRegionsOnAllPlatforms = true;
-    RendererBinding.instance.automaticPointerInterceptorsEnabled = true;
+    isAutomaticPointerInterceptorsEnabled = true;
     tester.view.devicePixelRatio = _devicePixelRatio;
     tester.view.physicalSize = const Size(800, 600) * _devicePixelRatio;
     addTearDown(() {
-      RendererBinding.instance.automaticPointerInterceptorsEnabled = false;
+      isAutomaticPointerInterceptorsEnabled = wasEnabled;
       debugEnableHitTestRegionsOnAllPlatforms = false;
       tester.view.reset();
     });
@@ -131,8 +138,9 @@ void main() {
     });
   }
 
-  int hitTestRegionTimelineCount() =>
-      FlutterTimeline.debugCollect().getAggregated('HIT TEST REGIONS').count;
+  int hitTestRegionTimelineCount() => FlutterTimeline.debugCollect().timedBlocks
+      .where((TimedBlock block) => block.name.startsWith('HIT TEST REGIONS'))
+      .length;
 
   testWidgets('PV1 under a dismissible showGeneralDialog that contains PV2', (
     WidgetTester tester,
@@ -314,7 +322,7 @@ void main() {
       );
 
       // Stopping at paint does not run the pass.
-      expect(RendererBinding.instance.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      expect(_lastPayload(), isNull);
 
       // Pumping to composite runs compositeFrame, which builds the scene before
       // flushing hit-test regions so the follower already knows the target's
@@ -378,13 +386,13 @@ void main() {
       await tester.pump();
 
       expect(RendererBinding.instance.sendFramesToEngine, isFalse);
-      expect(RendererBinding.instance.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      expect(_lastPayload(), isNull);
       expect(hitTestRegionTimelineCount(), 0);
 
       RendererBinding.instance.allowFirstFrame();
       deferred = false;
       expect(RendererBinding.instance.sendFramesToEngine, isTrue);
-      expect(RendererBinding.instance.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      expect(_lastPayload(), isNull);
 
       tester.binding.scheduleFrame();
       await tester.pump();
@@ -443,14 +451,16 @@ void main() {
           FlutterTimeline.debugReset();
           await tester.pump();
 
+          String trackedName(TimedBlock block) =>
+              block.name.startsWith('HIT TEST REGIONS') ? 'HIT TEST REGIONS' : block.name;
           const tracked = <String>{'COMPOSITING', 'HIT TEST REGIONS', 'SEMANTICS'};
           final trackedBlocks = <TimedBlock>[
             for (final TimedBlock block in FlutterTimeline.debugCollect().timedBlocks)
-              if (tracked.contains(block.name)) block,
+              if (tracked.contains(trackedName(block))) block,
           ];
           // FlutterTimeline records blocks in finishSync() order, so a block
           // nested inside COMPOSITING finishes before COMPOSITING does.
-          expect(trackedBlocks.map((TimedBlock block) => block.name).toList(), <String>[
+          expect(trackedBlocks.map(trackedName).toList(), <String>[
             'HIT TEST REGIONS',
             'COMPOSITING',
             'SEMANTICS',
@@ -511,13 +521,13 @@ void main() {
       );
 
       final PipelineOwner viewOwner = RendererBinding.instance.renderViews.single.owner!;
-      expect(viewOwner.attachedPlatformViews, isEmpty);
-      expect(RendererBinding.instance.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      expect(attachedPlatformViewsFor(viewOwner), isEmpty);
+      expect(_lastPayload(), isNull);
       expect(hitTestRegionTimelineCount(), 0);
 
       behavior.value = PlatformViewHitTestBehavior.opaque;
       await tester.pump();
-      expect(viewOwner.attachedPlatformViews, hasLength(1));
+      expect(attachedPlatformViewsFor(viewOwner), hasLength(1));
       expect(_lastRegions(), <int, Set<Rect>>{
         1: <Rect>{button},
       });
@@ -525,7 +535,7 @@ void main() {
 
       behavior.value = PlatformViewHitTestBehavior.translucent;
       await tester.pump();
-      expect(viewOwner.attachedPlatformViews, hasLength(1));
+      expect(attachedPlatformViewsFor(viewOwner), hasLength(1));
       expect(_lastRegions(), <int, Set<Rect>>{
         1: <Rect>{button},
       });
@@ -533,9 +543,113 @@ void main() {
 
       behavior.value = PlatformViewHitTestBehavior.transparent;
       await tester.pump();
-      expect(viewOwner.attachedPlatformViews, isEmpty);
-      expect(RendererBinding.instance.rootPipelineOwner.debugLastHitTestRegions, isNull);
+      expect(attachedPlatformViewsFor(viewOwner), isEmpty);
+      expect(_lastPayload(), isNull);
       expect(hitTestRegionTimelineCount(), 0);
     },
   );
+
+  testWidgets(
+    'directly toggling a RenderIgnorePointer schedules a frame that updates the regions',
+    (WidgetTester tester) async {
+      enablePass(tester);
+      const button = Rect.fromLTWH(20, 30, 80, 40);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            children: <Widget>[
+              Positioned.fromRect(
+                rect: const Rect.fromLTWH(0, 0, 500, 500),
+                child: _platformView(1),
+              ),
+              Positioned.fromRect(
+                rect: button,
+                child: const IgnorePointer(child: Listener(behavior: HitTestBehavior.opaque)),
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(_lastRegions(), <int, Set<Rect>>{1: <Rect>{}});
+      expect(tester.binding.semanticsEnabled, isFalse);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Without semantics, only the hit-test region pass needs a new frame.
+      tester.renderObject<RenderIgnorePointer>(find.byType(IgnorePointer)).ignoring = false;
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump();
+      expect(_lastRegions(), <int, Set<Rect>>{
+        1: <Rect>{button},
+      });
+    },
+    // With semantics on, markNeedsSemanticsUpdate would schedule the frame.
+    semanticsEnabled: false,
+  );
+
+  group('when the flag is already on before enablePass', () {
+    setUpAll(() {
+      isAutomaticPointerInterceptorsEnabled = true;
+    });
+
+    tearDownAll(() {
+      final bool restored = isAutomaticPointerInterceptorsEnabled;
+      isAutomaticPointerInterceptorsEnabled = false;
+      // enablePass restored the value the test started with, not a hardcoded
+      // false.
+      expect(restored, isTrue);
+    });
+
+    testWidgets(
+      'turning the flag off clears the regions on the next frame and turning it back on restores them',
+      (WidgetTester tester) async {
+        enablePass(tester);
+        const button = Rect.fromLTWH(20, 30, 80, 40);
+        final expected = <int, Set<Rect>>{
+          1: <Rect>{button},
+        };
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Stack(
+              children: <Widget>[
+                Positioned.fromRect(
+                  rect: const Rect.fromLTWH(0, 0, 500, 500),
+                  child: _platformView(1),
+                ),
+                Positioned.fromRect(
+                  rect: button,
+                  child: const Listener(behavior: HitTestBehavior.opaque),
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(_lastRegions(), expected);
+
+        // true -> false: nothing changes until the next frame.
+        isAutomaticPointerInterceptorsEnabled = false;
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(_lastRegions(), expected);
+        tester.binding.scheduleFrame();
+        await tester.pump();
+        expect(_lastPayload(), isNull);
+
+        // false -> true: the next frame computes the regions again.
+        isAutomaticPointerInterceptorsEnabled = true;
+        expect(_lastPayload(), isNull);
+        tester.binding.scheduleFrame();
+        await tester.pump();
+        expect(_lastRegions(), expected);
+
+        // Leave the flag off so that enablePass has something to restore.
+        isAutomaticPointerInterceptorsEnabled = false;
+        tester.binding.scheduleFrame();
+        await tester.pump();
+        expect(_lastPayload(), isNull);
+      },
+    );
+  });
 }
