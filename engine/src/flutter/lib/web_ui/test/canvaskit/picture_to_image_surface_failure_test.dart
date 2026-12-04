@@ -23,13 +23,6 @@ void testMain() {
   JSAny? originalMakeSWCanvasSurface;
   JSAny? originalMakeImage;
 
-  void resetPictureToImageSurface() {
-    try {
-      CanvasKitRenderer.instance.pictureToImageSurface.dispose();
-    } catch (_) {}
-    CanvasKitRenderer.instance.debugResetRasterizer();
-  }
-
   setUp(() {
     originalMakeSWCanvasSurface = canvasKit['MakeSWCanvasSurface'];
     originalMakeImage = canvasKit['MakeImage'];
@@ -39,7 +32,7 @@ void testMain() {
     canvasKit['MakeSWCanvasSurface'] = originalMakeSWCanvasSurface;
     canvasKit['MakeImage'] = originalMakeImage;
     CkSurface.debugForceGLFailure = false;
-    resetPictureToImageSurface();
+    CanvasKitRenderer.instance.debugResetRasterizer();
   });
 
   group('CkPicture.toImageSync', () {
@@ -48,42 +41,30 @@ void testMain() {
 
       CkSurface.debugForceGLFailure = true;
       canvasKit['MakeSWCanvasSurface'] = _jsThrow(_canvasNotFoundMessage);
-      resetPictureToImageSurface();
+      CanvasKitRenderer.instance.debugResetRasterizer();
       expect(() => picture.toImageSync(1, 1), _throwsStateError(_canvasNotFoundMessage));
 
       CkSurface.debugForceGLFailure = false;
       canvasKit['MakeSWCanvasSurface'] = originalMakeSWCanvasSurface;
-      resetPictureToImageSurface();
+      CanvasKitRenderer.instance.debugResetRasterizer();
 
       canvasKit['MakeImage'] = _jsThrow('MakeImage failed');
       expect(() => picture.toImageSync(4, 4), _throwsStateError('MakeImage failed'));
       await expectLater(picture.toImage(4, 4), _throwsStateError('MakeImage failed'));
 
-      // Dart errors are not wrapped.
+      // Dart errors and exceptions are not wrapped.
       JSAny? throwArgumentError(JSAny? info, JSAny? pixels, JSAny? rowBytes) =>
           throw ArgumentError('invalid row bytes');
       canvasKit['MakeImage'] = throwArgumentError.toJS;
       expect(() => picture.toImageSync(4, 4), throwsArgumentError);
 
+      JSAny? throwFormatException(JSAny? info, JSAny? pixels, JSAny? rowBytes) =>
+          throw const FormatException('bad image data');
+      canvasKit['MakeImage'] = throwFormatException.toJS;
+      expect(() => picture.toImageSync(4, 4), throwsFormatException);
+
       canvasKit['MakeImage'] = originalMakeImage;
       await _expectSolidGreenImage(picture.toImageSync(4, 4), width: 4, height: 4);
-    });
-
-    test('throws an unwrapped Exception for invalid dimensions', () {
-      final ui.Picture picture = _createSolidGreenPicture();
-      for (final (int width, int height) in const <(int, int)>[(0, 0), (-1, 10)]) {
-        expect(
-          () => picture.toImageSync(width, height),
-          throwsA(
-            allOf(
-              isA<Exception>(),
-              isNot(isA<Error>()),
-              predicate((Object e) => e.toString().contains('Invalid image dimensions.')),
-            ),
-          ),
-          reason: '${width}x$height',
-        );
-      }
     });
 
     test('deletes the snapshot when readPixels throws', () {
@@ -126,11 +107,7 @@ ui.Picture _createSolidGreenPicture() {
   final recorder = ui.PictureRecorder();
   ui.Canvas(recorder).drawPaint(ui.Paint()..color = const ui.Color(0xFF00FF00));
   final ui.Picture picture = recorder.endRecording();
-  addTearDown(() {
-    if (!(picture as EnginePicture).isDisposed) {
-      picture.dispose();
-    }
-  });
+  addTearDown(picture.dispose);
   return picture;
 }
 

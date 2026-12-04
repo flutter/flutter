@@ -35,7 +35,6 @@ class CkPicture implements BackendPicture {
 
   @override
   BackendImage toImageSync(int width, int height, ui.TargetPixelFormat targetFormat) {
-    final SkImage? rasterImage;
     try {
       final CkSurface surface = CanvasKitRenderer.instance.pictureToImageSurface;
       surface.setSize(BitmapSize(width, height));
@@ -78,10 +77,11 @@ class CkPicture implements BackendPicture {
       if (pixels == null) {
         throw StateError('Unable to convert read pixels from SkImage.');
       }
-      rasterImage = canvasKit.MakeImage(imageInfo, pixels, 4 * width);
+      final SkImage? rasterImage = canvasKit.MakeImage(imageInfo, pixels, 4 * width);
       if (rasterImage == null) {
         throw StateError('Unable to convert image pixels into SkImage.');
       }
+      return CkImageDelegate(rasterImage);
     } on Error {
       // Dart errors and exceptions (including the StateErrors thrown above)
       // propagate unchanged. Only non-Dart values thrown by CanvasKit are
@@ -95,7 +95,6 @@ class CkPicture implements BackendPicture {
         stackTrace,
       );
     }
-    return CkImageDelegate(rasterImage);
   }
 
   @override
@@ -129,7 +128,7 @@ class CkPictureRecorder implements BackendPictureRecorder {
   }
 }
 
-String _describeJsError(Object? error) {
+String _describeJsError(Object error) {
   try {
     return error.toString();
   } catch (_) {
