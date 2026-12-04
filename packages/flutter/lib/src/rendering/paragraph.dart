@@ -32,6 +32,7 @@ import 'layer.dart';
 import 'layout_helper.dart';
 import 'object.dart';
 import 'selection.dart';
+import 'text_plugin.dart';
 
 /// The start and end positions for a text boundary.
 typedef _TextBoundaryRecord = ({TextPosition boundaryStart, TextPosition boundaryEnd});
@@ -330,7 +331,8 @@ class RenderParagraph extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, TextParentData>,
         RenderInlineChildrenContainerDefaults,
-        RelayoutWhenSystemFontsChangeMixin {
+        RelayoutWhenSystemFontsChangeMixin,
+        TextDelegateHostMixin {
   /// Creates a paragraph render object.
   ///
   /// The [maxLines] property may be null (and indeed defaults to null), but if
@@ -358,6 +360,7 @@ class RenderParagraph extends RenderBox
     this._selectionColor,
     SelectionRegistrar? registrar,
     this._devicePixelRatio = 1.0,
+    List<TextPlugin>? textPlugins,
   }) : assert(text.debugAssertIsValid()),
        assert(maxLines == null || maxLines > 0),
        assert(
@@ -365,6 +368,7 @@ class RenderParagraph extends RenderBox
          'textScaleFactor is deprecated and cannot be specified when textScaler is specified.',
        ),
        _overflow = overflow,
+       _text = text,
        _textPainter = TextPainter(
          text: text,
          textAlign: textAlign,
@@ -382,6 +386,7 @@ class RenderParagraph extends RenderBox
        ) {
     addAll(children);
     this.registrar = registrar;
+    this.textPlugins = textPlugins;
   }
 
   static final String _placeholderCharacter = String.fromCharCode(
@@ -418,9 +423,42 @@ class RenderParagraph extends RenderBox
   List<InlineSpanSemanticsInformation>? _cachedCombinedSemanticsInfos;
 
   /// The text to display.
-  InlineSpan get text => _textPainter.text!;
+  ///
+  /// This is the text that this render object was given. If it has
+  /// [textPlugins], the text that is laid out and painted is this text with
+  /// the decorations of the plugins. The plain text of the two is the same.
+  InlineSpan get text => _text;
+  InlineSpan _text;
 
   set text(InlineSpan value) {
+    if (_text.compareTo(value) == RenderComparison.identical) {
+      return;
+    }
+    _text = value;
+    // If this render object has plugins, they are told about the new text,
+    // and the text with their decorations comes back through
+    // [applyDecoratedTextSpan].
+    if (!updateTextDelegates()) {
+      _setPainterText(value);
+    }
+  }
+
+  @override
+  InlineSpan get textSpan => _text;
+
+  @override
+  void applyDecoratedTextSpan(InlineSpan span) => _setPainterText(span);
+
+  /// The text that is laid out and painted: [text] with the decorations of
+  /// the [textPlugins].
+  ///
+  /// This is [text] itself if no plugin decorates it.
+  @visibleForTesting
+  InlineSpan get debugDecoratedText => _textPainter.text!;
+
+  // Gives the text painter the text to lay out, which is [text] or [text]
+  // with decorations, and marks what has to be done again.
+  void _setPainterText(InlineSpan value) {
     switch (_textPainter.text!.compareTo(value)) {
       case RenderComparison.identical:
         return;
@@ -594,6 +632,7 @@ class RenderParagraph extends RenderBox
   /// and the Hebrew phrase to its right, while in a [TextDirection.rtl]
   /// context, the English phrase will be on the right and the Hebrew phrase on
   /// its left.
+  @override
   TextDirection get textDirection => _textPainter.textDirection!;
 
   set textDirection(TextDirection value) {
