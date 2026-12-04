@@ -1107,32 +1107,31 @@ pluginManagement {
     });
 
     group('Parse gradle version from distribution url', () {
-      test('null distribution url returns null version', () {
-        expect(parseGradleVersionFromDistributionUrl(null), null);
-      });
-
-      test('unparseable format returns null', () {
-        const distributionUrl = 'aString';
-        expect(parseGradleVersionFromDistributionUrl(distributionUrl), null);
-      });
-
-      test("recognizable 'all' format returns correct version", () {
-        const distributionUrl =
-            r'distributionUrl=https\://services.gradle.org/distributions/gradle-6.7-all.zip';
-        expect(parseGradleVersionFromDistributionUrl(distributionUrl), '6.7');
-      });
-
-      test("recognizable 'bin' format returns correct version", () {
-        const distributionUrl =
-            r'distributionUrl=https\://services.gradle.org/distributions/gradle-6.7-bin.zip';
-        expect(parseGradleVersionFromDistributionUrl(distributionUrl), '6.7');
-      });
-
-      test("recognizable 'rc' format returns correct version", () {
-        const distributionUrl =
-            r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.1-rc-3-all.zip';
-        expect(parseGradleVersionFromDistributionUrl(distributionUrl), '8.1');
-      });
+      const namedCases = <String, (String? url, String? version)>{
+        'null distribution url returns null version': (null, null),
+        'unparseable format returns null': ('aString', null),
+        "recognizable 'all' format returns correct version": (
+          r'distributionUrl=https\://services.gradle.org/distributions/gradle-6.7-all.zip',
+          '6.7',
+        ),
+        "recognizable 'bin' format returns correct version": (
+          r'distributionUrl=https\://services.gradle.org/distributions/gradle-6.7-bin.zip',
+          '6.7',
+        ),
+        "recognizable 'rc' format returns correct version": (
+          r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.1-rc-3-all.zip',
+          '8.1',
+        ),
+      };
+      for (final MapEntry<String, (String?, String?)>(
+            key: String name,
+            value: (String? url, String? version),
+          )
+          in namedCases.entries) {
+        test(name, () {
+          expect(parseGradleVersionFromDistributionUrl(url), version);
+        });
+      }
 
       // https://github.com/flutter/flutter/issues/197706
       const urlToVersion = <String, String?>{
