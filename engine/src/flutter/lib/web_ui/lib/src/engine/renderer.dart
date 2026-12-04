@@ -8,9 +8,8 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
-import 'package:ui/src/engine/skwasm/skwasm_impl.dart'
-    // ignore: deprecated_web_configuration, https://github.com/dart-lang/sdk/issues/61464
-    if (dart.library.html) 'package:ui/src/engine/skwasm/skwasm_stub.dart';
+import 'package:ui/src/engine/skwasm/skwasm_stub.dart'
+    if (dart.library.ffi) 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
@@ -131,8 +130,8 @@ abstract class Renderer {
     Uint16List? indices,
   });
 
-  ui.PictureRecorder createPictureRecorder();
-  ui.Canvas createCanvas(ui.PictureRecorder recorder, [ui.Rect? cullRect]);
+  /// Creates the native recorder for a single picture recording.
+  BackendPictureRecorder createPictureRecorder();
   ui.SceneBuilder createSceneBuilder();
 
   BackendGradient createGradientLinear(
