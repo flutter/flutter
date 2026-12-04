@@ -54,7 +54,7 @@ void main() {
     tryToDelete(tempHome);
   });
 
-  testWithoutContext('flutter doctor executes extension validators when enabled', () async {
+  test('flutter doctor executes extension validators when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'doctor', '-v'],
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
@@ -69,7 +69,7 @@ void main() {
     expect(result.exitCode, 0);
   });
 
-  testWithoutContext('flutter config outputs extension settings when enabled', () async {
+  test('flutter config outputs extension settings when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'config', '--list'],
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
@@ -85,7 +85,7 @@ void main() {
     expect(result.exitCode, 0);
   });
 
-  testWithoutContext('flutter devices outputs custom extension device when enabled', () async {
+  test('flutter devices outputs custom extension device when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'devices'],
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
@@ -99,7 +99,7 @@ void main() {
     expect(result.exitCode, 0);
   });
 
-  testWithoutContext('tool extensions are disabled by default', () async {
+  test('tool extensions are disabled by default', () async {
     final ProcessResult doctorResult = await processManager.run(<String>[
       flutterBin,
       'doctor',
@@ -123,7 +123,7 @@ void main() {
     expect(devicesResult.exitCode, 0);
   });
 
-  testWithoutContext('flutter create with custom template succeeds when enabled', () async {
+  test('flutter create with custom template succeeds when enabled', () async {
     final Directory projectDir = tempHome.childDirectory('custom_app');
     if (projectDir.existsSync()) {
       projectDir.deleteSync(recursive: true);
@@ -154,7 +154,7 @@ void main() {
     }
   });
 
-  testWithoutContext('flutter create with custom template fails when disabled', () async {
+  test('flutter create with custom template fails when disabled', () async {
     final Directory projectDir = tempHome.childDirectory('custom_app_disabled');
     if (projectDir.existsSync()) {
       projectDir.deleteSync(recursive: true);
@@ -170,7 +170,7 @@ void main() {
     expect(projectDir.existsSync(), isFalse);
   });
 
-  testWithoutContext('flutter create with custom template succeeds when enabled', () async {
+  test('flutter create with custom template succeeds when enabled', () async {
     final Directory projectDir = tempHome.childDirectory('custom_app');
     if (projectDir.existsSync()) {
       projectDir.deleteSync(recursive: true);
@@ -201,7 +201,7 @@ void main() {
     }
   });
 
-  testWithoutContext('flutter create with custom template fails when disabled', () async {
+  test('flutter create with custom template fails when disabled', () async {
     final Directory projectDir = tempHome.childDirectory('custom_app_disabled');
     if (projectDir.existsSync()) {
       projectDir.deleteSync(recursive: true);
@@ -217,51 +217,78 @@ void main() {
     expect(projectDir.existsSync(), isFalse);
   });
 
-  testWithoutContext(
-    'flutter devices -v gracefully shuts down active tool extensions on exit',
+  test(
+    'flutter emulators does not expose prototype emulators or alter built-in behavior when enabled',
     () async {
-      final ProcessResult result = await processManager.run(
-        <String>[flutterBin, 'devices', '-v'],
-        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      final String missingAndroidSdk = tempHome.childDirectory('missing_android_sdk').path;
+      final envWithoutAndroid = <String, String>{
+        ...baseEnv,
+        'ANDROID_HOME': missingAndroidSdk,
+        'ANDROID_SDK_ROOT': missingAndroidSdk,
+      };
+      final ProcessResult baseline = await processManager.run(
+        <String>[flutterBin, 'emulators'],
+        environment: <String, String>{...envWithoutAndroid, 'FLUTTER_TOOL_EXTENSIONS': 'false'},
+      );
+      final ProcessResult enabled = await processManager.run(
+        <String>[flutterBin, 'emulators'],
+        environment: <String, String>{...envWithoutAndroid, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
       );
 
-      expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
-      if (isLinux) {
-        expect(
-          result.stdout,
-          contains('[ToolExtensionIsolate] Handling extension.shutdown request.'),
-        );
-        expect(result.stdout, contains('ExtensionConnection disposing isolate connection.'));
+      expect(enabled.stdout, isNot(contains('Linux Custom Extension Prototype')));
+      expect(
+        enabled.exitCode,
+        baseline.exitCode,
+        reason:
+            'baseline stdout: ${baseline.stdout}\nbaseline stderr: ${baseline.stderr}\n'
+            'enabled stdout: ${enabled.stdout}\nenabled stderr: ${enabled.stderr}',
+      );
+      if (!const LocalPlatform().isMacOS || baseline.exitCode != 0) {
+        expect(enabled.exitCode, 1);
+        expect(enabled.stderr, contains('Unable to find any emulator sources.'));
       }
     },
   );
 
-  // Regression tests moved from general.shard for https://github.com/flutter/flutter/issues/195966.
-  testWithoutContext(
-    'ExtensionConnection.spawnUri spawns extension script and completes handshake',
-    () async {
-      final logger = BufferLogger.test();
-      final (Uri entrypointUri, Uri packageConfigUri, ExtensionPackageConfig expectedConfig) =
-          await _resolveLinuxPrototypeExtension();
+  test('flutter devices -v gracefully shuts down active tool extensions on exit', () async {
+    final ProcessResult result = await processManager.run(
+      <String>[flutterBin, 'devices', '-v'],
+      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+    );
 
-      final ExtensionConnection connection = await ExtensionConnection.spawnUri(
-        entrypointUri,
-        expectedConfig: expectedConfig,
-        extensionName: _linuxPrototypePackageName,
-        logger: logger,
-        packageConfigUri: packageConfigUri,
-      );
-      addTearDown(connection.dispose);
-
-      expect(connection.extensionName, _linuxPrototypePackageName);
+    expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
+    if (isLinux) {
       expect(
-        connection.capabilities.services,
-        containsAll(const <String>['diagnostics', 'config', 'build', 'template']),
+        result.stdout,
+        contains('[ToolExtensionIsolate] Handling extension.shutdown request.'),
       );
-    },
-  );
+      expect(result.stdout, contains('ExtensionConnection disposing isolate connection.'));
+    }
+  });
 
-  testWithoutContext('ExtensionConnection.spawnUri throws StateError when expectedConfig does not match capabilities', () async {
+  // Regression tests moved from general.shard for https://github.com/flutter/flutter/issues/195966.
+  test('ExtensionConnection.spawnUri spawns extension script and completes handshake', () async {
+    final logger = BufferLogger.test();
+    final (Uri entrypointUri, Uri packageConfigUri, ExtensionPackageConfig expectedConfig) =
+        await _resolveLinuxPrototypeExtension();
+
+    final ExtensionConnection connection = await ExtensionConnection.spawnUri(
+      entrypointUri,
+      expectedConfig: expectedConfig,
+      extensionName: _linuxPrototypePackageName,
+      logger: logger,
+      packageConfigUri: packageConfigUri,
+    );
+    addTearDown(connection.dispose);
+
+    expect(connection.extensionName, _linuxPrototypePackageName);
+    expect(
+      connection.capabilities.services,
+      containsAll(const <String>['diagnostics', 'config', 'build', 'template']),
+    );
+  });
+
+  test('ExtensionConnection.spawnUri throws StateError when expectedConfig does not match capabilities', () async {
     final logger = BufferLogger.test();
     final (Uri entrypointUri, Uri packageConfigUri, ExtensionPackageConfig prototypeConfig) =
         await _resolveLinuxPrototypeExtension();
