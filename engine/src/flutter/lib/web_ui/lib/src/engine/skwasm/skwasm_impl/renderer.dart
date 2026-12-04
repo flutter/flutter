@@ -30,7 +30,8 @@ class SkwasmRenderer extends Renderer {
     final bool useHybrid = configuration.skwasmUseHybridRasterizer ?? false;
     if (useHybrid && browserSupportsTransferControlToOffscreen) {
       return HybridCanvasRasterizer(
-        (OnscreenCanvasProvider provider) => SkwasmOnscreenSurface(provider),
+        (OnscreenCanvasProvider provider, ui.VoidCallback onContextLoss) =>
+            SkwasmOnscreenSurface(provider, onContextLoss: onContextLoss),
         SkwasmOffscreenSurface.new,
       );
     }

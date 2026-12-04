@@ -362,6 +362,8 @@ void Skwasm::Surface::SetResourceCacheLimitOnWorker(int bytes) {
   // render context is (re)created.
   resource_cache_limit_ = bytes;
   if (render_context_) {
+    // Lowering the limit can immediately delete textures owned by this context.
+    Skwasm::makeCurrent(gl_context_);
     render_context_->SetResourceCacheLimit(bytes);
   }
 }

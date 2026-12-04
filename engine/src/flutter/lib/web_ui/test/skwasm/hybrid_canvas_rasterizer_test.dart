@@ -40,6 +40,24 @@ external JSFunction get _requestAnimationFrame;
 @JS('window.requestAnimationFrame')
 external set _requestAnimationFrame(JSFunction value);
 
+@JS('ImageBitmapRenderingContext.prototype.transferFromImageBitmap')
+external JSFunction get _transferBitmap;
+
+@JS('ImageBitmapRenderingContext.prototype.transferFromImageBitmap')
+external set _transferBitmap(JSFunction value);
+
+@JS('WebGL2RenderingContext.prototype.createTexture')
+external JSFunction get _createTexture;
+
+@JS('WebGL2RenderingContext.prototype.createTexture')
+external set _createTexture(JSFunction value);
+
+@JS('WebGL2RenderingContext.prototype.deleteTexture')
+external JSFunction get _deleteTexture;
+
+@JS('WebGL2RenderingContext.prototype.deleteTexture')
+external set _deleteTexture(JSFunction value);
+
 void main() {
   internalBootstrapBrowserTest(() => testMain);
 }
@@ -66,7 +84,7 @@ void testMain() {
     nativeCallbackDelay = Duration.zero;
     readbackDelay = Duration.zero;
     rasterizer = HybridCanvasRasterizer(
-      (OnscreenCanvasProvider provider) {
+      (OnscreenCanvasProvider provider, ui.VoidCallback onContextLoss) {
         directCreations++;
         if (failDirectCreation) {
           throw StateError('Direct canvas creation failed.');
@@ -75,6 +93,7 @@ void testMain() {
             _OnscreenSurface(
                 SkwasmOnscreenSurface(
                   failDirectInitialization ? _ContextBoundOnscreenCanvasProvider() : provider,
+                  onContextLoss: onContextLoss,
                 ),
               )
               ..published = publishDirect
@@ -197,6 +216,30 @@ void testMain() {
     expect(_pixel(first.canvases.single.canvasElement), <int>[9, 0, 0, 255]);
   });
 
+  test('transparent frames keep their bitmap until a visible placeholder is verified', () async {
+    publishDirect = false;
+    void clear(ui.Canvas canvas) {
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 128, 96),
+        ui.Paint()..blendMode = ui.BlendMode.clear,
+      );
+    }
+
+    await first.draw(9, paint: clear);
+    expect(first.rasterizer.debugIsDirect, isFalse);
+    for (var frame = 0; frame < 4; frame++) {
+      await first.draw(frame, paint: clear);
+    }
+    expect(direct.renders, 1);
+    expect(_pixel(first.canvases.single.canvasElement), <int>[0, 0, 0, 0]);
+    await first.draw(10);
+    expect(first.rasterizer.debugIsDirect, isFalse);
+    expect(_pixel(first.canvases.single.canvasElement), <int>[10, 0, 0, 255]);
+    direct.published = true;
+    await first.draw(11);
+    expect(first.rasterizer.debugIsDirect, isTrue);
+  });
+
   test('promotes verified pixels when animation callbacks are delayed', () async {
     final JSFunction original = _requestAnimationFrame;
     _requestAnimationFrame = ((JSFunction callback) => 0).toJS;
@@ -233,7 +276,7 @@ void testMain() {
   test('a missing readback context retains bitmap presentation without retrying', () async {
     final JSFunction original = _getContext;
     var attempts = 0;
-    _getContext = ((JSObject canvas, JSString kind, JSAny? options) {
+    _getContext = ((JSObject canvas, JSString kind, [JSAny? options]) {
       if (kind.toDart == '2d') {
         attempts++;
         return null;
@@ -347,7 +390,7 @@ void testMain() {
         await surface.triggerContextLoss();
         await surface.handledContextLossEvent;
         await surface.initialized;
-        await first.draw(6, paint: paint);
+        await rasterizer.debugPendingFrame;
         expect(first.rasterizer.debugIsDirect, isFalse);
         _expectTexture(first.canvases.single.canvasElement);
         await first.draw(7, paint: paint);
@@ -358,6 +401,64 @@ void testMain() {
       }
     }, timeout: const Timeout(Duration(seconds: 30)));
   }
+
+  test('reducing the Skia cache deletes textures in their owning WebGL context', () async {
+    final JSFunction createTexture = _createTexture;
+    final JSFunction deleteTexture = _deleteTexture;
+    final owners = <JSObject, JSObject>{};
+    var trimming = false;
+    var deletes = 0;
+    var foreignDeletes = 0;
+    _createTexture = ((JSObject gl) {
+      final texture = createTexture.callAsFunction(gl) as JSObject?;
+      if (texture != null) {
+        owners[texture] = gl;
+      }
+      return texture;
+    }).toJSCaptureThis;
+    _deleteTexture = ((JSObject gl, JSObject? texture) {
+      final JSObject? owner = owners[texture];
+      if (trimming && owner != null) {
+        deletes++;
+        if (owner != gl) {
+          foreignDeletes++;
+        }
+      }
+      deleteTexture.callAsFunction(gl, texture);
+    }).toJSCaptureThis;
+
+    // A blurred layer leaves scratch textures in both the export and direct
+    // contexts. The last direct draw makes the direct context current.
+    void paint(ui.Canvas canvas) {
+      const bounds = ui.Rect.fromLTWH(0, 0, 48, 38);
+      canvas.saveLayer(bounds, ui.Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3));
+      canvas.drawRect(bounds, ui.Paint()..color = const ui.Color(0xAA7090B0));
+      canvas.drawCircle(
+        const ui.Offset(24, 20),
+        10,
+        ui.Paint()..color = const ui.Color(0xB0FFC864),
+      );
+      canvas.restore();
+    }
+
+    try {
+      await first.draw(1);
+      await first.draw(2, overlay: true, paint: paint);
+      await first.draw(3, paint: paint);
+      expect(first.rasterizer.debugIsDirect, isTrue);
+      await first.draw(4, paint: paint);
+      expect(owners.values.toSet().length, greaterThanOrEqualTo(2));
+      trimming = true;
+      rasterizer.setResourceCacheMaxBytes(1);
+      // The worker receives the cache limits before this draw.
+      await first.draw(5);
+      expect(deletes, greaterThan(0));
+      expect(foreignDeletes, 0);
+    } finally {
+      _deleteTexture = deleteTexture;
+      _createTexture = createTexture;
+    }
+  }, skip: (renderer as SkwasmRenderer).isMultiThreaded || (renderer as SkwasmRenderer).isWimp);
 
   test('pending pictures retain a texture after its image is disposed', () async {
     await first.draw(1);
@@ -439,6 +540,78 @@ void testMain() {
     });
   }
 
+  for (final startDirect in <bool>[true, false]) {
+    test(
+      'a failed second bitmap transfer preserves the entire frame (direct: $startDirect)',
+      () async {
+        await first.draw(10, overlay: !startDirect);
+        final DomElement scene = first.rasterizer.sceneElement;
+        final List<DomElement> children = scene.children.toList();
+        final List<HybridDisplayCanvas> canvases = first.canvases;
+        final DomHTMLCanvasElement background = startDirect
+            ? direct.canvasImageSource as DomHTMLCanvasElement
+            : canvases.first.canvasElement;
+        final JSFunction transfer = _transferBitmap;
+        var transfers = 0;
+        _transferBitmap = ((JSObject context, DomImageBitmap bitmap) {
+          if (++transfers == 2) {
+            bitmap.close();
+          }
+          transfer.callAsFunction(context, bitmap);
+        }).toJSCaptureThis;
+        try {
+          await expectLater(first.draw(20, overlay: true), throwsA(anything));
+        } finally {
+          _transferBitmap = transfer;
+        }
+        expect(transfers, 2);
+        expect(scene.children, orderedEquals(children));
+        expect(first.canvases, orderedEquals(canvases));
+        expect(first.rasterizer.debugIsDirect, startDirect);
+        expect(_pixel(background), <int>[10, 0, 0, 255]);
+        if (!startDirect) {
+          expect(_pixel(canvases.last.canvasElement, x: 10, y: 10), <int>[255, 0, 255, 128]);
+        }
+        await first.draw(30, overlay: true);
+        expect(first.canvases, hasLength(2));
+        expect(_pixel(first.canvases.first.canvasElement), <int>[30, 0, 0, 255]);
+      },
+    );
+  }
+
+  test('publishes a single canvas with platform view insertion, movement and removal', () async {
+    final DomElement scene = first.rasterizer.sceneElement;
+    for (final (ui.Offset? previous, ui.Offset? next) in <(ui.Offset?, ui.Offset?)>[
+      (null, const ui.Offset(8, 8)),
+      (const ui.Offset(8, 8), const ui.Offset(16, 4)),
+      (const ui.Offset(16, 4), null),
+    ]) {
+      await first.draw(10, platformViewOffset: previous);
+      expect(first.rasterizer.debugIsDirect, isTrue);
+      final canvas = direct.canvasImageSource as DomHTMLCanvasElement;
+      final DomElement? oldSlot = scene.querySelector('flt-platform-view-slot');
+      final String? oldTransform = oldSlot?.style.transform;
+      export.hold();
+      final Future<void> pending = first.draw(20, platformViewOffset: next);
+      try {
+        await export.reached.future.timeout(const Duration(seconds: 5));
+        expect(_pixel(canvas), <int>[10, 0, 0, 255]);
+        expect(scene.querySelector('flt-platform-view-slot'), oldSlot);
+        expect(oldSlot?.style.transform, oldTransform);
+      } finally {
+        export.release();
+        await pending;
+      }
+      expect(first.canvases, hasLength(1));
+      expect(_pixel(first.canvases.single.canvasElement), <int>[20, 0, 0, 255]);
+      final DomElement? slot = scene.querySelector('flt-platform-view-slot');
+      expect(slot != null, next != null);
+      if (previous != null && next != null) {
+        expect(slot!.style.transform, isNot(oldTransform));
+      }
+    }
+  });
+
   test('updates DPR without resizing the visible direct surface during export', () async {
     await first.draw(1);
     final source = first.rasterizer.debugDirectSurface!.canvasImageSource as DomHTMLCanvasElement;
@@ -457,26 +630,110 @@ void testMain() {
     expect(source.style.width, '32px');
   });
 
-  test('recovers presentation after context loss', () async {
-    // Warm the transferred context before testing an exit from direct mode.
-    // Cold publication can legitimately exceed the bounded observation window.
-    await first.draw(0);
-    await first.draw(0, overlay: true);
+  for (final transientExportFailure in <bool>[false, true]) {
+    test(
+      'restores the last direct frame without an app draw (export fails once: $transientExportFailure)',
+      () async {
+        await first.draw(1);
+        expect(first.rasterizer.debugIsDirect, isTrue);
+        final OnscreenSurface surface = first.rasterizer.debugDirectSurface!;
+        final int context = surface.glContext;
+        // The hidden bitmap still holds frame 1. Frame 2's scene and picture are
+        // disposed by the caller as soon as its draw completes.
+        await first.draw(2);
+        expect(_pixel(first.canvases.single.canvasElement), <int>[1, 0, 0, 255]);
+        if (transientExportFailure) {
+          export.nextFailure = _ExportFailure.exception;
+        }
+        await surface.triggerContextLoss();
+        await surface.handledContextLossEvent;
+        await rasterizer.debugPendingFrame;
+        expect(first.rasterizer.debugIsDirect, isFalse);
+        expect(_pixel(first.canvases.single.canvasElement), <int>[2, 0, 0, 255]);
+        expect(first.canvases.single.canvasElement.style.visibility, isNot('hidden'));
+        await surface.initialized;
+        await first.draw(3);
+        expect(first.rasterizer.debugIsDirect, isTrue);
+        expect(surface.glContext, isNot(context));
+        expect(_pixel(surface.canvasImageSource as DomHTMLCanvasElement), <int>[3, 0, 0, 255]);
+      },
+      timeout: const Timeout(Duration(seconds: 15)),
+    );
+  }
+
+  test(
+    'idle context recovery replays the committed clip after the application mutates its path',
+    () async {
+      await first.draw(1);
+      final clip = ui.Path()..addRect(const ui.Rect.fromLTWH(0, 0, 32, 48));
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawRect(
+        const ui.Rect.fromLTWH(0, 0, 64, 48),
+        ui.Paint()..color = const ui.Color(0xFF00FF00),
+      );
+      final ui.Picture picture = recorder.endRecording();
+      final scene =
+          (ui.SceneBuilder()
+                    ..pushClipPath(clip)
+                    ..addPicture(ui.Offset.zero, picture)
+                    ..pop())
+                  .build()
+              as LayerScene;
+      try {
+        await first.rasterizer.draw(scene.layerTree, first.view.physicalSize, null);
+      } finally {
+        scene.dispose();
+        picture.dispose();
+      }
+      clip
+        ..reset()
+        ..addRect(const ui.Rect.fromLTWH(32, 0, 32, 48));
+      final OnscreenSurface surface = first.rasterizer.debugDirectSurface!;
+      await surface.triggerContextLoss();
+      await surface.handledContextLossEvent;
+      await rasterizer.debugPendingFrame;
+      final DomHTMLCanvasElement canvas = first.canvases.single.canvasElement;
+      expect(_pixel(canvas, x: 8, y: 8), <int>[0, 255, 0, 255]);
+      expect(_pixel(canvas, x: 48, y: 8), <int>[0, 0, 0, 0]);
+    },
+  );
+
+  test('context loss during a newer direct draw restores the newer frame', () async {
     await first.draw(1);
-    expect(first.rasterizer.debugIsDirect, isTrue);
     final OnscreenSurface surface = first.rasterizer.debugDirectSurface!;
-    final int context = surface.glContext;
-    await surface.triggerContextLoss();
-    await surface.handledContextLossEvent;
-    await surface.initialized;
-    await first.draw(2);
+    direct.hold();
+    final Future<void> frame = first.draw(2);
+    try {
+      await direct.reached.future.timeout(const Duration(seconds: 5));
+      await surface.triggerContextLoss();
+      await surface.handledContextLossEvent;
+    } finally {
+      direct.release();
+    }
+    await frame;
+    await rasterizer.debugPendingFrame;
     expect(first.rasterizer.debugIsDirect, isFalse);
     expect(_pixel(first.canvases.single.canvasElement), <int>[2, 0, 0, 255]);
-    await first.draw(3);
-    expect(first.rasterizer.debugIsDirect, isTrue);
-    expect(surface.glContext, isNot(context));
-    expect(_pixel(surface.canvasImageSource as DomHTMLCanvasElement), <int>[3, 0, 0, 255]);
-  }, timeout: const Timeout(Duration(seconds: 15)));
+  });
+
+  test('disposal during an idle context loss never republishes the view', () async {
+    await first.draw(1);
+    final OnscreenSurface surface = first.rasterizer.debugDirectSurface!;
+    export.hold();
+    await surface.triggerContextLoss();
+    await surface.handledContextLossEvent;
+    try {
+      await export.reached.future.timeout(const Duration(seconds: 5));
+      first.dispose();
+      rasterizer.dispose();
+      expect(export.isDisposed, isFalse);
+    } finally {
+      export.release();
+    }
+    await rasterizer.debugPendingFrame;
+    expect(export.isDisposed, isTrue);
+    expect(first.rasterizer.sceneElement.isConnected, isFalse);
+  });
 
   test('observes a DPR change that arrives during a pending direct frame', () async {
     // Warm the transferred context and enter from a bitmap composition. Cold
@@ -846,6 +1103,7 @@ class _View {
     int frame, {
     bool overlay = false,
     bool transparent = false,
+    ui.Offset? platformViewOffset,
     FrameTimingRecorder? timing,
     void Function(ui.Canvas)? paint,
   }) async {
@@ -870,8 +1128,15 @@ class _View {
     final ui.Picture picture = recorder.endRecording();
     final builder = ui.SceneBuilder()..addPicture(ui.Offset.zero, picture);
     ui.Picture? foreground;
+    if (overlay || platformViewOffset != null) {
+      builder.addPlatformView(
+        1,
+        offset: platformViewOffset ?? const ui.Offset(8, 8),
+        width: 20,
+        height: 20,
+      );
+    }
     if (overlay) {
-      builder.addPlatformView(1, offset: const ui.Offset(8, 8), width: 20, height: 20);
       final foregroundRecorder = ui.PictureRecorder();
       ui.Canvas(foregroundRecorder).drawRect(
         const ui.Rect.fromLTWH(8, 8, 12, 12),

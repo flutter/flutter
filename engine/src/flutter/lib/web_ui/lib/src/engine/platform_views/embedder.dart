@@ -59,6 +59,25 @@ class PlatformViewEmbedder {
   @visibleForTesting
   Iterable<int> get debugActiveCompositionOrder => _activeCompositionOrder;
 
+  /// Whether publishing this frame will change a platform view's position,
+  /// clip chain, or order relative to its canvases.
+  bool get hasPlatformViewChanges {
+    if (_compositionOrder.isEmpty) {
+      return _activeCompositionOrder.isNotEmpty;
+    }
+    if (!_context.optimizedComposition!.equalsForCompositing(_activeComposition)) {
+      return true;
+    }
+    for (final int viewId in _compositionOrder) {
+      if (_viewsToRecomposite.contains(viewId) ||
+          !PlatformViewManager.instance.knowsViewId(viewId) ||
+          _viewClipChains[viewId]?.root.parentNode != sceneHost) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// If [debugOverlayOptimizationBounds] is true, this canvas will draw
   /// semitransparent rectangles showing the computed bounds of the platform
   /// views and pictures in the scene.

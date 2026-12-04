@@ -14,6 +14,12 @@ import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../common/test_initialization.dart';
 
+@JS('OffscreenCanvas.prototype.getContext')
+external JSFunction get _getOffscreenContext;
+
+@JS('OffscreenCanvas.prototype.getContext')
+external set _getOffscreenContext(JSFunction value);
+
 void main() {
   internalBootstrapBrowserTest(() => testMain);
 }
@@ -68,6 +74,49 @@ void testMain() {
         }
       });
     }
+
+    test(
+      'the default rasterizer reports its first WebGL2 failure and skips later frames',
+      () async {
+        final JSFunction original = _getOffscreenContext;
+        var denied = 0;
+        final DomElement host = createDomHTMLDivElement();
+        domDocument.body!.append(host);
+        final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+        final FlutterViewManager manager = EnginePlatformDispatcher.instance.viewManager;
+        manager.registerView(view);
+        const size = ui.Size(32, 32);
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder).drawRect(ui.Offset.zero & size, ui.Paint());
+        final ui.Picture picture = recorder.endRecording();
+        final ui.Scene scene = (ui.SceneBuilder()..addPicture(ui.Offset.zero, picture)).build();
+        _getOffscreenContext = ((JSObject canvas, JSString kind, JSAny? options) {
+          if (kind.toDart == 'webgl2') {
+            denied++;
+            return null;
+          }
+          return original.callAsFunction(canvas, kind, options);
+        }).toJSCaptureThis;
+        try {
+          expect(testRenderer.rasterizer, isA<OffscreenCanvasRasterizer>());
+          await expectLater(
+            testRenderer.renderScene(scene, view, size: size),
+            throwsA(
+              isA<StateError>().having((error) => error.message, 'message', contains('WebGL2')),
+            ),
+          );
+          await testRenderer.renderScene(scene, view, size: size);
+          expect(denied, 1);
+        } finally {
+          _getOffscreenContext = original;
+          scene.dispose();
+          picture.dispose();
+          manager.disposeAndUnregisterView(view.viewId);
+          host.remove();
+        }
+      },
+      skip: testRenderer.isMultiThreaded,
+    );
 
     test('uses an offscreen picture surface for PNG image export', () async {
       debugOverrideJsConfiguration(

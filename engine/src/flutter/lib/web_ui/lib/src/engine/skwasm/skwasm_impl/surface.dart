@@ -135,7 +135,10 @@ abstract class SkwasmSurface<C extends DomEventTarget, P extends CanvasProvider<
     }
     final int id = contextLostCallbackId.toDartInt;
     if (id == 0) {
-      throw StateError('Failed to create a Skwasm WebGL context.');
+      throw StateError(
+        'Skwasm failed to create a WebGL2 context. '
+        'This usually means WebGL2 is unavailable or the GPU process failed in this browser.',
+      );
     }
     _contextLostCallbackId = id;
     unawaited(
@@ -299,6 +302,11 @@ class SkwasmOffscreenSurface extends SkwasmSurface<DomOffscreenCanvas, Offscreen
     implements OffscreenSurface {
   SkwasmOffscreenSurface(super.canvasProvider);
 
+  Future<void>? _observedInitialization;
+
+  @override
+  Future<void> get initialized => _observedInitialization = super.initialized;
+
   @override
   DomOffscreenCanvas _canvasForSkwasm() => _canvas;
 
@@ -313,11 +321,15 @@ class SkwasmOffscreenSurface extends SkwasmSurface<DomOffscreenCanvas, Offscreen
     BitmapSize size,
     List<ui.Picture> pictures,
   ) async {
+    // Report each initialization failure to its first consumer. Later bitmap
+    // frames skip the failed context until context recovery supplies a new one.
+    final bool alreadyObserved = identical(_observedInitialization, super.initialized);
     try {
       await initialized;
     } catch (_) {
-      // Initialization reports the error. Subsequent bitmap frames fail quietly,
-      // while onscreen rendering must still throw to trigger hybrid fallback.
+      if (!alreadyObserved) {
+        rethrow;
+      }
       return <DomImageBitmap>[];
     }
     final RasterResult result = await _renderPictures(size, pictures, captureImageBitmaps: true);
@@ -343,7 +355,18 @@ class SkwasmOffscreenSurface extends SkwasmSurface<DomOffscreenCanvas, Offscreen
 /// A DOM canvas whose backing store is owned by the raster thread.
 class SkwasmOnscreenSurface extends SkwasmSurface<DomHTMLCanvasElement, OnscreenCanvasProvider>
     implements OnscreenSurface {
-  SkwasmOnscreenSurface(super.canvasProvider);
+  SkwasmOnscreenSurface(super.canvasProvider, {this.onContextLoss});
+
+  /// Requests presentation of the last committed frame on a replacement canvas.
+  final ui.VoidCallback? onContextLoss;
+
+  @override
+  void onContextLost() {
+    if (!isDisposed) {
+      super.onContextLost();
+      onContextLoss?.call();
+    }
+  }
 
   final DomElement _hostElement = createDomElement('flt-canvas-container');
   bool _isOverlay = false;

@@ -116,8 +116,7 @@ abstract class ViewRasterizer {
 
   SurfaceRasterizer<ViewRasterizer>? _owner;
 
-  /// Whether [PlatformViewEmbedder.submitFrame] is still using the display canvases. Their factory
-  /// and the shared surface provider must outlive that work, even on failure.
+  /// Whether a frame or a context recovery is using the display canvases.
   bool _submittingFrame = false;
 
   /// Whether this rasterizer has been disposed.
@@ -181,14 +180,11 @@ abstract class ViewRasterizer {
       recorder?.recordRasterFinish();
       return;
     }
-    _submittingFrame = true;
+    beginFrameSubmission();
     try {
       await viewEmbedder.submitFrame(recorder);
     } finally {
-      _submittingFrame = false;
-      if (_isDisposed) {
-        _owner?._disposeViewFactory(this);
-      }
+      endFrameSubmission();
     }
     if (presentationTimer != null) {
       presentationTimer.stop();
@@ -196,6 +192,24 @@ abstract class ViewRasterizer {
         kProfilePresentationDuration,
         presentationTimer.elapsedMicroseconds.toDouble(),
       );
+    }
+  }
+
+  /// Keeps this view's canvases and shared surface provider alive until
+  /// [endFrameSubmission], even if the view is disposed during presentation.
+  @protected
+  void beginFrameSubmission() {
+    assert(!_submittingFrame);
+    _submittingFrame = true;
+  }
+
+  /// Ends the presentation started by [beginFrameSubmission].
+  @protected
+  void endFrameSubmission() {
+    assert(_submittingFrame);
+    _submittingFrame = false;
+    if (_isDisposed) {
+      _owner?._disposeViewFactory(this);
     }
   }
 

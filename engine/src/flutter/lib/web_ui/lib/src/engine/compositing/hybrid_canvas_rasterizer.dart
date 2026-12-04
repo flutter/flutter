@@ -17,7 +17,7 @@ class HybridCanvasRasterizer extends SurfaceRasterizer<HybridCanvasViewRasterize
     OffscreenSurface Function(OffscreenCanvasProvider) createOffscreenSurface,
   ) : surfaceProvider = OffscreenSurfaceProvider(OffscreenCanvasProvider(), createOffscreenSurface);
 
-  final OnscreenSurface Function(OnscreenCanvasProvider) createOnscreenSurface;
+  final OnscreenSurface Function(OnscreenCanvasProvider, ui.VoidCallback) createOnscreenSurface;
   @override
   @protected
   @visibleForTesting
@@ -26,6 +26,10 @@ class HybridCanvasRasterizer extends SurfaceRasterizer<HybridCanvasViewRasterize
   Future<void> _pendingFrame = Future<void>.value();
   int? _resourceCacheMaxBytes;
   bool get _hasSingleView => activeViews.length == 1;
+
+  /// Completes after the currently queued draws and context recovery finish.
+  @visibleForTesting
+  Future<void> get debugPendingFrame => _pendingFrame;
 
   @override
   HybridCanvasViewRasterizer buildViewRasterizer(EngineFlutterView view) =>
@@ -52,15 +56,7 @@ class HybridCanvasRasterizer extends SurfaceRasterizer<HybridCanvasViewRasterize
 
 class HybridCanvasViewRasterizer extends ViewRasterizer {
   HybridCanvasViewRasterizer(super.view, this.rasterizer) {
-    _directDocument = sceneElement.ownerDocument;
-    _directProvider = OnscreenSurfaceProvider(
-      OnscreenCanvasProvider(ownerDocument: _directDocument),
-      rasterizer.createOnscreenSurface,
-    );
-    final int? cacheBytes = rasterizer._resourceCacheMaxBytes;
-    if (cacheBytes != null) {
-      _directProvider.setSkiaResourceCacheMaxBytes(cacheBytes);
-    }
+    _createDirectProvider();
     _stagingHost.style
       ..position = 'absolute'
       ..visibility = 'hidden'
@@ -76,8 +72,7 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
   DomCanvasImageSource? _presentedSource;
   HybridDisplayCanvas? _directCanvas;
   HybridDisplayCanvas? _nextDirectCanvas;
-  List<HybridDisplayCanvas> _nextCanvases = <HybridDisplayCanvas>[];
-  List<DomImageBitmap> _nextBitmaps = <DomImageBitmap>[];
+  List<HybridDisplayCanvas> _stagedCanvases = const <HybridDisplayCanvas>[];
   BitmapSize? _lastSize;
   double? _lastDevicePixelRatio;
   DomDocument? _lastDocument;
@@ -85,6 +80,11 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
   DomDocument? _frameDocument;
   bool _promotionAttempted = false;
   bool _drawing = false;
+  // The embedder disposes its optimized pictures after rasterization. Keep
+  // one immutable handle to the committed direct frame for context recovery.
+  EnginePicture? _directPicture;
+  EnginePicture? _nextDirectPicture;
+  int _transparentFramesToSkip = 0;
 
   @override
   final DisplayCanvasFactory<HybridDisplayCanvas> displayFactory =
@@ -96,6 +96,80 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
   @visibleForTesting
   OnscreenSurface? get debugDirectSurface => _directSurface;
 
+  void _createDirectProvider() {
+    _directDocument = sceneElement.ownerDocument;
+    _directProvider = OnscreenSurfaceProvider(
+      OnscreenCanvasProvider(ownerDocument: _directDocument),
+      (OnscreenCanvasProvider provider) =>
+          rasterizer.createOnscreenSurface(provider, _onDirectContextLoss),
+    );
+    final int? cacheBytes = rasterizer._resourceCacheMaxBytes;
+    if (cacheBytes != null) {
+      _directProvider.setSkiaResourceCacheMaxBytes(cacheBytes);
+    }
+  }
+
+  void _onDirectContextLoss() {
+    _presentedSource = null;
+    if (_directPicture == null) {
+      return;
+    }
+    unawaited(
+      rasterizer._draw(_restoreDirectPicture).catchError((Object error) {
+        printWarning('Unable to restore Skwasm presentation: $error');
+      }),
+    );
+  }
+
+  Future<void> _restoreDirectPicture() async {
+    // A newer queued frame may already have replaced the lost canvas.
+    final EnginePicture? committed = _directPicture;
+    if (isDisposed || committed == null || _presentedSource != null) {
+      return;
+    }
+    // Disposal can release the view's handle while export is awaiting its surface.
+    final EnginePicture picture = committed.clone();
+    beginFrameSubmission();
+    try {
+      try {
+        await _restoreAsBitmap(picture);
+      } catch (_) {
+        // A transfer can fail while the GPU is recovering. An idle view will
+        // receive no more frames, so retry once while it still owns the canvas.
+        if (!isDisposed) {
+          await _restoreAsBitmap(picture);
+        }
+      }
+    } finally {
+      picture.dispose();
+      endFrameSubmission();
+    }
+  }
+
+  Future<void> _restoreAsBitmap(EnginePicture picture) async {
+    final List<DomImageBitmap> bitmaps = await rasterizer._export.rasterizeToImageBitmaps(
+      _lastSize!,
+      <ui.Picture>[picture],
+    );
+    try {
+      if (!isDisposed) {
+        final HybridDisplayCanvas canvas = _directCanvas!;
+        canvas._stageBitmap(bitmaps.single);
+        canvas._publishBitmap();
+        _presentDirectCanvas(null, null);
+      }
+    } finally {
+      for (final bitmap in bitmaps) {
+        bitmap.close();
+      }
+    }
+  }
+
+  void _stageDirectCanvas(HybridDisplayCanvas canvas, ui.Picture picture) {
+    _nextDirectCanvas = canvas;
+    _nextDirectPicture = (picture as EnginePicture).clone();
+  }
+
   @override
   Future<void> draw(LayerTree layerTree, ui.Size frameSize, FrameTimingRecorder? recorder) =>
       rasterizer._draw(() async {
@@ -103,8 +177,11 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
         try {
           await super.draw(layerTree, frameSize, recorder);
         } finally {
-          _discardPendingBitmaps();
           _drawing = false;
+          _stagedCanvases = const <HybridDisplayCanvas>[];
+          _nextDirectPicture?.dispose();
+          _nextDirectPicture = null;
+          _stagingHost.remove();
           if (isDisposed) {
             _directProvider.dispose();
           }
@@ -126,8 +203,7 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
     if (displayCanvases.length != pictures.length) {
       throw ArgumentError('Called rasterize() with a different number of canvases and pictures.');
     }
-    _discardPendingBitmaps();
-    _nextCanvases = displayCanvases.cast<HybridDisplayCanvas>();
+    _stagedCanvases = const <HybridDisplayCanvas>[];
     _nextDirectCanvas = null;
     final double dpr = EngineFlutterDisplay.instance.devicePixelRatio;
     _frameDevicePixelRatio = dpr;
@@ -140,19 +216,24 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
         _directSurface != null && _presentedSource != _directSurface!.canvasImageSource;
     final bool single =
         displayCanvases.length == 1 && rasterizer._hasSingleView && !debugOverlayOptimizationBounds;
-    if (metricsChanged || sourceChanged || !single) {
+    final bool platformViewsChanged = single && viewEmbedder.hasPlatformViewChanges;
+    if (metricsChanged || sourceChanged || !single || platformViewsChanged) {
       _promotionAttempted = false;
+      _transparentFramesToSkip = 0;
     }
     try {
       if (single &&
           identical(_directCanvas, displayCanvases.single) &&
           !metricsChanged &&
           !sourceChanged &&
+          !platformViewsChanged &&
           !_directSurfaceFailed) {
         try {
           await _directSurface!.rasterizeToCanvas(pictures.single);
-          _nextDirectCanvas = _directCanvas;
-          return;
+          if (_presentedSource != null) {
+            _stageDirectCanvas(_directCanvas!, pictures.single);
+            return;
+          }
         } catch (error) {
           // Keep the previous frame until a bitmap can replace it at commit.
           _directSurfaceFailed = true;
@@ -163,52 +244,72 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
       if (pictures.isEmpty || isDisposed) {
         return;
       }
-      final OffscreenSurface export = rasterizer._export;
-      _nextBitmaps = await export.rasterizeToImageBitmaps(currentFrameSize, pictures);
-      if (isDisposed) {
-        return;
-      }
-      if (_nextBitmaps.length != pictures.length) {
-        throw StateError('Skwasm did not export every picture in the frame.');
-      }
-      // An active direct surface must remain untouched through an exit or
-      // resize. A following frame can attempt entry from the committed bitmap.
-      if (single &&
-          !metricsChanged &&
-          _directCanvas == null &&
-          !_promotionAttempted &&
-          (sceneElement.isConnected ?? false)) {
-        _promotionAttempted = true;
-        try {
-          if (_directDocument != sceneElement.ownerDocument) {
-            _discardDirectSurface();
-            _directDocument = sceneElement.ownerDocument;
-            _directProvider = OnscreenSurfaceProvider(
-              OnscreenCanvasProvider(ownerDocument: _directDocument),
-              rasterizer.createOnscreenSurface,
-            );
-            final int? cacheBytes = rasterizer._resourceCacheMaxBytes;
-            if (cacheBytes != null) {
-              _directProvider.setSkiaResourceCacheMaxBytes(cacheBytes);
-            }
+      final List<DomImageBitmap> bitmaps = await rasterizer._export.rasterizeToImageBitmaps(
+        currentFrameSize,
+        pictures,
+      );
+      try {
+        if (isDisposed) {
+          return;
+        }
+        if (bitmaps.length != pictures.length) {
+          throw StateError('Skwasm did not export every picture in the frame.');
+        }
+        final List<HybridDisplayCanvas> canvases = displayCanvases.cast<HybridDisplayCanvas>();
+        // Leave the visible direct surface untouched through an exit or resize.
+        // A following frame can attempt entry from the committed bitmap.
+        if (single &&
+            !metricsChanged &&
+            _directCanvas == null &&
+            !_promotionAttempted &&
+            (sceneElement.isConnected ?? false)) {
+          if (_transparentFramesToSkip > 0) {
+            _transparentFramesToSkip--;
+          } else {
+            await _tryDirectCanvas(canvases.single, pictures.single, bitmaps.single);
           }
-          final OnscreenSurface surface = _directSurface ??= _directProvider.createSurface();
-          _stagingHost.append(surface.hostElement);
-          sceneElement.append(_stagingHost);
-          await surface.setSize(currentFrameSize);
-          await surface.rasterizeToCanvas(pictures.single);
-          _presentedSource = surface.canvasImageSource;
-          if (await _isPlaceholderReady(surface, _nextBitmaps.single) && !isDisposed) {
-            _nextDirectCanvas = _nextCanvases.single;
+        }
+        if (!isDisposed) {
+          // A browser can reject any transfer. Complete every transfer off-DOM
+          // before the embedder hands off the visible canvases.
+          for (var i = 0; i < bitmaps.length; i++) {
+            canvases[i]._stageBitmap(bitmaps[i]);
           }
-        } catch (error) {
-          // Promotion is optional; the exported bitmaps are ready to commit.
-          _discardDirectSurface();
-          printWarning('Unable to use direct Skwasm presentation: $error');
+          _stagedCanvases = canvases;
+        }
+      } finally {
+        for (final bitmap in bitmaps) {
+          bitmap.close();
         }
       }
     } finally {
       recorder?.recordRasterFinish();
+    }
+  }
+
+  Future<void> _tryDirectCanvas(
+    HybridDisplayCanvas canvas,
+    ui.Picture picture,
+    DomImageBitmap bitmap,
+  ) async {
+    _promotionAttempted = true;
+    try {
+      if (_directDocument != sceneElement.ownerDocument) {
+        _discardDirectSurface();
+        _createDirectProvider();
+      }
+      final OnscreenSurface surface = _directSurface ??= _directProvider.createSurface();
+      _stagingHost.append(surface.hostElement);
+      sceneElement.append(_stagingHost);
+      await surface.setSize(currentFrameSize);
+      await surface.rasterizeToCanvas(picture);
+      _presentedSource = surface.canvasImageSource;
+      if (await _isPlaceholderReady(surface, bitmap) && !isDisposed && _presentedSource != null) {
+        _stageDirectCanvas(canvas, picture);
+      }
+    } catch (error) {
+      _discardDirectSurface();
+      printWarning('Unable to use direct Skwasm presentation: $error');
     }
   }
 
@@ -235,6 +336,14 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
       context.globalCompositeOperation = 'copy';
       context.drawImage(expected, 0, 0);
       final Int32List reference = _readPixels(context, size);
+      if (!reference.any((int pixel) => pixel != 0)) {
+        // An unpublished placeholder is also transparent. Try again when the
+        // bitmap has visible pixels to distinguish it from an empty canvas.
+        // Bound full-frame readbacks for continuously transparent animations.
+        _transparentFramesToSkip = 30;
+        _promotionAttempted = false;
+        return false;
+      }
       // Bound retries separately from native work and reference preparation.
       // Either can exceed 100 ms on a cold, full-size canvas.
       final deadline = Stopwatch()..start();
@@ -293,51 +402,52 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
   @override
   void commitFrame() {
     if (isDisposed) {
-      _discardPendingBitmaps();
       return;
     }
-    try {
-      for (var i = 0; i < _nextBitmaps.length; i++) {
-        _nextCanvases[i].render(_nextBitmaps[i]);
-      }
-      if (!identical(_directCanvas, _nextDirectCanvas)) {
-        _directCanvas?.canvasElement.style.removeProperty('visibility');
-        if (_nextDirectCanvas == null) {
-          if (_directSurfaceFailed) {
-            _discardDirectSurface();
-          } else if (_directSurface != null) {
-            _stagingHost.append(_directSurface!.hostElement);
-          }
-        } else {
-          final OnscreenSurface surface = _directSurface!;
-          surface.setIsOverlay(_nextDirectCanvas!._isOverlay);
-          _nextDirectCanvas!.hostElement.append(surface.hostElement);
-          _nextDirectCanvas!.canvasElement.style.visibility = 'hidden';
-          _presentedSource = surface.canvasImageSource;
-        }
-        _directCanvas = _nextDirectCanvas;
-      }
-      if (_directCanvas != null) {
-        _directSurface!.setIsOverlay(_directCanvas!._isOverlay);
-      }
-      // Staging is only needed while observing an entry candidate. Keep the
-      // published scene limited to its composition canvases and platform views.
-      _stagingHost.remove();
-      _lastSize = currentFrameSize;
-      // Changes arriving during native work belong to the next frame. Reading
-      // live metrics here would hide them from that frame's change detection.
-      _lastDevicePixelRatio = _frameDevicePixelRatio;
-      _lastDocument = _frameDocument;
-    } finally {
-      _discardPendingBitmaps();
+    for (final HybridDisplayCanvas canvas in _stagedCanvases) {
+      canvas._publishBitmap();
     }
+    _stagedCanvases = const <HybridDisplayCanvas>[];
+    // Context loss can invalidate a verified entry while submitFrame resumes.
+    if (_directCanvas == null && _presentedSource == null) {
+      _nextDirectCanvas = null;
+    }
+    final HybridDisplayCanvas? next = _nextDirectCanvas;
+    _presentDirectCanvas(next, next == null ? null : _nextDirectPicture);
+    if (next != null) {
+      _nextDirectPicture = null;
+    }
+    // Staging is only needed while observing an entry candidate. Keep the
+    // published scene limited to its composition canvases and platform views.
+    _stagingHost.remove();
+    _lastSize = currentFrameSize;
+    // Changes arriving during native work belong to the next frame. Reading
+    // live metrics here would hide them from that frame's change detection.
+    _lastDevicePixelRatio = _frameDevicePixelRatio;
+    _lastDocument = _frameDocument;
   }
 
-  void _discardPendingBitmaps() {
-    for (final DomImageBitmap bitmap in _nextBitmaps) {
-      bitmap.close();
+  void _presentDirectCanvas(HybridDisplayCanvas? canvas, EnginePicture? picture) {
+    if (!identical(_directCanvas, canvas)) {
+      _directCanvas?.canvasElement.style.removeProperty('visibility');
+      if (canvas == null) {
+        if (_directSurfaceFailed) {
+          _discardDirectSurface();
+        } else if (_directSurface != null) {
+          _stagingHost.append(_directSurface!.hostElement);
+        }
+      } else {
+        final OnscreenSurface surface = _directSurface!;
+        canvas.hostElement.append(surface.hostElement);
+        canvas.canvasElement.style.visibility = 'hidden';
+      }
+      _directCanvas = canvas;
     }
-    _nextBitmaps = <DomImageBitmap>[];
+    if (canvas != null) {
+      _directSurface!.setIsOverlay(canvas._isOverlay);
+    }
+    _directPicture?.dispose();
+    _directPicture = picture;
   }
 
   void _discardDirectSurface() {
@@ -356,18 +466,53 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
     super.dispose();
     _stagingHost.remove();
     _directSurface?.hostElement.remove();
+    _directPicture?.dispose();
+    _directPicture = null;
     if (!_drawing) {
-      _discardPendingBitmaps();
       _directProvider.dispose();
     }
   }
 }
 
-class HybridDisplayCanvas extends RenderCanvas {
+/// Keeps the current bitmap visible while the next frame's bitmaps are uploaded.
+class HybridDisplayCanvas extends DisplayCanvas {
+  @override
+  final DomElement hostElement = createDomElement('flt-canvas-container');
+
+  RenderCanvas? _visible;
+  RenderCanvas? _spare;
   bool _isOverlay = false;
+
+  DomHTMLCanvasElement get canvasElement => _visible!.canvasElement;
+
+  void _stageBitmap(DomImageBitmap bitmap) => (_spare ??= RenderCanvas()).render(bitmap);
+
+  void _publishBitmap() {
+    final RenderCanvas next = _spare!;
+    final RenderCanvas? previous = _visible;
+    if (previous == null) {
+      hostElement.prepend(next.canvasElement);
+    } else {
+      previous.canvasElement.replaceWith(next.canvasElement);
+      previous.canvasElement.style.removeProperty('visibility');
+    }
+    _visible = next;
+    _spare = previous;
+  }
+
+  @override
+  bool get isConnected => hostElement.isConnected ?? false;
+
+  @override
+  void initialize() {}
 
   @override
   void setIsOverlay(bool isOverlay) {
     _isOverlay = isOverlay;
+  }
+
+  @override
+  void dispose() {
+    _visible = _spare = null;
   }
 }
