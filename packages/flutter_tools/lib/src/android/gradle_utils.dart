@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:archive/archive.dart';
+import 'package:io/io.dart' show shellSplit;
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -17,6 +19,7 @@ import '../base/version.dart';
 import '../base/version_range.dart';
 import '../build_info.dart';
 import '../cache.dart';
+import '../convert.dart';
 import '../project.dart';
 import 'android_sdk.dart';
 
@@ -307,27 +310,411 @@ File getGradleWrapperFile(Directory directory) {
       .childFile(gradleWrapperPropertiesFilename);
 }
 
+// Matches the file name of a Gradle distribution, for example
+// 'gradle-7.4.2-all.zip', 'gradle-8.1-rc-3-bin.zip',
+// 'gradle-9.6-20261201000000+0000-bin.zip' or the Maven-style
+// 'gradle-bin-7.4.zip'. Only the last path segment is considered, because
+// hosts and directories (mirrors, GitHub releases) can contain hyphens and
+// version-like text.
+final _gradleDistributionFileNameRegex = RegExp(
+  r'(?:^|[/\\]|=\s*)gradle-(?:bin-|all-)?(\d+(?:\.\d+){1,2})(?:-[^/\\?#]*)?\.zip(?:[?#].*)?$',
+);
+
 /// Parses the gradle wrapper distribution url to return a string containing
 /// the version number.
 ///
 /// Expected input is of the form '...gradle-7.4.2-all.zip', and the output
-/// would be of the form '7.4.2'.
+/// would be of the form '7.4.2'. Pre-release qualifiers are dropped, so
+/// '...gradle-8.1-rc-3-all.zip' returns '8.1'.
+///
+/// Returns `null` if [distributionUrl] is `null` or its file name is not a
+/// recognized Gradle distribution file name.
 String? parseGradleVersionFromDistributionUrl(String? distributionUrl) {
   if (distributionUrl == null) {
     return null;
   }
-  final List<String> zipParts = distributionUrl.split('-');
-  if (zipParts.length < 2) {
-    return null;
-  }
-  return zipParts[1];
+  return _gradleDistributionFileNameRegex.firstMatch(distributionUrl.trim())?.group(1);
 }
 
-/// Returns the gradle-wrapper.properties value from the passed in [directory].
+String? _nonEmpty(String? value) => (value != null && value.isNotEmpty) ? value : null;
+
+/// Matches backslash escape sequences in Java `.properties` values, such as
+/// `https\://` and `C\:\\gradle`.
+final _propertyEscapeRegex = RegExp(r'\\(.)');
+
+/// Matches leading path separators to mirror Java's `new File(base, child)`
+/// behavior, where a leading `/` in `child` does not discard `base`.
+final _leadingPathSeparatorsRegex = RegExp(r'^[/\\]+');
+
+/// Parses Java `.properties` text (`key=value` lines, `#` comments, and
+/// backslash escapes such as `https\://` and `C\:\\gradle`).
+Map<String, String> _parseSimpleProperties(String contents) {
+  return <String, String>{
+    for (final MapEntry<String, String>(:String key, :String value) in SettingsFile.parse(
+      contents,
+    ).values.entries)
+      key.trim(): value.trim().replaceAllMapped(_propertyEscapeRegex, (Match m) => m[1]!),
+  };
+}
+
+Map<String, String> _readSimpleProperties(File file) =>
+    _parseSimpleProperties(file.readAsStringSync());
+
+/// Splits `JAVA_OPTS`/`GRADLE_OPTS` on Windows using MSVC C/C++ argv rules
+/// (matching `gradlew.bat` passing `%JAVA_OPTS% %GRADLE_OPTS%` to `java.exe`):
+/// `2n` backslashes before `"` emit `n` backslashes and toggle quotes; `2n+1`
+/// backslashes before `"` emit `n` backslashes and a literal `"`.
 ///
-/// If gradle version is not found in the file, null is returned.
+/// Throws a [FormatException] if a double quote is unclosed.
+List<String> _splitWindowsJvmOptions(String options) {
+  final tokens = <String>[];
+  final current = StringBuffer();
+  var inQuotes = false;
+  var hasToken = false;
+  var i = 0;
+  while (i < options.length) {
+    final String ch = options[i];
+    if (ch == r'\') {
+      var backslashes = 0;
+      while (i < options.length && options[i] == r'\') {
+        backslashes++;
+        i++;
+      }
+      if (i < options.length && options[i] == '"') {
+        current.write(r'\' * (backslashes ~/ 2));
+        if (backslashes.isOdd) {
+          current.write('"');
+        } else {
+          inQuotes = !inQuotes;
+        }
+        hasToken = true;
+        i++;
+      } else {
+        current.write(r'\' * backslashes);
+        hasToken = true;
+      }
+    } else if (ch == '"') {
+      inQuotes = !inQuotes;
+      hasToken = true;
+      i++;
+    } else if (!inQuotes && (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')) {
+      if (hasToken) {
+        tokens.add(current.toString());
+        current.clear();
+        hasToken = false;
+      }
+      i++;
+    } else {
+      current.write(ch);
+      hasToken = true;
+      i++;
+    }
+  }
+  if (inQuotes) {
+    throw const FormatException('Unclosed quote in Windows JVM options.');
+  }
+  if (hasToken) {
+    tokens.add(current.toString());
+  }
+  return tokens;
+}
+
+/// Splits `JAVA_TOOL_OPTIONS` / `JDK_JAVA_OPTIONS` using OpenJDK's
+/// `parse_options_buffer` rules: supports both `'...'` and `"..."` quotes
+/// without `#` comment stripping or shell `\` escaping.
+///
+/// Throws a [FormatException] if a quote is unclosed.
+List<String> _splitOpenJdkJvmOptions(String options) {
+  final tokens = <String>[];
+  final current = StringBuffer();
+  String? quoteChar;
+  var hasToken = false;
+  for (var i = 0; i < options.length; i++) {
+    final String ch = options[i];
+    if (quoteChar != null) {
+      if (ch == quoteChar) {
+        quoteChar = null;
+      } else {
+        current.write(ch);
+      }
+      hasToken = true;
+    } else if (ch == '"' || ch == "'") {
+      quoteChar = ch;
+      hasToken = true;
+    } else if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\v' || ch == '\f') {
+      if (hasToken) {
+        tokens.add(current.toString());
+        current.clear();
+        hasToken = false;
+      }
+    } else {
+      current.write(ch);
+      hasToken = true;
+    }
+  }
+  if (quoteChar != null) {
+    throw const FormatException('Unclosed quote in JVM options.');
+  }
+  if (hasToken) {
+    tokens.add(current.toString());
+  }
+  return tokens;
+}
+
+/// Extracts the last `-Dgradle.user.home` and `-Duser.home` system properties
+/// across JVM option environment variables in a single pass.
+({String? gradleUserHome, String? userHome}) _extractJvmHomeProperties(Platform platform) {
+  final Map<String, String> env = platform.environment;
+  const gradleHomePrefix = '-Dgradle.user.home=';
+  const userHomePrefix = '-Duser.home=';
+  String? gradleUserHome;
+  String? userHome;
+
+  // Ordered from lowest to highest precedence, matching the JVM and `gradlew`.
+  final sources = <(String?, List<String> Function(String))>[
+    (env['JAVA_TOOL_OPTIONS'], _splitOpenJdkJvmOptions),
+    (env['JDK_JAVA_OPTIONS'], _splitOpenJdkJvmOptions),
+    (env['JAVA_OPTS'], platform.isWindows ? _splitWindowsJvmOptions : shellSplit),
+    (env['GRADLE_OPTS'], platform.isWindows ? _splitWindowsJvmOptions : shellSplit),
+  ];
+  for (final (String? rawOptions, List<String> Function(String) split) in sources) {
+    if (rawOptions == null) {
+      continue;
+    }
+    for (final String token in split(rawOptions)) {
+      if (token.startsWith(gradleHomePrefix)) {
+        gradleUserHome = token.substring(gradleHomePrefix.length);
+      } else if (token.startsWith(userHomePrefix)) {
+        userHome = token.substring(userHomePrefix.length);
+      }
+    }
+  }
+  return (gradleUserHome: gradleUserHome, userHome: userHome);
+}
+
+/// Resolves the Gradle user home that the Gradle wrapper of [androidDirectory]
+/// uses when Flutter runs `gradlew`.
+///
+/// Flutter passes neither `-g` nor `-Dgradle.user.home` to `gradlew`, so this
+/// follows the wrapper's lookup (`org.gradle.wrapper.GradleWrapperMain` and
+/// `org.gradle.wrapper.GradleUserHomeLookup`; see
+/// https://docs.gradle.org/current/userguide/gradle_wrapper.html) in order:
+///  1. `systemProp.gradle.user.home` in the project's `gradle.properties`
+///     (Gradle wrapper 9.4 and newer).
+///  2. `-Dgradle.user.home` in JVM options (`JAVA_TOOL_OPTIONS`,
+///     `JDK_JAVA_OPTIONS`, `JAVA_OPTS`, `GRADLE_OPTS`).
+///  3. The `GRADLE_USER_HOME` environment variable.
+///  4. `.gradle` in the user's home directory (`-Duser.home`, `USERPROFILE` on
+///     Windows, or `HOME` on POSIX).
+Directory? _wrapperGradleUserHome(Directory androidDirectory, Platform platform) {
+  final FileSystem fs = androidDirectory.fileSystem;
+  final Map<String, String> env = platform.environment;
+  final File projectProperties = androidDirectory.childFile('gradle.properties');
+
+  Directory resolveAgainstAndroid(String path) => path.isEmpty
+      ? androidDirectory
+      : fs.directory(fs.path.normalize(fs.path.join(androidDirectory.path, path)));
+
+  if (projectProperties.existsSync()) {
+    final Map<String, String> props = _readSimpleProperties(projectProperties);
+    if (props.containsKey('systemProp.gradle.user.home')) {
+      return resolveAgainstAndroid(props['systemProp.gradle.user.home']!);
+    }
+  }
+
+  final (:String? gradleUserHome, :String? userHome) = _extractJvmHomeProperties(platform);
+  if (gradleUserHome != null) {
+    return resolveAgainstAndroid(gradleUserHome);
+  }
+  if (env.containsKey('GRADLE_USER_HOME')) {
+    return resolveAgainstAndroid(env['GRADLE_USER_HOME']!);
+  }
+  final String? home =
+      _nonEmpty(userHome) ?? _nonEmpty(platform.isWindows ? env['USERPROFILE'] : env['HOME']);
+  if (home == null) {
+    return null;
+  }
+  return fs.directory(fs.path.normalize(fs.path.join(androidDirectory.path, home, '.gradle')));
+}
+
+/// Matches the jar in a Gradle distribution's `lib` directory that contains
+/// `org/gradle/build-receipt.properties`, for example
+/// `gradle-base-services-9.5.0.jar` but not `gradle-base-services-groovy-9.5.0.jar`.
+final _gradleBaseServicesJarRegex = RegExp(r'^gradle-base-services-\d[^/\\]*\.jar$');
+
+/// Reads `versionNumber` from `org/gradle/build-receipt.properties` inside a
+/// Gradle distribution's `gradle-base-services-*.jar`.
+String? _readBuildReceiptVersion(File jar, Logger logger) {
+  try {
+    final ArchiveFile? receipt = ZipDecoder()
+        .decodeBytes(jar.readAsBytesSync())
+        .findFile('org/gradle/build-receipt.properties');
+    if (receipt == null) {
+      return null;
+    }
+    final String contents = utf8AllowMalformed.decode(receipt.content as List<int>);
+    return _nonEmpty(_parseSimpleProperties(contents)['versionNumber']);
+  } on Exception catch (e) {
+    logger.printTrace('Could not read Gradle build receipt from ${jar.path}: $e');
+    return null;
+  } on RangeError catch (e) {
+    // Truncated or malformed jar bytes can trigger RangeError in package:archive.
+    logger.printTrace('Could not read Gradle build receipt from ${jar.path}: $e');
+    return null;
+  }
+}
+
+/// Reads the version of the Gradle distribution that the Gradle wrapper of
+/// [androidDirectory] has already downloaded and unpacked, or `null` when it
+/// can't be read.
+///
+/// The wrapper (`org.gradle.wrapper.PathAssembler` and
+/// `org.gradle.wrapper.Install`; see
+/// https://docs.gradle.org/current/userguide/gradle_wrapper.html) unpacks a
+/// distribution to
+/// `<distributionBase>/<distributionPath>/<zip name without extension>/<hash>/`
+/// and, when the unpack completes, writes `<zip name>.ok` to the matching
+/// `<hash>` directory of the zip store. Flutter does not compute the wrapper's
+/// hash of the URL. Instead, it reads the version only when exactly one
+/// `<hash>` directory has the `.ok` marker and exactly one distribution
+/// directory, the same single-directory rule the wrapper itself checks.
+String? _getGradleVersionFromInstalledDistribution(
+  Directory androidDirectory,
+  Logger logger, {
+  required Platform platform,
+}) {
+  try {
+    final FileSystem fs = androidDirectory.fileSystem;
+    final File wrapperPropertiesFile = getGradleWrapperFile(androidDirectory);
+    if (!wrapperPropertiesFile.existsSync()) {
+      return null;
+    }
+    final Map<String, String> wrapper = _readSimpleProperties(wrapperPropertiesFile);
+    final String? distributionUrl = wrapper['distributionUrl'];
+    final Uri? distributionUri = distributionUrl == null ? null : Uri.tryParse(distributionUrl);
+    if (distributionUri == null) {
+      return null;
+    }
+    // Extract the distribution file name the same way Gradle's
+    // PathAssembler.getDistName(URI) does: percent-decode the path first, then
+    // take the substring after the last '/'.
+    // For example: '.../custom-build.zip' -> zipName: 'custom-build.zip',
+    // distName: 'custom-build'.
+    final String decodedPath = Uri.decodeComponent(distributionUri.path);
+    final int lastSlash = decodedPath.lastIndexOf('/');
+    final String zipName = lastSlash < 0 ? decodedPath : decodedPath.substring(lastSlash + 1);
+    if (zipName.isEmpty ||
+        zipName == '.' ||
+        zipName == '..' ||
+        zipName.contains('/') ||
+        zipName.contains(r'\')) {
+      return null;
+    }
+    final int extension = zipName.lastIndexOf('.');
+    final String distName = extension < 0 ? zipName : zipName.substring(0, extension);
+    if (distName.isEmpty || distName == '.' || distName == '..') {
+      return null;
+    }
+
+    Directory? gradleUserHome;
+    Directory? baseDirectory(String base) => switch (base) {
+      'GRADLE_USER_HOME' => gradleUserHome ??= _wrapperGradleUserHome(androidDirectory, platform),
+      'PROJECT' => androidDirectory,
+      _ => null,
+    };
+    final Directory? distributionBase = baseDirectory(
+      _nonEmpty(wrapper['distributionBase']) ?? 'GRADLE_USER_HOME',
+    );
+    if (distributionBase == null) {
+      return null;
+    }
+    final Directory? zipBase = baseDirectory(
+      _nonEmpty(wrapper['zipStoreBase']) ?? 'GRADLE_USER_HOME',
+    );
+    if (zipBase == null) {
+      return null;
+    }
+    String relativeWrapperPath(String? rawPath) {
+      final String? value = _nonEmpty(rawPath);
+      if (value == null) {
+        return 'wrapper/dists';
+      }
+      return value.replaceFirst(_leadingPathSeparatorsRegex, '');
+    }
+
+    final Directory distributions = fs.directory(
+      fs.path.join(
+        distributionBase.path,
+        relativeWrapperPath(wrapper['distributionPath']),
+        distName,
+      ),
+    );
+    final String zipStore = fs.path.join(
+      zipBase.path,
+      relativeWrapperPath(wrapper['zipStorePath']),
+      distName,
+    );
+    if (!distributions.existsSync()) {
+      logger.printTrace('No unpacked Gradle distribution at ${distributions.path}.');
+      return null;
+    }
+    final installs = <Directory>[
+      for (final Directory hashDirectory in distributions.listSync().whereType<Directory>())
+        if (fs.file(fs.path.join(zipStore, hashDirectory.basename, '$zipName.ok')).existsSync())
+          hashDirectory,
+    ];
+    if (installs.length != 1) {
+      logger.printTrace(
+        'Found ${installs.length} completed installs of $distName in ${distributions.path}; '
+        'expected exactly 1.',
+      );
+      return null;
+    }
+    final List<Directory> roots = installs.single.listSync().whereType<Directory>().toList();
+    if (roots.length != 1) {
+      return null;
+    }
+    final Directory lib = roots.single.childDirectory('lib');
+    final List<File> jars = lib.existsSync()
+        ? lib
+              .listSync()
+              .whereType<File>()
+              .where((File f) => _gradleBaseServicesJarRegex.hasMatch(f.basename))
+              .toList()
+        : <File>[];
+    if (jars.length != 1) {
+      return null;
+    }
+    return _readBuildReceiptVersion(jars.single, logger);
+  } on Exception catch (e) {
+    // A layout or option format this code does not expect; fall back to the
+    // distribution URL instead.
+    logger.printTrace('Could not read the unpacked Gradle distribution: $e');
+    return null;
+  }
+}
+
+/// Gets the Gradle version that the Gradle wrapper of [directory] uses.
+///
+/// Reads the version from the distribution that the wrapper has unpacked (which
+/// preserves pre-release qualifiers such as `9.5.0-rc-1`). When that can't be
+/// read, parses it from `distributionUrl` in `gradle-wrapper.properties`.
+///
+/// If the Gradle version is not found, `null` is returned.
 /// [directory] should be an android directory.
-Future<String?> getGradleVersionFromFile(Directory directory, Logger logger) async {
+Future<String?> getGradleVersionFromFile(
+  Directory directory,
+  Logger logger, {
+  Platform platform = const LocalPlatform(),
+}) async {
+  final String? installedVersion = _getGradleVersionFromInstalledDistribution(
+    directory,
+    logger,
+    platform: platform,
+  );
+  if (installedVersion != null) {
+    return installedVersion;
+  }
   final File propertiesFile = getGradleWrapperFile(directory);
 
   if (propertiesFile.existsSync()) {
@@ -361,9 +748,14 @@ Future<String?> getGradleVersionFromFile(Directory directory, Logger logger) asy
 Future<String?> getGradleVersion(
   Directory directory,
   Logger logger,
-  ProcessManager processManager,
-) async {
-  final String? gradleVersion = await getGradleVersionFromFile(directory, logger);
+  ProcessManager processManager, {
+  Platform platform = const LocalPlatform(),
+}) async {
+  final String? gradleVersion = await getGradleVersionFromFile(
+    directory,
+    logger,
+    platform: platform,
+  );
   if (gradleVersion != null) {
     return gradleVersion;
   }
