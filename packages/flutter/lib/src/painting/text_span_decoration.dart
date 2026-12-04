@@ -212,8 +212,10 @@ class _Decorator {
   //
   // TODO(hannah-hyj): Split such a span, and put its pieces under one span
   // that has the recognizer, the hover callbacks, the label and the
-  // identifier, once a TextSpan can have those for the text of its children,
-  // https://github.com/flutter/flutter/issues/197907
+  // identifier, once a TextSpan can have those for the text of its children:
+  // https://github.com/flutter/flutter/issues/197907 for the label and the
+  // identifier, and https://github.com/flutter/flutter/issues/197960 for the
+  // recognizer and the hover callbacks.
   static bool _isOneUnit(TextSpan span) {
     return span.recognizer != null ||
         span.onEnter != null ||
