@@ -62,6 +62,16 @@ source_set("InternalFlutterSwift") {
     "//flutter/shell/platform/darwin/ios/framework",  # For module.modulemap
   ]
   bridge_header = "InternalFlutterSwift-Bridging-Header.h"
+
+  # When Swift APIs use types from the framework's public headers, the generated
+  # header imports the `Flutter` module.
+  #
+  # The engine's Obj-C code is compiled without modules, so we import the
+  # umbrella header instead.
+  swiftflags = [
+    "--objc-module-header",
+    "Flutter=flutter/shell/platform/darwin/ios/framework/Headers/Flutter.h",
+  ]
   sources = [
     "framework/Source/AccessibilityFeatures.swift",
     "framework/Source/ConnectionCollection.swift",
@@ -115,8 +125,6 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterKeyboardManager.mm",
     "framework/Source/FlutterMetalLayer.h",
     "framework/Source/FlutterMetalLayer.mm",
-    "framework/Source/FlutterOverlayView.h",
-    "framework/Source/FlutterOverlayView.mm",
     "framework/Source/FlutterPlatformPlugin.h",
     "framework/Source/FlutterPlatformPlugin.mm",
     "framework/Source/FlutterPlatformViewFrame.h",
@@ -154,6 +162,7 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterView.mm",
     "framework/Source/FlutterViewController.mm",
     "framework/Source/FlutterViewController_Internal.h",
+    "framework/Source/FlutterViewEngineDelegate.h",
     "framework/Source/FlutterViewResponder.h",
     "framework/Source/KeyCodeMap.g.mm",
     "framework/Source/KeyCodeMap_Internal.h",
