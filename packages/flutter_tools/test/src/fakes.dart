@@ -1008,6 +1008,14 @@ class FakeConfig extends Fake implements Config {
 class FakeFileSystemUtils extends Fake implements FileSystemUtils {}
 
 class FakeTerminal extends Fake implements AnsiTerminal {
+  FakeTerminal({this.stdinHasTerminal = false});
+
+  @override
+  bool stdinHasTerminal;
+
+  @override
+  bool usesTerminalUi = false;
+
   @override
   String get successMark => '✓';
   @override
@@ -1059,7 +1067,8 @@ class FakeXcode extends Fake implements Xcode {
   }) async => <String>[...xcrunCommand(), 'xcodebuild'];
 
   @override
-  Future<String> sdkLocation(EnvironmentType environmentType) async => '/fake/sdk/path';
+  Future<String> sdkLocation(XcodeSdk sdk) async =>
+      sdk == XcodeSdk.MacOSX ? '/fake/macos/sdk/path' : '/fake/sdk/path';
 
   @override
   List<String> xcrunCommand() => <String>['xcrun'];
@@ -1221,11 +1230,25 @@ class FakeWorkflow extends Fake implements Workflow {
 }
 
 class FakeEmulatorManager extends Fake implements EmulatorManager {
-  FakeEmulatorManager({this.createResult, this.emulators = const <Emulator>[]});
+  FakeEmulatorManager({
+    this.availableCreatePlatforms = const <String>[],
+    this.createResult,
+    this.emulators = const <Emulator>[],
+    this.extensionEmulatorSources = false,
+  });
 
+  final List<String> availableCreatePlatforms;
   final List<Emulator> emulators;
   final CreateEmulatorResult? createResult;
+  bool extensionEmulatorSources;
   String? lastCreatedName;
+  String? lastCreatedPlatform;
+
+  @override
+  Future<bool> hasExtensionEmulatorSources() async => extensionEmulatorSources;
+
+  @override
+  Future<List<String>> getAvailableCreatePlatforms() async => availableCreatePlatforms;
 
   @override
   Future<List<Emulator>> getAllAvailableEmulators() async => emulators;
@@ -1242,8 +1265,12 @@ class FakeEmulatorManager extends Fake implements EmulatorManager {
   }
 
   @override
-  Future<CreateEmulatorResult> createEmulator({String? name}) async {
+  Future<CreateEmulatorResult> createEmulator({
+    String? name,
+    String platform = EmulatorManager.androidPlatform,
+  }) async {
     lastCreatedName = name;
+    lastCreatedPlatform = platform;
     return createResult ?? CreateEmulatorResult('fake_emulator', success: true);
   }
 }

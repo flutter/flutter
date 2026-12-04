@@ -110,6 +110,25 @@ class MockDevice final {
     return get_pipeline_cache_data_callback_;
   }
 
+  /// Sets the callbacks that `vkDeviceWaitIdle` and `vkQueueSubmit` call for
+  /// this device after recording the call. Set from the
+  /// `MockVulkanContextBuilder` when the device is created.
+  void SetDeviceWaitIdleCallback(DeviceWaitIdleCallback callback) {
+    device_wait_idle_callback_ = std::move(callback);
+  }
+
+  const DeviceWaitIdleCallback& GetDeviceWaitIdleCallback() const {
+    return device_wait_idle_callback_;
+  }
+
+  void SetQueueSubmitCallback(QueueSubmitCallback callback) {
+    queue_submit_callback_ = std::move(callback);
+  }
+
+  const QueueSubmitCallback& GetQueueSubmitCallback() const {
+    return queue_submit_callback_;
+  }
+
   std::function<std::remove_pointer_t<PFN_vkWaitForFences>> wait_for_fences;
 
   // Get the MockDevice wrapped by a VkDevice handle and check that the
@@ -198,6 +217,8 @@ class MockDevice final {
   MockQueue queue_;
   std::atomic<uint64_t> next_mock_timestamp_{1000000u};
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
+  DeviceWaitIdleCallback device_wait_idle_callback_;
+  QueueSubmitCallback queue_submit_callback_;
 };
 
 std::weak_ptr<MockDevice>* MockPhysicalDevice::CreateDevice() {
@@ -236,6 +257,8 @@ struct MockVulkanState {
   std::function<std::remove_pointer_t<PFN_vkAcquireNextImageKHR>>
       acquire_next_image_callback;
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback;
+  DeviceWaitIdleCallback device_wait_idle_callback;
+  QueueSubmitCallback queue_submit_callback;
   // When > 0, the next vkCreateImage for a fixed-rate-compressed image returns
   // VK_ERROR_COMPRESSION_EXHAUSTED_EXT and decrements (models PowerVR).
   int compression_exhausted_create_image_failures = 0;
@@ -462,13 +485,19 @@ VkResult vkCreateDevice(VkPhysicalDevice physicalDevice,
   MockPhysicalDevice* mock_physical_device =
       reinterpret_cast<MockPhysicalDevice*>(physicalDevice);
   *pDevice = reinterpret_cast<VkDevice>(mock_physical_device->CreateDevice());
-  // The builder state is thread-local. Worker threads read these callbacks
-  // from the device.
+  // The mock state is thread-local, but vkGetPipelineCacheData is usually
+  // called on a worker thread, so store the callback on the device. The same
+  // applies to vkWaitForFences, vkDeviceWaitIdle, and vkQueueSubmit.
   if (g_mock_vulkan_state) {
-    MockDevice::Unwrap(*pDevice)->wait_for_fences =
+    MockDevice* mock_device = MockDevice::Unwrap(*pDevice);
+    mock_device->wait_for_fences =
         GetMockVulkanState().wait_for_fences_callback;
-    MockDevice::Unwrap(*pDevice)->SetGetPipelineCacheDataCallback(
+    mock_device->SetGetPipelineCacheDataCallback(
         GetMockVulkanState().get_pipeline_cache_data_callback);
+    mock_device->SetDeviceWaitIdleCallback(
+        GetMockVulkanState().device_wait_idle_callback);
+    mock_device->SetQueueSubmitCallback(
+        GetMockVulkanState().queue_submit_callback);
   }
   return VK_SUCCESS;
 }
@@ -684,6 +713,9 @@ VkResult vkCreateGraphicsPipelines(
 VkResult vkDeviceWaitIdle(VkDevice device) {
   MockDevice* mock_device = MockDevice::Unwrap(device);
   mock_device->AddCalledFunction("vkDeviceWaitIdle");
+  if (const auto& callback = mock_device->GetDeviceWaitIdleCallback()) {
+    return callback(device);
+  }
   return VK_SUCCESS;
 }
 
@@ -856,6 +888,9 @@ VkResult vkQueueSubmit(VkQueue queue,
                        VkFence fence) {
   const MockQueue* mock_queue = reinterpret_cast<const MockQueue*>(queue);
   mock_queue->device().AddCalledFunction("vkQueueSubmit");
+  if (const auto& callback = mock_queue->device().GetQueueSubmitCallback()) {
+    return callback(queue, submitCount, pSubmits, fence);
+  }
   return VK_SUCCESS;
 }
 
@@ -1462,6 +1497,8 @@ ContextVK::Settings MockVulkanContextBuilder::PrepareSettings() {
   g_mock_vulkan_state->wait_for_fences_callback = wait_for_fences_callback_;
   g_mock_vulkan_state->get_pipeline_cache_data_callback =
       get_pipeline_cache_data_callback_;
+  g_mock_vulkan_state->device_wait_idle_callback = device_wait_idle_callback_;
+  g_mock_vulkan_state->queue_submit_callback = queue_submit_callback_;
   g_mock_vulkan_state->compression_exhausted_create_image_failures =
       compression_exhausted_create_image_failures_;
   settings.embedder_data = embedder_data_;
