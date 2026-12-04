@@ -4,7 +4,7 @@
 
 # Generated from //flutter/BUILD.gn by gn_to_bazel; do not edit.
 # Not converted: config, export_dynamic_symbols, export_dynamic_test_symbols.
-# Dependencies left out, having no Bazel counterpart yet: //flutter/build/dart/test:gen_dartcli_call, //flutter/build/dart/test:gen_executable_call, //flutter/lib/gpu:gpu_unittests.
+# Dependencies left out, having no Bazel counterpart yet: //flutter/build/dart/test:gen_dartcli_call, //flutter/build/dart/test:gen_executable_call.
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@host_platform//:host.bzl", "ENGINE_PACKAGE_CONFIG")
@@ -118,6 +118,7 @@ filegroup(
             "//engine/src/flutter/display_list:display_list_unittests",  # enable_unittests
             "//engine/src/flutter/flow:flow_unittests",  # enable_unittests
             "//engine/src/flutter/fml:fml_unittests",  # enable_unittests
+            "//engine/src/flutter/lib/gpu:gpu_unittests",  # enable_unittests && !is_fuchsia
             "//engine/src/flutter/lib/ui:ui_unittests",  # enable_unittests
             "//engine/src/flutter/runtime:dart_plugin_registrant_unittests",  # enable_unittests
             "//engine/src/flutter/runtime:no_dart_plugin_registrant_unittests",  # enable_unittests
