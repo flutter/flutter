@@ -20,14 +20,15 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Rect;
@@ -37,7 +38,9 @@ import android.hardware.display.DisplayManager;
 import android.media.Image;
 import android.media.Image.Plane;
 import android.media.ImageReader;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.SparseArray;
@@ -82,6 +85,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowContentResolver;
 import org.robolectric.shadows.ShadowDisplay;
 import org.robolectric.shadows.ShadowViewGroup;
 
@@ -1155,14 +1159,14 @@ public class FlutterViewTest {
   }
 
   @Test
-  public void itSendsUse24HourFormatToFrameworkOnSystemSettingsChange() throws Exception {
+  public void itSendsUse24HourFormatToFrameworkOnSystemSettingsChange() {
     // Setup test.
     AtomicReference<Boolean> reportedUse24HourFormat = new AtomicReference<>();
 
     FlutterView flutterView = new FlutterView(ctx);
     FlutterEngine flutterEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
-    Settings.System.putString(
-        flutterView.getContext().getContentResolver(), Settings.System.TIME_12_24, "12");
+    ContentResolver contentResolver = flutterView.getContext().getContentResolver();
+    Settings.System.putString(contentResolver, Settings.System.TIME_12_24, "12");
 
     SettingsChannel fakeSettingsChannel = mock(SettingsChannel.class);
     SettingsChannel.MessageBuilder fakeMessageBuilder = mock(SettingsChannel.MessageBuilder.class);
@@ -1188,17 +1192,18 @@ public class FlutterViewTest {
     when(fakeSettingsChannel.startMessage()).thenReturn(fakeMessageBuilder);
     when(flutterEngine.getSettingsChannel()).thenReturn(fakeSettingsChannel);
 
+    Uri time1224Uri = Settings.System.getUriFor(Settings.System.TIME_12_24);
+    ShadowContentResolver shadowContentResolver = Shadow.extract(contentResolver);
+    assertTrue(shadowContentResolver.getContentObservers(time1224Uri).isEmpty());
+
     flutterView.attachToFlutterEngine(flutterEngine);
     assertFalse(reportedUse24HourFormat.get());
+    assertFalse(shadowContentResolver.getContentObservers(time1224Uri).isEmpty());
 
-    // Switch to 24-hour format and notify observer.
-    Settings.System.putString(
-        flutterView.getContext().getContentResolver(), Settings.System.TIME_12_24, "24");
-
-    Field observerField = FlutterView.class.getDeclaredField("systemSettingsObserver");
-    observerField.setAccessible(true);
-    ContentObserver observer = (ContentObserver) observerField.get(flutterView);
-    observer.onChange(false);
+    // Switch to 24-hour format and notify registered observers through ContentResolver.
+    Settings.System.putString(contentResolver, Settings.System.TIME_12_24, "24");
+    contentResolver.notifyChange(time1224Uri, null);
+    shadowOf(Looper.getMainLooper()).idle();
 
     assertTrue(reportedUse24HourFormat.get());
   }
