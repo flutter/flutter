@@ -7,6 +7,8 @@
 #include <epoxy/egl.h>
 #include <epoxy/gl.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "flutter/common/constants.h"
@@ -84,9 +86,40 @@ static void composite_layer(FlCompositorOpenGL* self,
   glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
+gboolean fl_compositor_opengl_get_painted_rect(
+    const FlutterLayer** layers,
+    size_t layers_count,
+    const FlutterRect* painted_region,
+    GdkRectangle* rect) {
+  if (painted_region == nullptr || layers_count == 0) {
+    return FALSE;
+  }
+
+  // The frame is the size of the first layer, see
+  // fl_compositor_opengl_composite_layers().
+  int width = layers[0]->size.width;
+  int height = layers[0]->size.height;
+  int left =
+      std::clamp(static_cast<int>(std::floor(painted_region->left)), 0, width);
+  int top =
+      std::clamp(static_cast<int>(std::floor(painted_region->top)), 0, height);
+  int right = std::clamp(static_cast<int>(std::ceil(painted_region->right)),
+                         left, width);
+  int bottom = std::clamp(static_cast<int>(std::ceil(painted_region->bottom)),
+                          top, height);
+
+  // Flutter's origin is at the top-left, OpenGL's at the bottom-left.
+  rect->x = left;
+  rect->y = height - bottom;
+  rect->width = right - left;
+  rect->height = bottom - top;
+  return TRUE;
+}
+
 void fl_compositor_opengl_composite_layers(FlCompositorOpenGL* self,
                                            const FlutterLayer** layers,
-                                           size_t layers_count) {
+                                           size_t layers_count,
+                                           const FlutterRect* painted_region) {
   // Save bindings that are set by this function.  All bindings must be restored
   // to their original values because Skia expects that its bindings have not
   // been altered.
@@ -101,6 +134,8 @@ void fl_compositor_opengl_composite_layers(FlCompositorOpenGL* self,
   GLint saved_current_program;
   glGetIntegerv(GL_CURRENT_PROGRAM, &saved_current_program);
   GLboolean saved_scissor_test = glIsEnabled(GL_SCISSOR_TEST);
+  GLint saved_scissor_box[4] = {0, 0, 0, 0};
+  glGetIntegerv(GL_SCISSOR_BOX, saved_scissor_box);
   GLboolean saved_blend = glIsEnabled(GL_BLEND);
   GLint saved_src_rgb;
   glGetIntegerv(GL_BLEND_SRC_RGB, &saved_src_rgb);
@@ -127,10 +162,19 @@ void fl_compositor_opengl_composite_layers(FlCompositorOpenGL* self,
 
   fl_compositor_opengl_shader_use(self->shader);
 
-  // Disable the scissor test as it can affect blit operations.
-  // Prevents regressions like: https://github.com/flutter/flutter/issues/140828
+  // The scissor test affects blit operations, so it is only enabled to limit
+  // them to the painted region. Prevents regressions like:
+  // https://github.com/flutter/flutter/issues/140828
   // See OpenGL specification version 4.6, section 18.3.1.
-  glDisable(GL_SCISSOR_TEST);
+  GdkRectangle painted_rect;
+  if (fl_compositor_opengl_get_painted_rect(layers, layers_count,
+                                            painted_region, &painted_rect)) {
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(painted_rect.x, painted_rect.y, painted_rect.width,
+              painted_rect.height);
+  } else {
+    glDisable(GL_SCISSOR_TEST);
+  }
 
   glClearColor(0.0, 0.0, 0.0, 0.0);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -184,6 +228,8 @@ void fl_compositor_opengl_composite_layers(FlCompositorOpenGL* self,
   } else {
     glDisable(GL_SCISSOR_TEST);
   }
+  glScissor(saved_scissor_box[0], saved_scissor_box[1], saved_scissor_box[2],
+            saved_scissor_box[3]);
 
   glClearColor(saved_clear_color[0], saved_clear_color[1], saved_clear_color[2],
                saved_clear_color[3]);

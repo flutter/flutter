@@ -63,7 +63,8 @@ TEST_F(FlViewRendererSoftwareTest, PresentLayersAfterDestroy) {
   fl_gtk_widget_destroy(GTK_WIDGET(renderer));
 
   // Present a frame on a destroyed widget.
-  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0,
+                                  nullptr);
 
   g_object_unref(renderer);
 }

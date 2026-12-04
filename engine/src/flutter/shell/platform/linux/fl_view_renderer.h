@@ -38,7 +38,16 @@ struct _FlViewRendererClass {
    */
   void (*present_layers)(FlViewRenderer* renderer,
                          const FlutterLayer** layers,
-                         size_t layers_count);
+                         size_t layers_count,
+                         const FlutterRect* painted_region);
+
+  /**
+   * Checks whether the last frame presented is still held, see
+   * fl_view_renderer_has_previous_frame(). May be called from any thread.
+   *
+   * Returns %FALSE unless overridden.
+   */
+  gboolean (*has_previous_frame)(FlViewRenderer* renderer);
 };
 
 /**
@@ -66,13 +75,28 @@ void fl_view_renderer_paint_background(FlViewRenderer* renderer, cairo_t* cr);
  * @renderer: an #FlViewRenderer.
  * @layers: layers to draw.
  * @layers_count: number of layers.
+ * @painted_region: (allow-none): the part of the layers painted for this frame,
+ * in physical pixels, or %NULL if they were painted whole.
  *
  * Composites a frame into the renderer. This method can be called from any
  * thread.
  */
 void fl_view_renderer_present_layers(FlViewRenderer* renderer,
                                      const FlutterLayer** layers,
-                                     size_t layers_count);
+                                     size_t layers_count,
+                                     const FlutterRect* painted_region);
+
+/**
+ * fl_view_renderer_has_previous_frame:
+ * @renderer: an #FlViewRenderer.
+ *
+ * Checks whether the renderer still holds the last frame presented to it, so
+ * that the next one can be presented with a painted region. This method can be
+ * called from any thread.
+ *
+ * Returns: %TRUE if the next frame can be presented partially.
+ */
+gboolean fl_view_renderer_has_previous_frame(FlViewRenderer* renderer);
 
 /**
  * fl_view_renderer_notify_frame:

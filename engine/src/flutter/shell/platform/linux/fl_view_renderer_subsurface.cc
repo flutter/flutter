@@ -59,6 +59,9 @@ struct _FlViewRendererSubsurface {
   // Framebuffer the current frame is composited into.
   FlFramebuffer* framebuffer;
 
+  // TRUE if framebuffer holds the whole of the last frame presented.
+  gboolean framebuffer_complete;
+
   // Size of the last frame presented to the subsurface, in pixels. Zero if no
   // frame has been presented to it yet.
   size_t presented_width;
@@ -456,7 +459,8 @@ static void release_egl(FlViewRendererSubsurface* self) {
 static void fl_view_renderer_subsurface_present_layers(
     FlViewRenderer* renderer,
     const FlutterLayer** layers,
-    size_t layers_count) {
+    size_t layers_count,
+    const FlutterRect* painted_region) {
   FlViewRendererSubsurface* self = FL_VIEW_RENDERER_SUBSURFACE(renderer);
 
   g_mutex_lock(&self->frame_mutex);
@@ -465,6 +469,8 @@ static void fl_view_renderer_subsurface_present_layers(
   // unrealized; ignore them. Checked under frame_mutex so unrealize cannot
   // release these objects while a frame is being composited.
   if (self->compositor == nullptr || self->subsurface == nullptr) {
+    // The framebuffer misses this frame.
+    self->framebuffer_complete = FALSE;
     g_mutex_unlock(&self->frame_mutex);
     release_egl(self);
     return;
@@ -500,6 +506,16 @@ static void fl_view_renderer_subsurface_present_layers(
       g_clear_object(&self->framebuffer);
       self->framebuffer =
           fl_framebuffer_new(general_format, width, height, FALSE);
+      self->framebuffer_complete = FALSE;
+    }
+
+    // Only the painted part of the layers holds this frame, so compositing
+    // just that part completes the frame only if the rest already held the
+    // previous one.
+    GdkRectangle painted_rect;
+    if (!fl_compositor_opengl_get_painted_rect(layers, layers_count,
+                                               painted_region, &painted_rect)) {
+      self->framebuffer_complete = TRUE;
     }
 
     // Bind the target framebuffer so the compositor draws into it.
@@ -509,7 +525,7 @@ static void fl_view_renderer_subsurface_present_layers(
                       fl_framebuffer_get_id(self->framebuffer));
 
     fl_compositor_opengl_composite_layers(self->compositor, layers,
-                                          layers_count);
+                                          layers_count, painted_region);
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, saved_draw_framebuffer_binding);
   }
@@ -569,6 +585,20 @@ static void fl_view_renderer_subsurface_present_layers(
   g_idle_add(frame_presented_cb, g_object_ref(self));
 }
 
+// Implements FlViewRenderer::has_previous_frame.
+static gboolean fl_view_renderer_subsurface_has_previous_frame(
+    FlViewRenderer* renderer) {
+  FlViewRendererSubsurface* self = FL_VIEW_RENDERER_SUBSURFACE(renderer);
+
+  g_mutex_lock(&self->frame_mutex);
+  gboolean result = self->compositor != nullptr &&
+                    self->subsurface != nullptr &&
+                    self->framebuffer != nullptr && self->framebuffer_complete;
+  g_mutex_unlock(&self->frame_mutex);
+
+  return result;
+}
+
 static void fl_view_renderer_subsurface_notify(GObject* object,
                                                GParamSpec* pspec) {
   FlViewRendererSubsurface* self = FL_VIEW_RENDERER_SUBSURFACE(object);
@@ -626,6 +656,8 @@ static void fl_view_renderer_subsurface_class_init(
 
   FlViewRendererClass* renderer_class = FL_VIEW_RENDERER_CLASS(klass);
   renderer_class->present_layers = fl_view_renderer_subsurface_present_layers;
+  renderer_class->has_previous_frame =
+      fl_view_renderer_subsurface_has_previous_frame;
 }
 
 static void fl_view_renderer_subsurface_init(FlViewRendererSubsurface* self) {

@@ -569,6 +569,12 @@ void _glFinish() {
   }
 }
 
+void _glScissor(GLint x, GLint y, GLsizei width, GLsizei height) {
+  if (mock) {
+    mock->glScissor(x, y, width, height);
+  }
+}
+
 void _glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
   if (mock) {
     mock->glViewport(x, y, width, height);
@@ -903,6 +909,7 @@ void (*epoxy_glDeleteFramebuffers)(GLsizei n, const GLuint* framebuffers);
 void (*expoxy_glDeleteShader)(GLuint shader);
 void (*epoxy_glDeleteTextures)(GLsizei n, const GLuint* textures);
 void (*epoxy_glFinish)();
+void (*epoxy_glScissor)(GLint x, GLint y, GLsizei width, GLsizei height);
 void (*epoxy_glViewport)(GLint x, GLint y, GLsizei width, GLsizei height);
 void (*epoxy_glFramebufferRenderbuffer)(GLenum target,
                                         GLenum attachment,
@@ -1007,6 +1014,7 @@ static void library_init() {
   epoxy_glDeleteShader = _glDeleteShader;
   epoxy_glDeleteTextures = _glDeleteTextures;
   epoxy_glFinish = _glFinish;
+  epoxy_glScissor = _glScissor;
   epoxy_glViewport = _glViewport;
   epoxy_glDisable = _glDisable;
   epoxy_glEnable = _glEnable;

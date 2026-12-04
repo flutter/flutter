@@ -406,8 +406,23 @@ static bool compositor_present_view_callback(
     return true;
   }
 
-  fl_renderable_present_layers(renderable, info->layers, info->layers_count);
+  fl_renderable_present_layers(renderable, info->layers, info->layers_count,
+                               info->painted_region);
   return true;
+}
+
+// Called before the engine paints a view. Returning true makes it paint only
+// what changed since the previous frame, which the view must still hold.
+static bool compositor_populate_view_existing_damage_callback(
+    const FlutterViewExistingDamageInfo* info) {
+  FlEngine* self = static_cast<FlEngine*>(info->user_data);
+
+  g_autoptr(FlRenderable) renderable = get_renderable(self, info->view_id);
+  if (renderable == nullptr) {
+    return false;
+  }
+
+  return fl_renderable_has_previous_frame(renderable);
 }
 
 // Flutter engine rendering callbacks.
@@ -899,6 +914,11 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
   compositor.collect_backing_store_callback =
       compositor_collect_backing_store_callback;
   compositor.present_view_callback = compositor_present_view_callback;
+  // Only the OpenGL renderers keep the previous frame to update.
+  if (self->renderer_type == kOpenGL) {
+    compositor.populate_view_existing_damage_callback =
+        compositor_populate_view_existing_damage_callback;
+  }
   args.compositor = &compositor;
 
   if (self->embedder_api.RunsAOTCompiledDartCode()) {

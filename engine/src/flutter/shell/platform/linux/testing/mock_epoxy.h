@@ -125,6 +125,9 @@ class MockEpoxy {
                GLenum type,
                const void* pixels));
   MOCK_METHOD(void,
+              glScissor,
+              (GLint x, GLint y, GLsizei width, GLsizei height));
+  MOCK_METHOD(void,
               glViewport,
               (GLint x, GLint y, GLsizei width, GLsizei height));
   MOCK_METHOD(void, eglSwapBuffers, ());

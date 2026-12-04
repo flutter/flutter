@@ -22,10 +22,18 @@ G_DEFINE_TYPE_WITH_PRIVATE(FlViewRenderer,
 
 // Default implementation for the abstract present_layers method. Subclasses
 // must override this.
-static void fl_view_renderer_present_layers_default(FlViewRenderer* self,
-                                                    const FlutterLayer** layers,
-                                                    size_t layers_count) {
+static void fl_view_renderer_present_layers_default(
+    FlViewRenderer* self,
+    const FlutterLayer** layers,
+    size_t layers_count,
+    const FlutterRect* painted_region) {
   g_assert_not_reached();
+}
+
+// Default implementation for has_previous_frame: frames are presented whole.
+static gboolean fl_view_renderer_has_previous_frame_default(
+    FlViewRenderer* self) {
+  return FALSE;
 }
 
 static void fl_view_renderer_dispose(GObject* object) {
@@ -41,6 +49,7 @@ static void fl_view_renderer_class_init(FlViewRendererClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = fl_view_renderer_dispose;
 
   klass->present_layers = fl_view_renderer_present_layers_default;
+  klass->has_previous_frame = fl_view_renderer_has_previous_frame_default;
 
   fl_view_renderer_signals[SIGNAL_FIRST_FRAME] =
       g_signal_new("first-frame", fl_view_renderer_get_type(),
@@ -89,11 +98,19 @@ void fl_view_renderer_paint_background(FlViewRenderer* self, cairo_t* cr) {
 
 void fl_view_renderer_present_layers(FlViewRenderer* self,
                                      const FlutterLayer** layers,
-                                     size_t layers_count) {
+                                     size_t layers_count,
+                                     const FlutterRect* painted_region) {
   g_return_if_fail(FL_IS_VIEW_RENDERER(self));
 
   FlViewRendererClass* klass = FL_VIEW_RENDERER_GET_CLASS(self);
-  klass->present_layers(self, layers, layers_count);
+  klass->present_layers(self, layers, layers_count, painted_region);
+}
+
+gboolean fl_view_renderer_has_previous_frame(FlViewRenderer* self) {
+  g_return_val_if_fail(FL_IS_VIEW_RENDERER(self), FALSE);
+
+  FlViewRendererClass* klass = FL_VIEW_RENDERER_GET_CLASS(self);
+  return klass->has_previous_frame(self);
 }
 
 void fl_view_renderer_notify_frame(FlViewRenderer* self) {

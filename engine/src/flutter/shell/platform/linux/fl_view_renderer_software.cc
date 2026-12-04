@@ -166,7 +166,8 @@ static gboolean fl_view_renderer_software_draw(GtkWidget* widget, cairo_t* cr) {
 static void fl_view_renderer_software_present_layers(
     FlViewRenderer* renderer,
     const FlutterLayer** layers,
-    size_t layers_count) {
+    size_t layers_count,
+    const FlutterRect* painted_region) {
   FlViewRendererSoftware* self = FL_VIEW_RENDERER_SOFTWARE(renderer);
 
   // Frames may be presented before the widget is realized and the compositor

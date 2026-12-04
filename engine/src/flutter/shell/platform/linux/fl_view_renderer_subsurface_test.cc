@@ -54,7 +54,8 @@ TEST_F(FlViewRendererSubsurfaceTest, PresentBeforeRealize) {
                         .offset = {0, 0},
                         .size = {100, 100}};
   const FlutterLayer* layers[1] = {&layer};
-  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1,
+                                  nullptr);
 
   EXPECT_FALSE(flutter::testing::fl_has_received_gtk_log_level(
       static_cast<GLogLevelFlags>(G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL)));
@@ -90,7 +91,8 @@ TEST_F(FlViewRendererSubsurfaceTest, PresentLayersAfterDestroy) {
   fl_gtk_widget_destroy(GTK_WIDGET(renderer));
 
   // Present a frame on a destroyed widget.
-  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0,
+                                  nullptr);
 
   g_object_unref(renderer);
 }
@@ -160,7 +162,8 @@ TEST_F(FlViewRendererSubsurfaceTest, ResizeWhilePresentIsBlocked) {
 
   // Present a first frame, so the view already has a frame of the size it is
   // resized to below.
-  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1,
+                                  nullptr);
 
   // Present a frame from the raster thread that blocks until the GTK thread
   // commits the parent surface.
@@ -170,7 +173,8 @@ TEST_F(FlViewRendererSubsurfaceTest, ResizeWhilePresentIsBlocked) {
     parent_committed = false;
   }
   std::thread raster_thread([&]() {
-    fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+    fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1,
+                                    nullptr);
   });
   {
     std::unique_lock<std::mutex> lock(swap_mutex);
@@ -188,6 +192,80 @@ TEST_F(FlViewRendererSubsurfaceTest, ResizeWhilePresentIsBlocked) {
   raster_thread.join();
 
   EXPECT_FALSE(swap_timed_out);
+
+  // Process the notifications of the presented frames.
+  while (g_main_context_iteration(nullptr, FALSE)) {
+  }
+
+  fl_gtk_widget_destroy(toplevel);
+  flutter::testing::fl_mock_wayland_free_surface(parent_surface);
+}
+
+// The renderer holds the previous frame once one was presented whole, and
+// until a frame is dropped.
+TEST_F(FlViewRendererSubsurfaceTest, HasPreviousFrame) {
+  ::testing::NiceMock<flutter::testing::MockEpoxy> epoxy;
+  ::testing::NiceMock<flutter::testing::MockWayland> wayland;
+
+  // Pretend the widget is on Wayland, using the mock Wayland display.
+  GdkDisplay* display =
+      GDK_DISPLAY(g_object_new(gdk_wayland_display_get_type(), nullptr));
+  GdkWindow* window =
+      GDK_WINDOW(g_object_new(gdk_wayland_window_get_type(), nullptr));
+  struct wl_surface* parent_surface =
+      flutter::testing::fl_mock_wayland_get_surface();
+  ON_CALL(gtk, gtk_widget_get_display(::testing::_))
+      .WillByDefault(::testing::Return(display));
+  ON_CALL(gtk, gdk_wayland_display_get_wl_display(display))
+      .WillByDefault(
+          ::testing::Return(flutter::testing::fl_mock_wayland_get_display()));
+  ON_CALL(gtk, gtk_widget_get_window(::testing::_))
+      .WillByDefault(::testing::Return(window));
+  ON_CALL(gtk, gdk_wayland_window_get_wl_surface(window))
+      .WillByDefault(::testing::Return(parent_surface));
+
+  FlViewRendererSubsurface* renderer =
+      fl_view_renderer_subsurface_new(engine, FALSE);
+  FlViewRenderer* view_renderer = FL_VIEW_RENDERER(renderer);
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  gtk_widget_set_size_request(GTK_WIDGET(renderer), width, height);
+  GtkWidget* toplevel = gtk_offscreen_window_new();
+  gtk_container_add(GTK_CONTAINER(toplevel), GTK_WIDGET(renderer));
+
+  g_autoptr(FlFramebuffer) framebuffer =
+      fl_framebuffer_new(GL_RGB, width, height, FALSE);
+  FlutterBackingStore backing_store = {
+      .type = kFlutterBackingStoreTypeOpenGL,
+      .open_gl = {.framebuffer = {.user_data = framebuffer}}};
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .backing_store = &backing_store,
+                        .offset = {0, 0},
+                        .size = {width, height}};
+  const FlutterLayer* layers[1] = {&layer};
+  FlutterRect painted_region = {
+      .left = 10, .top = 20, .right = 30, .bottom = 50};
+
+  EXPECT_FALSE(fl_view_renderer_has_previous_frame(view_renderer));
+
+  gtk_widget_show_all(toplevel);
+  EXPECT_FALSE(fl_view_renderer_has_previous_frame(view_renderer));
+
+  // A painted region alone doesn't make a whole frame.
+  fl_view_renderer_present_layers(view_renderer, layers, 1, &painted_region);
+  EXPECT_FALSE(fl_view_renderer_has_previous_frame(view_renderer));
+
+  fl_view_renderer_present_layers(view_renderer, layers, 1, nullptr);
+  EXPECT_TRUE(fl_view_renderer_has_previous_frame(view_renderer));
+
+  fl_view_renderer_present_layers(view_renderer, layers, 1, &painted_region);
+  EXPECT_TRUE(fl_view_renderer_has_previous_frame(view_renderer));
+
+  // Frames presented while the widget is unrealized are dropped.
+  gtk_widget_unrealize(GTK_WIDGET(renderer));
+  fl_view_renderer_present_layers(view_renderer, layers, 1, nullptr);
+  gtk_widget_realize(GTK_WIDGET(renderer));
+  EXPECT_FALSE(fl_view_renderer_has_previous_frame(view_renderer));
 
   // Process the notifications of the presented frames.
   while (g_main_context_iteration(nullptr, FALSE)) {
@@ -253,7 +331,8 @@ class FlViewRendererSubsurfaceScalingTest
         .size = {static_cast<double>(logical_width * scale),
                  static_cast<double>(logical_height * scale)}};
     const FlutterLayer* layers[1] = {&layer};
-    fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+    fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1,
+                                    nullptr);
   }
 
   ::testing::NiceMock<flutter::testing::MockEpoxy> epoxy;

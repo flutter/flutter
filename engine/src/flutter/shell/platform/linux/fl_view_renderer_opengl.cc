@@ -194,9 +194,11 @@ static gboolean fl_view_renderer_opengl_draw(GtkWidget* widget, cairo_t* cr) {
 }
 
 // Implements FlViewRenderer::present_layers.
-static void fl_view_renderer_opengl_present_layers(FlViewRenderer* renderer,
-                                                   const FlutterLayer** layers,
-                                                   size_t layers_count) {
+static void fl_view_renderer_opengl_present_layers(
+    FlViewRenderer* renderer,
+    const FlutterLayer** layers,
+    size_t layers_count,
+    const FlutterRect* painted_region) {
   FlViewRendererOpenGL* self = FL_VIEW_RENDERER_OPENGL(renderer);
 
   // Frames may be presented before the widget is realized and the compositor
@@ -206,8 +208,8 @@ static void fl_view_renderer_opengl_present_layers(FlViewRenderer* renderer,
   }
 
   g_mutex_lock(&self->frame_mutex);
-  fl_opengl_frame_composite(self->frame, self->compositor, layers,
-                            layers_count);
+  fl_opengl_frame_composite(self->frame, self->compositor, layers, layers_count,
+                            painted_region);
   g_mutex_unlock(&self->frame_mutex);
 
   // Wake up the GTK thread if it is waiting for this frame.
@@ -215,6 +217,20 @@ static void fl_view_renderer_opengl_present_layers(FlViewRenderer* renderer,
 
   // Perform the redraw in the GTK thread.
   g_idle_add(redraw_cb, g_object_ref(self));
+}
+
+// Implements FlViewRenderer::has_previous_frame.
+static gboolean fl_view_renderer_opengl_has_previous_frame(
+    FlViewRenderer* renderer) {
+  FlViewRendererOpenGL* self = FL_VIEW_RENDERER_OPENGL(renderer);
+
+  g_mutex_lock(&self->frame_mutex);
+  // Frames presented before the compositor is set up are dropped.
+  gboolean result = self->compositor != nullptr && self->frame != nullptr &&
+                    fl_opengl_frame_is_complete(self->frame);
+  g_mutex_unlock(&self->frame_mutex);
+
+  return result;
 }
 
 static void fl_view_renderer_opengl_dispose(GObject* object) {
@@ -254,6 +270,8 @@ static void fl_view_renderer_opengl_class_init(
 
   FlViewRendererClass* renderer_class = FL_VIEW_RENDERER_CLASS(klass);
   renderer_class->present_layers = fl_view_renderer_opengl_present_layers;
+  renderer_class->has_previous_frame =
+      fl_view_renderer_opengl_has_previous_frame;
 }
 
 static void fl_view_renderer_opengl_init(FlViewRendererOpenGL* self) {
