@@ -269,7 +269,7 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 /// appear in the order the walk visits their platform views, and each group is
 /// encoded as:
 ///
-/// ```none
+/// ```ascii
 /// [viewId, rectCount, left0, top0, right0, bottom0, ..., leftN, topN, rightN, bottomN]
 /// ```
 ///
