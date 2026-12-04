@@ -4338,6 +4338,22 @@ void _testBallisticCoordination() {
     expect(bodies[0].pixels, bodies[0].minScrollExtent);
   });
 
+  testWidgets('NestedScrollView restarts a fling in the frame that removes a body', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    await tester.pumpWidget(_buildBallisticGroupTestWidget(key));
+    _flingBallisticBody(key.currentState!.innerController.positions.first, 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+
+    // Resizing restarts the fling during layout, before the removed body detaches.
+    await tester.pumpWidget(_buildBallisticGroupTestWidget(key, count: 1, height: 450));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
   for (final enabledBodies in <int>[1, 2]) {
     testWidgets('NestedScrollView flings past a body with muted tickers ($enabledBodies active)', (
       WidgetTester tester,

@@ -1185,7 +1185,7 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
     super.oldPosition,
     super.debugLabel,
     required this.coordinator,
-  }) {
+  }) : _tickerMode = TickerMode.getValuesNotifier(context.storageContext) {
     if (!hasPixels) {
       correctPixels(initialPixels);
     }
@@ -1353,7 +1353,10 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   @override
   ScrollDirection get userScrollDirection => coordinator.userScrollDirection;
 
-  bool get _tickersEnabled => TickerMode.getValuesNotifier(context.storageContext).value.enabled;
+  // A removed scrollable can stay attached until the end of the frame. Read
+  // its current ticker mode without looking up an ancestor after deactivation.
+  final ValueListenable<TickerModeData> _tickerMode;
+  bool get _tickersEnabled => _tickerMode.value.enabled;
 
   DrivenScrollActivity createDrivenScrollActivity(double to, Duration duration, Curve curve) {
     return DrivenScrollActivity(
