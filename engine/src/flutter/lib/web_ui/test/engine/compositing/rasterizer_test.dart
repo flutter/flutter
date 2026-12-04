@@ -97,8 +97,7 @@ class SizeRecordingViewRasterizer extends ViewRasterizer {
 
   @override
   Future<void> prepareToDraw() {
-    // Stands in for the surface `setSize(currentFrameSize)` call made by the
-    // production view rasterizers.
+    // Records the frame size prepared before rasterization.
     preparedSizes.add(currentFrameSize);
     return Future<void>.value();
   }
@@ -112,6 +111,12 @@ class SizeRecordingViewRasterizer extends ViewRasterizer {
     rasterizeCount++;
     recorder?.recordRasterFinish();
     return Future<void>.value();
+  }
+
+  @override
+  void dispose() {
+    super.dispose();
+    displayFactory.dispose();
   }
 }
 
@@ -369,7 +374,8 @@ void testMain() {
         EnginePlatformDispatcher.instance,
         createDomElement('test-view'),
       );
-      EnginePlatformDispatcher.instance.viewManager.registerView(testView);
+      addTearDown(testView.dispose);
+      addTearDown(FrameTimingRecorder.debugResetFrameTimings);
 
       final viewRasterizer = SizeRecordingViewRasterizer(testView);
       addTearDown(viewRasterizer.dispose);
@@ -385,22 +391,24 @@ void testMain() {
         (const ui.Size(100, 50), const BitmapSize(100, 50)),
         (const ui.Size(0.4, 50), null),
       ]) {
-        testView.debugPhysicalSizeOverride = physicalSize;
-        testView.debugForceResize();
-        expect(testView.physicalSize.isEmpty, isFalse);
-
         final frameRecorder = ui.PictureRecorder();
         ui.Canvas(frameRecorder).drawRect(
           const ui.Rect.fromLTWH(0, 0, 50, 50),
           ui.Paint()..color = const ui.Color(0xff00ff00),
         );
+        final ui.Picture framePicture = frameRecorder.endRecording();
         final frameBuilder = ui.SceneBuilder();
-        frameBuilder.addPicture(ui.Offset.zero, frameRecorder.endRecording());
+        frameBuilder.addPicture(ui.Offset.zero, framePicture);
         final frameScene = frameBuilder.build() as LayerScene;
 
         // `Renderer.renderScene` records build finish before queuing `draw`.
         final frameTimingRecorder = FrameTimingRecorder()..recordBuildFinish();
-        await viewRasterizer.draw(frameScene.layerTree, physicalSize, frameTimingRecorder);
+        try {
+          await viewRasterizer.draw(frameScene.layerTree, physicalSize, frameTimingRecorder);
+        } finally {
+          frameScene.dispose();
+          framePicture.dispose();
+        }
 
         final String outcome;
         if (expectedFrameSize != null) {

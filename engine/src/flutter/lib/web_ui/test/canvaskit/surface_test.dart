@@ -579,8 +579,8 @@ void testMain() {
 
         expectRejectsEmptySizes(surface);
 
-        // Rejections leave the cached size intact, so re-requesting the
-        // current size is still a no-op.
+        // Rejections leave the live SkSurface and cached DPR intact, so
+        // re-requesting the current size is still a no-op.
         surface.setSize(const BitmapSize(10, 10));
         expect(identical(surface.skSurface, skSurfaceBefore), isTrue);
 
@@ -595,6 +595,7 @@ void testMain() {
         expect(surface.supportsWebGl, isTrue);
         expect(surface.skSurface!.width(), 10);
         expect(surface.skSurface!.height(), 10);
+
         // A valid size after the rejections resizes normally.
         surface.setSize(const BitmapSize(20, 30));
         expect(surface.supportsWebGl, isTrue);
@@ -602,7 +603,6 @@ void testMain() {
         expect((surface.canvas as DomOffscreenCanvas).height, 30);
         expect(surface.skSurface!.width(), 20);
         expect(surface.skSurface!.height(), 30);
-        surface.dispose();
       });
 
       test('resizing while a context loss is pending does not throw', () async {
@@ -1448,6 +1448,7 @@ void expectRejectsEmptySizes(CkSurface surface) {
     const BitmapSize(0, 10),
     const BitmapSize(10, 0),
     const BitmapSize(-5, 10),
+    const BitmapSize(10, -5),
   ]) {
     expect(() => surface.setSize(emptySize), throwsA(isA<ArgumentError>()));
     const reason = 'rejected sizes never reach the canvas or the GL context';
@@ -1458,7 +1459,7 @@ void expectRejectsEmptySizes(CkSurface surface) {
   }
 }
 
-/// The size of the drawing buffer backing [surface].
+/// The bitmap size of the canvas backing [surface].
 BitmapSize _canvasSizeOf(CkSurface surface) {
   final DomEventTarget canvas = surface.canvas;
   if (surface is CkOnscreenSurface) {

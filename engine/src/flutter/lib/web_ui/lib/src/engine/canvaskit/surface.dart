@@ -346,6 +346,8 @@ abstract class CkSurface extends Surface {
 
   double _currentDevicePixelRatio = -1;
 
+  /// Resizes the underlying canvas and Skia surface to [size].
+  ///
   /// Throws an [ArgumentError] if [size] has a non-positive width or height,
   /// before touching any canvas or GL state, so bad input never degrades WebGL
   /// to software rendering.
