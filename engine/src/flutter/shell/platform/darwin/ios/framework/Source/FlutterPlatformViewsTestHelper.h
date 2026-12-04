@@ -71,6 +71,13 @@ std::unique_ptr<ExternalViewEmbedder> CreateTestExternalViewEmbedder(
  */
 std::unique_ptr<SurfaceFrame> CreateTestSurfaceFrame();
 
+/**
+ * Returns an 800x600 test SurfaceFrame with the given encode and submit callbacks.
+ */
+std::unique_ptr<SurfaceFrame> CreateTestSurfaceFrame(
+    const SurfaceFrame::EncodeCallback& encode_callback,
+    const SurfaceFrame::SubmitCallback& submit_callback);
+
 }  // namespace testing
 }  // namespace flutter
 

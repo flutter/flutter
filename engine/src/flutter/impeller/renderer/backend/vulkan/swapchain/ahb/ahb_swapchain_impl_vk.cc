@@ -129,7 +129,7 @@ const android::HardwareBufferDescriptor& AHBSwapchainImplVK::GetDescriptor()
 void AHBSwapchainImplVK::WaitIdle() const {
   if (transients_) {
     if (auto context = transients_->GetContext().lock()) {
-      auto result = ContextVK::Cast(*context).GetDevice().waitIdle();
+      auto result = ContextVK::Cast(*context).WaitIdle();
       if (result != vk::Result::eSuccess) {
         FML_LOG(INFO) << "Device waitIdle failed: " << vk::to_string(result);
       }
