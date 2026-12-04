@@ -2079,7 +2079,7 @@ void main() {
 
     expect(
       editable,
-      paints..rrect(color: cursorColor.withValues(alpha: .75), rrect: expectedRRect),
+      paints..rrect(color: cursorColor.withValues(alpha: 0.75), rrect: expectedRRect),
     );
 
     // Change the text viewport offset.
