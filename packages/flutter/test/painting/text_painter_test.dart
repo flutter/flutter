@@ -2133,7 +2133,8 @@ void main() {
         expect(bytes.getUint32((14 + 7 * image.width) * 4), 0xFF0000FF);
       }
     },
-    // Skwasm allocates monotonic PaintIDs: https://github.com/flutter/flutter/issues/40936.
+    // Web tests use other fonts, so the glyph boundary at x = 14.5 isn't
+    // guaranteed; engine/src/flutter/lib/web_ui/test/ui/text_test.dart covers web.
     skip: kIsWeb,
   );
 }
