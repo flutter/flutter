@@ -15,21 +15,21 @@
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/NSView+ClipsToBounds.h"
 
-@interface NSEvent (FfiKeyEquivalentMarker)
-- (void)markAsFfiKeyEquivalent;
-- (BOOL)isFfiKeyEquivalent;
+@interface NSEvent (KeyEquivalentMarker)
+- (void)markAsKeyEquivalent;
+- (BOOL)isKeyEquivalent;
 @end
 
-@implementation NSEvent (FfiKeyEquivalentMarker)
+@implementation NSEvent (KeyEquivalentMarker)
 
-static char ffiMarkerKey;
+static char markerKey;
 
-- (void)markAsFfiKeyEquivalent {
-  objc_setAssociatedObject(self, &ffiMarkerKey, @true, OBJC_ASSOCIATION_RETAIN);
+- (void)markAsKeyEquivalent {
+  objc_setAssociatedObject(self, &markerKey, @true, OBJC_ASSOCIATION_RETAIN);
 }
 
-- (BOOL)isFfiKeyEquivalent {
-  return [objc_getAssociatedObject(self, &ffiMarkerKey) boolValue] == YES;
+- (BOOL)isKeyEquivalent {
+  return [objc_getAssociatedObject(self, &markerKey) boolValue] == YES;
 }
 
 @end
@@ -88,7 +88,7 @@ static char ffiMarkerKey;
 
   bool isNavigation = (event.modifierFlags & NSEventModifierFlagFunction) &&
                       (event.modifierFlags & NSEventModifierFlagNumericPad);
-  if (event.isFfiKeyEquivalent && !(isNavigation && self.hasMarkedText) && !_eventProducedOutput) {
+  if (event.isKeyEquivalent && !(isNavigation && self.hasMarkedText) && !_eventProducedOutput) {
     return NO;
   }
   return res;
@@ -185,7 +185,7 @@ static char ffiMarkerKey;
   if ([_currentViewController isDispatchingKeyEvent:event]) {
     return NO;
   }
-  [event markAsFfiKeyEquivalent];
+  [event markAsKeyEquivalent];
   [_currentViewController keyDown:event];
   return YES;
 }
