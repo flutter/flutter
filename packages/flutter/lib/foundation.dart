@@ -16,7 +16,6 @@ export 'package:meta/meta.dart'
     show
         RecordUse,
         awaitNotRequired,
-        experimental,
         factory,
         immutable,
         internal,

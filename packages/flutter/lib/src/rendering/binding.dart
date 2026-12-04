@@ -569,57 +569,6 @@ mixin RendererBinding
     _scheduleMouseTrackerUpdate();
   }
 
-  bool _automaticPointerInterceptorsEnabled = false;
-
-  /// Whether the framework automatically computes hit-test regions that overlap
-  /// platform views and sends them to the engine each frame.
-  ///
-  /// When enabled, [RenderView.compositeFrame] calls
-  /// [PipelineOwner.flushViewHitTestRegions] after building the scene for each
-  /// view and reports the regions through
-  /// [PipelineOwner.onHitTestRegionsUpdate].
-  ///
-  /// This flag is experimental and only has an effect on the web (unless
-  /// [debugEnableHitTestRegionsOnAllPlatforms] is enabled in tests).
-  ///
-  /// Defaults to false.
-  @experimental
-  bool get automaticPointerInterceptorsEnabled => _automaticPointerInterceptorsEnabled;
-  @experimental
-  set automaticPointerInterceptorsEnabled(bool value) {
-    if (_automaticPointerInterceptorsEnabled == value) {
-      return;
-    }
-    _automaticPointerInterceptorsEnabled = value;
-    if (!value && _hitTestRegionsSupportedOnPlatform) {
-      rootPipelineOwner.clearHitTestRegions();
-    }
-    scheduleFrame();
-  }
-
-  // Whether the hit-test region pass can run on the current platform. Regions
-  // are only ever computed (and therefore only ever need clearing) when this is
-  // true.
-  bool get _hitTestRegionsSupportedOnPlatform {
-    bool supported = kIsWeb;
-    assert(() {
-      supported = supported || debugEnableHitTestRegionsOnAllPlatforms;
-      return true;
-    }());
-    return supported;
-  }
-
-  /// Whether [RenderView.compositeFrame] should call
-  /// [PipelineOwner.flushViewHitTestRegions] after building the scene.
-  ///
-  /// This getter is part of the experimental automatic pointer-interceptor
-  /// hit-test region pass (see [automaticPointerInterceptorsEnabled]). It is
-  /// true only when [automaticPointerInterceptorsEnabled] is true and hit-test
-  /// regions are supported on the current platform.
-  @internal
-  bool get shouldFlushHitTestRegions =>
-      _automaticPointerInterceptorsEnabled && _hitTestRegionsSupportedOnPlatform;
-
   bool _debugMouseTrackerUpdateScheduled = false;
   void _scheduleMouseTrackerUpdate() {
     assert(!_debugMouseTrackerUpdateScheduled);
