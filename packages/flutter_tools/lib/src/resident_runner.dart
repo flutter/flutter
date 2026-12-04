@@ -39,6 +39,7 @@ import 'context/tool_context.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'experimental/extension_device_manager.dart';
 import 'features.dart' show FeatureFlags;
 import 'hook_runner.dart' show FlutterHookRunner;
 import 'ios/application_package.dart';
@@ -391,6 +392,12 @@ class FlutterDevice {
     final ApplicationPackage? applicationPackage = package;
 
     if (applicationPackage == null) {
+      if (device case final ExtensionBackedDevice extensionDevice) {
+        logger.printError(
+          'No application found for ${await extensionDevice.targetPlatformDisplayName}.',
+        );
+        return 1;
+      }
       final TargetPlatform targetPlatform = await device!.targetPlatform;
       var message = 'No application found for $targetPlatform.';
       final String? hint = await getMissingPackageHintForPlatform(
@@ -445,6 +452,12 @@ class FlutterDevice {
     final ApplicationPackage? applicationPackage = package;
 
     if (applicationPackage == null) {
+      if (device case final ExtensionBackedDevice extensionDevice) {
+        logger.printError(
+          'No application found for ${await extensionDevice.targetPlatformDisplayName}.',
+        );
+        return 1;
+      }
       final TargetPlatform targetPlatform = await device!.targetPlatform;
       var message = 'No application found for $targetPlatform.';
       final String? hint = await getMissingPackageHintForPlatform(

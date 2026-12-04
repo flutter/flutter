@@ -119,12 +119,25 @@ void main() {
       final bundleDir = Directory('${tempDir.path}/dir_bundle.app')..createSync();
       final service = LinuxDeviceService();
 
+      final Uri missingBundleUri = tempDir.uri.resolve('missing_bundle');
       await expectLater(
         service.installApp(
-          bundleUri: Uri.file('${tempDir.path}/missing_bundle'),
+          bundleUri: missingBundleUri,
           deviceId: LinuxDeviceService.customLinuxDeviceId,
         ),
-        throwsA(isA<FileSystemException>()),
+        throwsA(
+          isA<ToolExtensionException>()
+              .having(
+                (ToolExtensionException e) => e.code,
+                'code',
+                ToolExtensionException.domainErrorCode,
+              )
+              .having(
+                (ToolExtensionException e) => e.message,
+                'message',
+                'Application bundle does not exist: ${missingBundleUri.toFilePath()}',
+              ),
+        ),
       );
       await expectLater(
         service.installApp(bundleUri: bundleFile.uri, deviceId: 'unknown_device'),

@@ -234,6 +234,9 @@ final class ExtensionDeviceClient extends DeviceService {
         DeviceService.deviceIdParam: deviceId,
         if (prebuiltApplication) DeviceService.prebuiltApplicationParam: prebuiltApplication,
       },
+      // Installing an application bundle on a target device can take arbitrarily
+      // long depending on bundle size and transport speed, so do not apply a
+      // fixed timeout.
       timeout: null,
     );
   }
@@ -250,6 +253,9 @@ final class ExtensionDeviceClient extends DeviceService {
         DeviceService.appIdParam: appId,
         DeviceService.deviceIdParam: deviceId,
       },
+      // Uninstalling an application on a target device can take arbitrarily long
+      // depending on device state and transport speed, so do not apply a fixed
+      // timeout.
       timeout: null,
     );
   }

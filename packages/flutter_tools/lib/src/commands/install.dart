@@ -134,7 +134,9 @@ Future<bool> installApp(
   String? userIdentifier,
 }) async {
   // Verify the bundle exists on disk before uninstalling any already-installed version.
-  if (device is ExtensionBackedDevice && device.installBundleUri(package) == null) {
+  if (device is ExtensionBackedDevice &&
+      device.supportsInstall &&
+      device.installBundleUri(package) == null) {
     return false;
   }
   try {

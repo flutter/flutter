@@ -482,6 +482,9 @@ void main() {
 
         for (final invalid in const <String>[
           'file:///',
+          'file:///C:/',
+          'file:///C:',
+          'file:///c:/',
           'http://example.com/app.pkg',
           'relative/app.pkg',
           'file:///path/to/app.pkg?query=1',
@@ -509,7 +512,13 @@ void main() {
       () {
         expect(Uri.parse('file:///path/to/app.pkg').isValidArtifactUri, isTrue);
         expect(Uri.parse('file:///path/to/bundle/').isValidArtifactUri, isTrue);
+        expect(Uri.parse('file:///C:/app').isValidArtifactUri, isTrue);
+        expect(Uri.parse('file:///C:/app/').isValidArtifactUri, isTrue);
+        expect(Uri.parse('file://server/share/app.pkg').isValidArtifactUri, isTrue);
         expect(Uri.parse('file:///').isValidArtifactUri, isFalse);
+        expect(Uri.parse('file:///C:/').isValidArtifactUri, isFalse);
+        expect(Uri.parse('file:///C:').isValidArtifactUri, isFalse);
+        expect(Uri.parse('file:///c:/').isValidArtifactUri, isFalse);
         expect(Uri.parse('http://example.com/app.pkg').isValidArtifactUri, isFalse);
         expect(Uri.parse('relative/app.pkg').isValidArtifactUri, isFalse);
         expect(Uri.parse('file:///path/to/app.pkg?query=1').isValidArtifactUri, isFalse);

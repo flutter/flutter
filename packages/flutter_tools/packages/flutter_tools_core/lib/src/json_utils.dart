@@ -5,6 +5,7 @@
 import 'exception.dart';
 
 const _kRpcRequestDataKey = 'request';
+final _kWindowsDriveSegmentPattern = RegExp(r'^[a-zA-Z]:$');
 
 /// Translates a JSON-RPC 2.0 error with [code], [message], and optional [data]
 /// into a [ToolExtensionException] when [code] represents a domain error
@@ -50,9 +51,24 @@ extension ExtensionUriValidation on Uri {
 
   /// Whether this URI is an absolute `file:` URI pointing to a non-root file or
   /// bundle directory, with no query or fragment components.
-  bool get isValidArtifactUri =>
-      (isValidFileUri || isValidDirectoryUri) &&
-      pathSegments.any((String segment) => segment.isNotEmpty);
+  bool get isValidArtifactUri {
+    if (!isValidFileUri && !isValidDirectoryUri) {
+      return false;
+    }
+    final nonEmptySegments = <String>[
+      for (final String segment in pathSegments)
+        if (segment.isNotEmpty) segment,
+    ];
+    if (nonEmptySegments.isEmpty) {
+      return false;
+    }
+    if (host.isEmpty &&
+        nonEmptySegments.length == 1 &&
+        _kWindowsDriveSegmentPattern.hasMatch(nonEmptySegments.single)) {
+      return false;
+    }
+    return true;
+  }
 }
 
 /// Shared JSON deserialization utilities for Flutter tool extension models.

@@ -964,6 +964,22 @@ flutter:
         );
       });
 
+      test('installApp treats supportsInstall false ExtensionBackedDevice as no-op without missing-bundle error', () async {
+        final List<Device> devices = await deviceManager.getDevices();
+        final Device noInstallDevice = devices.firstWhere(
+          (Device d) => d.id == 'no_install_device',
+        );
+
+        final bool installed = await installApp(
+          noInstallDevice,
+          ExtensionBackedApplicationPackage(id: 'test_app'),
+          logger: logger,
+        );
+        expect(installed, isTrue);
+        expect(logger.errorText, isEmpty);
+        expect(recordedEvents, isEmpty);
+      });
+
       test('FlutterDriverService resolves extension package and tears down cleanly', () async {
         final List<Device> devices = await deviceManager.getDevices();
         final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');

@@ -91,8 +91,9 @@ final class LinuxDeviceService extends DeviceService {
     if (deviceId != customLinuxDeviceId) {
       throw UnsupportedError('Unknown device "$deviceId".');
     }
-    if (FileSystemEntity.typeSync(bundleUri.toFilePath()) == FileSystemEntityType.notFound) {
-      throw FileSystemException('Application bundle does not exist', bundleUri.toFilePath());
+    final String bundlePath = bundleUri.toFilePath();
+    if (FileSystemEntity.typeSync(bundlePath) == FileSystemEntityType.notFound) {
+      throw ToolExtensionException('Application bundle does not exist: $bundlePath');
     }
   }
 

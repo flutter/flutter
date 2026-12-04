@@ -266,7 +266,10 @@ String? getLinuxCmakeBinaryName(Uri projectDirUri) {
 /// Resolves the Linux executable `file:` [Uri] inside a build [outputDir] for
 /// [binaryName].
 Uri customLinuxBundleExecutableUri({required String binaryName, required Uri outputDir}) {
-  return outputDir.resolve('$_kBundleDir/$binaryName');
+  final Uri normalizedOutputDir = outputDir.path.endsWith('/')
+      ? outputDir
+      : outputDir.replace(path: '${outputDir.path}/');
+  return normalizedOutputDir.resolveUri(Uri(pathSegments: <String>[_kBundleDir, binaryName]));
 }
 
 /// Resolves the expected Linux executable `file:` [Uri] under [buildDirectory]

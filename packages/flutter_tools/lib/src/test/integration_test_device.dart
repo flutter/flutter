@@ -11,9 +11,9 @@ import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/dds.dart';
 import '../base/logger.dart';
-import '../build_info.dart';
 import '../context/tool_context.dart';
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
 import '../version.dart';
 import '../vmservice.dart';
 import 'test_device.dart';
@@ -62,7 +62,9 @@ class IntegrationTestTestDevice extends TestDevice {
     );
     final ApplicationPackage? package = _applicationPackage;
     if (package == null) {
-      final TargetPlatform targetPlatform = await device.targetPlatform;
+      final Object targetPlatform = device is ExtensionBackedDevice
+          ? await device.targetPlatformDisplayName
+          : await device.targetPlatform;
       throw TestDeviceException('No application found for $targetPlatform.', StackTrace.current);
     }
 
