@@ -21,6 +21,7 @@ cc_library(
         "device_buffer.cc",  # !is_fuchsia
         "export.cc",  # !is_fuchsia
         "formats.cc",  # !is_fuchsia
+        "pipeline_state.cc",  # !is_fuchsia
         "recording.cc",  # !is_fuchsia
         "render_pass.cc",  # !is_fuchsia
         "render_pipeline.cc",  # !is_fuchsia
@@ -39,6 +40,7 @@ cc_library(
         "device_buffer.h",  # !is_fuchsia
         "export.h",  # !is_fuchsia
         "formats.h",  # !is_fuchsia
+        "pipeline_state.h",  # !is_fuchsia
         "recording.h",  # !is_fuchsia
         "render_pass.h",  # !is_fuchsia
         "render_pipeline.h",  # !is_fuchsia
@@ -92,6 +94,7 @@ cc_library(
         "//engine/src/flutter/third_party/tonic",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/hash",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",

@@ -184,6 +184,7 @@ flutter_objc_library(
     srcs = [
         "allocator_mtl_unittests.mm",
         "context_mtl_unittests.mm",
+        "pass_bindings_cache_mtl_unittests.mm",
         "swapchain_transients_mtl_unittests.mm",
         "texture_mtl_unittests.mm",
     ],
