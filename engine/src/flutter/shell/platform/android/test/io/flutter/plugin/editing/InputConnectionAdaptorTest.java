@@ -1565,6 +1565,22 @@ public class InputConnectionAdaptorTest {
   }
 
   @Test
+  public void commitText_afterSelectedSuggestionComposingRegion_recordsOnlyCommittedByIme() {
+    // A platform EditText on Android 17 does not carry a selected-suggestion TextAttribute from
+    // setComposingRegion into a following commit without a TextAttribute.
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(2, 2, "漢字"));
+
+    adaptor.setComposingRegion(0, 2, textAttribute(true));
+    adaptor.commitText("漢字", 1);
+
+    verify(mockBridge).addImeTextChange("漢字", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
   public void setComposingRegionAndFinishComposingText_doNotRecordTextChanges() {
     // A platform EditText sends no TYPE_VIEW_TEXT_CHANGED for these calls because the text does
     // not change.
