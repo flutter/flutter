@@ -1190,8 +1190,7 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   void dispose() {
     assert(_imageStream != null);
     WidgetsBinding.instance.removeObserver(this);
-    _tickerModeNotifier?.removeListener(_updatePaused);
-    _tickerModeNotifier = null;
+    assert(_tickerModeNotifier == null);
     _stopListeningToStream();
     _completerHandle?.dispose();
     _scrollAwareContext.dispose();
