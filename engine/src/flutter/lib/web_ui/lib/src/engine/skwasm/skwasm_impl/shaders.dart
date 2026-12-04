@@ -253,16 +253,22 @@ class SkwasmFragmentProgram implements BackendFragmentProgram {
       for (var i = 0; i < floatCopyCount; i++) {
         uniformFloats[i] = floats[i];
       }
-      final ShaderHandle shaderHandle = withStackScope((StackScope scope) {
-        Pointer<ShaderHandle> childShaders = nullptr;
-        if (samplers.isNotEmpty) {
-          childShaders = scope.allocPointerArray(samplers.length).cast<ShaderHandle>();
-          for (var i = 0; i < samplers.length; i++) {
-            childShaders[i] = (samplers[i] as SkwasmShader).handle;
-          }
-        }
-        return shaderCreateRuntimeEffectShader(handle, uniformData, childShaders, samplers.length);
-      });
+      final ShaderHandle shaderHandle = samplers.isEmpty
+          ? shaderCreateRuntimeEffectShader(handle, uniformData, nullptr, 0)
+          : withStackScope((StackScope scope) {
+              final Pointer<ShaderHandle> childShaders = scope
+                  .allocPointerArray(samplers.length)
+                  .cast<ShaderHandle>();
+              for (var i = 0; i < samplers.length; i++) {
+                childShaders[i] = (samplers[i] as SkwasmShader).handle;
+              }
+              return shaderCreateRuntimeEffectShader(
+                handle,
+                uniformData,
+                childShaders,
+                samplers.length,
+              );
+            });
       return SkwasmRuntimeEffectShader(shaderHandle);
     } finally {
       uniformDataDispose(uniformData);

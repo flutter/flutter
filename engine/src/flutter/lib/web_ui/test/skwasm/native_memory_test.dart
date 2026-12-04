@@ -19,59 +19,21 @@ void main() {
   internalBootstrapBrowserTest(() => testMain);
 }
 
-/// The number of native images currently alive.
+/// Reads the live native object count at [index] in `skwasmGetLiveObjectCounts`.
 ///
-/// The index matches `imageCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _liveImageCount() => withStackScope((StackScope scope) {
+/// Indices match the order in `SkwasmRenderer.dumpDebugInfo`.
+int _liveObjectCount(int index) => withStackScope((StackScope scope) {
   final Pointer<Uint32> counts = scope.allocUint32Array(28);
   skwasmGetLiveObjectCounts(counts);
-  return counts[17];
+  return counts[index];
 });
 
-/// The number of native pictures currently alive.
-///
-/// The index matches `pictureCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _livePictureCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[20];
-});
-
-/// The number of native picture recorders currently alive.
-///
-/// The index matches `pictureRecorderCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _livePictureRecorderCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[21];
-});
-
-/// The number of native runtime effects currently alive.
-///
-/// The index matches `runtimeEffectCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _liveRuntimeEffectCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[23];
-});
-
-/// The number of native strings currently alive.
-///
-/// The index matches `stringCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _liveStringCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[24];
-});
-
-/// The number of native shaders currently alive.
-///
-/// The index matches `shaderCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _liveShaderCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[22];
-});
+int _liveImageCount() => _liveObjectCount(17);
+int _livePictureCount() => _liveObjectCount(20);
+int _livePictureRecorderCount() => _liveObjectCount(21);
+int _liveShaderCount() => _liveObjectCount(22);
+int _liveRuntimeEffectCount() => _liveObjectCount(23);
+int _liveStringCount() => _liveObjectCount(24);
 
 String _shaderBundle(String source, {List<Object?> uniforms = const <Object?>[]}) =>
     jsonEncode(<String, Object?>{
