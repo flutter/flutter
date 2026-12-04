@@ -11,7 +11,6 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:collection/collection.dart';
 import 'package:glob/glob.dart';
-import 'package:path/path.dart' as path;
 
 import '../base/file_system.dart';
 import '../base/logger.dart';
@@ -161,7 +160,9 @@ extension FlutterProjectPreviewExtension on FlutterProject {
     }
 
     return _workspacePatterns(fs).any((String pattern) {
-      final String normalized = path.posix.normalize(pattern.replaceAll(r'\', '/'));
+      final String normalized = fs.path
+          .normalize(pattern.replaceAll(r'\', '/'))
+          .replaceAll(r'\', '/');
       return normalized != '.' && Glob(normalized, context: fs.path).matches(relativeDir);
     });
   }
