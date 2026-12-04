@@ -52,18 +52,21 @@ void main() {
     Map<String, String>? dimensions,
     String? prefix,
     bool verbose = false,
+    GoldctlTimeoutPolicy? goldctlTimeoutPolicy,
     io.ProcessResult Function(FakeCommandLogEntry entry) onRun = _runUnhandled,
+    io.Process Function(FakeCommandLogEntry entry) onStart = _startUnhandled,
   }) {
     return SkiaGoldClient.forTesting(
       fixture.workDirectory,
       dimensions: dimensions,
       engineRoot: Engine.fromSrcPath(fixture.engineSrcDir.path),
       httpClient: fixture.httpClient,
-      processManager: FakeProcessManager(onRun: onRun),
+      processManager: FakeProcessManager(onRun: onRun, onStart: onStart),
       verbose: verbose,
       stderr: fixture.outputSink,
       environment: environment,
       prefix: prefix,
+      goldctlTimeoutPolicy: goldctlTimeoutPolicy,
     );
   }
 
@@ -664,6 +667,420 @@ void main() {
     }
   });
 
+  group('with goldctlTimeoutPolicy', () {
+    const GoldctlTimeoutPolicy timeoutPolicy = (
+      timeout: Duration(milliseconds: 50),
+      maxAttempts: 2,
+    );
+
+    io.ProcessResult runGit(FakeCommandLogEntry entry) {
+      if (entry.command case ['git', ...]) {
+        return io.ProcessResult(0, 0, mockCommitHash, '');
+      }
+      return _runUnhandled(entry);
+    }
+
+    test('addImg [post-submit] kills and retries goldctl when it times out', () async {
+      final fixture = _TestFixture();
+      try {
+        final hangingProcess = _HangingProcess();
+        var imgtestAddCount = 0;
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: postsubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onRun: runGit,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+              return FakeProcess();
+            }
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+              imgtestAddCount++;
+              return imgtestAddCount == 1 ? hangingProcess : FakeProcess();
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await client.addImg(
+          'test-name.foo',
+          io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+          screenshotSize: 1000,
+        );
+
+        expect(imgtestAddCount, 2);
+        expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+        expect(
+          fixture.outputSink.toString(),
+          contains('goldctl did not finish within 50ms (attempt 1 of 2)'),
+        );
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test('addImg [post-submit] fails when every goldctl attempt times out', () async {
+      final fixture = _TestFixture();
+      try {
+        final hangingProcesses = <_HangingProcess>[];
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: postsubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onRun: runGit,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+              return FakeProcess();
+            }
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+              final process = _HangingProcess(stdout: 'stalled-stdout', stderr: 'stalled-stderr');
+              hangingProcesses.add(process);
+              return process;
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await expectLater(
+          client.addImg(
+            'test-name.foo',
+            io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+            screenshotSize: 1000,
+          ),
+          throwsA(
+            isA<SkiaGoldProcessError>()
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('goldctl did not finish within 50ms in any of 2 attempts'),
+                )
+                .having((e) => e.stdout, 'stdout', 'stalled-stdout')
+                .having((e) => e.stderr, 'stderr', 'stalled-stderr')
+                .having(
+                  (e) => e.command,
+                  'command',
+                  containsAllInOrder(<String>['imgtest', 'add']),
+                ),
+          ),
+        );
+        expect(hangingProcesses, hasLength(2));
+        for (final process in hangingProcesses) {
+          expect(process.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+        }
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test('addImg [post-submit] does not retry when goldctl fails', () async {
+      final fixture = _TestFixture();
+      try {
+        var imgtestAddCount = 0;
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: postsubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onRun: runGit,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+              return FakeProcess();
+            }
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+              imgtestAddCount++;
+              return FakeProcess(exitCode: 1, stdout: 'stdout-text', stderr: 'stderr-text');
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await expectLater(
+          client.addImg(
+            'test-name.foo',
+            io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+            screenshotSize: 1000,
+          ),
+          throwsA(
+            isA<SkiaGoldProcessError>()
+                .having((e) => e.stdout, 'stdout', 'stdout-text')
+                .having((e) => e.stderr, 'stderr', 'stderr-text'),
+          ),
+        );
+        expect(imgtestAddCount, 1);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test(
+      'addImg [post-submit] tolerates truncated UTF-8 when a timed-out process is killed',
+      () async {
+        final fixture = _TestFixture();
+        try {
+          final hangingProcesses = <_HangingProcess>[];
+          final SkiaGoldClient client = createClient(
+            fixture,
+            environment: postsubmitEnv,
+            goldctlTimeoutPolicy: timeoutPolicy,
+            onRun: runGit,
+            onStart: (FakeCommandLogEntry entry) {
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+                return FakeProcess();
+              }
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+                final process = _HangingProcess.withBytes(
+                  stdout: <int>[...utf8.encode('partial-out'), 0xE2, 0x82],
+                  stderr: <int>[...utf8.encode('partial-err'), 0xF0, 0x9F],
+                );
+                hangingProcesses.add(process);
+                return process;
+              }
+              return _startUnhandled(entry);
+            },
+          );
+
+          await expectLater(
+            client.addImg(
+              'test-name.foo',
+              io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+              screenshotSize: 1000,
+            ),
+            throwsA(
+              isA<SkiaGoldProcessError>()
+                  .having((e) => e.stdout, 'stdout', 'partial-out\uFFFD')
+                  .having((e) => e.stderr, 'stderr', 'partial-err\uFFFD'),
+            ),
+          );
+          expect(hangingProcesses, hasLength(2));
+        } finally {
+          fixture.dispose();
+        }
+      },
+    );
+
+    test(
+      'addImg [post-submit] does not hang when killed process leaves stdout/stderr pipes open',
+      () async {
+        final fixture = _TestFixture();
+        try {
+          final hangingProcess = _HangingProcess.withUnclosedPipes(
+            stdout: 'grandchild-stdout',
+            stderr: 'grandchild-stderr',
+          );
+          var imgtestAddCount = 0;
+          final SkiaGoldClient client = createClient(
+            fixture,
+            environment: postsubmitEnv,
+            goldctlTimeoutPolicy: timeoutPolicy,
+            onRun: runGit,
+            onStart: (FakeCommandLogEntry entry) {
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+                return FakeProcess();
+              }
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+                imgtestAddCount++;
+                return imgtestAddCount == 1 ? hangingProcess : FakeProcess();
+              }
+              return _startUnhandled(entry);
+            },
+          );
+
+          await client.addImg(
+            'test-name.foo',
+            io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+            screenshotSize: 1000,
+          );
+
+          expect(imgtestAddCount, 2);
+          expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+          expect(hangingProcess.stdoutCancelled, isTrue);
+          expect(hangingProcess.stderrCancelled, isTrue);
+        } finally {
+          fixture.dispose();
+        }
+      },
+    );
+
+    test(
+      'addImg [post-submit] does not hang when exited process leaves stdout/stderr pipes open',
+      () async {
+        final fixture = _TestFixture();
+        try {
+          final exitedProcess = _UnclosedPipesProcess(
+            stdout: 'exited-stdout',
+            stderr: 'exited-stderr',
+          );
+          var imgtestAddCount = 0;
+          final SkiaGoldClient client = createClient(
+            fixture,
+            environment: postsubmitEnv,
+            verbose: true,
+            goldctlTimeoutPolicy: timeoutPolicy,
+            onRun: runGit,
+            onStart: (FakeCommandLogEntry entry) {
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+                return FakeProcess();
+              }
+              if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+                imgtestAddCount++;
+                return exitedProcess;
+              }
+              return _startUnhandled(entry);
+            },
+          );
+
+          await client.addImg(
+            'test-name.foo',
+            io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+            screenshotSize: 1000,
+          );
+
+          expect(imgtestAddCount, 1);
+          expect(exitedProcess.killSignals, isEmpty);
+          expect(exitedProcess.stdoutCancelled, isTrue);
+          expect(exitedProcess.stderrCancelled, isTrue);
+          expect(fixture.outputSink.toString(), contains('exited-stdout'));
+          expect(fixture.outputSink.toString(), contains('exited-stderr'));
+        } finally {
+          fixture.dispose();
+        }
+      },
+    );
+
+    test('auth kills and retries goldctl when it times out', () async {
+      final fixture = _TestFixture();
+      try {
+        final hangingProcess = _HangingProcess();
+        var authCount = 0;
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: presubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'auth', ...]) {
+              authCount++;
+              if (authCount == 1) {
+                return hangingProcess;
+              }
+              createAuthOptDotJson(fixture.workDirectory.path);
+              return FakeProcess();
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await client.auth();
+
+        expect(authCount, 2);
+        expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+        expect(
+          fixture.outputSink.toString(),
+          contains('goldctl did not finish within 50ms (attempt 1 of 2)'),
+        );
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test('addImg [post-submit] kills and retries imgtest init when it times out', () async {
+      final fixture = _TestFixture();
+      try {
+        final hangingProcess = _HangingProcess();
+        var imgtestInitCount = 0;
+        var imgtestAddCount = 0;
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: postsubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onRun: runGit,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+              imgtestInitCount++;
+              return imgtestInitCount == 1 ? hangingProcess : FakeProcess();
+            }
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+              imgtestAddCount++;
+              return FakeProcess();
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await client.addImg(
+          'test-name.foo',
+          io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+          screenshotSize: 1000,
+        );
+
+        expect(imgtestInitCount, 2);
+        expect(imgtestAddCount, 1);
+        expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test('addImg [pre-submit] kills and retries goldctl when it times out', () async {
+      final fixture = _TestFixture();
+      try {
+        final hangingProcess = _HangingProcess();
+        var tryjobInitCount = 0;
+        var tryjobAddCount = 0;
+        final SkiaGoldClient client = createClient(
+          fixture,
+          environment: presubmitEnv,
+          goldctlTimeoutPolicy: timeoutPolicy,
+          onRun: runGit,
+          onStart: (FakeCommandLogEntry entry) {
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+              tryjobInitCount++;
+              return FakeProcess();
+            }
+            if (entry.command case ['python tools/goldctl.py', 'imgtest', 'add', ...]) {
+              tryjobAddCount++;
+              return tryjobAddCount == 1 ? hangingProcess : FakeProcess();
+            }
+            return _startUnhandled(entry);
+          },
+        );
+
+        await client.addImg(
+          'test-name.foo',
+          io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+          screenshotSize: 1000,
+        );
+
+        expect(tryjobInitCount, 1);
+        expect(tryjobAddCount, 2);
+        expect(hangingProcess.killSignals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    test('throws AssertionError for invalid goldctlTimeoutPolicy', () {
+      final fixture = _TestFixture();
+      try {
+        for (final invalidPolicy in <GoldctlTimeoutPolicy>[
+          (timeout: Duration.zero, maxAttempts: 1),
+          (timeout: const Duration(milliseconds: -1), maxAttempts: 1),
+          (timeout: const Duration(milliseconds: 50), maxAttempts: 0),
+          (timeout: const Duration(milliseconds: 50), maxAttempts: -1),
+        ]) {
+          expect(
+            () => createClient(
+              fixture,
+              environment: postsubmitEnv,
+              goldctlTimeoutPolicy: invalidPolicy,
+            ),
+            throwsA(isA<AssertionError>()),
+          );
+        }
+      } finally {
+        fixture.dispose();
+      }
+    });
+  });
+
   test('getExpectationsForTest returns the latest positive digest', () async {
     final fixture = _TestFixture();
     try {
@@ -798,6 +1215,134 @@ final class _TestFixture {
 
 io.ProcessResult _runUnhandled(FakeCommandLogEntry entry) {
   throw UnimplementedError('Unhandled run: ${entry.command.join(' ')}');
+}
+
+io.Process _startUnhandled(FakeCommandLogEntry entry) {
+  throw UnimplementedError('Unhandled start: ${entry.command.join(' ')}');
+}
+
+/// A fake [io.Process] that never exits until it is killed.
+final class _HangingProcess implements io.Process {
+  _HangingProcess({String stdout = '', String stderr = ''})
+    : this.withBytes(
+        stdout: io.systemEncoding.encode(stdout),
+        stderr: io.systemEncoding.encode(stderr),
+      );
+
+  _HangingProcess.withBytes({
+    required List<int> stdout,
+    required List<int> stderr,
+    bool closeStreamsOnKill = true,
+  }) : _closeStreamsOnKill = closeStreamsOnKill {
+    _stdout.add(stdout);
+    _stderr.add(stderr);
+  }
+
+  _HangingProcess.withUnclosedPipes({required String stdout, required String stderr})
+    : this.withBytes(
+        stdout: io.systemEncoding.encode(stdout),
+        stderr: io.systemEncoding.encode(stderr),
+        closeStreamsOnKill: false,
+      );
+
+  final bool _closeStreamsOnKill;
+  final Completer<int> _exitCode = Completer<int>();
+  late final StreamController<List<int>> _stdout = StreamController<List<int>>(
+    onCancel: () {
+      stdoutCancelled = true;
+    },
+  );
+  late final StreamController<List<int>> _stderr = StreamController<List<int>>(
+    onCancel: () {
+      stderrCancelled = true;
+    },
+  );
+
+  /// The signals passed to [kill], in order.
+  final List<io.ProcessSignal> killSignals = <io.ProcessSignal>[];
+
+  /// Whether the [stdout] stream subscription was cancelled.
+  bool stdoutCancelled = false;
+
+  /// Whether the [stderr] stream subscription was cancelled.
+  bool stderrCancelled = false;
+
+  @override
+  Future<int> get exitCode => _exitCode.future;
+
+  @override
+  bool kill([io.ProcessSignal signal = io.ProcessSignal.sigterm]) {
+    killSignals.add(signal);
+    if (!_exitCode.isCompleted) {
+      if (_closeStreamsOnKill) {
+        _stdout.close();
+        _stderr.close();
+      }
+      _exitCode.complete(-9);
+    }
+    return true;
+  }
+
+  @override
+  int get pid => 0;
+
+  @override
+  Stream<List<int>> get stdout => _stdout.stream;
+
+  @override
+  Stream<List<int>> get stderr => _stderr.stream;
+
+  @override
+  io.IOSink get stdin => throw UnimplementedError();
+}
+
+/// A fake [io.Process] that exits immediately while leaving stdout/stderr open.
+final class _UnclosedPipesProcess implements io.Process {
+  _UnclosedPipesProcess({required String stdout, required String stderr}) {
+    _stdout.add(io.systemEncoding.encode(stdout));
+    _stderr.add(io.systemEncoding.encode(stderr));
+  }
+
+  late final StreamController<List<int>> _stdout = StreamController<List<int>>(
+    onCancel: () {
+      stdoutCancelled = true;
+    },
+  );
+  late final StreamController<List<int>> _stderr = StreamController<List<int>>(
+    onCancel: () {
+      stderrCancelled = true;
+    },
+  );
+
+  /// The signals passed to [kill], in order.
+  final List<io.ProcessSignal> killSignals = <io.ProcessSignal>[];
+
+  /// Whether the [stdout] stream subscription was cancelled.
+  bool stdoutCancelled = false;
+
+  /// Whether the [stderr] stream subscription was cancelled.
+  bool stderrCancelled = false;
+
+  @override
+  Future<int> get exitCode => Future<int>.value(0);
+
+  @override
+  bool kill([io.ProcessSignal signal = io.ProcessSignal.sigterm]) {
+    killSignals.add(signal);
+    return false;
+  }
+
+  @override
+  int get pid => 0;
+
+  @override
+  Stream<List<int>> get stdout => _stdout.stream;
+
+  @override
+  Stream<List<int>> get stderr => _stderr.stream;
+
+  @override
+  io.IOSink get stdin => throw UnimplementedError();
 }
 
 /// An  in-memory fake of [io.HttpClient] that allows [getUrl] to be mocked.
