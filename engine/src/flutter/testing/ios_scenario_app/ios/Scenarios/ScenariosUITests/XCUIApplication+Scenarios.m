@@ -8,8 +8,9 @@
 
 + (instancetype)scenariosApplicationWithLaunchArguments:(NSArray<NSString*>*)launchArguments {
   XCUIApplication* application = [[XCUIApplication alloc] init];
-  NSString* enableEmbedderAPI = NSProcessInfo.processInfo.environment[@"FLUTTER_IOS_EMBEDDER_API"];
-  if (enableEmbedderAPI.boolValue) {
+  // UI tests run in a separate runner process, so the scheme's launch arguments are passed to the
+  // runner, not the app. Forward the embedder API flag to the app.
+  if ([NSProcessInfo.processInfo.arguments containsObject:@"--enable-embedder-api"]) {
     application.launchArguments = [launchArguments arrayByAddingObject:@"--enable-embedder-api"];
   } else {
     application.launchArguments = launchArguments;

@@ -13,8 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Returns an application that launches the Scenarios app with the specified launch arguments.
 ///
-/// If the `FLUTTER_IOS_EMBEDDER_API` environment variable is set in the test runner process, also
-/// passes `--enable-embedder-api` to run the app with the iOS embedder API enabled.
+/// If the test runner was launched with `--enable-embedder-api`, as it is by the
+/// `ScenariosWithEmbedderAPI` scheme, also passes `--enable-embedder-api` to the app to run it with
+/// the iOS embedder API enabled.
 + (instancetype)scenariosApplicationWithLaunchArguments:(NSArray<NSString*>*)launchArguments;
 
 @end
