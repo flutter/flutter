@@ -296,8 +296,13 @@ void testMain() {
         'empty-pictures-test',
         (int id) => createDomHTMLDivElement(),
       );
-      PlatformViewManager.instance.renderContent('empty-pictures-test', 42, null);
+      final DomElement content = PlatformViewManager.instance.renderContent(
+        'empty-pictures-test',
+        42,
+        null,
+      );
       addTearDown(PlatformViewManager.instance.debugClear);
+      expect(content.isConnected, isFalse);
 
       final reportedTimings = <ui.FrameTiming>[];
       EnginePlatformDispatcher.instance.onReportTimings = reportedTimings.addAll;
@@ -319,6 +324,7 @@ void testMain() {
       expect(slot!.isConnected, isTrue);
       expect(slot.style.width, '50px');
       expect(slot.style.height, '30px');
+      expect(content.isConnected, isTrue);
       expect(<ui.FrameTiming>[
         ...reportedTimings,
         ...FrameTimingRecorder.debugFrameTimings,
