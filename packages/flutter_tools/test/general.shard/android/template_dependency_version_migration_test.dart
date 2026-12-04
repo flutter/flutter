@@ -919,7 +919,7 @@ plugins {
             'dependency_smoke_test_task_definition.dart',
           ),
         );
-        final String smokeTestSource = smokeTestDef.readAsStringSync();
+        final String smokeTestSource = smokeTestDef.readAsStringSync().replaceAll('\r\n', '\n');
         expect(
           smokeTestSource,
           contains('\n// $pluginVersionOptOutFlag\n'),
