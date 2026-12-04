@@ -274,7 +274,7 @@ bool debugDisableOpacityLayers = false;
 /// feature flag is on.
 ///
 /// This is intended for testing the internal hit-test region pass on non-web
-/// platforms. It has no effect in release builds.
+/// platforms. It only has an effect in debug builds.
 bool debugEnableHitTestRegionsOnAllPlatforms = false;
 
 void _debugDrawDoubleRect(Canvas canvas, Rect outerRect, Rect innerRect, Color color) {

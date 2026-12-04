@@ -2,11 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// This file reads protected RenderObject/RenderBox hit-testing hooks
-// (hitTestsChildren and hitTestSelf) to compute hit-test regions without
-// running a full hit test.
-// ignore_for_file: invalid_use_of_protected_member
-
 /// The internal hit-test region pass, which computes where Flutter content
 /// that accepts pointer events paints on top of platform views.
 ///
@@ -107,7 +102,7 @@ bool hasAttachedPlatformViews(PipelineOwner? owner) {
 
 /// The interceptable (non-transparent) platform views attached to [owner]
 /// (not counting those attached to its child pipeline owners).
-@internal
+@visibleForTesting
 Iterable<PlatformViewRenderBox> attachedPlatformViewsFor(PipelineOwner owner) {
   final Set<PlatformViewRenderBox>? platformViews = _attachedPlatformViews[owner];
   if (platformViews == null) {
@@ -228,14 +223,6 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 ///
 /// ## How the regions are collected
 ///
-/// In one sentence: walk the render tree in child order, tracking the
-/// accumulated paint transform and clip; every time a platform view is
-/// painted, start a new group for it, and every render box painted after that
-/// which would accept a pointer event and overlaps any platform view painted
-/// so far contributes its clipped, transformed bounds to the most recent group.
-///
-/// In more detail:
-///
 /// * The walk follows [RenderObject.visitChildren] and treats anything visited
 ///   after a platform view as painting on top of it. Child order matches paint
 ///   order for most render objects, but not all: for example, viewports may
@@ -282,7 +269,7 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 /// appear in the order the walk visits their platform views, and each group is
 /// encoded as:
 ///
-/// ```csv
+/// ```none
 /// [viewId, rectCount, left0, top0, right0, bottom0, ..., leftN, topN, rightN, bottomN]
 /// ```
 ///
@@ -293,6 +280,7 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 ///
 /// Returns `null` if no non-transparent [PlatformViewRenderBox] with a
 /// non-empty size is encountered during the walk.
+@internal
 Float64List? computeHitTestRegions(RenderObject root) {
   final groups = <_PlatformViewHitTestGroup>[];
 
@@ -361,6 +349,7 @@ Float64List? computeHitTestRegions(RenderObject root) {
     // children (for example, an ignoring IgnorePointer or an absorbing
     // AbsorbPointer) may still claim its own bounds, but nothing in its
     // subtree does.
+    // ignore: invalid_use_of_protected_member
     final bool childrenCanClaim = canClaim && node.hitTestsChildren;
 
     // A non-transparent platform view starts a new group. Everything visited
@@ -398,6 +387,7 @@ Float64List? computeHitTestRegions(RenderObject root) {
         !node.size.isEmpty) {
       // Ask whether the box would accept a pointer event at its center
       // without running a full hit test.
+      // ignore: invalid_use_of_protected_member
       final bool hitsSelf = node.hitTestSelf(node.size.center(Offset.zero));
       if (hitsSelf) {
         // The box itself accepts pointer events (for example, it paints an
@@ -434,12 +424,11 @@ Float64List? computeHitTestRegions(RenderObject root) {
     // after its subtree has been visited (its subtree claims nothing, because
     // its hitTestsChildren is false). That way the claim lands in the group of
     // the last platform view painted inside it, if any, and covers that
-    // platform view too. A general post-order hook may replace this check.
+    // platform view too.
     if (groups.isNotEmpty &&
         canClaim &&
         node is RenderAbsorbPointer &&
         node.absorbing &&
-        node.hasSize &&
         !node.size.isEmpty) {
       addClaimedRect(node, transform, clip);
     }

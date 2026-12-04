@@ -363,6 +363,7 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
       try {
         // Flush hit-test regions after buildScene (so follower layers have
         // resolved their current-frame transforms) and before _view.render.
+        // The scene is disposed in the finally block even if either throws.
         if (hitTestRegionsSupportedOnPlatform) {
           flushViewHitTestRegions(owner, this, scene);
         }
