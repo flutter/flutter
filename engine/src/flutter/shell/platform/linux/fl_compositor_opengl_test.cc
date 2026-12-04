@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <optional>
 #include <thread>
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
@@ -46,9 +47,80 @@ class FlCompositorOpenGLTest : public flutter::testing::LinuxTest {
 TEST_F(FlCompositorOpenGLTest, NewDoesNotUseRenderContext) {
   compositor = fl_compositor_opengl_new(opengl_manager);
 
-  EGLContext context = epoxy.egl_current_context;
-  EXPECT_NE(context, EGL_NO_CONTEXT);
-  EXPECT_NE(context, fl_opengl_manager_get_context(opengl_manager));
+  std::lock_guard<std::mutex> lock(epoxy.egl_made_current_mutex);
+  EXPECT_THAT(epoxy.egl_made_current,
+              ::testing::Contains(::testing::Ne(EGL_NO_CONTEXT)));
+  EXPECT_THAT(epoxy.egl_made_current,
+              ::testing::Not(::testing::Contains(
+                  fl_opengl_manager_get_context(opengl_manager))));
+}
+
+// GDK uses GLX on X11, and libglvnd refuses to make a GLX context current on a
+// thread that has an EGL context current. So nothing done on the platform
+// thread may leave one current, or the next window GDK paints fails with
+// BadAccess (https://github.com/flutter/flutter/issues/186577).
+TEST_F(FlCompositorOpenGLTest, NewReleasesContext) {
+  compositor = fl_compositor_opengl_new(opengl_manager);
+
+  EXPECT_EQ(epoxy.egl_current_context, EGL_NO_CONTEXT);
+}
+
+// The reverse also holds: libglvnd won't make an EGL context current while GDK
+// has a GLX context current, so GDK's must be released before the compositor
+// takes the platform context, or a second window's compositor is never set up.
+TEST_F(FlCompositorOpenGLTest, NewReleasesGdkContextFirst) {
+  ::testing::NiceMock<flutter::testing::MockGtk> gtk;
+  std::optional<size_t> made_current_when_gdk_released;
+  EXPECT_CALL(gtk, gdk_gl_context_clear_current)
+      .WillOnce([this, &made_current_when_gdk_released]() {
+        std::lock_guard<std::mutex> lock(epoxy.egl_made_current_mutex);
+        made_current_when_gdk_released = epoxy.egl_made_current.size();
+      })
+      .WillRepeatedly(::testing::Return());
+
+  compositor = fl_compositor_opengl_new(opengl_manager);
+
+  EXPECT_EQ(made_current_when_gdk_released, 0u);
+}
+
+TEST_F(FlCompositorOpenGLTest, DisposeReleasesGdkContextFirst) {
+  ::testing::NiceMock<flutter::testing::MockGtk> gtk;
+  compositor = fl_compositor_opengl_new(opengl_manager);
+  size_t made_current_before_dispose;
+  {
+    std::lock_guard<std::mutex> lock(epoxy.egl_made_current_mutex);
+    made_current_before_dispose = epoxy.egl_made_current.size();
+  }
+  std::optional<size_t> made_current_when_gdk_released;
+  EXPECT_CALL(gtk, gdk_gl_context_clear_current)
+      .WillOnce([this, &made_current_when_gdk_released]() {
+        std::lock_guard<std::mutex> lock(epoxy.egl_made_current_mutex);
+        made_current_when_gdk_released = epoxy.egl_made_current.size();
+      })
+      .WillRepeatedly(::testing::Return());
+
+  g_clear_object(&compositor);
+
+  EXPECT_EQ(made_current_when_gdk_released, made_current_before_dispose);
+}
+
+// Windows are destroyed on the platform thread too, and disposal needs a
+// context current to delete the compositor's GL objects.
+TEST_F(FlCompositorOpenGLTest, DisposeReleasesContext) {
+  compositor = fl_compositor_opengl_new(opengl_manager);
+  size_t made_current_before_dispose;
+  {
+    std::lock_guard<std::mutex> lock(epoxy.egl_made_current_mutex);
+    made_current_before_dispose = epoxy.egl_made_current.size();
+  }
+
+  g_clear_object(&compositor);
+
+  {
+    std::lock_guard<std::mutex> lock(epoxy.egl_made_current_mutex);
+    EXPECT_GT(epoxy.egl_made_current.size(), made_current_before_dispose);
+  }
+  EXPECT_EQ(epoxy.egl_current_context, EGL_NO_CONTEXT);
 }
 
 // The layers replace the target contents, so a frame with nothing to

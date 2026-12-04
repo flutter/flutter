@@ -22,6 +22,7 @@ class MockGtk {
   ~MockGtk();
 
   MOCK_METHOD(GdkKeymap*, gdk_keymap_get_for_display, (GdkDisplay * display));
+  MOCK_METHOD(void, gdk_gl_context_clear_current, ());
   MOCK_METHOD(guint,
               gdk_keymap_lookup_key,
               (GdkKeymap * keymap, const GdkKeymapKey* key));

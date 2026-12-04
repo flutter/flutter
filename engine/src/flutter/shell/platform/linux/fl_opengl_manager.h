@@ -53,7 +53,10 @@ gboolean fl_opengl_manager_make_resource_current(FlOpenGLManager* manager);
  * fl_opengl_manager_make_platform_current:
  * @manager: an #FlOpenGLManager.
  *
- * Makes the platform rendering context current.
+ * Makes the platform rendering context current, releasing any OpenGL context
+ * GDK has current on this thread first. Callers on the platform thread must
+ * call fl_opengl_manager_clear_current() when done, so GDK can make its own
+ * context current again.
  *
  * Returns: %TRUE if the context made current.
  */
