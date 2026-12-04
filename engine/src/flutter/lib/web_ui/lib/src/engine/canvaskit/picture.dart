@@ -65,15 +65,9 @@ class CkPicture implements BackendPicture {
       final Uint8List? pixels;
       try {
         pixels = skImage.readPixels(0, 0, imageInfo);
-      } catch (_) {
-        try {
-          skImage.delete();
-        } catch (_) {
-          // Preserve the primary failure if snapshot deletion also throws.
-        }
-        rethrow;
+      } finally {
+        skImage.delete();
       }
-      skImage.delete();
       if (pixels == null) {
         throw StateError('Unable to convert read pixels from SkImage.');
       }
