@@ -15,8 +15,7 @@ import 'text_style.dart';
 
 /// A style for one range of a text.
 ///
-/// A list of decorations is applied to an [InlineSpan] tree with
-/// [decorateTextSpan].
+/// A list of decorations is applied to an [InlineSpan] tree with [applyAll].
 ///
 /// The [range] is in the plain text of the undecorated tree, which is
 /// `toPlainText(includeSemanticsLabels: false)`. In that text a
@@ -28,14 +27,68 @@ class TextSpanDecoration {
 
   /// The range of the undecorated plain text that this decoration applies to.
   ///
-  /// A decoration whose range is invalid, not normalized or collapsed does
-  /// nothing. The part of a range that is outside of the text is ignored.
+  /// The range has to be valid and normalized: its start is not negative and
+  /// is not after its end. A decoration with a collapsed range does nothing.
+  /// The part of a range that is outside of the text is ignored.
   final TextRange range;
 
   /// The style that is merged onto the style of the text in [range].
   ///
   /// The text keeps the properties that this style does not set.
   final TextStyle style;
+
+  /// Applies [decorations] to [span] and returns the decorated tree.
+  ///
+  /// Each [range] is in the plain text of [span]. Where decorations overlap,
+  /// their styles are merged in the order of the list, so a later decoration
+  /// wins over an earlier one for a property that both set.
+  ///
+  /// The plain text of the result is the plain text of [span].
+  ///
+  /// The structure of the tree is kept. A [TextSpan] whose text is touched by
+  /// a decoration is turned into a span without text that has one child for
+  /// each piece of the text, followed by the original children. Styles are
+  /// therefore inherited exactly as before. A span that no decoration touches,
+  /// and that has no descendant that a decoration touches, is kept by
+  /// identity. If no decoration touches anything, the result is [span] itself.
+  ///
+  /// A [TextSpan.mouseCursor] is not inherited by children, so it is copied to
+  /// each piece. The pieces are plain [TextSpan]s, also if the span that was
+  /// split is of a subclass of [TextSpan].
+  ///
+  /// A span that is one unit for a pointer or for assistive technology is
+  /// never split: a span with a [TextSpan.recognizer], a [TextSpan.onEnter], a
+  /// [TextSpan.onExit], a [TextSpan.semanticsLabel] or a
+  /// [TextSpan.semanticsIdentifier]. Each piece would be a tap target, a hover
+  /// region or an announcement of its own. A decoration that covers a part of
+  /// such a span is applied to all of it.
+  ///
+  /// A range can start or end between the two code units of a surrogate pair.
+  /// A span is never split there. That start or end is moved to after the
+  /// pair.
+  ///
+  /// A [PlaceholderSpan] is never changed.
+  static InlineSpan applyAll(InlineSpan span, List<TextSpanDecoration> decorations) {
+    assert(() {
+      for (final decoration in decorations) {
+        if (!decoration.range.isValid || !decoration.range.isNormalized) {
+          throw FlutterError.fromParts(<DiagnosticsNode>[
+            ErrorSummary('A TextSpanDecoration has a range that is not valid.'),
+            ErrorDescription(
+              'The range of a decoration has to have a start that is not negative and that is '
+              'not after its end. The decoration was: $decoration',
+            ),
+          ]);
+        }
+      }
+      return true;
+    }());
+    if (decorations.isEmpty) {
+      return span;
+    }
+    final decorator = _Decorator(decorations);
+    return decorator.isEmpty ? span : decorator.visit(span);
+  }
 
   @override
   bool operator ==(Object other) {
@@ -53,62 +106,6 @@ class TextSpanDecoration {
 
   @override
   String toString() => '${objectRuntimeType(this, 'TextSpanDecoration')}($range, $style)';
-}
-
-/// The result of [decorateTextSpan].
-@immutable
-class DecoratedTextSpan {
-  const DecoratedTextSpan._(this.span);
-
-  /// The decorated tree.
-  ///
-  /// It is the tree that was given to [decorateTextSpan], by identity, if no
-  /// decoration touched it.
-  final InlineSpan span;
-}
-
-/// Applies [decorations] to [span] and returns the decorated tree.
-///
-/// Each [TextSpanDecoration.range] is in the plain text of [span]. Where
-/// decorations overlap, their styles are merged in the order of the list, so
-/// a later decoration wins over an earlier one for a property that both set.
-///
-/// The plain text of the result is the plain text of [span].
-///
-/// The structure of the tree is kept. A [TextSpan] whose text is touched by a
-/// decoration is turned into a span without text that has one child for each
-/// piece of the text, followed by the original children. Styles are therefore
-/// inherited exactly as before. A span that no decoration touches, and that
-/// has no descendant that a decoration touches, is kept by identity.
-///
-/// A [TextSpan.recognizer], [TextSpan.mouseCursor], [TextSpan.onEnter] and
-/// [TextSpan.onExit] are not inherited by children, so they are copied to each
-/// piece. The pieces are plain [TextSpan]s, also if the span that was split
-/// is of a subclass of [TextSpan].
-///
-/// Each piece of a span with a recognizer is a tap target of its own, also
-/// for assistive technology: a link that is split in three is announced as
-/// three links, for as long as the decoration is there. Text without a
-/// recognizer is the same for assistive technology as before.
-///
-/// A span with a [TextSpan.semanticsLabel] or a
-/// [TextSpan.semanticsIdentifier] is never split, because neither can be
-/// divided over the pieces: a decoration that covers a part of such a span is
-/// applied to all of it.
-///
-/// A range can start or end between the two code units of a surrogate pair. A
-/// span is never split there. That start or end is moved to after the pair.
-///
-/// A [PlaceholderSpan] is never changed.
-DecoratedTextSpan decorateTextSpan(InlineSpan span, List<TextSpanDecoration> decorations) {
-  if (decorations.isEmpty) {
-    return DecoratedTextSpan._(span);
-  }
-  final decorator = _Decorator(decorations);
-  if (decorator.isEmpty) {
-    return DecoratedTextSpan._(span);
-  }
-  return DecoratedTextSpan._(decorator.visit(span));
 }
 
 // Walks a span tree in the order of its plain text, and applies decorations
@@ -209,6 +206,22 @@ class _Decorator {
     return _activeStyle;
   }
 
+  // Whether the text of [span] is one unit for a pointer or for assistive
+  // technology. Each piece of such a span would be a tap target, a hover
+  // region or an announcement of its own, so it is not split.
+  //
+  // TODO(hannah-hyj): Split such a span, and put its pieces under one span
+  // that has the recognizer, the hover callbacks, the label and the
+  // identifier, once a TextSpan can have those for the text of its children,
+  // https://github.com/flutter/flutter/issues/197907
+  static bool _isOneUnit(TextSpan span) {
+    return span.recognizer != null ||
+        span.onEnter != null ||
+        span.onExit != null ||
+        span.semanticsLabel != null ||
+        span.semanticsIdentifier != null;
+  }
+
   static bool _isInsideSurrogatePair(String text, int index) {
     return index > 0 &&
         index < text.length &&
@@ -287,7 +300,7 @@ class _Decorator {
   // plain text. Returns null if no decoration touches the text.
   List<InlineSpan>? _split(TextSpan span, String text, int start, int end) {
     _moveTo(start);
-    if (span.semanticsLabel != null || span.semanticsIdentifier != null) {
+    if (_isOneUnit(span)) {
       // Not split: one piece with every decoration that overlaps it. Those
       // are the ones that cover its start, and the ones that start inside it.
       final overlapping = SplayTreeSet<int>.of(_active);

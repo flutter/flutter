@@ -52,25 +52,45 @@ void main() {
 
   test('returns the same span when there is nothing to do', () {
     const span = TextSpan(text: 'hello world');
-    expect(decorateTextSpan(span, const <TextSpanDecoration>[]).span, same(span));
+    expect(TextSpanDecoration.applyAll(span, const <TextSpanDecoration>[]), same(span));
     // A decoration outside of the text.
-    expect(decorateTextSpan(span, <TextSpanDecoration>[_style(50, 60, _yellow)]).span, same(span));
-    // A collapsed range, an invalid range, and a range that is not normalized.
     expect(
-      decorateTextSpan(span, <TextSpanDecoration>[
-        _style(3, 3, _yellow),
-        const TextSpanDecoration(range: TextRange.empty, style: _yellow),
-        _style(5, 2, _yellow),
-      ]).span,
+      TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(50, 60, _yellow)]),
       same(span),
+    );
+    // A collapsed range.
+    expect(
+      TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(3, 3, _yellow)]),
+      same(span),
+    );
+  });
+
+  test('a range that is not valid or not normalized fails an assertion', () {
+    const span = TextSpan(text: 'hello world');
+    expect(
+      () => TextSpanDecoration.applyAll(span, const <TextSpanDecoration>[
+        TextSpanDecoration(range: TextRange.empty, style: _yellow),
+      ]),
+      throwsA(
+        isFlutterError.having(
+          (FlutterError error) => error.message,
+          'message',
+          contains('has a range that is not valid'),
+        ),
+      ),
+    );
+    // The start is after the end.
+    expect(
+      () => TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(5, 2, _yellow)]),
+      throwsFlutterError,
     );
   });
 
   test('splits a span around a range and keeps the plain text', () {
     const span = TextSpan(text: 'hello world', style: TextStyle(fontSize: 20));
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(6, 11, _yellow),
-    ]).span;
+    ]);
     expect(result.toPlainText(), 'hello world');
     expect(_leaves(result), <(String, TextStyle?)>[
       ('hello ', const TextStyle(fontSize: 20)),
@@ -81,21 +101,21 @@ void main() {
   test('a range that covers the whole text, and one that goes past the end', () {
     const span = TextSpan(text: 'hello');
     expect(
-      _leaves(decorateTextSpan(span, <TextSpanDecoration>[_style(0, 5, _yellow)]).span),
+      _leaves(TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(0, 5, _yellow)])),
       <(String, TextStyle?)>[('hello', _yellow)],
     );
     expect(
-      _leaves(decorateTextSpan(span, <TextSpanDecoration>[_style(3, 50, _yellow)]).span),
+      _leaves(TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(3, 50, _yellow)])),
       <(String, TextStyle?)>[('hel', null), ('lo', _yellow)],
     );
   });
 
   test('a later decoration wins where two overlap', () {
     const span = TextSpan(text: '0123456789');
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(0, 6, const TextStyle(color: Color(0xFF00FF00), fontSize: 10)),
       _style(4, 8, _red),
-    ]).span;
+    ]);
     expect(_leaves(result), <(String, TextStyle?)>[
       ('0123', const TextStyle(color: Color(0xFF00FF00), fontSize: 10)),
       ('45', const TextStyle(color: Color(0xFFFF0000), fontSize: 10)),
@@ -108,10 +128,10 @@ void main() {
     const span = TextSpan(text: '0123456789');
     const green = TextStyle(color: Color(0xFF00FF00));
     // The later decoration starts first and contains the earlier one.
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(4, 6, green),
       _style(2, 8, _red),
-    ]).span;
+    ]);
     expect(_leaves(result), <(String, TextStyle?)>[
       ('01', null),
       ('23', _red),
@@ -119,10 +139,10 @@ void main() {
       ('67', _red),
       ('89', null),
     ]);
-    final InlineSpan swapped = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan swapped = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(2, 8, _red),
       _style(4, 6, green),
-    ]).span;
+    ]);
     expect(_leaves(swapped), <(String, TextStyle?)>[
       ('01', null),
       ('23', _red),
@@ -137,9 +157,9 @@ void main() {
     final span = TextSpan(
       children: <InlineSpan>[for (var i = 0; i < 200; i += 1) const TextSpan(text: '0123456789')],
     );
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       for (var offset = 0; offset < 2000; offset += 3) _style(offset, offset + 1, _yellow),
-    ]).span;
+    ]);
     final List<(String, TextStyle?)> leaves = _leaves(result);
     expect(result.toPlainText(), span.toPlainText());
     var offset = 0;
@@ -170,7 +190,7 @@ void main() {
               : TextStyle(color: Color(0xFF000000 + i)),
         ),
     ];
-    final InlineSpan result = decorateTextSpan(span, decorations).span;
+    final InlineSpan result = TextSpanDecoration.applyAll(span, decorations);
     expect(result.toPlainText(), span.toPlainText());
     var offset = 0;
     for (final (String text, TextStyle? style) in _leaves(result)) {
@@ -197,7 +217,7 @@ void main() {
       children: <InlineSpan>[TextSpan(text: 'monde')],
     );
     final result =
-        decorateTextSpan(span, <TextSpanDecoration>[_style(3, 5, _yellow)]).span as TextSpan;
+        TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(3, 5, _yellow)]) as TextSpan;
     expect(result.text, isNull);
     expect(result.style, const TextStyle(fontSize: 20));
     expect(result.locale, const Locale('fr'));
@@ -227,44 +247,13 @@ void main() {
         TextSpan(text: ' world'),
       ],
     );
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(3, 8, _yellow),
       _style(11, 13, _red),
-    ]).span;
+    ]);
     expect(
       combineSemanticsInfo(result.getSemanticsInformation()),
       combineSemanticsInfo(span.getSemanticsInformation()),
-    );
-  });
-
-  test('a span with a recognizer that is split is one entry for each piece', () {
-    final tap = TapGestureRecognizer();
-    addTearDown(tap.dispose);
-    final span = TextSpan(
-      text: 'Read ',
-      children: <InlineSpan>[
-        TextSpan(text: 'the docs', recognizer: tap),
-        const TextSpan(text: ' now'),
-      ],
-    );
-    expect(
-      combineSemanticsInfo(span.getSemanticsInformation())
-          .where((InlineSpanSemanticsInformation info) => info.recognizer != null),
-      <InlineSpanSemanticsInformation>[InlineSpanSemanticsInformation('the docs', recognizer: tap)],
-    );
-    // A decoration on "e d" cuts the link in three. Each piece has the
-    // recognizer, so each is an entry of its own for assistive technology.
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
-      _style(7, 10, _yellow),
-    ]).span;
-    expect(
-      combineSemanticsInfo(result.getSemanticsInformation())
-          .where((InlineSpanSemanticsInformation info) => info.recognizer != null),
-      <InlineSpanSemanticsInformation>[
-        InlineSpanSemanticsInformation('th', recognizer: tap),
-        InlineSpanSemanticsInformation('e d', recognizer: tap),
-        InlineSpanSemanticsInformation('ocs', recognizer: tap),
-      ],
     );
   });
 
@@ -279,9 +268,9 @@ void main() {
       ],
     );
     // The range crosses all three spans.
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(1, 5, _yellow),
-    ]).span;
+    ]);
     expect(result.toPlainText(), 'abcdef');
     const base = TextStyle(fontSize: 20);
     expect(_leaves(result), <(String, TextStyle?)>[
@@ -296,9 +285,9 @@ void main() {
   test('a child that is not touched is kept by identity', () {
     const untouched = TextSpan(text: 'world');
     const span = TextSpan(text: 'hello ', children: <TextSpan>[untouched]);
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(0, 5, _yellow),
-    ]).span;
+    ]);
     expect((result as TextSpan).children!.last, same(untouched));
   });
 
@@ -311,7 +300,7 @@ void main() {
       children: <TextSpan>[TextSpan(text: 'world')],
     );
     final result =
-        decorateTextSpan(span, <TextSpanDecoration>[_style(6, 11, _yellow)]).span as TextSpan;
+        TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(6, 11, _yellow)]) as TextSpan;
     expect(result.text, 'hello ');
     expect(result.semanticsLabel, 'greeting');
     expect(result.locale, const Locale('en'));
@@ -319,32 +308,67 @@ void main() {
     expect(_leaves(result), <(String, TextStyle?)>[('hello ', null), ('world', _yellow)]);
   });
 
-  test('the recognizer, the cursor and the hover callbacks are copied to every piece', () {
-    final tap = TapGestureRecognizer();
-    addTearDown(tap.dispose);
-    void onEnter(PointerEnterEvent event) {}
-    void onExit(PointerExitEvent event) {}
-    final span = TextSpan(
-      text: 'click here',
-      recognizer: tap,
-      mouseCursor: SystemMouseCursors.help,
-      onEnter: onEnter,
-      onExit: onExit,
-    );
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+  test('a mouse cursor is copied to every piece', () {
+    const span = TextSpan(text: 'look here', mouseCursor: SystemMouseCursors.help);
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(3, 7, _yellow),
-    ]).span;
+    ]);
     final List<InlineSpan> pieces = (result as TextSpan).children!;
     expect(pieces, hasLength(3));
     for (final TextSpan piece in pieces.cast<TextSpan>()) {
-      expect(piece.recognizer, same(tap));
       expect(piece.mouseCursor, SystemMouseCursors.help);
-      expect(piece.onEnter, onEnter);
-      expect(piece.onExit, onExit);
     }
-    for (var offset = 0; offset < 10; offset += 1) {
-      final InlineSpan? hit = result.getSpanForPosition(TextPosition(offset: offset));
-      expect((hit! as TextSpan).recognizer, same(tap), reason: 'offset $offset');
+  });
+
+  test('a span with a recognizer is never split', () {
+    final tap = TapGestureRecognizer();
+    addTearDown(tap.dispose);
+    final span = TextSpan(
+      text: 'Read ',
+      children: <InlineSpan>[
+        TextSpan(text: 'the docs', recognizer: tap, mouseCursor: SystemMouseCursors.help),
+        const TextSpan(text: ' now'),
+      ],
+    );
+    // Covers "ad the": the end of the first span and the start of the link.
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
+      _style(2, 8, _yellow),
+    ]);
+    // The whole link has the style.
+    expect(_leaves(result), <(String, TextStyle?)>[
+      ('Re', null),
+      ('ad ', _yellow),
+      ('the docs', _yellow),
+      (' now', null),
+    ]);
+    // A pointer finds the recognizer and the cursor on every character of the
+    // link.
+    for (var offset = 5; offset < 13; offset += 1) {
+      final hit = result.getSpanForPosition(TextPosition(offset: offset))! as TextSpan;
+      expect(hit.recognizer, same(tap), reason: 'offset $offset');
+      expect(hit.mouseCursor, SystemMouseCursors.help);
+    }
+    // The link is still one entry for assistive technology.
+    expect(
+      combineSemanticsInfo(result.getSemanticsInformation()),
+      combineSemanticsInfo(span.getSemanticsInformation()),
+    );
+  });
+
+  test('a span with hover callbacks is never split', () {
+    void onEnter(PointerEnterEvent event) {}
+    void onExit(PointerExitEvent event) {}
+    for (final span in <TextSpan>[
+      TextSpan(text: 'hover here', onEnter: onEnter),
+      TextSpan(text: 'hover here', onExit: onExit),
+    ]) {
+      final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
+        _style(3, 7, _yellow),
+      ]);
+      expect(_leaves(result), <(String, TextStyle?)>[('hover here', _yellow)]);
+      final piece = (result as TextSpan).children!.single as TextSpan;
+      expect(piece.onEnter, span.onEnter);
+      expect(piece.onExit, span.onExit);
     }
   });
 
@@ -357,9 +381,9 @@ void main() {
       ],
     );
     // Covers "y GO": half of the span with the label.
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(2, 6, _yellow),
-    ]).span;
+    ]);
     expect(result.toPlainText(includeSemanticsLabels: false), 'Buy GOOG now');
     expect(result.toPlainText(), 'Buy Alphabet now');
     // The whole span with the label has the style.
@@ -374,10 +398,10 @@ void main() {
   test('a span with a semantics identifier is never split', () {
     const span = TextSpan(text: 'hello world', semanticsIdentifier: 'greeting');
     // Two decorations that each cover a part: both apply to all of it.
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(0, 2, _yellow),
       _style(8, 9, _red),
-    ]).span;
+    ]);
     expect(_leaves(result), <(String, TextStyle?)>[('hello world', _yellow.merge(_red))]);
     final piece = (result as TextSpan).children!.single as TextSpan;
     expect(piece.semanticsIdentifier, 'greeting');
@@ -395,9 +419,9 @@ void main() {
     final String text = span.toPlainText(includeSemanticsLabels: false);
     final int start = text.indexOf('GOOG');
     expect(start, 6);
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(2, start + 4, _yellow),
-    ]).span;
+    ]);
     expect((result as TextSpan).children![1], same(placeholder));
     expect(_leaves(result), <(String, TextStyle?)>[
       ('Bu', null),
@@ -410,16 +434,20 @@ void main() {
 
   test('a range that ends inside a surrogate pair ends after the pair', () {
     const span = TextSpan(text: 'a\u{1F600}b');
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[_style(0, 2, _red)]).span;
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
+      _style(0, 2, _red),
+    ]);
     expect(_leaves(result), <(String, TextStyle?)>[('a\u{1F600}', _red), ('b', null)]);
   });
 
   test('a range that starts inside a surrogate pair starts after the pair', () {
     const span = TextSpan(text: 'a\u{1F600}b');
-    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[_style(2, 4, _red)]).span;
+    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
+      _style(2, 4, _red),
+    ]);
     expect(_leaves(result), <(String, TextStyle?)>[('a\u{1F600}', null), ('b', _red)]);
     // A range that is only the second half of the pair does nothing.
-    expect(decorateTextSpan(span, <TextSpanDecoration>[_style(2, 3, _red)]).span, same(span));
+    expect(TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(2, 3, _red)]), same(span));
   });
 
   test('a subclass of TextSpan is kept if it is not touched, and not kept for pieces', () {
@@ -430,7 +458,7 @@ void main() {
       ],
     );
     final result =
-        decorateTextSpan(span, <TextSpanDecoration>[_style(9, 14, _red)]).span as TextSpan;
+        TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(9, 14, _red)]) as TextSpan;
     expect(result.children!.first, isA<_TaggedSpan>());
     final types = <Type>[];
     result.children!.last.visitChildren((InlineSpan child) {
@@ -442,15 +470,15 @@ void main() {
 
   test('a new style compares as paint, a new range as layout', () {
     const span = TextSpan(text: 'hello world');
-    final InlineSpan yellow = decorateTextSpan(span, <TextSpanDecoration>[
+    final InlineSpan yellow = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(6, 11, _yellow),
-    ]).span;
-    final InlineSpan orange = decorateTextSpan(span, <TextSpanDecoration>[
+    ]);
+    final InlineSpan orange = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(6, 11, const TextStyle(backgroundColor: Color(0xFFFF8800))),
-    ]).span;
-    final InlineSpan moved = decorateTextSpan(span, <TextSpanDecoration>[
+    ]);
+    final InlineSpan moved = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
       _style(0, 5, _yellow),
-    ]).span;
+    ]);
     expect(span.compareTo(yellow), RenderComparison.layout);
     expect(yellow.compareTo(orange), RenderComparison.paint);
     expect(yellow.compareTo(moved), RenderComparison.layout);
@@ -461,10 +489,10 @@ void main() {
     // kerning or ligatures. It shows that the metrics and the caret positions
     // are those of the text that is not split.
     const whole = TextSpan(text: 'hello world, hello', style: TextStyle(fontSize: 20));
-    final InlineSpan split = decorateTextSpan(whole, <TextSpanDecoration>[
+    final InlineSpan split = TextSpanDecoration.applyAll(whole, <TextSpanDecoration>[
       _style(3, 8, _red),
       _style(14, 16, _yellow),
-    ]).span;
+    ]);
     final plain = TextPainter(text: whole, textDirection: TextDirection.ltr)..layout(maxWidth: 200);
     final decorated = TextPainter(text: split, textDirection: TextDirection.ltr)
       ..layout(maxWidth: 200);
