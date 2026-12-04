@@ -26,29 +26,39 @@ void main() {
       flutterBin,
       ...getLocalEngineArguments(),
       'create',
-      '--template=plugin_ffi',
+      '--template=plugin',
       '--platforms=android',
       'test_plugin',
     ], workingDirectory: tempDir.path);
 
     final Directory pluginAppDir = tempDir.childDirectory('test_plugin');
-    final File pluginGradleFile = pluginAppDir.childDirectory('android').childFile('build.gradle');
+    final File pluginGradleFile = pluginAppDir
+        .childDirectory('android')
+        .childFile('build.gradle.kts');
     expect(pluginGradleFile, exists);
 
     final String pluginBuildGradle = pluginGradleFile.readAsStringSync();
 
-    // Bump up plugin ndkVersion to 21.4.7075529.
-    final androidNdkVersionRegExp = RegExp(
-      r'ndkVersion = (\"[0-9\.]+\"|flutter.ndkVersion|android.ndkVersion)',
-    );
-    final String newPluginGradleFile = pluginBuildGradle.replaceAll(
-      androidNdkVersionRegExp,
-      'ndkVersion = "21.4.7075529"',
+    // Configure plugin ndkVersion to 21.4.7075529.
+    final String newPluginGradleFile = pluginBuildGradle.replaceFirst(
+      'android {\n',
+      'android {\n    ndkVersion = "21.4.7075529"\n',
     );
     expect(newPluginGradleFile, contains('21.4.7075529'));
     pluginGradleFile.writeAsStringSync(newPluginGradleFile);
 
     final Directory pluginExampleAppDir = pluginAppDir.childDirectory('example');
+
+    // Remove integration_test so test_plugin is the only plugin requiring a
+    // specific Android NDK version.
+    final File examplePubspecFile = pluginExampleAppDir.childFile('pubspec.yaml');
+    final String examplePubspec = examplePubspecFile.readAsStringSync();
+    final String updatedExamplePubspec = examplePubspec.replaceFirst(
+      '  integration_test:\n    sdk: flutter\n',
+      '',
+    );
+    expect(updatedExamplePubspec, isNot(equals(examplePubspec)));
+    examplePubspecFile.writeAsStringSync(updatedExamplePubspec);
 
     final File projectGradleFile = pluginExampleAppDir
         .childDirectory('android')
@@ -59,6 +69,9 @@ void main() {
     final String projectBuildGradle = projectGradleFile.readAsStringSync();
 
     // Bump down plugin example app ndkVersion to 21.1.6352462.
+    final androidNdkVersionRegExp = RegExp(
+      r'ndkVersion = (\"[0-9\.]+\"|flutter.ndkVersion|android.ndkVersion)',
+    );
     final String newProjectGradleFile = projectBuildGradle.replaceAll(
       androidNdkVersionRegExp,
       'ndkVersion = "21.1.6352462"',

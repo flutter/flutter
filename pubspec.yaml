@@ -220,6 +220,6 @@ dependencies:
   yaml_edit: 2.2.4
 
 dev_dependencies:
-  ffigen: 20.1.1
+  ffigen: 23.0.0
 
-# PUBSPEC CHECKSUM: sbelqu
+# PUBSPEC CHECKSUM: 8do1sb

@@ -1,0 +1,31 @@
+// Run with `dart run tool/ffigen.dart`.
+import 'dart:io';
+
+import 'package:ffigen/ffigen.dart';
+
+Future<void> main() async {
+  final packageRoot = Platform.script.resolve('../');
+  await FfiGenerator(
+    output: Output(
+      dart: DartOutput(
+        path: packageRoot.resolve('lib/{{projectName}}_bindings_generated.dart'),
+      ),
+      commentType: const CommentType(CommentStyle.any, CommentLength.full),
+    ),
+    input: Input(
+      entryPoints: [packageRoot.resolve('src/{{projectName}}.h')],
+      include: (uri) => uri.path.endsWith('src/{{projectName}}.h'),
+    ),
+    visitors: [
+      Visitor(
+        func: (node) => node.isIncluded = true,
+        global: (node) => node.isIncluded = true,
+        struct: (node) => node.isIncluded = true,
+        union: (node) => node.isIncluded = true,
+        enumClass: (node) => node.isIncluded = true,
+        macroConstant: (node) => node.isIncluded = true,
+        typealias: (node) => node.isIncluded = TypealiasInclude.ifUsed,
+      ),
+    ],
+  ).generate();
+}
