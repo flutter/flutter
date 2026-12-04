@@ -26,12 +26,11 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../src/common.dart';
-import '../src/context.dart';
 import '../src/fakes.dart';
 import 'resident_runner_helpers.dart' show createColdRunner;
 
 void main() {
-  testUsingContext('Exits with code 2 when HttpException is thrown '
+  test('Exits with code 2 when HttpException is thrown '
       'during VM service connection', () async {
     final residentCompiler = FakeResidentCompiler();
     final device = FakeDevice()
@@ -59,7 +58,7 @@ void main() {
   });
 
   group('cleanupAtFinish()', () {
-    testUsingContext('disposes each device', () async {
+    test('disposes each device', () async {
       final device1 = FakeDevice();
       final device2 = FakeDevice();
       final flutterDevice1 = FakeFlutterDevice(device1);
@@ -81,7 +80,7 @@ void main() {
       expect(device1.wasDisposed, true);
     });
 
-    testWithoutContext('destroys devFS when present', () async {
+    test('destroys devFS when present', () async {
       final fs = MemoryFileSystem.test();
       final devFS = _FakeColdDevFS();
       final device = FakeDevice();
@@ -106,7 +105,7 @@ void main() {
   });
 
   group('cold restart', () {
-    testWithoutContext('supportsRestart and reloadIsRestart reflect supportsColdRestart', () {
+    test('supportsRestart and reloadIsRestart reflect supportsColdRestart', () {
       final fs = MemoryFileSystem.test();
       final toolContext = FakeToolContext(
         cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
@@ -142,7 +141,7 @@ void main() {
       expect(mixedRunner.supportsRestart, false);
     });
 
-    testWithoutContext('restart invokes restartCold and handles ToolExit and Exception', () async {
+    test('restart invokes restartCold and handles ToolExit and Exception', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final flutterDevice = FakeFlutterDevice(FakeDevice())..supportsColdRestart = true;
@@ -176,7 +175,7 @@ void main() {
       expect(fatalFailure.fatal, true);
     });
 
-    testWithoutContext(
+    test(
       'run completes connectionInfoCompleter when supportsColdRestart without service protocol',
       () async {
         final fs = MemoryFileSystem.test();
@@ -210,7 +209,7 @@ void main() {
       fakePlatform = FakePlatform(environment: <String, String>{});
     });
 
-    testUsingContext('calls runCold on attached device', () async {
+    test('calls runCold on attached device', () async {
       final device = FakeDevice();
       final flutterDevice = FakeFlutterDevice(device)..runColdCode = 1;
       final devices = <FlutterDevice>[flutterDevice];
@@ -225,69 +224,52 @@ void main() {
       expect(result, 1);
     });
 
-    testUsingContext(
-      'with traceStartup, no env variable',
-      () async {
-        final device = FakeDevice();
-        final flutterDevice = FakeFlutterDevice(device);
-        final devices = <FlutterDevice>[flutterDevice];
-        final File applicationBinary = MemoryFileSystem.test().file('binary');
-        final int result = await createColdRunner(
-          devices,
-          applicationBinary: applicationBinary,
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-          target: 'main.dart',
-          traceStartup: true,
-        ).run();
+    test('with traceStartup, no env variable', () async {
+      final device = FakeDevice();
+      final flutterDevice = FakeFlutterDevice(device);
+      final devices = <FlutterDevice>[flutterDevice];
+      final File applicationBinary = MemoryFileSystem.test().file('binary');
+      final int result = await createColdRunner(
+        devices,
+        applicationBinary: applicationBinary,
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+        target: 'main.dart',
+        toolContext: FakeToolContext(fs: memoryFileSystem, platform: fakePlatform),
+        traceStartup: true,
+      ).run();
 
-        expect(result, 0);
-        expect(
-          memoryFileSystem
-              .directory(getBuildDirectory(Config.test(), memoryFileSystem))
-              .childFile('start_up_info.json')
-              .existsSync(),
-          true,
-        );
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => memoryFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        Platform: () => fakePlatform,
-      },
-    );
+      expect(result, 0);
+      expect(
+        memoryFileSystem
+            .directory(getBuildDirectory(Config.test(), memoryFileSystem))
+            .childFile('start_up_info.json')
+            .existsSync(),
+        true,
+      );
+    });
 
-    testUsingContext(
-      'with traceStartup, env variable',
-      () async {
-        fakePlatform.environment[kFlutterTestOutputsDirEnvName] = 'test_output_dir';
+    test('with traceStartup, env variable', () async {
+      fakePlatform.environment[kFlutterTestOutputsDirEnvName] = 'test_output_dir';
 
-        final device = FakeDevice();
-        final flutterDevice = FakeFlutterDevice(device);
-        final devices = <FlutterDevice>[flutterDevice];
-        final File applicationBinary = MemoryFileSystem.test().file('binary');
-        final int result = await createColdRunner(
-          devices,
-          applicationBinary: applicationBinary,
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
-          target: 'main.dart',
-          traceStartup: true,
-        ).run();
+      final device = FakeDevice();
+      final flutterDevice = FakeFlutterDevice(device);
+      final devices = <FlutterDevice>[flutterDevice];
+      final File applicationBinary = MemoryFileSystem.test().file('binary');
+      final int result = await createColdRunner(
+        devices,
+        applicationBinary: applicationBinary,
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+        target: 'main.dart',
+        toolContext: FakeToolContext(fs: memoryFileSystem, platform: fakePlatform),
+        traceStartup: true,
+      ).run();
 
-        expect(result, 0);
-        expect(
-          memoryFileSystem
-              .directory('test_output_dir')
-              .childFile('start_up_info.json')
-              .existsSync(),
-          true,
-        );
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => memoryFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        Platform: () => fakePlatform,
-      },
-    );
+      expect(result, 0);
+      expect(
+        memoryFileSystem.directory('test_output_dir').childFile('start_up_info.json').existsSync(),
+        true,
+      );
+    });
   });
 }
 
@@ -425,7 +407,7 @@ class TestFlutterDevice extends FlutterDevice {
     Future<Uri>? vmServiceUri,
   }) : super(
          device,
-         toolContext: DelegatingToolContext(artifacts: Artifacts.test()),
+         toolContext: FakeToolContext(artifacts: Artifacts.test()),
          targetPlatform: .unsupported,
          buildInfo: BuildInfo.debug,
          generator: generator,

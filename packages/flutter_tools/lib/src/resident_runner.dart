@@ -61,6 +61,7 @@ class FlutterDevice {
     required this.toolContext,
     @visibleForTesting this.logFlushDelay = const Duration(milliseconds: 500),
     this.userIdentifier,
+    @visibleForTesting this._vmServiceConnector = connectToVmService,
   });
 
   final Duration logFlushDelay;
@@ -79,6 +80,7 @@ class FlutterDevice {
     required BuildInfo buildInfo,
     required ToolContext toolContext,
     bool createGenerator = true,
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,
   }) async {
     final ToolContext(
@@ -130,6 +132,7 @@ class FlutterDevice {
     Device device, {
     required BuildInfo buildInfo,
     required ToolContext toolContext,
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,
     String? userIdentifier,
   }) async {
@@ -140,6 +143,7 @@ class FlutterDevice {
     ) = await createCompilers(
       device,
       buildInfo: buildInfo,
+      residentCompilerFactory: residentCompilerFactory,
       targetModelOverride: targetModelOverride,
       toolContext: toolContext,
     );
@@ -161,6 +165,7 @@ class FlutterDevice {
   final ToolContext toolContext;
   final String? userIdentifier;
   final DevelopmentShaderCompiler developmentShaderCompiler;
+  final VMServiceConnector _vmServiceConnector;
 
   DevFSWriter? devFSWriter;
   Future<Uri>? vmServiceUri;
@@ -208,7 +213,7 @@ class FlutterDevice {
         // this may not be the case when scraping logcat for URIs. If this URI is
         // from an old application instance, we shouldn't try and start DDS.
         try {
-          service = await connectToVmService(vmServiceUri, logger: logger);
+          service = await _vmServiceConnector(vmServiceUri, logger: logger);
           await service.dispose();
           break;
         } on vm_service.RPCError catch (e) {
@@ -301,7 +306,7 @@ class FlutterDevice {
     // something went wrong that caused DDS to shutdown early.
     try {
       service = await Future.any<dynamic>(<Future<dynamic>>[
-        connectToVmService(
+        _vmServiceConnector(
           debuggingOptions.enableDds ? (device!.dds.uri ?? vmServiceUri) : vmServiceUri,
           reloadSources: reloadSources,
           restart: restart,
