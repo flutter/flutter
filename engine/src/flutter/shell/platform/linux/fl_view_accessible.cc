@@ -2,14 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// Workaround missing C code compatibility in ATK header.
-// Fixed in https://gitlab.gnome.org/GNOME/at-spi2-core/-/merge_requests/219
-extern "C" {
 #include <atk/atk.h>
-}
 
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
 #include "flutter/shell/platform/linux/fl_accessible_text_field.h"
+#include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_view_accessible.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_value.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_view.h"
@@ -93,6 +90,63 @@ static FlAccessibleNode* get_node(FlViewAccessible* self,
   return node;
 }
 
+// Builds semantics once an assistive technology reads the view, for one that
+// reads the tree without registering for events, so the AT-SPI registry does
+// not show it. get_n_children is not used for this, as the ATK bridge calls it
+// when it embeds the view whether or not an assistive technology is running.
+static void enable_semantics(FlViewAccessible* self) {
+  g_autoptr(FlEngine) engine = FL_ENGINE(g_weak_ref_get(&self->engine));
+  if (engine != nullptr) {
+    fl_engine_update_semantics_enabled(engine, TRUE);
+  }
+}
+
+// Returns true if [node] currently has a child that is not in [children].
+static gboolean has_removed_children(FlAccessibleNode* node,
+                                     GPtrArray* children) {
+  gint n_children = atk_object_get_n_accessible_children(ATK_OBJECT(node));
+  for (gint i = 0; i < n_children; i++) {
+    g_autoptr(AtkObject) child =
+        atk_object_ref_accessible_child(ATK_OBJECT(node), i);
+    if (!g_ptr_array_find(children, child, nullptr)) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+// Removes nodes that are no longer reachable from the root node.
+static void remove_unreachable_nodes(FlViewAccessible* self) {
+  FlAccessibleNode* root = lookup_node(self, kRootSemanticsNodeId);
+  if (root == nullptr) {
+    return;
+  }
+
+  g_autoptr(GHashTable) reachable = g_hash_table_new(g_direct_hash, nullptr);
+  g_autoptr(GPtrArray) pending = g_ptr_array_new();
+  g_hash_table_add(reachable, root);
+  g_ptr_array_add(pending, root);
+  while (pending->len > 0) {
+    AtkObject* node =
+        ATK_OBJECT(g_ptr_array_steal_index_fast(pending, pending->len - 1));
+    gint n_children = atk_object_get_n_accessible_children(node);
+    for (gint i = 0; i < n_children; i++) {
+      g_autoptr(AtkObject) child = atk_object_ref_accessible_child(node, i);
+      if (g_hash_table_add(reachable, child)) {
+        g_ptr_array_add(pending, child);
+      }
+    }
+  }
+
+  g_hash_table_foreach_remove(
+      self->semantics_nodes_by_id,
+      [](gpointer key, gpointer value, gpointer user_data) -> gboolean {
+        GHashTable* reachable = static_cast<GHashTable*>(user_data);
+        return !g_hash_table_contains(reachable, value);
+      },
+      reachable);
+}
+
 // Implements AtkObject::get_n_children
 static gint fl_view_accessible_get_n_children(AtkObject* accessible) {
   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(accessible);
@@ -119,6 +173,7 @@ static gint fl_view_accessible_get_n_children(AtkObject* accessible) {
 // Implements AtkObject::ref_child
 static AtkObject* fl_view_accessible_ref_child(AtkObject* accessible, gint i) {
   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(accessible);
+  enable_semantics(self);
   FlAccessibleNode* node = lookup_node(self, 0);
 
   if (i != 0 || node == nullptr) {
@@ -130,12 +185,14 @@ static AtkObject* fl_view_accessible_ref_child(AtkObject* accessible, gint i) {
 
 // Implements AtkObject::get_role
 static AtkRole fl_view_accessible_get_role(AtkObject* accessible) {
+  enable_semantics(FL_VIEW_ACCESSIBLE(accessible));
   return ATK_ROLE_PANEL;
 }
 
 // Implements AtkObject::ref_state_set
 static AtkStateSet* fl_view_accessible_ref_state_set(AtkObject* accessible) {
   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(accessible);
+  enable_semantics(self);
   FlAccessibleNode* node = lookup_node(self, 0);
   return node != nullptr ? atk_object_ref_state_set(ATK_OBJECT(node)) : nullptr;
 }
@@ -243,10 +300,15 @@ void fl_view_accessible_handle_update_semantics(
     g_hash_table_insert(pending_children, atk_node, children);
   }
 
+  struct UpdateChildrenData {
+    FlViewAccessible* self;
+    gboolean children_removed;
+  } data = {self, FALSE};
   g_hash_table_foreach_remove(
       pending_children,
       [](gpointer key, gpointer value, gpointer user_data) -> gboolean {
-        FlViewAccessible* self = FL_VIEW_ACCESSIBLE(user_data);
+        UpdateChildrenData* data = static_cast<UpdateChildrenData*>(user_data);
+        FlViewAccessible* self = data->self;
 
         FlAccessibleNode* parent = FL_ACCESSIBLE_NODE(key);
 
@@ -261,14 +323,22 @@ void fl_view_accessible_handle_update_semantics(
           if (child == nullptr) {
             continue;
           }
-          fl_accessible_node_set_parent(child, ATK_OBJECT(parent), i);
+          fl_accessible_node_set_parent(child, ATK_OBJECT(parent),
+                                        children->len);
           g_ptr_array_add(children, child);
+        }
+        if (has_removed_children(parent, children)) {
+          data->children_removed = TRUE;
         }
         fl_accessible_node_set_children(parent, children);
 
         return TRUE;
       },
-      self);
+      &data);
+
+  if (data.children_removed) {
+    remove_unreachable_nodes(self);
+  }
 }
 
 void fl_view_accessible_send_announcement(FlViewAccessible* self,
