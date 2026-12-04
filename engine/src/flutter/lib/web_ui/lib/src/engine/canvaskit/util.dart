@@ -108,10 +108,7 @@ Never rethrowOrWrapJsError(Object error, StackTrace stackTrace, String messagePr
   if (error is Error || error is Exception) {
     Error.throwWithStackTrace(error, stackTrace);
   }
-  Error.throwWithStackTrace(
-    StateError('$messagePrefix: ${_describeJsError(error)}'),
-    stackTrace,
-  );
+  Error.throwWithStackTrace(StateError('$messagePrefix: ${_describeJsError(error)}'), stackTrace);
 }
 
 String _describeJsError(Object error) {
