@@ -317,13 +317,15 @@ on, Mesa's unchecked shared-memory attach races a loaded server and killed
 six of sixteen shards. Xvfb is a host
 prerequisite for these suites, as it is for `run_tests.py`; the arguments
 are `run_tests.py`'s (`testRuns`), which on Linux keep
-`impeller_dart_unittests` to its Metal variants, all skipped, and run
-`impeller_unittests` whole (`run_tests.py --type impeller`, the
+`impeller_dart_unittests` to its Metal variants, all skipped, and give
+`impeller_unittests` none (`run_tests.py --type impeller`, the
 `host_debug_unopt_impeller_tests` builder and, since flutter/flutter#196282,
-`host_profile_test` and `host_release_test`: no arguments of its own). That
-suite is 4,795 tests and ~35 minutes serial under Bazel; `run_tests.py`
-runs it through gtest-parallel, and Bazel's form of that is `shard_count`
-(`testShardCounts` in bazel_mapping.dart: sixteen shards), which works because
+`host_profile_test` and `host_release_test`). That suite is 4,795 tests
+and ~35 minutes serial under Bazel; `run_tests.py` runs it through
+gtest-parallel, and Bazel's form of that is `shard_count`
+(`testShardCounts` in bazel_mapping.dart: sixteen shards) -- of the runner's
+parallelism, not yet of its process per test and its `--repeat=2`
+(docs/engine_tests.md, "The harness") -- which works because
 `xvfb_run.sh` hands Bazel's `TEST_TOTAL_SHARDS`/`TEST_SHARD_INDEX`/
 `TEST_SHARD_STATUS_FILE` to googletest under the `GTEST_*` names the
 in-tree copy reads (a suite under gtest-parallel, below, is split by the

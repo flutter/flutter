@@ -106,8 +106,11 @@ const Map<String, String> testSizes = <String, String>{
 
 /// Test targets (by GN name) split into shards (`shard_count`), with the
 /// count. testing/run_tests.py runs every suite through gtest-parallel, one
-/// process per core; a shard is Bazel's form of that parallelism, and the
-/// in-tree googletest shards by test index when the wrapper of a
+/// process per core; a shard is Bazel's form of that parallelism -- of the
+/// parallelism alone: a shard's tests share a process and run once, where
+/// the runner gives each test a process and runs it twice (the suites of
+/// [gtestParallelSuites] go through the runner itself) -- and the in-tree
+/// googletest shards by test index when the wrapper of a
 /// flutter_display_test hands it Bazel's shard variables (testing/xvfb_run.sh).
 /// Plain cc_test suites have no wrapper and cannot be listed here.
 const Map<String, int> testShardCounts = <String, int>{
@@ -161,10 +164,21 @@ final class TestRun {
 /// (testing.bzl) -- or, in [displayTests], a flutter_display_test with
 /// `gtest_parallel` -- which puts the binary through the same runner with
 /// the same flags: a process per test, every test twice (`--repeat=2`), a
-/// worker per core. The Impeller suites are not here: their builder
-/// (`--type impeller` on macOS; on Linux host_debug_unopt_impeller_tests
-/// and, since flutter/flutter#196282, host_profile_test and
-/// host_release_test) runs the binaries whole. GN labels, `//dir:name`.
+/// worker per core. Not here, though the script puts them through the
+/// runner too: impeller_unittests (`--type impeller` on Linux:
+/// host_debug_unopt_impeller_tests and, since flutter/flutter#196282,
+/// host_profile_test and host_release_test; run_cc_tests on a Mac), and
+/// four of the five suites its list has on a Mac alone
+/// (accessibility_unittests, availability_version_check_unittests,
+/// framework_common_unittests, spring_animation_unittests). The Bazel
+/// tests of these run the binaries whole and once, which is not yet what
+/// the script does: impeller_unittests' entry in [testRuns] says what that
+/// leaves out. Two suites are rightly not here. impeller_dart_unittests
+/// the script runs whole itself, in one process. The fifth of the Mac's
+/// suites, framework_common_swift_unittests, is a Swift Testing binary:
+/// the runner asks it for googletest's list of tests, gets none and runs
+/// nothing ("[0/0]" on upstream's bot), where the binary run whole runs
+/// its tests. GN labels, `//dir:name`.
 const Set<String> gtestParallelSuites = <String>{
   '//flutter/assets:assets_unittests',
   '//flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests',
@@ -229,12 +243,15 @@ const Map<String, TestRun> testRuns = <String, TestRun>{
   // variants ("covered by the golden tests") and, since
   // flutter/flutter#196282, without the Vulkan ones (SwiftShader there,
   // which a Linux host's run already covers), under the Metal validation
-  // environment (flutter_display_test sets it on a Mac) -- through
-  // gtest-parallel there, where a Linux host runs the binary whole: the
-  // Bazel test runs it whole on both for now (the per-process isolation and
-  // --repeat=2 of the Mac's run are a divergence on record, research/20
-  // §12). The second, interactive run of the ColorWheel test under
-  // --enable_playground is not a Bazel test yet.
+  // environment (flutter_display_test sets it on a Mac). On both hosts the
+  // script puts the suite through gtest-parallel with --repeat=2
+  // (flutter/engine#52004): a process per test, every test twice. The
+  // Bazel test does not yet. It runs the binary whole, in sixteen shards
+  // ([testShardCounts]): every test once, a shard's tests in one process.
+  // So a test that fails only the second time round, or passes only beside
+  // the tests of its shard, shows in the script's run and not in this one.
+  // The second, interactive run of the ColorWheel test under
+  // --enable_playground is not a Bazel test yet either.
   '//flutter/impeller:impeller_unittests': TestRun(
     args: <String>[],
     macArgs: <String>['--gtest_filter=-*OpenGLES:*OpenGLESSDF:*Vulkan*'],
@@ -255,10 +272,11 @@ const Map<String, TestRun> testRuns = <String, TestRun>{
   ),
   // run_tests.py --type impeller (Linux CI's host_debug_unopt_impeller_tests
   // and, since flutter/flutter#196282, host_profile_test and
-  // host_release_test) runs impeller_unittests whole and with no arguments
-  // of its own: the Vulkan validation layer comes from the environment
-  // (vulkan_validation_env), which flutter_display_test sets. The ColorWheel
-  // playground run (--enable_playground, flutter/flutter#134852) is macOS's.
+  // host_release_test) gives impeller_unittests no arguments of its own
+  // (the runner's --repeat=2 apart, see above): the Vulkan validation layer
+  // comes from the environment (vulkan_validation_env), which
+  // flutter_display_test sets. The ColorWheel playground run
+  // (--enable_playground, flutter/flutter#134852) is macOS's.
   //
   // The license checker's tests commit to a git repository they create
   // (`git commit` from the test, through the shell); git wants an author
