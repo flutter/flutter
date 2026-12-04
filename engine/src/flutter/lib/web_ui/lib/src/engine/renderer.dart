@@ -400,6 +400,8 @@ abstract class Renderer {
         return EngineFragmentProgram.fromBytes(assetKey, Uint8List.sublistView(data));
       } catch (_) {
         // Do not cache failed loads, so that a later call can retry.
+        // assetManager.load can throw synchronously before the async closure
+        // returns and assigns `future`.
         if (future == null) {
           failedSynchronously = true;
         } else if (identical(_programs[assetKey], future)) {

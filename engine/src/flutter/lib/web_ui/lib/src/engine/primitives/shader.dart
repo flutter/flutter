@@ -18,11 +18,7 @@ abstract class EngineShader implements ui.Shader {
   void dispose() {
     if (!_debugDisposed) {
       _debugDisposed = true;
-      final BackendShader? cached = cachedBackendShader;
-      if (cached != null) {
-        _shaderFinalizer.detach(cached);
-        cached.dispose();
-      }
+      _releaseBackendShader(cachedBackendShader);
     }
   }
 
@@ -40,6 +36,13 @@ abstract class EngineShader implements ui.Shader {
   BackendShader _cacheAndAttach(BackendShader shader) {
     _shaderFinalizer.attach(this, shader, detach: shader);
     return shader;
+  }
+
+  void _releaseBackendShader(BackendShader? shader) {
+    if (shader != null) {
+      _shaderFinalizer.detach(shader);
+      shader.dispose();
+    }
   }
 }
 
@@ -300,10 +303,7 @@ class EngineImageShader extends EngineShader implements ui.ImageShader {
   BackendShader getBackendShader(ui.FilterQuality contextualQuality) {
     final ui.FilterQuality qualityToUse = filterQuality ?? contextualQuality;
     if (_backendShader == null || _cachedFilterQuality != qualityToUse) {
-      if (_backendShader != null) {
-        _shaderFinalizer.detach(_backendShader!);
-        _backendShader!.dispose();
-      }
+      _releaseBackendShader(_backendShader);
       _cachedFilterQuality = qualityToUse;
       _backendShader = _cacheAndAttach(
         renderer.createImageShader(image as EngineImage, tmx, tmy, matrix4, qualityToUse),
@@ -419,12 +419,16 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
   /// The images currently assigned to samplers in this shader.
   Iterable<ui.Image> get samplerImages => _samplerImages.values;
 
+  /// The backend image shaders currently bound to samplers, keyed by sampler
+  /// index.
   @visibleForTesting
   Map<int, BackendImageShader> get debugImageSamplers => <int, BackendImageShader>{
     for (var i = 0; i < _samplerSlots.length; i++)
       if (_samplerSlots[i] case final BackendImageShader sampler) i: sampler,
   };
 
+  /// The staged float uniform values, followed by each sampler's width and
+  /// height.
   @visibleForTesting
   Float32List get debugFloats => _floats;
 
@@ -471,12 +475,8 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
   }
 
   void _invalidateBackendShader() {
-    final BackendShader? cached = _backendShader;
-    if (cached != null) {
-      _shaderFinalizer.detach(cached);
-      cached.dispose();
-      _backendShader = null;
-    }
+    _releaseBackendShader(_backendShader);
+    _backendShader = null;
   }
 
   void _setFloat(int index, double value) {
@@ -513,11 +513,7 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
       clonedImage.dispose();
       rethrow;
     }
-    final BackendImageShader? oldSampler = _samplerSlots[index];
-    if (oldSampler != null) {
-      _shaderFinalizer.detach(oldSampler);
-      oldSampler.dispose();
-    }
+    _releaseBackendShader(_samplerSlots[index]);
     _retainedSamplerImages[index]?.dispose();
     _samplerSlots[index] = sampler;
     _samplerImages[index] = image;
@@ -538,12 +534,8 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
     if (isFirstDispose) {
       _backendShader = null;
       for (var i = 0; i < _samplerSlots.length; i++) {
-        final BackendImageShader? sampler = _samplerSlots[i];
-        if (sampler != null) {
-          _shaderFinalizer.detach(sampler);
-          sampler.dispose();
-          _samplerSlots[i] = null;
-        }
+        _releaseBackendShader(_samplerSlots[i]);
+        _samplerSlots[i] = null;
       }
       for (final EngineImage retainedImage in _retainedSamplerImages.values) {
         retainedImage.dispose();
@@ -558,7 +550,7 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
     index ??= 0;
     final UniformData info = _program._shaderData.getUniformFloatInfo(name);
     IndexError.check(index, info.floatCount, message: 'Index `$index` out of bounds for `$name`.');
-    return EngineUniformFloatSlot._(this, index, name, info.floatOffset + index);
+    return _EngineUniformFloatSlot._(this, index, name, info.floatOffset + index);
   }
 
   @override
@@ -587,7 +579,7 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
 
   @override
   ui.ImageSamplerSlot getImageSampler(String name) =>
-      EngineImageSamplerSlot._(this, name, _program._shaderData.getImageSamplerIndex(name));
+      _EngineImageSamplerSlot._(this, name, _program._shaderData.getImageSamplerIndex(name));
 
   @override
   ui.UniformArray<ui.UniformFloatSlot> getUniformFloatArray(String name) =>
@@ -617,21 +609,21 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
   ui.UniformArray<ui.UniformMat4Slot> getUniformMat4Array(String name) =>
       _getUniformArray<ui.UniformMat4Slot>(name, 16, _EngineUniformMat4Slot._);
 
-  List<EngineUniformFloatSlot> _getUniformFloatSlots(String name, int size) {
+  List<_EngineUniformFloatSlot> _getUniformFloatSlots(String name, int size) {
     final UniformData info = _program._shaderData.getUniformFloatInfo(name);
     if (info.floatCount != size) {
       throw ArgumentError('Uniform `$name` has size ${info.floatCount}, not size $size.');
     }
-    return List<EngineUniformFloatSlot>.generate(
+    return List<_EngineUniformFloatSlot>.generate(
       size,
-      (int i) => EngineUniformFloatSlot._(this, i, name, info.floatOffset + i),
+      (int i) => _EngineUniformFloatSlot._(this, i, name, info.floatOffset + i),
     );
   }
 
   ui.UniformArray<T> _getUniformArray<T extends ui.UniformType>(
     String name,
     int elementSize,
-    T Function(List<EngineUniformFloatSlot> slots) elementFactory,
+    T Function(List<_EngineUniformFloatSlot> slots) elementFactory,
   ) {
     final UniformData info = _program._shaderData.getUniformFloatInfo(name);
     if (info.floatCount % elementSize != 0) {
@@ -641,9 +633,9 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
     }
     final int elementCount = info.floatCount ~/ elementSize;
     final elements = List<T>.generate(elementCount, (int i) {
-      final slots = List<EngineUniformFloatSlot>.generate(elementSize, (int j) {
+      final slots = List<_EngineUniformFloatSlot>.generate(elementSize, (int j) {
         final int index = i * elementSize + j;
-        return EngineUniformFloatSlot._(this, index, name, info.floatOffset + index);
+        return _EngineUniformFloatSlot._(this, index, name, info.floatOffset + index);
       });
       return elementFactory(slots);
     });
@@ -655,8 +647,8 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
 ///
 /// Writes go through the shader, so that they are checked against disposal
 /// and invalidate the shader's cached backend shader.
-class EngineUniformFloatSlot implements ui.UniformFloatSlot {
-  EngineUniformFloatSlot._(this._shader, this.index, this.name, this.shaderIndex);
+class _EngineUniformFloatSlot implements ui.UniformFloatSlot {
+  _EngineUniformFloatSlot._(this._shader, this.index, this.name, this.shaderIndex);
 
   final EngineFragmentShader _shader;
 
@@ -678,7 +670,7 @@ class EngineUniformFloatSlot implements ui.UniformFloatSlot {
 class _EngineUniformVec2Slot implements ui.UniformVec2Slot {
   _EngineUniformVec2Slot._(this._slots);
 
-  final List<EngineUniformFloatSlot> _slots;
+  final List<_EngineUniformFloatSlot> _slots;
 
   @override
   void set(double x, double y) {
@@ -690,7 +682,7 @@ class _EngineUniformVec2Slot implements ui.UniformVec2Slot {
 class _EngineUniformVec3Slot implements ui.UniformVec3Slot {
   _EngineUniformVec3Slot._(this._slots);
 
-  final List<EngineUniformFloatSlot> _slots;
+  final List<_EngineUniformFloatSlot> _slots;
 
   @override
   void set(double x, double y, double z) {
@@ -703,7 +695,7 @@ class _EngineUniformVec3Slot implements ui.UniformVec3Slot {
 class _EngineUniformVec4Slot implements ui.UniformVec4Slot {
   _EngineUniformVec4Slot._(this._slots);
 
-  final List<EngineUniformFloatSlot> _slots;
+  final List<_EngineUniformFloatSlot> _slots;
 
   @override
   void set(double x, double y, double z, double w) {
@@ -719,7 +711,7 @@ class _EngineUniformVec4Slot implements ui.UniformVec4Slot {
 class _EngineUniformMat2Slot implements ui.UniformMat2Slot {
   _EngineUniformMat2Slot._(this._slots);
 
-  final List<EngineUniformFloatSlot> _slots;
+  final List<_EngineUniformFloatSlot> _slots;
 
   @override
   void set(double m00, double m01, double m10, double m11) {
@@ -733,7 +725,7 @@ class _EngineUniformMat2Slot implements ui.UniformMat2Slot {
 class _EngineUniformMat3Slot implements ui.UniformMat3Slot {
   _EngineUniformMat3Slot._(this._slots);
 
-  final List<EngineUniformFloatSlot> _slots;
+  final List<_EngineUniformFloatSlot> _slots;
 
   @override
   void set(
@@ -762,7 +754,7 @@ class _EngineUniformMat3Slot implements ui.UniformMat3Slot {
 class _EngineUniformMat4Slot implements ui.UniformMat4Slot {
   _EngineUniformMat4Slot._(this._slots);
 
-  final List<EngineUniformFloatSlot> _slots;
+  final List<_EngineUniformFloatSlot> _slots;
 
   @override
   void set(
@@ -821,8 +813,8 @@ class _EngineUniformArray<T extends ui.UniformType> implements ui.UniformArray<T
 /// [set] goes through [EngineFragmentShader.setImageSampler], which owns the
 /// lifetime of the backend image shaders and keeps the bound image alive for
 /// recorded pictures.
-class EngineImageSamplerSlot implements ui.ImageSamplerSlot {
-  EngineImageSamplerSlot._(this._shader, this.name, this.shaderIndex);
+class _EngineImageSamplerSlot implements ui.ImageSamplerSlot {
+  _EngineImageSamplerSlot._(this._shader, this.name, this.shaderIndex);
 
   final EngineFragmentShader _shader;
 
