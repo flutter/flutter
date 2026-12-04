@@ -44,8 +44,7 @@ AndroidExternalViewEmbedder2::AndroidExternalViewEmbedder2(
       android_context_(android_context),
       jni_facade_(std::move(jni_facade)),
       surface_factory_(std::move(surface_factory)),
-      surface_pool_(
-          std::make_unique<SurfacePool>(/*use_new_surface_methods=*/true)),
+      surface_pool_(std::make_unique<SurfacePool>()),
       task_runners_(task_runners) {}
 
 // |ExternalViewEmbedder|
@@ -239,12 +238,6 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
                                    composition_order_.end());
 }
 
-// |ExternalViewEmbedder|
-PostPrerollResult AndroidExternalViewEmbedder2::PostPrerollAction(
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
-  return PostPrerollResult::kSuccess;
-}
-
 bool AndroidExternalViewEmbedder2::FrameHasPlatformLayers() {
   return !composition_order_.empty();
 }
@@ -261,9 +254,7 @@ void AndroidExternalViewEmbedder2::Reset() {
 }
 
 // |ExternalViewEmbedder|
-void AndroidExternalViewEmbedder2::BeginFrame(
-    GrDirectContext* context,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {}
+void AndroidExternalViewEmbedder2::BeginFrame(GrDirectContext* context) {}
 
 // |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder2::PrepareFlutterView(
@@ -294,14 +285,7 @@ void AndroidExternalViewEmbedder2::CancelFrame() {
 }
 
 // |ExternalViewEmbedder|
-void AndroidExternalViewEmbedder2::EndFrame(
-    bool should_resubmit_frame,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {}
-
-// |ExternalViewEmbedder|
-bool AndroidExternalViewEmbedder2::SupportsDynamicThreadMerging() {
-  return false;
-}
+void AndroidExternalViewEmbedder2::EndFrame() {}
 
 // |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder2::Teardown() {

@@ -72,12 +72,6 @@ static jfieldID g_jni_shell_holder_field = nullptr;
   V(g_set_application_locale_method, setApplicationLocale,                    \
     "(Ljava/lang/String;)V")                                                  \
   V(g_set_semantics_tree_enabled_method, setSemanticsTreeEnabled, "(Z)V")     \
-  V(g_on_display_platform_view_method, onDisplayPlatformView,                 \
-    "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                     \
-    "FlutterMutatorsStack;)V")                                                \
-  V(g_on_begin_frame_method, onBeginFrame, "()V")                             \
-  V(g_on_end_frame_method, onEndFrame, "()V")                                 \
-  V(g_on_display_overlay_surface_method, onDisplayOverlaySurface, "(IIIII)V") \
   V(g_create_unpublished_transaction_method, createUnpublishedTransaction,    \
     "()Landroid/view/SurfaceControl$Transaction;")                            \
   V(g_publish_transaction_method, publishTransaction,                         \
@@ -100,9 +94,6 @@ static jfieldID g_jni_shell_holder_field = nullptr;
     "(Ljava/nio/ByteBuffer;[Ljava/lang/String;)V")                            \
   V(g_on_first_frame_method, onFirstFrame, "()V")                             \
   V(g_on_engine_restart_method, onPreEngineRestart, "()V")                    \
-  V(g_create_overlay_surface_method, createOverlaySurface,                    \
-    "()Lio/flutter/embedding/engine/FlutterOverlaySurface;")                  \
-  V(g_destroy_overlay_surfaces_method, destroyOverlaySurfaces, "()V")         \
   V(g_maybe_resize_surface_view, maybeResizeSurfaceView, "(II)V")             \
   V(g_create_hybrid_surface_method, createHybridSurface,                      \
     "(II)Lio/flutter/embedding/engine/FlutterOverlaySurface;")                \
@@ -1780,23 +1771,17 @@ void PlatformViewAndroidJNIImpl::HardwareBufferClose(
   FML_CHECK(fml::jni::CheckException(env));
 }
 
-namespace {
-
-// Passes the geometry and the mutators of a Hybrid Composition platform view
-// to `display_method`.
-void DisplayPlatformView(
-    const fml::jni::JavaObjectWeakGlobalRef& weak_java_object,
-    jmethodID display_method,
-    int view_id,
-    int x,
-    int y,
-    int width,
-    int height,
-    int viewWidth,
-    int viewHeight,
-    const MutatorsStack& mutators_stack) {
+void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayHybridPlatformView(
+    int32_t view_id,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t viewWidth,
+    int32_t viewHeight,
+    MutatorsStack mutators_stack) {
   JNIEnv* env = fml::jni::AttachCurrentThread();
-  auto java_object = weak_java_object.get(env);
+  auto java_object = java_object_.get(env);
   if (java_object.is_null()) {
     return;
   }
@@ -1893,69 +1878,9 @@ void DisplayPlatformView(
     ++iter;
   }
 
-  env->CallVoidMethod(java_object.obj(), display_method, view_id, x, y, width,
-                      height, viewWidth, viewHeight, mutatorsStack.obj());
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
-
-}  // namespace
-
-void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
-    int view_id,
-    int x,
-    int y,
-    int width,
-    int height,
-    int viewWidth,
-    int viewHeight,
-    MutatorsStack mutators_stack) {
-  DisplayPlatformView(java_object_, g_on_display_platform_view_method, view_id,
-                      x, y, width, height, viewWidth, viewHeight,
-                      mutators_stack);
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewDisplayOverlaySurface(
-    int surface_id,
-    int x,
-    int y,
-    int width,
-    int height) {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_display_overlay_surface_method,
-                      surface_id, x, y, width, height);
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewBeginFrame() {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_begin_frame_method);
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewEndFrame() {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_end_frame_method);
+  env->CallVoidMethod(
+      java_object.obj(), g_on_display_hybrid_platform_view_method, view_id, x,
+      y, width, height, viewWidth, viewHeight, mutatorsStack.obj());
 
   FML_CHECK(fml::jni::CheckException(env));
 }
@@ -2010,27 +1935,6 @@ std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
 }
 
 }  // namespace
-
-std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
-PlatformViewAndroidJNIImpl::FlutterViewCreateOverlaySurface() {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-  return CreateOverlaySurface(env, java_object_,
-                              g_create_overlay_surface_method,
-                              native_window_from_surface_);
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewDestroyOverlaySurfaces() {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_destroy_overlay_surfaces_method);
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
 
 std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
 PlatformViewAndroidJNIImpl::CreateHybridSurface(int32_t width, int32_t height) {
@@ -2103,20 +2007,6 @@ void PlatformViewAndroidJNIImpl::FlutterViewBeginHybridFrame(
                       static_cast<jlong>(background_image_id));
 
   FML_CHECK(fml::jni::CheckException(env));
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayHybridPlatformView(
-    int32_t view_id,
-    int32_t x,
-    int32_t y,
-    int32_t width,
-    int32_t height,
-    int32_t viewWidth,
-    int32_t viewHeight,
-    MutatorsStack mutators_stack) {
-  DisplayPlatformView(java_object_, g_on_display_hybrid_platform_view_method,
-                      view_id, x, y, width, height, viewWidth, viewHeight,
-                      mutators_stack);
 }
 
 void PlatformViewAndroidJNIImpl::FlutterViewDisplayHybridOverlaySurface(

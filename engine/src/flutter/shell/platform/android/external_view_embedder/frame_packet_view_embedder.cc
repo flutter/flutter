@@ -552,9 +552,7 @@ void AndroidFramePacketViewEmbedder::Reset() {
   slices_.clear();
 }
 
-void AndroidFramePacketViewEmbedder::BeginFrame(
-    GrDirectContext* context,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
+void AndroidFramePacketViewEmbedder::BeginFrame(GrDirectContext* context) {
   current_frame_hc_epoch_ =
       hc_state_ ? hc_state_->hc_epoch.load(std::memory_order_acquire) : 0;
   frame_began_ = true;
@@ -590,9 +588,7 @@ void AndroidFramePacketViewEmbedder::CancelFrame() {
   frame_began_ = false;
 }
 
-void AndroidFramePacketViewEmbedder::EndFrame(
-    bool should_resubmit_frame,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
+void AndroidFramePacketViewEmbedder::EndFrame() {
   frame_began_ = false;
 }
 

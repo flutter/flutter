@@ -192,36 +192,6 @@ public class FlutterJNITest {
     assertFalse(flutterJNI.semanticsEnabled);
   }
 
-  public void onDisplayPlatformView_callsPlatformViewsController() {
-    PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
-
-    FlutterJNI flutterJNI = new FlutterJNI();
-    flutterJNI.setPlatformViewsController(platformViewsController);
-    FlutterMutatorsStack stack = new FlutterMutatorsStack();
-    // --- Execute Test ---
-    flutterJNI.onDisplayPlatformView(
-        /*viewId=*/ 1,
-        /*x=*/ 10,
-        /*y=*/ 20,
-        /*width=*/ 100,
-        /*height=*/ 200,
-        /*viewWidth=*/ 100,
-        /*viewHeight=*/ 200,
-        /*mutatorsStack=*/ stack);
-
-    // --- Verify Results ---
-    verify(platformViewsController, times(1))
-        .onDisplayPlatformView(
-            /*viewId=*/ 1,
-            /*x=*/ 10,
-            /*y=*/ 20,
-            /*width=*/ 100,
-            /*height=*/ 200,
-            /*viewWidth=*/ 100,
-            /*viewHeight=*/ 200,
-            /*mutatorsStack=*/ stack);
-  }
-
   @Test
   public void onDisplayHybridPlatformView_callsPlatformViewsController() {
     PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
@@ -283,66 +253,6 @@ public class FlutterJNITest {
     verify(platformViewsController, never())
         .onDisplayHybridOverlaySurface(
             anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), any(), any());
-  }
-
-  @Test
-  public void onDisplayOverlaySurface_callsPlatformViewsController() {
-    PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
-
-    FlutterJNI flutterJNI = new FlutterJNI();
-    flutterJNI.setPlatformViewsController(platformViewsController);
-
-    // --- Execute Test ---
-    flutterJNI.onDisplayOverlaySurface(
-        /*id=*/ 1, /*x=*/ 10, /*y=*/ 20, /*width=*/ 100, /*height=*/ 200);
-
-    // --- Verify Results ---
-    verify(platformViewsController, times(1))
-        .onDisplayOverlaySurface(/*id=*/ 1, /*x=*/ 10, /*y=*/ 20, /*width=*/ 100, /*height=*/ 200);
-  }
-
-  @Test
-  public void onBeginFrame_callsPlatformViewsController() {
-    PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
-
-    // --- Test Setup ---
-    FlutterJNI flutterJNI = new FlutterJNI();
-    flutterJNI.setPlatformViewsController(platformViewsController);
-
-    // --- Execute Test ---
-    flutterJNI.onBeginFrame();
-
-    // --- Verify Results ---
-    verify(platformViewsController, times(1)).onBeginFrame();
-  }
-
-  @Test
-  public void onEndFrame_callsPlatformViewsController() {
-    PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
-
-    // --- Test Setup ---
-    FlutterJNI flutterJNI = new FlutterJNI();
-    flutterJNI.setPlatformViewsController(platformViewsController);
-
-    // --- Execute Test ---
-    flutterJNI.onEndFrame();
-
-    // --- Verify Results ---
-    verify(platformViewsController, times(1)).onEndFrame();
-  }
-
-  @Test
-  public void createOverlaySurface_callsPlatformViewsController() {
-    PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
-
-    FlutterJNI flutterJNI = new FlutterJNI();
-    flutterJNI.setPlatformViewsController(platformViewsController);
-
-    // --- Execute Test ---
-    flutterJNI.createOverlaySurface();
-
-    // --- Verify Results ---
-    verify(platformViewsController, times(1)).createOverlaySurface();
   }
 
   @Test

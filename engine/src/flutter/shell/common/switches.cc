@@ -566,8 +566,6 @@ Settings SettingsFromCommandLine(const fml::CommandLine& command_line,
       command_line.HasOption(FlagForSwitch(Switch::kImpellerLazyShaderMode));
   settings.impeller_use_sdfs =
       command_line.HasOption(FlagForSwitch(Switch::kImpellerUseSdFs));
-  settings.enable_hybrid_composition_thread_merging = command_line.HasOption(
-      FlagForSwitch(Switch::kEnableHybridCompositionThreadMerging));
   settings.impeller_top_left_default_framebuffer_origin =
       command_line.HasOption(
           FlagForSwitch(Switch::kImpellerTopLeftDefaultFramebufferOrigin));

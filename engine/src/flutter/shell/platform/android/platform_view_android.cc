@@ -180,9 +180,6 @@ PlatformViewAndroid::PlatformViewAndroid(
         delegate.OnPlatformViewGetSettings().enable_surface_control &&
         android_get_device_api_level() >= kMinAPILevelHCPP &&
         delegate.OnPlatformViewGetSettings().enable_impeller;
-    hybrid_composition_thread_merging_ =
-        delegate.OnPlatformViewGetSettings()
-            .enable_hybrid_composition_thread_merging;
     FML_CHECK(android_surface_ && android_surface_->IsValid())
         << "Could not create an OpenGL, Vulkan or Software surface to set "
            "up "
@@ -473,8 +470,7 @@ std::unique_ptr<Surface> PlatformViewAndroid::CreateRenderingSurface() {
   std::unique_ptr<Surface> inner = android_surface_->CreateGPUSurface(
       android_context_->GetMainSkiaContext().get());
   // Only the Frame Packet embedder redirects root frames off the surface.
-  if (!inner || !inner->IsValid() || hybrid_composition_thread_merging_ ||
-      IsSurfaceControlEnabled()) {
+  if (!inner || !inner->IsValid() || IsSurfaceControlEnabled()) {
     deferred_root_surface_slot_->reset();
     return inner;
   }
@@ -489,9 +485,8 @@ std::unique_ptr<Surface> PlatformViewAndroid::CreateRenderingSurface() {
 std::shared_ptr<ExternalViewEmbedder>
 PlatformViewAndroid::CreateExternalViewEmbedder() {
   auto wrapper = std::make_shared<AndroidExternalViewEmbedderWrapper>(
-      android_meets_hcpp_criteria_, hybrid_composition_thread_merging_,
-      *android_context_, jni_facade_, surface_factory_, task_runners_,
-      hc_state_, deferred_root_surface_slot_,
+      android_meets_hcpp_criteria_, *android_context_, jni_facade_,
+      surface_factory_, task_runners_, hc_state_, deferred_root_surface_slot_,
       [weak_platform_view = GetWeakPtr()]() {
         if (weak_platform_view) {
           weak_platform_view->ScheduleFrame();

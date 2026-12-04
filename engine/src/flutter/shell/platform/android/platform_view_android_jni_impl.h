@@ -90,42 +90,13 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
 
   void HardwareBufferClose(JavaLocalRef hardware_buffer) override;
 
-  void FlutterViewOnDisplayPlatformView(int view_id,
-                                        int x,
-                                        int y,
-                                        int width,
-                                        int height,
-                                        int viewWidth,
-                                        int viewHeight,
-                                        MutatorsStack mutators_stack) override;
-
-  void FlutterViewDisplayOverlaySurface(int surface_id,
-                                        int x,
-                                        int y,
-                                        int width,
-                                        int height) override;
-
-  void FlutterViewBeginFrame() override;
-
-  void FlutterViewEndFrame() override;
-
-  std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
-  FlutterViewCreateOverlaySurface() override;
-
-  void FlutterViewDestroyOverlaySurfaces() override;
-
   std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateHybridSurface(
       int32_t width,
       int32_t height) override;
-
   int64_t AcquireHybridImage(int32_t reader_id) override;
-
   void ReleaseHybridImage(int64_t image_id) override;
-
   void RetireHybridSurface(int32_t reader_id) override;
-
   void FlutterViewBeginHybridFrame(int64_t background_image_id) override;
-
   void FlutterViewOnDisplayHybridPlatformView(
       int32_t view_id,
       int32_t x,
@@ -135,18 +106,15 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
       int32_t viewWidth,
       int32_t viewHeight,
       MutatorsStack mutators_stack) override;
-
   void FlutterViewDisplayHybridOverlaySurface(int32_t surface_id,
                                               int32_t x,
                                               int32_t y,
                                               int32_t width,
                                               int32_t height,
                                               int64_t image_id) override;
-
   void FlutterViewEndHybridFrame(
       bool is_exit_frame,
       bool remove_background_after_traversal) override;
-
   void FlutterViewTeardownHybridComposition() override;
 
   std::unique_ptr<std::vector<std::string>>

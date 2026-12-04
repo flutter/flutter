@@ -27,8 +27,6 @@ namespace flutter {
 // Hybrid Composition without thread merging. The raster thread renders each
 // frame into ImageReader backed layers and hands the result to the platform
 // thread as a Frame Packet, so neither thread waits for the other.
-// `AndroidExternalViewEmbedder` is the implementation that merges the two
-// threads instead.
 class AndroidFramePacketViewEmbedder final : public ExternalViewEmbedder {
  public:
   using ScheduleFrameCallback = std::function<void()>;
@@ -56,15 +54,11 @@ class AndroidFramePacketViewEmbedder final : public ExternalViewEmbedder {
       const std::shared_ptr<impeller::AiksContext>& aiks_context,
       std::unique_ptr<SurfaceFrame> frame) override;
   DlCanvas* GetRootCanvas() override;
-  void BeginFrame(GrDirectContext* context,
-                  const fml::RefPtr<fml::RasterThreadMerger>&
-                      raster_thread_merger) override;
+  void BeginFrame(GrDirectContext* context) override;
   void PrepareFlutterView(DlISize frame_size,
                           double device_pixel_ratio) override;
   void CancelFrame() override;
-  void EndFrame(bool should_resubmit_frame,
-                const fml::RefPtr<fml::RasterThreadMerger>&
-                    raster_thread_merger) override;
+  void EndFrame() override;
 
   // |ExternalViewEmbedder|
   // The root surface was destroyed. Releases the GPU layers and drops any
