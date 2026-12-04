@@ -498,6 +498,47 @@ class PaintVisitor extends LayerVisitor<void> {
 
   final ui.Canvas? toImageCanvas;
 
+  final Map<ContainerLayer, List<ui.Canvas>> _targetCanvasesCache =
+      <ContainerLayer, List<ui.Canvas>>{};
+
+  /// Returns the canvases that receive painting from [container]'s subtree.
+  List<ui.Canvas> _targetCanvasesFor(ContainerLayer container) {
+    final List<ui.Canvas>? cached = _targetCanvasesCache[container];
+    if (cached != null) {
+      return cached;
+    }
+
+    final canvases = <ui.Canvas>{};
+    for (final Layer child in container.children) {
+      if (!child.needsPainting) {
+        continue;
+      }
+      if (child is PictureLayer) {
+        if (child.picture.isDisposed) {
+          continue;
+        }
+        if (viewEmbedder != null) {
+          canvases.add(viewEmbedder!.getOptimizedCanvasFor(child));
+        } else {
+          canvases.add(toImageCanvas!);
+        }
+      } else if (child is BackdropFilterEngineLayer) {
+        if (viewEmbedder != null) {
+          canvases.addAll(viewEmbedder!.getOptimizedCanvases());
+        } else {
+          canvases.add(toImageCanvas!);
+        }
+        break;
+      } else if (child is ContainerLayer) {
+        canvases.addAll(_targetCanvasesFor(child));
+      }
+    }
+
+    final List<ui.Canvas> result = canvases.toList();
+    _targetCanvasesCache[container] = result;
+    return result;
+  }
+
   /// Calls [paint] on all child layers that need painting.
   void paintChildren(ContainerLayer container) {
     assert(container.needsPainting);
@@ -629,16 +670,24 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitImageFilter(ImageFilterEngineLayer imageFilter) {
     assert(imageFilter.needsPainting);
+    final List<ui.Canvas> targetCanvases = _targetCanvasesFor(imageFilter);
+    if (targetCanvases.isEmpty) {
+      return;
+    }
     final ui.Rect offsetPaintBounds = imageFilter.paintBounds.shift(-imageFilter.offset);
-    nWayCanvas.save();
-    nWayCanvas.translate(imageFilter.offset.dx, imageFilter.offset.dy);
-    nWayCanvas.clipRect(offsetPaintBounds, ui.ClipOp.intersect, false);
     final paint = ui.Paint();
     paint.imageFilter = imageFilter.filter;
-    nWayCanvas.saveLayer(null, paint);
+    for (final canvas in targetCanvases) {
+      canvas.save();
+      canvas.translate(imageFilter.offset.dx, imageFilter.offset.dy);
+      canvas.clipRect(offsetPaintBounds, doAntiAlias: false);
+      canvas.saveLayer(null, paint);
+    }
     paintChildren(imageFilter);
-    nWayCanvas.restore();
-    nWayCanvas.restore();
+    for (final canvas in targetCanvases) {
+      canvas.restore();
+      canvas.restore();
+    }
   }
 
   @override
@@ -717,6 +766,10 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitColorFilter(ColorFilterEngineLayer colorFilter) {
     assert(colorFilter.needsPainting);
+    final List<ui.Canvas> targetCanvases = _targetCanvasesFor(colorFilter);
+    if (targetCanvases.isEmpty) {
+      return;
+    }
 
     final paint = ui.Paint();
     paint.colorFilter = colorFilter.filter;
@@ -725,15 +778,19 @@ class PaintVisitor extends LayerVisitor<void> {
     // then it will fill the entire `cullRect` of the picture, ignoring the
     // `paintBounds` passed to `saveLayer`. See:
     // https://github.com/flutter/flutter/issues/88866
-    nWayCanvas.save();
+    for (final canvas in targetCanvases) {
+      canvas.save();
 
-    // TODO(hterkelsen): Only clip if the ColorFilter affects transparent black.
-    nWayCanvas.clipRect(colorFilter.paintBounds, ui.ClipOp.intersect, false);
+      // TODO(hterkelsen): Only clip if the ColorFilter affects transparent black.
+      canvas.clipRect(colorFilter.paintBounds, doAntiAlias: false);
 
-    nWayCanvas.saveLayer(colorFilter.paintBounds, paint);
+      canvas.saveLayer(colorFilter.paintBounds, paint);
+    }
     paintChildren(colorFilter);
-    nWayCanvas.restore();
-    nWayCanvas.restore();
+    for (final canvas in targetCanvases) {
+      canvas.restore();
+      canvas.restore();
+    }
   }
 
   @override
