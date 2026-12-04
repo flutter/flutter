@@ -755,7 +755,7 @@ void main() {
         platform: platform,
         processManager: processManager,
         operatingSystemUtils: operatingSystemUtils,
-        browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+        browserFinder: (_, _, _) => 'chrome',
         logger: logger,
       );
       final server = FakeServer();
