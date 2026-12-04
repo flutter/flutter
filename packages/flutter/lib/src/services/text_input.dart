@@ -18,6 +18,9 @@ import 'dart:ui' show FlutterView, FontWeight, Locale, Offset, Rect, Size, TextA
 import 'package:flutter/foundation.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4;
 
+import '_text_input_platform_io.dart'
+    if (dart.library.js_interop) '_text_input_platform_web.dart'
+    as text_input_platform;
 import 'autofill.dart';
 import 'binding.dart';
 import 'clipboard.dart' show Clipboard;
@@ -1992,9 +1995,15 @@ void _reportError(
 ///    wants to take user input from the keyboard.
 class TextInput {
   TextInput._() {
-    _channel = SystemChannels.textInput;
-    _channel.setMethodCallHandler(_loudlyHandleTextInputInvocation);
+    final TextInputPlatform platform = TextInputPlatform.instance;
+    _currentControl = platform;
+    _inputControls.add(platform);
+    _initialized = true;
+    platform.initialize(_delegate);
   }
+
+  static bool _initialized = false;
+  late final TextInputPlatformDelegate _delegate = _TextInputPlatformDelegate(this);
 
   /// Set the [MethodChannel] used to communicate with the system's text input
   /// control.
@@ -2005,22 +2014,45 @@ class TextInput {
   @visibleForTesting
   static void setChannel(MethodChannel newChannel) {
     assert(() {
-      _instance._channel = newChannel
-        ..setMethodCallHandler(_instance._loudlyHandleTextInputInvocation);
+      final TextInputPlatform platform = TextInputPlatform.instance;
+      if (platform is MethodChannelTextInputPlatform) {
+        _instance; // ignore: unnecessary_statements
+        platform.setChannel(newChannel);
+      }
       return true;
     }());
   }
 
   static final TextInput _instance = TextInput._();
 
+  static void _attachPlatform(TextInputPlatform platform) {
+    if (!_initialized) {
+      return;
+    }
+    _instance._inputControls.add(platform);
+    _instance._currentControl ??= platform;
+    platform.initialize(_instance._delegate);
+  }
+
+  static void _detachPlatform(TextInputPlatform platform) {
+    if (!_initialized) {
+      return;
+    }
+    platform.dispose();
+    _instance._inputControls.remove(platform);
+    if (_instance._currentControl == platform) {
+      _instance._currentControl = null;
+    }
+  }
+
   static void _addInputControl(TextInputControl control) {
-    if (control != _PlatformTextInputControl.instance) {
+    if (control != TextInputPlatform.instance) {
       _instance._inputControls.add(control);
     }
   }
 
   static void _removeInputControl(TextInputControl control) {
-    if (control != _PlatformTextInputControl.instance) {
+    if (control != TextInputPlatform.instance) {
       _instance._inputControls.remove(control);
     }
   }
@@ -2062,13 +2094,11 @@ class TextInput {
   /// * [TextInput.setInputControl], a method to set a custom input
   ///   control, or to remove the visual input control.
   static void restorePlatformInputControl() {
-    setInputControl(_PlatformTextInputControl.instance);
+    setInputControl(TextInputPlatform.instance);
   }
 
-  TextInputControl? _currentControl = _PlatformTextInputControl.instance;
-  final Set<TextInputControl> _inputControls = <TextInputControl>{
-    _PlatformTextInputControl.instance,
-  };
+  TextInputControl? _currentControl;
+  final Set<TextInputControl> _inputControls = <TextInputControl>{};
 
   static const List<TextInputAction> _androidSupportedInputActions = <TextInputAction>[
     TextInputAction.none,
@@ -2151,8 +2181,6 @@ class TextInput {
     return true;
   }
 
-  late MethodChannel _channel;
-
   TextInputConnection? _currentConnection;
   late TextInputConfiguration _currentConfiguration;
   TextInputConnection? _lastConnection;
@@ -2166,175 +2194,6 @@ class TextInput {
 
   /// Returns true if a scribble interaction is currently happening.
   bool get scribbleInProgress => _scribbleInProgress;
-
-  Future<dynamic> _loudlyHandleTextInputInvocation(MethodCall call) async {
-    try {
-      return await _handleTextInputInvocation(call);
-    } catch (exception, stack) {
-      _reportError(
-        exception,
-        stack,
-        'during method call ${call.method}',
-        () => <DiagnosticsNode>[
-          DiagnosticsProperty<MethodCall>('call', call, style: DiagnosticsTreeStyle.errorProperty),
-        ],
-      );
-      rethrow;
-    }
-  }
-
-  Future<dynamic> _handleTextInputInvocation(MethodCall methodCall) async {
-    final String method = methodCall.method;
-    switch (method) {
-      case 'TextInputClient.focusElement':
-        final args = methodCall.arguments as List<dynamic>;
-        _scribbleClients[args[0]]?.onScribbleFocus(
-          Offset((args[1] as num).toDouble(), (args[2] as num).toDouble()),
-        );
-        return;
-      case 'TextInputClient.requestElementsInRect':
-        final List<double> args = (methodCall.arguments as List<dynamic>)
-            .cast<num>()
-            .map<double>((num value) => value.toDouble())
-            .toList();
-        return _scribbleClients.keys
-            .where((String elementIdentifier) {
-              final rect = Rect.fromLTWH(args[0], args[1], args[2], args[3]);
-              if (!(_scribbleClients[elementIdentifier]?.isInScribbleRect(rect) ?? false)) {
-                return false;
-              }
-              final Rect bounds = _scribbleClients[elementIdentifier]?.bounds ?? Rect.zero;
-              return !(bounds == Rect.zero || bounds.hasNaN || bounds.isInfinite);
-            })
-            .map((String elementIdentifier) {
-              final Rect bounds = _scribbleClients[elementIdentifier]!.bounds;
-              return <dynamic>[
-                elementIdentifier,
-                ...<dynamic>[bounds.left, bounds.top, bounds.width, bounds.height],
-              ];
-            })
-            .toList();
-      case 'TextInputClient.scribbleInteractionBegan':
-        _scribbleInProgress = true;
-        return;
-      case 'TextInputClient.scribbleInteractionFinished':
-        _scribbleInProgress = false;
-        return;
-      case 'TextInputClient.onFocusReceived':
-        final args = methodCall.arguments as List<dynamic>;
-        final clientId = args[0] as int;
-        if (_lastConnection != null && _lastConnection!._id == clientId) {
-          return _lastConnection!._client.onFocusReceived();
-        }
-        return false;
-    }
-    if (_currentConnection == null) {
-      return;
-    }
-
-    // The requestExistingInputState request needs to be handled regardless of
-    // the client ID, as long as we have a _currentConnection.
-    if (method == 'TextInputClient.requestExistingInputState') {
-      _attach(_currentConnection!, _currentConfiguration);
-      final TextEditingValue? editingValue = _currentConnection!._client.currentTextEditingValue;
-      if (editingValue != null) {
-        _setEditingState(editingValue);
-      }
-      return;
-    }
-
-    final args = methodCall.arguments as List<dynamic>;
-
-    // The updateEditingStateWithTag request (autofill) can come up even to a
-    // text field that doesn't have a connection.
-    if (method == 'TextInputClient.updateEditingStateWithTag') {
-      final TextInputClient client = _currentConnection!._client;
-      final AutofillScope? scope = client.currentAutofillScope;
-      final editingValue = args[1] as Map<String, dynamic>;
-      for (final String tag in editingValue.keys) {
-        final textEditingValue = TextEditingValue.fromJSON(
-          editingValue[tag] as Map<String, dynamic>,
-        );
-        final AutofillClient? client = scope?.getAutofillClient(tag);
-        if (client != null && client.textInputConfiguration.autofillConfiguration.enabled) {
-          client.autofill(textEditingValue);
-        }
-      }
-
-      return;
-    }
-
-    final client = args[0] as int;
-    if (client != _currentConnection!._id) {
-      // If the client IDs don't match, the incoming message was for a different
-      // client.
-      var debugAllowAnyway = false;
-      assert(() {
-        // In debug builds we allow "-1" as a magical client ID that ignores
-        // this verification step so that tests can always get through, even
-        // when they are not mocking the engine side of text input.
-        if (client == -1) {
-          debugAllowAnyway = true;
-        }
-        return true;
-      }());
-      if (!debugAllowAnyway) {
-        return;
-      }
-    }
-
-    switch (method) {
-      case 'TextInputClient.updateEditingState':
-        final value = TextEditingValue.fromJSON(args[1] as Map<String, dynamic>);
-        TextInput._instance._updateEditingValue(value, exclude: _PlatformTextInputControl.instance);
-      case 'TextInputClient.updateEditingStateWithDeltas':
-        assert(
-          _currentConnection!._client is DeltaTextInputClient,
-          'You must be using a DeltaTextInputClient if TextInputConfiguration.enableDeltaModel is set to true',
-        );
-        final encoded = args[1] as Map<String, dynamic>;
-        final deltas = <TextEditingDelta>[
-          for (final dynamic encodedDelta in encoded['deltas'] as List<dynamic>)
-            TextEditingDelta.fromJSON(encodedDelta as Map<String, dynamic>),
-        ];
-
-        (_currentConnection!._client as DeltaTextInputClient).updateEditingValueWithDeltas(deltas);
-      case 'TextInputClient.performAction':
-        if (args[1] as String == 'TextInputAction.commitContent') {
-          final content = KeyboardInsertedContent.fromJson(args[2] as Map<String, dynamic>);
-          _currentConnection!._client.insertContent(content);
-        } else {
-          _currentConnection!._client.performAction(_toTextInputAction(args[1] as String));
-        }
-      case 'TextInputClient.performSelectors':
-        final List<String> selectors = (args[1] as List<dynamic>).cast<String>();
-        selectors.forEach(_currentConnection!._client.performSelector);
-      case 'TextInputClient.performPrivateCommand':
-        final firstArg = args[1] as Map<String, dynamic>;
-        _currentConnection!._client.performPrivateCommand(
-          firstArg['action'] as String,
-          firstArg['data'] == null ? <String, dynamic>{} : firstArg['data'] as Map<String, dynamic>,
-        );
-      case 'TextInputClient.updateFloatingCursor':
-        _currentConnection!._client.updateFloatingCursor(
-          _toTextPoint(_toTextCursorAction(args[1] as String), args[2] as Map<String, dynamic>),
-        );
-      case 'TextInputClient.onConnectionClosed':
-        _currentConnection!._client.connectionClosed();
-      case 'TextInputClient.showAutocorrectionPromptRect':
-        _currentConnection!._client.showAutocorrectionPromptRect(args[1] as int, args[2] as int);
-      case 'TextInputClient.showToolbar':
-        _currentConnection!._client.showToolbar();
-      case 'TextInputClient.insertTextPlaceholder':
-        _currentConnection!._client.insertTextPlaceholder(
-          Size((args[1] as num).toDouble(), (args[2] as num).toDouble()),
-        );
-      case 'TextInputClient.removeTextPlaceholder':
-        _currentConnection!._client.removeTextPlaceholder();
-      default:
-        throw MissingPluginException();
-    }
-  }
 
   bool _hidePending = false;
 
@@ -2642,18 +2501,488 @@ mixin TextInputControl {
   void finishAutofillContext({bool shouldSave = true}) {}
 }
 
-/// Provides access to the platform text input control.
-class _PlatformTextInputControl with TextInputControl {
-  _PlatformTextInputControl._();
+/// Delegate interface provided to [TextInputPlatform] implementations to
+/// dispatch incoming platform text input events to the framework.
+///
+/// See also:
+///
+///  * [TextInputPlatform], which receives an instance of this delegate in
+///    [TextInputPlatform.initialize].
+abstract interface class TextInputPlatformDelegate {
+  /// Whether a custom [TextInputControl] (other than the platform control) is
+  /// currently active.
+  bool get hasCustomInputControl;
 
-  /// The shared instance of [_PlatformTextInputControl].
-  static final _PlatformTextInputControl instance = _PlatformTextInputControl._();
+  /// Updates the editing value of the currently attached [TextInputClient] and
+  /// synchronizes any other active [TextInputControl]s.
+  void updateEditingValue(TextEditingValue value);
 
-  MethodChannel get _channel => TextInput._instance._channel;
+  /// Updates the editing value of the currently attached [DeltaTextInputClient]
+  /// with a list of [TextEditingDelta]s.
+  void updateEditingValueWithDeltas(List<TextEditingDelta> deltas);
+
+  /// Updates the editing state of autofill clients identified by tag.
+  void updateEditingStateWithTag(Map<String, TextEditingValue> values);
+
+  /// Requests that the currently attached [TextInputClient] perform the given
+  /// [TextInputAction].
+  void performAction(TextInputAction action);
+
+  /// Inserts rich content (such as an image or GIF) into the currently attached
+  /// [TextInputClient].
+  void insertContent(KeyboardInsertedContent content);
+
+  /// Requests that the currently attached [TextInputClient] perform the given
+  /// platform selector (for example, a macOS `NSResponder` selector).
+  void performSelector(String selectorName);
+
+  /// Dispatches a platform-specific private command to the currently attached
+  /// [TextInputClient].
+  void performPrivateCommand(String action, Map<String, dynamic> data);
+
+  /// Updates the floating cursor position on the currently attached
+  /// [TextInputClient].
+  void updateFloatingCursor(RawFloatingCursorPoint point);
+
+  /// Notifies the currently attached [TextInputClient] that the platform closed
+  /// the connection.
+  void connectionClosed();
+
+  /// Requests that the currently attached [TextInputClient] show an
+  /// autocorrection prompt highlight for the range `[start, end]`.
+  void showAutocorrectionPromptRect(int start, int end);
+
+  /// Requests that the currently attached [TextInputClient] show its selection
+  /// toolbar.
+  void showToolbar();
+
+  /// Requests that the currently attached [TextInputClient] insert a
+  /// placeholder of the given [size].
+  void insertTextPlaceholder(Size size);
+
+  /// Requests that the currently attached [TextInputClient] remove any active
+  /// text placeholder.
+  void removeTextPlaceholder();
+
+  /// Re-sends the current client attachment and editing state to the active
+  /// [TextInputControl]s.
+  void requestExistingInputState();
+
+  /// Notifies the most recently attached [TextInputClient] that it received
+  /// focus from the platform.
+  ///
+  /// Returns true if the client handled the focus.
+  bool onFocusReceived();
+
+  /// Focuses the registered [ScribbleClient] with the given [elementIdentifier]
+  /// at [offset].
+  void focusScribbleElement(String elementIdentifier, Offset offset);
+
+  /// Returns all registered [ScribbleClient]s intersecting [rect] with valid
+  /// non-zero, finite bounds.
+  List<ScribbleClient> requestScribbleElementsInRect(Rect rect);
+
+  /// Updates whether a Scribble interaction is currently in progress.
+  void setScribbleInProgress(bool inProgress);
+}
+
+class _TextInputPlatformDelegate implements TextInputPlatformDelegate {
+  _TextInputPlatformDelegate(this._textInput);
+
+  final TextInput _textInput;
+
+  @override
+  bool get hasCustomInputControl => _textInput._currentControl != TextInputPlatform.instance;
+
+  @override
+  void updateEditingValue(TextEditingValue value) {
+    _textInput._updateEditingValue(value, exclude: TextInputPlatform.instance);
+  }
+
+  @override
+  void updateEditingValueWithDeltas(List<TextEditingDelta> deltas) {
+    if (_textInput._currentConnection == null) {
+      return;
+    }
+    assert(
+      _textInput._currentConnection!._client is DeltaTextInputClient,
+      'You must be using a DeltaTextInputClient if TextInputConfiguration.enableDeltaModel is set to true',
+    );
+    (_textInput._currentConnection!._client as DeltaTextInputClient).updateEditingValueWithDeltas(
+      deltas,
+    );
+  }
+
+  @override
+  void updateEditingStateWithTag(Map<String, TextEditingValue> values) {
+    if (_textInput._currentConnection == null) {
+      return;
+    }
+    final TextInputClient client = _textInput._currentConnection!._client;
+    final AutofillScope? scope = client.currentAutofillScope;
+    for (final MapEntry<String, TextEditingValue> entry in values.entries) {
+      final AutofillClient? autofillClient = scope?.getAutofillClient(entry.key);
+      if (autofillClient != null &&
+          autofillClient.textInputConfiguration.autofillConfiguration.enabled) {
+        autofillClient.autofill(entry.value);
+      }
+    }
+  }
+
+  @override
+  void performAction(TextInputAction action) {
+    _textInput._currentConnection?._client.performAction(action);
+  }
+
+  @override
+  void insertContent(KeyboardInsertedContent content) {
+    _textInput._currentConnection?._client.insertContent(content);
+  }
+
+  @override
+  void performSelector(String selectorName) {
+    _textInput._currentConnection?._client.performSelector(selectorName);
+  }
+
+  @override
+  void performPrivateCommand(String action, Map<String, dynamic> data) {
+    _textInput._currentConnection?._client.performPrivateCommand(action, data);
+  }
+
+  @override
+  void updateFloatingCursor(RawFloatingCursorPoint point) {
+    _textInput._currentConnection?._client.updateFloatingCursor(point);
+  }
+
+  @override
+  void connectionClosed() {
+    _textInput._currentConnection?._client.connectionClosed();
+  }
+
+  @override
+  void showAutocorrectionPromptRect(int start, int end) {
+    _textInput._currentConnection?._client.showAutocorrectionPromptRect(start, end);
+  }
+
+  @override
+  void showToolbar() {
+    _textInput._currentConnection?._client.showToolbar();
+  }
+
+  @override
+  void insertTextPlaceholder(Size size) {
+    _textInput._currentConnection?._client.insertTextPlaceholder(size);
+  }
+
+  @override
+  void removeTextPlaceholder() {
+    _textInput._currentConnection?._client.removeTextPlaceholder();
+  }
+
+  @override
+  void requestExistingInputState() {
+    if (_textInput._currentConnection == null) {
+      return;
+    }
+    _textInput._attach(_textInput._currentConnection!, _textInput._currentConfiguration);
+    final TextEditingValue? editingValue =
+        _textInput._currentConnection!._client.currentTextEditingValue;
+    if (editingValue != null) {
+      _textInput._setEditingState(editingValue);
+    }
+  }
+
+  @override
+  bool onFocusReceived() {
+    if (_textInput._lastConnection != null) {
+      return _textInput._lastConnection!._client.onFocusReceived();
+    }
+    return false;
+  }
+
+  @override
+  void focusScribbleElement(String elementIdentifier, Offset offset) {
+    _textInput._scribbleClients[elementIdentifier]?.onScribbleFocus(offset);
+  }
+
+  @override
+  List<ScribbleClient> requestScribbleElementsInRect(Rect rect) {
+    return _textInput._scribbleClients.values.where((ScribbleClient client) {
+      if (!client.isInScribbleRect(rect)) {
+        return false;
+      }
+      final Rect bounds = client.bounds;
+      return !(bounds == Rect.zero || bounds.hasNaN || bounds.isInfinite);
+    }).toList();
+  }
+
+  @override
+  void setScribbleInProgress(bool inProgress) {
+    _textInput._scribbleInProgress = inProgress;
+  }
+}
+
+/// Platform interface for the system text input backend.
+///
+/// Embedders or platform plugins can override [TextInputPlatform.instance] to
+/// replace the default platform-channel implementation
+/// ([MethodChannelTextInputPlatform]) with a direct implementation (for
+/// example, using `dart:ffi` or `dart:js_interop`).
+///
+/// Subclasses receive outgoing text input commands via [TextInputControl]
+/// methods and dispatch incoming platform events back to the framework via the
+/// [TextInputPlatformDelegate] passed to [initialize].
+abstract class TextInputPlatform with TextInputControl {
+  static TextInputPlatform? _instance;
+
+  /// The active [TextInputPlatform] implementation.
+  ///
+  /// If no implementation has been set before first access, defaults to
+  /// [MethodChannelTextInputPlatform], which communicates over
+  /// [SystemChannels.textInput].
+  static TextInputPlatform get instance {
+    if (_instance == null) {
+      final TextInputPlatform defaultPlatform = text_input_platform
+          .createDefaultTextInputPlatform();
+      _instance = defaultPlatform;
+      TextInput._attachPlatform(defaultPlatform);
+    }
+    return _instance!;
+  }
+
+  /// Sets the [TextInputPlatform] implementation.
+  ///
+  /// This can only be set once, before [instance] is accessed for the first
+  /// time. Attempting to set [instance] after it has already been set or
+  /// lazily initialized throws a [StateError].
+  static set instance(TextInputPlatform value) {
+    if (_instance != null) {
+      throw StateError(
+        'TextInputPlatform.instance has already been initialized and cannot be changed.',
+      );
+    }
+    _instance = value;
+    TextInput._attachPlatform(value);
+  }
+
+  /// Resets [instance] to uninitialized for testing purposes.
+  ///
+  /// This call has no effect when asserts are disabled.
+  @visibleForTesting
+  static void debugResetInstance() {
+    assert(() {
+      final TextInputPlatform? previous = _instance;
+      _instance = null;
+      if (previous != null) {
+        TextInput._detachPlatform(previous);
+      }
+      return true;
+    }());
+  }
+
+  /// Called when this platform implementation becomes active in [TextInput].
+  ///
+  /// Implementations should store [delegate] to forward incoming platform
+  /// events to the framework, and register any native callbacks or channel
+  /// handlers here.
+  void initialize(TextInputPlatformDelegate delegate) {}
+
+  /// Called when this platform implementation is torn down (for example,
+  /// during [debugResetInstance] in tests).
+  ///
+  /// Implementations should unregister any native callbacks or channel handlers
+  /// here.
+  void dispose() {}
+}
+
+/// Default [TextInputPlatform] implementation that communicates with the
+/// embedder over a [MethodChannel] (by default [SystemChannels.textInput]).
+class MethodChannelTextInputPlatform extends TextInputPlatform {
+  /// Creates a [MethodChannelTextInputPlatform] backed by the given [MethodChannel].
+  MethodChannelTextInputPlatform([this._channel = SystemChannels.textInput]);
+
+  MethodChannel _channel;
+  TextInputPlatformDelegate? _delegate;
+
+  /// Sets the [MethodChannel] used to communicate with the system's text input
+  /// control.
+  ///
+  /// This is only meant for testing within the Flutter SDK.
+  @visibleForTesting
+  void setChannel(MethodChannel newChannel) {
+    _channel = newChannel;
+    if (_delegate != null) {
+      _channel.setMethodCallHandler(_loudlyHandleTextInputInvocation);
+    }
+  }
+
+  @override
+  void initialize(TextInputPlatformDelegate delegate) {
+    _delegate = delegate;
+    _channel.setMethodCallHandler(_loudlyHandleTextInputInvocation);
+  }
+
+  @override
+  void dispose() {
+    _channel.setMethodCallHandler(null);
+    _delegate = null;
+  }
+
+  Future<dynamic> _loudlyHandleTextInputInvocation(MethodCall call) async {
+    try {
+      return await _handleTextInputInvocation(call);
+    } catch (exception, stack) {
+      _reportError(
+        exception,
+        stack,
+        'during method call ${call.method}',
+        () => <DiagnosticsNode>[
+          DiagnosticsProperty<MethodCall>('call', call, style: DiagnosticsTreeStyle.errorProperty),
+        ],
+      );
+      rethrow;
+    }
+  }
+
+  Future<dynamic> _handleTextInputInvocation(MethodCall methodCall) async {
+    final TextInputPlatformDelegate? delegate = _delegate;
+    if (delegate == null) {
+      return;
+    }
+    final String method = methodCall.method;
+    switch (method) {
+      case 'TextInputClient.focusElement':
+        final args = methodCall.arguments as List<dynamic>;
+        delegate.focusScribbleElement(
+          args[0] as String,
+          Offset((args[1] as num).toDouble(), (args[2] as num).toDouble()),
+        );
+        return;
+      case 'TextInputClient.requestElementsInRect':
+        final List<double> args = (methodCall.arguments as List<dynamic>)
+            .cast<num>()
+            .map<double>((num value) => value.toDouble())
+            .toList();
+        final rect = Rect.fromLTWH(args[0], args[1], args[2], args[3]);
+        return delegate.requestScribbleElementsInRect(rect).map((ScribbleClient client) {
+          final Rect bounds = client.bounds;
+          return <dynamic>[
+            client.elementIdentifier,
+            ...<dynamic>[bounds.left, bounds.top, bounds.width, bounds.height],
+          ];
+        }).toList();
+      case 'TextInputClient.scribbleInteractionBegan':
+        delegate.setScribbleInProgress(true);
+        return;
+      case 'TextInputClient.scribbleInteractionFinished':
+        delegate.setScribbleInProgress(false);
+        return;
+      case 'TextInputClient.onFocusReceived':
+        final args = methodCall.arguments as List<dynamic>;
+        final clientId = args[0] as int;
+        final TextInputConnection? lastConnection = TextInput._instance._lastConnection;
+        if (lastConnection != null && lastConnection._id == clientId) {
+          return delegate.onFocusReceived();
+        }
+        return false;
+    }
+
+    final TextInputConnection? currentConnection = TextInput._instance._currentConnection;
+    if (currentConnection == null) {
+      return;
+    }
+
+    // The requestExistingInputState request needs to be handled regardless of
+    // the client ID, as long as we have a current connection.
+    if (method == 'TextInputClient.requestExistingInputState') {
+      delegate.requestExistingInputState();
+      return;
+    }
+
+    final args = methodCall.arguments as List<dynamic>;
+
+    // The updateEditingStateWithTag request (autofill) can come up even to a
+    // text field that doesn't have a connection.
+    if (method == 'TextInputClient.updateEditingStateWithTag') {
+      final editingValue = args[1] as Map<String, dynamic>;
+      final values = <String, TextEditingValue>{
+        for (final String tag in editingValue.keys)
+          tag: TextEditingValue.fromJSON(editingValue[tag] as Map<String, dynamic>),
+      };
+      delegate.updateEditingStateWithTag(values);
+      return;
+    }
+
+    final client = args[0] as int;
+    if (client != currentConnection._id) {
+      // If the client IDs don't match, the incoming message was for a different
+      // client.
+      var debugAllowAnyway = false;
+      assert(() {
+        // In debug builds we allow "-1" as a magical client ID that ignores
+        // this verification step so that tests can always get through, even
+        // when they are not mocking the engine side of text input.
+        if (client == -1) {
+          debugAllowAnyway = true;
+        }
+        return true;
+      }());
+      if (!debugAllowAnyway) {
+        return;
+      }
+    }
+
+    switch (method) {
+      case 'TextInputClient.updateEditingState':
+        final value = TextEditingValue.fromJSON(args[1] as Map<String, dynamic>);
+        delegate.updateEditingValue(value);
+      case 'TextInputClient.updateEditingStateWithDeltas':
+        final encoded = args[1] as Map<String, dynamic>;
+        final deltas = <TextEditingDelta>[
+          for (final dynamic encodedDelta in encoded['deltas'] as List<dynamic>)
+            TextEditingDelta.fromJSON(encodedDelta as Map<String, dynamic>),
+        ];
+        delegate.updateEditingValueWithDeltas(deltas);
+      case 'TextInputClient.performAction':
+        if (args[1] as String == 'TextInputAction.commitContent') {
+          final content = KeyboardInsertedContent.fromJson(args[2] as Map<String, dynamic>);
+          delegate.insertContent(content);
+        } else {
+          delegate.performAction(_toTextInputAction(args[1] as String));
+        }
+      case 'TextInputClient.performSelectors':
+        final List<String> selectors = (args[1] as List<dynamic>).cast<String>();
+        selectors.forEach(delegate.performSelector);
+      case 'TextInputClient.performPrivateCommand':
+        final firstArg = args[1] as Map<String, dynamic>;
+        delegate.performPrivateCommand(
+          firstArg['action'] as String,
+          firstArg['data'] == null ? <String, dynamic>{} : firstArg['data'] as Map<String, dynamic>,
+        );
+      case 'TextInputClient.updateFloatingCursor':
+        delegate.updateFloatingCursor(
+          _toTextPoint(_toTextCursorAction(args[1] as String), args[2] as Map<String, dynamic>),
+        );
+      case 'TextInputClient.onConnectionClosed':
+        delegate.connectionClosed();
+      case 'TextInputClient.showAutocorrectionPromptRect':
+        delegate.showAutocorrectionPromptRect(args[1] as int, args[2] as int);
+      case 'TextInputClient.showToolbar':
+        delegate.showToolbar();
+      case 'TextInputClient.insertTextPlaceholder':
+        delegate.insertTextPlaceholder(
+          Size((args[1] as num).toDouble(), (args[2] as num).toDouble()),
+        );
+      case 'TextInputClient.removeTextPlaceholder':
+        delegate.removeTextPlaceholder();
+      default:
+        throw MissingPluginException();
+    }
+  }
 
   Map<String, dynamic> _configurationToJson(TextInputConfiguration configuration) {
     final Map<String, dynamic> json = configuration.toJson();
-    if (TextInput._instance._currentControl != _PlatformTextInputControl.instance) {
+    if (_delegate?.hasCustomInputControl ?? false) {
       final Map<String, dynamic> none = TextInputType.none.toJson();
       // See: https://github.com/flutter/flutter/issues/125875
       // On Web engine, use isMultiline to create <input> or <textarea> element
