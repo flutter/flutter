@@ -417,6 +417,39 @@ void main() {
         );
       }
     });
+
+    test('recreates systemTempDirectory if deleted externally without duplicating hooks', () async {
+      final completer = Completer<void>();
+      final signals = Signals.test();
+      final localFileSystem = LocalFileSystem.test(
+        signals: signals,
+        fatalSignals: <ProcessSignal>[signalUnderTest],
+      );
+      addTearDown(localFileSystem.dispose);
+
+      final Directory firstTemp = localFileSystem.systemTempDirectory;
+      expect(firstTemp.existsSync(), isTrue);
+      expect(localFileSystem.shutdownHooks.registeredHooks, hasLength(1));
+
+      // Simulate the OS purging stale entries under $TMPDIR while the tool is running.
+      firstTemp.deleteSync(recursive: true);
+      expect(firstTemp.existsSync(), isFalse);
+
+      final Directory secondTemp = localFileSystem.systemTempDirectory;
+      expect(secondTemp.existsSync(), isTrue);
+      expect(localFileSystem.shutdownHooks.registeredHooks, hasLength(1));
+
+      final Directory childTemp = secondTemp.createTempSync('core_devices.');
+      expect(childTemp.existsSync(), isTrue);
+
+      signals.addHandler(signalUnderTest, (ProcessSignal _) {
+        completer.complete();
+      });
+      fakeSignal.controller.add(fakeSignal);
+      await completer.future;
+
+      expect(secondTemp.existsSync(), isFalse);
+    });
   });
 }
 
