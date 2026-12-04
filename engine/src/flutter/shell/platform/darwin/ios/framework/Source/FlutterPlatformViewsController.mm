@@ -3,9 +3,9 @@
 // found in the LICENSE file.
 
 #import "shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
-#include "display_list/geometry/dl_geometry_types.h"
 
 #include "flutter/fml/logging.h"
+#include "flutter/fml/trace_event.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewFrame.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
@@ -172,6 +172,7 @@ static void ResetAnchor(CALayer* layer) {
   NSMutableSet<NSNumber*>* _viewsToDispose;
   NSMutableArray<NSNumber*>* _previousCompositionOrder;
   NSMapTable<CALayer*, FlutterOverlayViews*>* _overlayViews;
+  __weak UIView* _flutterView;
   // The layer of `flutterView`, which may be read on any thread. See `flutterViewPixelFormat`.
   __weak CALayer* _flutterViewLayer;
 }
@@ -264,6 +265,28 @@ static void ResetAnchor(CALayer* layer) {
                                                           viewIdentifier:viewId
                                                                arguments:params];
   UIView* platformView = [embeddedView view];
+
+  // Even though `createWithFrame:viewIdentifier:arguments:` and `view` are declared nonnull, some
+  // plugins return nil from them. Report an error.
+  if (platformView == nil) {
+    NSString* message;
+    if (embeddedView == nil) {
+      message = [NSString stringWithFormat:@"The FlutterPlatformViewFactory for view type '%@' "
+                                           @"returned nil from "
+                                           @"createWithFrame:viewIdentifier:arguments:.",
+                                           viewTypeString];
+    } else {
+      message = [NSString stringWithFormat:@"The FlutterPlatformView created for view type '%@' "
+                                           @"returned nil from view.",
+                                           viewTypeString];
+    }
+    [FlutterLogger logError:message];
+    result([FlutterError errorWithCode:@"invalid_platform_view"
+                               message:message
+                               details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+    return;
+  }
+
   // Set a unique view identifier, so the platform view can be identified in unit tests.
   platformView.accessibilityIdentifier = [NSString stringWithFormat:@"platform_view[%lld]", viewId];
 
@@ -360,6 +383,11 @@ static void ResetAnchor(CALayer* layer) {
   FML_CHECK(self.factories[factoryId] == nil);
   self.factories[factoryId] = factory;
   self.gestureRecognizersBlockingPoliciesByType[factoryId] = @(gestureRecognizerBlockingPolicy);
+}
+
+- (UIView*)flutterView {
+  FML_DCHECK([[NSThread currentThread] isMainThread]);
+  return _flutterView;
 }
 
 - (void)setFlutterView:(UIView*)flutterView {
