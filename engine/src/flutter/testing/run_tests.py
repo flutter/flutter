@@ -1337,7 +1337,8 @@ def run_bazel_tests(args, types: typing.List[str]) -> int:
   tests run from Bazel's own tree, not from the build directory, and bring
   their own environment (the sanitizer suppressions, Vulkan's ICD and
   layers, xvfb), so the flags that shape run_tests.py's own runs do not
-  apply; a filter is an error rather than a silent full run.
+  apply; a filter is an error rather than a silent full run, and so is a
+  flag that chooses what the iOS tests run on or in which mode.
   """
   directories = {args.variant: os.path.join(OUT_DIR, args.variant)}
   if 'java' in types or 'android' in types:
@@ -1361,6 +1362,15 @@ def run_bazel_tests(args, types: typing.List[str]) -> int:
       return 1
   if args.coverage:
     _logger.error('--coverage is not supported under Bazel')
+    return 1
+  # The simulator's runtime is the test target's under Bazel (ios_xctest's
+  # runtime), and no target runs the tests with the embedder API yet. A run
+  # that ignored either flag would pass for something nobody asked for.
+  if args.ios_runtime:
+    _logger.error('--ios-runtime is not supported under Bazel; the test target names the runtime')
+    return 1
+  if args.enable_embedder_api:
+    _logger.error('--enable-embedder-api is not supported under Bazel')
     return 1
   status = 0
   for name, directory in directories.items():
