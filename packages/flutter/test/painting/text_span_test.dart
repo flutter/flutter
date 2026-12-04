@@ -479,4 +479,362 @@ void main() {
     expect(combined[0].stringAttributes[3], isA<SpellOutStringAttribute>());
     expect(combined[0].stringAttributes[3].range, const TextRange(start: 20, end: 25));
   });
+
+  group('A TextSpan without text that handles pointers for its children', () {
+    InlineSpan? hitTestSpanAt(InlineSpan root, int offset) {
+      return root.getHitTestSpanForPosition(TextPosition(offset: offset));
+    }
+
+    test('is the hit test span of its children', () {
+      final recognizer = TapGestureRecognizer();
+      addTearDown(recognizer.dispose);
+      const click = TextSpan(text: 'click ');
+      const here = TextSpan(
+        text: 'here',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      );
+      final link = TextSpan(recognizer: recognizer, children: const <InlineSpan>[click, here]);
+      const after = TextSpan(text: ' b');
+      final root = TextSpan(text: 'a ', children: <InlineSpan>[link, after]);
+
+      // The text is 'a click here b'.
+      expect(hitTestSpanAt(root, 0), same(root));
+      expect(hitTestSpanAt(root, 2), same(link));
+      expect(hitTestSpanAt(root, 7), same(link));
+      expect(hitTestSpanAt(root, 8), same(link));
+      expect(hitTestSpanAt(root, 11), same(link));
+      expect(hitTestSpanAt(root, 12), same(after));
+      expect(hitTestSpanAt(root, 14), isNull);
+
+      // The span that has the text is still what getSpanForPosition returns.
+      expect(root.getSpanForPosition(const TextPosition(offset: 2)), same(click));
+      expect(root.getSpanForPosition(const TextPosition(offset: 8)), same(here));
+    });
+
+    test('with a mouse cursor or a hover callback only', () {
+      const child = TextSpan(text: 'ab');
+      const withCursor = TextSpan(
+        mouseCursor: SystemMouseCursors.forbidden,
+        children: <InlineSpan>[child],
+      );
+      final withEnter = TextSpan(
+        onEnter: (PointerEnterEvent event) {},
+        children: const <InlineSpan>[child],
+      );
+      final withExit = TextSpan(
+        onExit: (PointerExitEvent event) {},
+        children: const <InlineSpan>[child],
+      );
+      const withStyle = TextSpan(style: TextStyle(fontSize: 10), children: <InlineSpan>[child]);
+
+      expect(hitTestSpanAt(withCursor, 0), same(withCursor));
+      expect(hitTestSpanAt(withEnter, 0), same(withEnter));
+      expect(hitTestSpanAt(withExit, 0), same(withExit));
+      // A span that does nothing with a pointer is not a target.
+      expect(hitTestSpanAt(withStyle, 0), same(child));
+    });
+
+    test('a child that handles pointers itself is its own hit test span', () {
+      final recognizer = TapGestureRecognizer();
+      addTearDown(recognizer.dispose);
+      final childRecognizer = TapGestureRecognizer();
+      addTearDown(childRecognizer.dispose);
+      const plain = TextSpan(text: 'ab');
+      final withRecognizer = TextSpan(text: 'cd', recognizer: childRecognizer);
+      const withCursor = TextSpan(text: 'ef', mouseCursor: SystemMouseCursors.forbidden);
+      final withEnter = TextSpan(text: 'gh', onEnter: (PointerEnterEvent event) {});
+      final link = TextSpan(
+        recognizer: recognizer,
+        children: <InlineSpan>[plain, withRecognizer, withCursor, withEnter],
+      );
+
+      expect(hitTestSpanAt(link, 0), same(link));
+      expect(hitTestSpanAt(link, 2), same(withRecognizer));
+      expect(hitTestSpanAt(link, 4), same(withCursor));
+      expect(hitTestSpanAt(link, 6), same(withEnter));
+    });
+
+    test('a span with text does not handle pointers for its children', () {
+      final recognizer = TapGestureRecognizer();
+      addTearDown(recognizer.dispose);
+      const child = TextSpan(text: 'cd');
+      final span = TextSpan(
+        text: 'ab',
+        recognizer: recognizer,
+        children: const <InlineSpan>[child],
+      );
+
+      expect(hitTestSpanAt(span, 0), same(span));
+      expect(hitTestSpanAt(span, 2), same(child));
+    });
+
+    test('the nearest ancestor without text is used', () {
+      final outerRecognizer = TapGestureRecognizer();
+      addTearDown(outerRecognizer.dispose);
+      final middleRecognizer = TapGestureRecognizer();
+      addTearDown(middleRecognizer.dispose);
+      final innerRecognizer = TapGestureRecognizer();
+      addTearDown(innerRecognizer.dispose);
+
+      const a = TextSpan(text: 'a');
+      const c = TextSpan(text: 'c');
+      final middle = TextSpan(
+        text: 'b',
+        recognizer: middleRecognizer,
+        children: const <InlineSpan>[c],
+      );
+      const d = TextSpan(text: 'd');
+      final inner = TextSpan(recognizer: innerRecognizer, children: const <InlineSpan>[d]);
+      const e = TextSpan(text: 'e');
+      const styled = TextSpan(style: TextStyle(fontSize: 10), children: <InlineSpan>[e]);
+      final outer = TextSpan(
+        recognizer: outerRecognizer,
+        children: <InlineSpan>[a, middle, inner, styled],
+      );
+
+      expect(hitTestSpanAt(outer, 0), same(outer));
+      expect(hitTestSpanAt(outer, 1), same(middle));
+      // `middle` has text, so it is not a target for its child. `outer` is.
+      expect(hitTestSpanAt(outer, 2), same(outer));
+      expect(hitTestSpanAt(outer, 3), same(inner));
+      expect(hitTestSpanAt(outer, 4), same(outer));
+      expect(hitTestSpanAt(outer, 5), isNull);
+    });
+
+    test('a WidgetSpan among the children is its own hit test span', () {
+      final recognizer = TapGestureRecognizer();
+      addTearDown(recognizer.dispose);
+      const widgetSpan = WidgetSpan(child: SizedBox(width: 10, height: 10));
+      final link = TextSpan(
+        recognizer: recognizer,
+        children: const <InlineSpan>[
+          TextSpan(text: 'a'),
+          widgetSpan,
+          TextSpan(text: 'b'),
+        ],
+      );
+
+      expect(hitTestSpanAt(link, 0), same(link));
+      expect(hitTestSpanAt(link, 1), same(widgetSpan));
+      expect(hitTestSpanAt(link, 2), same(link));
+      expect(hitTestSpanAt(link, 3), isNull);
+    });
+
+    test('gives one semantics entry for the text of its children', () {
+      final recognizer = TapGestureRecognizer();
+      addTearDown(recognizer.dispose);
+      final root = TextSpan(
+        text: 'a ',
+        children: <InlineSpan>[
+          TextSpan(
+            recognizer: recognizer,
+            children: const <InlineSpan>[
+              TextSpan(text: 'click '),
+              TextSpan(
+                text: 'here',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const TextSpan(text: ' b'),
+        ],
+      );
+
+      final List<InlineSpanSemanticsInformation> info = root.getSemanticsInformation();
+      expect(info, <InlineSpanSemanticsInformation>[
+        const InlineSpanSemanticsInformation('a '),
+        InlineSpanSemanticsInformation('click here', recognizer: recognizer),
+        const InlineSpanSemanticsInformation(' b'),
+      ]);
+    });
+
+    test('combines the labels and the string attributes of its children', () {
+      final recognizer = TapGestureRecognizer();
+      addTearDown(recognizer.dispose);
+      final link = TextSpan(
+        recognizer: recognizer,
+        children: const <InlineSpan>[
+          TextSpan(text: r'pay $5', semanticsLabel: 'pay five dollars'),
+          TextSpan(text: ' ahora', locale: Locale('es', 'MX')),
+        ],
+      );
+
+      final List<InlineSpanSemanticsInformation> info = link.getSemanticsInformation();
+      expect(info, hasLength(1));
+      expect(info[0].text, r'pay $5 ahora');
+      expect(info[0].semanticsLabel, 'pay five dollars ahora');
+      expect(info[0].recognizer, same(recognizer));
+      expect(info[0].stringAttributes, hasLength(1));
+      expect(info[0].stringAttributes[0], isA<LocaleStringAttribute>());
+      // The range is in the label, after 'pay five dollars'.
+      expect(info[0].stringAttributes[0].range, const TextRange(start: 16, end: 22));
+    });
+
+    test('keeps the semantics entries that cannot be combined', () {
+      final recognizer = TapGestureRecognizer();
+      addTearDown(recognizer.dispose);
+      final childRecognizer = TapGestureRecognizer();
+      addTearDown(childRecognizer.dispose);
+      final link = TextSpan(
+        recognizer: recognizer,
+        children: <InlineSpan>[
+          const TextSpan(text: 'ab'),
+          TextSpan(text: 'cd', recognizer: childRecognizer),
+          const TextSpan(text: 'ef'),
+          const WidgetSpan(child: SizedBox(width: 10, height: 10)),
+          const TextSpan(text: 'gh', semanticsIdentifier: 'id'),
+          const TextSpan(text: 'ij'),
+        ],
+      );
+
+      final List<InlineSpanSemanticsInformation> info = link.getSemanticsInformation();
+      expect(info, <InlineSpanSemanticsInformation>[
+        InlineSpanSemanticsInformation('ab', recognizer: recognizer),
+        InlineSpanSemanticsInformation('cd', recognizer: childRecognizer),
+        InlineSpanSemanticsInformation('ef', recognizer: recognizer),
+        InlineSpanSemanticsInformation.placeholder,
+        InlineSpanSemanticsInformation('gh', semanticsIdentifier: 'id', recognizer: recognizer),
+        InlineSpanSemanticsInformation('ij', recognizer: recognizer),
+      ]);
+    });
+
+    test('a span with text and a recognizer gives the same semantics as before', () {
+      final recognizer = TapGestureRecognizer();
+      addTearDown(recognizer.dispose);
+      final span = TextSpan(
+        text: 'ab',
+        recognizer: recognizer,
+        children: const <InlineSpan>[TextSpan(text: 'cd')],
+      );
+
+      expect(span.getSemanticsInformation(), <InlineSpanSemanticsInformation>[
+        InlineSpanSemanticsInformation('ab', recognizer: recognizer),
+        const InlineSpanSemanticsInformation('cd'),
+      ]);
+    });
+
+    // The text is 'a click here b' in a font whose glyphs are 10 by 10, so
+    // the character at index i is at x = 10 * i.
+    Widget buildLink(TextSpan link) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: RichText(
+            text: TextSpan(
+              text: 'a ',
+              style: const TextStyle(fontSize: 10),
+              children: <InlineSpan>[
+                link,
+                const TextSpan(text: ' b'),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    const linkChildren = <InlineSpan>[
+      TextSpan(text: 'click '),
+      TextSpan(
+        text: 'here',
+        style: TextStyle(color: Color(0xFF00FF00)),
+      ),
+    ];
+    Offset centerOfCharacter(int index) => Offset(10.0 * index + 5, 5);
+
+    testWidgets('a tap on any child is given to its recognizer', (WidgetTester tester) async {
+      var taps = 0;
+      final recognizer = TapGestureRecognizer()..onTap = () => taps += 1;
+      addTearDown(recognizer.dispose);
+      await tester.pumpWidget(buildLink(TextSpan(recognizer: recognizer, children: linkChildren)));
+
+      // 'a', before the link.
+      await tester.tapAt(centerOfCharacter(0));
+      expect(taps, 0);
+      // 'c' of 'click'.
+      await tester.tapAt(centerOfCharacter(2));
+      expect(taps, 1);
+      // 'h' of 'here'.
+      await tester.tapAt(centerOfCharacter(8));
+      expect(taps, 2);
+      // 'b', after the link.
+      await tester.tapAt(centerOfCharacter(13));
+      expect(taps, 2);
+    });
+
+    testWidgets('a pointer enters and exits once, and gets its mouse cursor', (
+      WidgetTester tester,
+    ) async {
+      final log = <String>[];
+      await tester.pumpWidget(
+        buildLink(
+          TextSpan(
+            mouseCursor: SystemMouseCursors.forbidden,
+            onEnter: (PointerEnterEvent event) => log.add('enter'),
+            onExit: (PointerExitEvent event) => log.add('exit'),
+            children: linkChildren,
+          ),
+        ),
+      );
+
+      final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: centerOfCharacter(0));
+      expect(log, isEmpty);
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.basic,
+      );
+
+      await gesture.moveTo(centerOfCharacter(2));
+      expect(log, <String>['enter']);
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.forbidden,
+      );
+
+      // From 'click ' to 'here', which is another child of the same span.
+      await gesture.moveTo(centerOfCharacter(8));
+      expect(log, <String>['enter']);
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.forbidden,
+      );
+
+      await gesture.moveTo(centerOfCharacter(13));
+      expect(log, <String>['enter', 'exit']);
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.basic,
+      );
+    });
+
+    testWidgets('is one link in the semantics tree', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      var taps = 0;
+      final recognizer = TapGestureRecognizer()..onTap = () => taps += 1;
+      addTearDown(recognizer.dispose);
+      await tester.pumpWidget(buildLink(TextSpan(recognizer: recognizer, children: linkChildren)));
+
+      final labels = <String>[];
+      final links = <SemanticsNode>[];
+      tester.getSemantics(find.byType(RichText)).visitChildren((SemanticsNode child) {
+        labels.add(child.label);
+        if (child.getSemanticsData().flagsCollection.isLink) {
+          links.add(child);
+        }
+        return true;
+      });
+      expect(labels, <String>['a ', 'click here', ' b']);
+      expect(links, hasLength(1));
+      expect(links.single.label, 'click here');
+
+      tester.binding.pipelineOwner.semanticsOwner!.performAction(
+        links.single.id,
+        SemanticsAction.tap,
+      );
+      expect(taps, 1);
+      handle.dispose();
+    });
+  });
 }
