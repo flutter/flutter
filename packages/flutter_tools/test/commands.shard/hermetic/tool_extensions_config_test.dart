@@ -161,7 +161,7 @@ void main() {
       return createTestCommandRunner(command, null, null, featureFlags);
     }
 
-    testWithoutContext('sorts extensions lexicographically, groups --help, and logs deterministic collision warnings', () async {
+    test('sorts extensions lexicographically, groups --help, and logs deterministic collision warnings', () async {
       final ExtensionManager manager = createManager(
         entryPoints: const <ExtensionEntryPoint>[
           _zetaCollidingConfigEntryPoint,
@@ -247,7 +247,7 @@ void main() {
       expect(hostConfig.containsKey(_AlphaConfigExtension.kLegacyAlphaSdkAlias), isFalse);
     });
 
-    testWithoutContext(
+    test(
       'persists settings under nested extensions map and migrates/cleans up legacy alias keys',
       () async {
         hostConfig.setValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias, '/opt/legacy-sdk');
@@ -281,7 +281,7 @@ void main() {
       },
     );
 
-    testWithoutContext('flutter config --list renders environmentOverride, package headers, and inactive saved extension settings', () async {
+    test('flutter config --list renders environmentOverride, package headers, and inactive saved extension settings', () async {
       ExtensionConfiguration.setSettingValue(
         hostConfig,
         'saved-key',
@@ -306,7 +306,7 @@ void main() {
       expect(logger.statusText, contains('  inactive_ext:\n    saved-key: /saved/value'));
     });
 
-    testWithoutContext('unknown flag outside project prints extension project-scope hint when tool extensions are enabled', () async {
+    test('unknown flag outside project prints extension project-scope hint when tool extensions are enabled', () async {
       final CommandRunner<void> runner = createScopedRunner();
 
       await expectLater(

@@ -144,7 +144,7 @@ void _hostConfigQueryEntryPoint(SendPort sendPort) {
 
 void main() {
   group('ExtensionConfiguration Host Integration', () {
-    testWithoutContext(
+    test(
       'ExtensionConfiguration fetches feature flags and config options from single extension',
       () async {
         final logger = BufferLogger.test();
@@ -175,7 +175,7 @@ void main() {
       },
     );
 
-    testWithoutContext(
+    test(
       'ExtensionConfiguration aggregates and sorts settings lexicographically across extensions',
       () async {
         final logger = BufferLogger.test();
@@ -201,7 +201,7 @@ void main() {
       },
     );
 
-    testWithoutContext('ExtensionConfiguration handles failing extensions gracefully without failing other extensions', () async {
+    test('ExtensionConfiguration handles failing extensions gracefully without failing other extensions', () async {
       final logger = BufferLogger.test();
       final config = ExtensionConfiguration(
         extensions: <ConfigurationExtension>[
@@ -216,33 +216,30 @@ void main() {
       expect(groups.first.title, 'Secondary Configuration Extension');
     });
 
-    testWithoutContext(
-      'ConfigurationExtensionClient warns on invalid and malformed RPC payloads',
-      () async {
-        final logger = BufferLogger.test();
-        final invalidTypeClient = ConfigurationExtensionClient(
-          _FakeExtensionConnection(response: 'not-a-list', extensionName: 'bad_ext'),
-          logger: logger,
-        );
-        expect(await invalidTypeClient.getFeatureFlags(), isEmpty);
-        expect(logger.warningText, contains('Extension "bad_ext" returned an invalid'));
+    test('ConfigurationExtensionClient warns on invalid and malformed RPC payloads', () async {
+      final logger = BufferLogger.test();
+      final invalidTypeClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(response: 'not-a-list', extensionName: 'bad_ext'),
+        logger: logger,
+      );
+      expect(await invalidTypeClient.getFeatureFlags(), isEmpty);
+      expect(logger.warningText, contains('Extension "bad_ext" returned an invalid'));
 
-        logger.clear();
-        final malformedElementClient = ConfigurationExtensionClient(
-          _FakeExtensionConnection(
-            response: const <Object?>[
-              <String, Object?>{'help': 'missing name'},
-            ],
-            extensionName: 'malformed_ext',
-          ),
-          logger: logger,
-        );
-        expect(await malformedElementClient.getConfigurations(), isEmpty);
-        expect(logger.warningText, contains('Extension "malformed_ext" returned malformed'));
-      },
-    );
+      logger.clear();
+      final malformedElementClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(
+          response: const <Object?>[
+            <String, Object?>{'help': 'missing name'},
+          ],
+          extensionName: 'malformed_ext',
+        ),
+        logger: logger,
+      );
+      expect(await malformedElementClient.getConfigurations(), isEmpty);
+      expect(logger.warningText, contains('Extension "malformed_ext" returned malformed'));
+    });
 
-    testWithoutContext('ExtensionConfiguration logs warning with extension name and skips extension on ToolExtensionException', () async {
+    test('ExtensionConfiguration logs warning with extension name and skips extension on ToolExtensionException', () async {
       final logger = BufferLogger.test();
       final manager = ExtensionManager(
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
@@ -270,7 +267,7 @@ void main() {
       );
     });
 
-    testWithoutContext('lookupSettingValue, setSettingValue, removeSettingValue, and inactiveSavedExtensionSettings manage nested extensions map', () {
+    test('lookupSettingValue, setSettingValue, removeSettingValue, and inactiveSavedExtensionSettings manage nested extensions map', () {
       final fs = MemoryFileSystem.test();
       final config = Config.test(directory: fs.directory('/'));
 
@@ -314,7 +311,7 @@ void main() {
       expect(config.containsKey(ExtensionConfiguration.extensionsSettingsKey), isFalse);
     });
 
-    testWithoutContext('resolveFeatureFlagValue and resolveConfigOptionValue honor environmentOverride, persisted settings, aliases, and defaults', () {
+    test('resolveFeatureFlagValue and resolveConfigOptionValue honor environmentOverride, persisted settings, aliases, and defaults', () {
       final fs = MemoryFileSystem.test();
       final config = Config.test(directory: fs.directory('/'));
       const flag = FeatureFlag(
@@ -390,7 +387,7 @@ void main() {
       );
     });
 
-    testWithoutContext('ToolExtensionService.getConfigurationValues queries host-resolved extension settings over RPC', () async {
+    test('ToolExtensionService.getConfigurationValues queries host-resolved extension settings over RPC', () async {
       final fs = MemoryFileSystem.test();
       final hostConfig = Config.test(directory: fs.directory('/'));
       hostConfig.setValue('legacy-host-query-sdk', '/legacy/sdk');
