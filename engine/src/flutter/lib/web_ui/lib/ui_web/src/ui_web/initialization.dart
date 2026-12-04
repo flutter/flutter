@@ -68,9 +68,9 @@ void initializeAssetManager([AssetManager? manager]) {
 
 /// Bootstraps the non-UI services of the Flutter Web engine.
 ///
-/// This initializes engine-level background services, including platform channels,
-/// asset bundle resolution, and system event bindings, without creating rendering
-/// surfaces, WebGL contexts, or DOM host structures.
+/// This applies the [jsConfiguration], sets up the [assetManager], initializes the
+/// renderer (CanvasKit or Skwasm), and downloads the fonts from the font manifest.
+/// It doesn't add any Flutter UI to the page.
 ///
 /// Use this function along with [bootstrapEngineUi] when taking manual control over
 /// engine initialization from a Dart web application (e.g. when embedding Flutter
@@ -80,8 +80,9 @@ void initializeAssetManager([AssetManager? manager]) {
 /// A call to [bootstrapEngineServices] must be followed by a call to
 /// [bootstrapEngineUi] before any Flutter views can be rendered.
 ///
-/// The [assetManager] can be explicitly supplied; if omitted, the existing
-/// [ui_web.assetManager] is used.
+/// The [assetManager] can be explicitly supplied. If omitted, the one set by
+/// [initializeAssetManager] is used, and `assetBase` from [jsConfiguration] is
+/// ignored. If none was set, a new [AssetManager] is created with that `assetBase`.
 ///
 /// The [jsConfiguration] object corresponds to the JavaScript configuration passed to
 /// the Flutter loader. It must only contain valid configuration properties
@@ -99,8 +100,8 @@ Future<void> bootstrapEngineServices({
 
 /// Bootstraps the UI services of the Flutter Web engine.
 ///
-/// Initializes the rendering engine (e.g. CanvasKit or Skwasm), window and display
-/// bindings, and view management.
+/// Initializes the keyboard bindings and, when `multiViewEnabled` is false, creates
+/// the implicit view and attaches it to the page.
 ///
 /// Must only be used when manually initializing the engine from Dart, and
 /// must be called after [bootstrapEngineServices].

@@ -54,6 +54,7 @@ class FlutterViewManagerProxy {
   ///
   /// To unmount and destroy the view, call [removeView] with the returned `viewId`.
   int addView(FlutterViewOptions options) {
+    assert(configuration.multiViewEnabled, 'Cannot addView when multiView is not enabled');
     return _viewManager.createAndRegisterView(options).viewId;
   }
 
@@ -64,6 +65,7 @@ class FlutterViewManagerProxy {
   ///
   /// If no view exists with [viewId], this call is a no-op.
   void removeView(int viewId) {
+    assert(configuration.multiViewEnabled, 'Cannot removeView when multiView is not enabled');
     _viewManager.disposeAndUnregisterView(viewId);
   }
 }

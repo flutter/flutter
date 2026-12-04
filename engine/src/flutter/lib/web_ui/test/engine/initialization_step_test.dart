@@ -21,21 +21,33 @@ void testMain() {
     expect(ui_web.assetManager, customManager);
   });
 
-  test('bootstrapEngineServices and bootstrapEngineUi initialize engine in steps', () async {
-    // Reset the engine
-    engine.debugResetEngineInitializationState();
+  test(
+    'bootstrapEngineServices and bootstrapEngineUi initialize engine in steps',
+    () async {
+      // Reset the engine
+      engine.debugResetEngineInitializationState();
 
-    expect(engine.initializationState, engine.DebugEngineInitializationState.uninitialized);
+      expect(engine.initializationState, engine.DebugEngineInitializationState.uninitialized);
 
-    final engineConfiguration = JSObject()..setProperty('multiViewEnabled'.toJS, true.toJS);
+      final customManager = ui_web.AssetManager(assetsDir: 'custom_assets');
+      ui_web.initializeAssetManager(customManager);
 
-    await ui_web.bootstrapEngineServices(jsConfiguration: engineConfiguration);
+      expect(ui_web.assetManager, customManager);
 
-    expect(engine.initializationState, engine.DebugEngineInitializationState.initializedServices);
-    expect(engine.configuration.multiViewEnabled, isTrue);
+      final engineConfiguration = JSObject()..setProperty('multiViewEnabled'.toJS, true.toJS);
+      await ui_web.bootstrapEngineServices(jsConfiguration: engineConfiguration);
 
-    await ui_web.bootstrapEngineUi();
+      expect(engine.initializationState, engine.DebugEngineInitializationState.initializedServices);
+      expect(engine.configuration.multiViewEnabled, isTrue);
+      expect(
+        ui_web.assetManager,
+        customManager,
+      ); // This must not change after engine initialization.
 
-    expect(engine.initializationState, engine.DebugEngineInitializationState.initialized);
-  }, skip: ui_web.browser.isFirefox);
+      await ui_web.bootstrapEngineUi();
+
+      expect(engine.initializationState, engine.DebugEngineInitializationState.initialized);
+    },
+    skip: ui_web.browser.isFirefox, // https://github.com/flutter/flutter/issues/160096
+  );
 }
