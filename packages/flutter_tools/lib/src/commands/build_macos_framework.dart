@@ -148,6 +148,7 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
           getMacOSBuildDirectory(config: config, fileSystem: fs),
           buildInfo.mode,
           cocoaPods: appleContext.cocoaPods,
+          featureFlags: runner!.featureFlags,
           templateRenderer: templateRenderer,
           toolContext: toolContext,
           forceCocoaPodsOnly: true,
@@ -302,6 +303,7 @@ end
           kDarwinArchs: defaultMacOSArchsForEnvironment(artifacts)
               .map((CpuArch e) => e.darwinArchName)
               .join(' '),
+          kSdkRoot: await appleContext.xcode.sdkLocation(XcodeSdk.MacOSX),
           ...buildInfo.toBuildSystemEnvironment(),
         },
         artifacts: artifacts,
@@ -311,6 +313,7 @@ end
         platform: platform,
         analytics: analytics,
         androidSdkBuilder: null,
+        featureFlags: runner!.featureFlags,
         projectFactory: projectFactory,
         visualStudio: null,
         xcode: appleContext.xcode,

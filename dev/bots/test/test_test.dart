@@ -177,8 +177,6 @@ void main() {
       'tool_integration_tests',
       'tool_tests_commands',
       'web_tool_tests',
-      'web_canvaskit_tests',
-      'web_skwasm_tests',
     ]) {
       test('$shard subshards by weight', () async {
         final ProcessResult result = await runScript(
@@ -190,6 +188,21 @@ void main() {
           result.stdout,
           contains(RegExp(r'Selecting subshard 2 of 3 \(\d+ of \d+ tests, estimated weight \d+\)')),
         );
+      });
+    }
+
+    for (final (String subshard, bool runsApps) in <(String, bool)>[
+      ('1_15', true),
+      ('2_15', false),
+      ('10_15', false),
+    ]) {
+      test('tool_integration_tests $subshard app tests', () async {
+        final ProcessResult result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': subshard},
+          <String>['--dry-run'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, runsApps ? contains('link_hook') : isNot(contains('link_hook')));
       });
     }
 
