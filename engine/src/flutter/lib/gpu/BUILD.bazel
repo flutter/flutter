@@ -3,10 +3,10 @@
 # found in the LICENSE file.
 
 # Generated from //flutter/lib/gpu/BUILD.gn by gn_to_bazel; do not edit.
-# Not converted: gpu_unittests_fixtures, gpu_unittests.
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//build_defs/cc:copts.bzl", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES")
+load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_test_fixtures")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -112,6 +112,58 @@ cc_library(
         "//conditions:default": [],
     }),
     alwayslink = True,
+)
+
+flutter_test_fixtures(
+    name = "gpu_unittests_fixtures",
+    target_compatible_with = select({
+        "//engine/src/flutter/testing:unittests_enabled": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+flutter_cc_test(
+    name = "gpu_unittests",
+    size = "small",
+    srcs = [
+        "binding_set_unittests.cc",
+        "command_buffer_unittests.cc",
+        "compute_pass_unittests.cc",
+        "pipeline_state_unittests.cc",
+        "recording_unittests.cc",
+        "render_pass_unittests.cc",
+        "render_pipeline_unittests.cc",
+        "shader_library_unittests.cc",
+    ],
+    copts = FLUTTER_COPTS + select({
+        "//engine/src/flutter/shell:enable_vulkan": [
+            "-Wno-redundant-parens",  # from //flutter/testing:dart
+        ],
+        "//conditions:default": [],
+    }),
+    cxxopts = [
+        "-Wno-inconsistent-missing-override",  # from //flutter/impeller/renderer/testing:mocks
+    ],
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = select({
+        "//engine/src/flutter/testing:unittests_enabled": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":gpu",
+        ":gpu_unittests_fixtures",
+        "//engine/src:include_root",
+        "//engine/src/flutter/impeller/renderer/testing:mocks",
+        "//engine/src/flutter/impeller/shader_bundle:shader_bundle_flatbuffers",
+        "//engine/src/flutter/testing",
+        "//engine/src/flutter/testing:dart",
+        "//engine/src/flutter/testing:dynamic_symbols_ldflags",  # from //flutter/testing
+        "@abseil-cpp//absl/hash",
+        "@abseil_cpp_tree//:root_includes",
+        "@googletest//:gtest",
+        "@googletest_tree//:root_includes",
+        "@googletest_tree//:third_party_dir_includes",
+    ],
 )
 
 # What GN has no words for; maintained in the converter's manifest

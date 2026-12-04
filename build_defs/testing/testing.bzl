@@ -573,7 +573,7 @@ source_tree_files = rule(
 #
 # run_tests.py runs the suites one after another, each with the whole
 # machine; Bazel runs tests side by side, and twenty-seven suites each
-# starting a worker per core thrash (a 50 ms test took 5 s, and the
+# starting a worker per core thrashed (a 50 ms test took 5 s, and the
 # display-list suite ran past its timeout). Each suite therefore gets a
 # budget Bazel schedules by -- the `cpu:N` tag reserves N of the local
 # CPUs -- and the runner the same N workers: the same per-test processes and
