@@ -20,8 +20,16 @@ void main() {
 void testMain() {
   group('CanvasKit', () {
     setUpCanvasKitTest();
+    late double originalDpr;
+
     setUp(() {
+      originalDpr = EngineFlutterDisplay.instance.devicePixelRatio;
       EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(1.0);
+      CkSurface.debugForceGLFailure = false;
+    });
+
+    tearDown(() {
+      EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(originalDpr);
       CkSurface.debugForceGLFailure = false;
     });
 
@@ -513,6 +521,7 @@ void testMain() {
 
       test('zero / minimum dimension boundary sizing followed by picture rasterization', () async {
         final surface = CkOffscreenSurface(OffscreenCanvasProvider());
+        addTearDown(surface.dispose);
         await surface.initialized;
 
         // Minimum dimension boundary: 1x1
@@ -522,6 +531,7 @@ void testMain() {
         final paint1 = ui.Paint()..color = const ui.Color(0xFFFF0000);
         canvas1.drawRect(const ui.Rect.fromLTWH(0, 0, 1, 1), paint1);
         final ui.Picture picture1 = recorder1.endRecording();
+        addTearDown(picture1.dispose);
         await surface.rasterizeToCanvas(picture1);
         expect(surface.skSurface, isNotNull);
 
@@ -548,6 +558,7 @@ void testMain() {
         final paint0 = ui.Paint()..color = const ui.Color(0xFF00FF00);
         canvas0.drawRect(ui.Rect.zero, paint0);
         final ui.Picture picture0 = recorder0.endRecording();
+        addTearDown(picture0.dispose);
         await surface.rasterizeToCanvas(picture0);
         expect(surface.skSurface, isNotNull);
 
@@ -882,12 +893,6 @@ void testMain() {
         addTearDown(surface.dispose);
         await surface.initialized;
 
-        ui.Picture drawQuadrant(ui.Rect rect, ui.Color color) {
-          final recorder = ui.PictureRecorder();
-          ui.Canvas(recorder).drawRect(rect, ui.Paint()..color = color);
-          return recorder.endRecording();
-        }
-
         final recorder1 = ui.PictureRecorder();
         ui.Canvas(recorder1)
           ..drawRect(
@@ -916,7 +921,7 @@ void testMain() {
         final List<DomImageBitmap> frame2 = await surface.rasterizeToImageBitmaps(
           const BitmapSize(20, 20),
           <ui.Picture>[
-            drawQuadrant(const ui.Rect.fromLTWH(0, 10, 10, 10), const ui.Color(0xFF00FF00)),
+            drawRectPicture(const ui.Rect.fromLTWH(0, 10, 10, 10), const ui.Color(0xFF00FF00)),
           ],
         );
         expect(identical(surface.skSurface, skSurface1), isTrue);
@@ -929,7 +934,7 @@ void testMain() {
         final List<DomImageBitmap> frame3 = await surface.rasterizeToImageBitmaps(
           const BitmapSize(20, 20),
           <ui.Picture>[
-            drawQuadrant(const ui.Rect.fromLTWH(10, 0, 10, 10), const ui.Color(0xFFFFFF00)),
+            drawRectPicture(const ui.Rect.fromLTWH(10, 0, 10, 10), const ui.Color(0xFFFFFF00)),
           ],
         );
         expect(identical(surface.skSurface, skSurface1), isTrue);
@@ -1003,26 +1008,19 @@ void testMain() {
         'rasterizeToImageBitmaps in software mode renders multi-picture and consecutive frames',
         () async {
           CkSurface.debugForceGLFailure = true;
+          addTearDown(() => CkSurface.debugForceGLFailure = false);
           final surface = CkOffscreenSurface(OffscreenCanvasProvider());
           addTearDown(surface.dispose);
           await surface.initialized;
           expect(surface.supportsWebGl, isFalse);
           expect(surface.isSoftware, isTrue);
 
-          final recRed = ui.PictureRecorder();
-          ui.Canvas(recRed).drawRect(
-            const ui.Rect.fromLTWH(0, 0, 10, 10),
-            ui.Paint()..color = const ui.Color(0xFFFF0000),
-          );
-          final recGreen = ui.PictureRecorder();
-          ui.Canvas(recGreen).drawRect(
-            const ui.Rect.fromLTWH(10, 10, 10, 10),
-            ui.Paint()..color = const ui.Color(0xFF00FF00),
-          );
-
           final List<DomImageBitmap> call1 = await surface.rasterizeToImageBitmaps(
             const BitmapSize(20, 20),
-            <ui.Picture>[recRed.endRecording(), recGreen.endRecording()],
+            <ui.Picture>[
+              drawRectPicture(const ui.Rect.fromLTWH(0, 0, 10, 10), const ui.Color(0xFFFF0000)),
+              drawRectPicture(const ui.Rect.fromLTWH(10, 10, 10, 10), const ui.Color(0xFF00FF00)),
+            ],
           );
           final SkSurface? swSurface1 = surface.skSurface;
           expect(call1, hasLength(2));
@@ -1031,14 +1029,11 @@ void testMain() {
           expect(readBitmapPixel(call1[1], 18, 18), <int>[0, 255, 0, 255]);
           expect(readBitmapPixel(call1[1], 2, 2), <int>[0, 0, 0, 0]);
 
-          final recBlue = ui.PictureRecorder();
-          ui.Canvas(recBlue).drawRect(
-            const ui.Rect.fromLTWH(0, 0, 20, 20),
-            ui.Paint()..color = const ui.Color(0xFF0000FF),
-          );
           final List<DomImageBitmap> call2 = await surface.rasterizeToImageBitmaps(
             const BitmapSize(20, 20),
-            <ui.Picture>[recBlue.endRecording()],
+            <ui.Picture>[
+              drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFF0000FF)),
+            ],
           );
           expect(identical(surface.skSurface, swSurface1), isTrue);
           expect(readBitmapPixel(call2.single, 2, 2), <int>[0, 0, 255, 255]);
@@ -1060,14 +1055,11 @@ void testMain() {
         // `InvalidStateError` unless the surface recovers first).
         await surface.triggerContextLoss();
 
-        final rec = ui.PictureRecorder();
-        ui.Canvas(rec).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 100, 100),
-          ui.Paint()..color = const ui.Color(0xFF00FF00),
-        );
         final List<DomImageBitmap> pendingBitmaps = await surface.rasterizeToImageBitmaps(
           const BitmapSize(100, 100),
-          <ui.Picture>[rec.endRecording()],
+          <ui.Picture>[
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 100, 100), const ui.Color(0xFF00FF00)),
+          ],
         );
         expect(pendingBitmaps, hasLength(1));
         expect(readBitmapPixel(pendingBitmaps.single, 50, 50), <int>[0, 255, 0, 255]);
@@ -1078,14 +1070,11 @@ void testMain() {
         await Future<void>.delayed(const Duration(milliseconds: 50));
         expect(identical(surface.canvas, recoveredCanvas), isTrue);
 
-        final rec2 = ui.PictureRecorder();
-        ui.Canvas(rec2).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 100, 100),
-          ui.Paint()..color = const ui.Color(0xFF0000FF),
-        );
         final List<DomImageBitmap> recoveredBitmaps = await surface.rasterizeToImageBitmaps(
           const BitmapSize(100, 100),
-          <ui.Picture>[rec2.endRecording()],
+          <ui.Picture>[
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 100, 100), const ui.Color(0xFF0000FF)),
+          ],
         );
         expect(readBitmapPixel(recoveredBitmaps.single, 50, 50), <int>[0, 0, 255, 255]);
       });
@@ -1120,20 +1109,12 @@ void testMain() {
           }
         }).toJS;
 
-        final recRed = ui.PictureRecorder();
-        ui.Canvas(recRed).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 20, 20),
-          ui.Paint()..color = const ui.Color(0xFFFF0000),
-        );
-        final recGreen = ui.PictureRecorder();
-        ui.Canvas(recGreen).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 20, 20),
-          ui.Paint()..color = const ui.Color(0xFF00FF00),
-        );
-
         final List<DomImageBitmap> bitmaps = await surface.rasterizeToImageBitmaps(
           const BitmapSize(20, 20),
-          <ui.Picture>[recRed.endRecording(), recGreen.endRecording()],
+          <ui.Picture>[
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFFFF0000)),
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFF00FF00)),
+          ],
         );
         expect(flushCount, 2);
         expect(closedCount, 1);
@@ -1182,14 +1163,11 @@ void testMain() {
 
         await surface.triggerContextLoss();
 
-        final recorder = ui.PictureRecorder();
-        ui.Canvas(recorder).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 20, 20),
-          ui.Paint()..color = const ui.Color(0xFF00FF00),
-        );
         final List<DomImageBitmap> bitmaps = await surface.rasterizeToImageBitmaps(
           const BitmapSize(20, 20),
-          <ui.Picture>[recorder.endRecording()],
+          <ui.Picture>[
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFF00FF00)),
+          ],
         );
         expect(surface.isSoftware, isTrue);
         expect(readBitmapPixel(bitmaps.single, 10, 10), <int>[0, 255, 0, 255]);
@@ -1259,20 +1237,12 @@ void testMain() {
         addTearDown(surface.dispose);
         await surface.initialized;
 
-        final recRed = ui.PictureRecorder();
-        ui.Canvas(recRed).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 20, 20),
-          ui.Paint()..color = const ui.Color(0xFFFF0000),
-        );
-        final recBlue = ui.PictureRecorder();
-        ui.Canvas(recBlue).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 20, 20),
-          ui.Paint()..color = const ui.Color(0xFF0000FF),
-        );
-
         final List<DomImageBitmap> bitmaps = await surface.rasterizeToImageBitmaps(
           const BitmapSize(20, 20),
-          <ui.Picture>[recRed.endRecording(), recBlue.endRecording()],
+          <ui.Picture>[
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFFFF0000)),
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFF0000FF)),
+          ],
         );
         expect(transferCalls, 0);
         expect(bitmaps, hasLength(2));
@@ -1313,20 +1283,12 @@ void testMain() {
           offscreenProto['transferToImageBitmap'] = originalTransfer;
         });
 
-        final recRed = ui.PictureRecorder();
-        ui.Canvas(recRed).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 20, 20),
-          ui.Paint()..color = const ui.Color(0xFFFF0000),
-        );
-        final recGreen = ui.PictureRecorder();
-        ui.Canvas(recGreen).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 20, 20),
-          ui.Paint()..color = const ui.Color(0xFF00FF00),
-        );
-
         final List<DomImageBitmap> bitmaps = await surface.rasterizeToImageBitmaps(
           const BitmapSize(20, 20),
-          <ui.Picture>[recRed.endRecording(), recGreen.endRecording()],
+          <ui.Picture>[
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFFFF0000)),
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFF00FF00)),
+          ],
         );
         expect(transferCalls, 2);
         expect(closedCount, 1);
@@ -1337,18 +1299,52 @@ void testMain() {
 
         // Subsequent frames on this surface keep using `createImageBitmap`
         // without retrying `transferToImageBitmap`.
-        final recBlue = ui.PictureRecorder();
-        ui.Canvas(recBlue).drawRect(
-          const ui.Rect.fromLTWH(0, 0, 20, 20),
-          ui.Paint()..color = const ui.Color(0xFF0000FF),
-        );
         final List<DomImageBitmap> nextBitmaps = await surface.rasterizeToImageBitmaps(
           const BitmapSize(20, 20),
-          <ui.Picture>[recBlue.endRecording()],
+          <ui.Picture>[
+            drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFF0000FF)),
+          ],
         );
         expect(transferCalls, 2);
         expect(readBitmapPixel(nextBitmaps.single, 10, 10), <int>[0, 0, 255, 255]);
       });
+
+      test(
+        'rasterizeToImageBitmaps on a disposed surface returns empty without reallocating',
+        () async {
+          // Case 1: Disposed after initialization before rasterizeToImageBitmaps runs.
+          final disposedAfterInit = CkOffscreenSurface(OffscreenCanvasProvider());
+          await disposedAfterInit.initialized;
+          final DomEventTarget initialCanvas1 = disposedAfterInit.canvas;
+          disposedAfterInit.dispose();
+
+          final List<DomImageBitmap> bitmaps1 = await disposedAfterInit.rasterizeToImageBitmaps(
+            const BitmapSize(20, 20),
+            <ui.Picture>[
+              drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFFFF0000)),
+            ],
+          );
+          expect(bitmaps1, isEmpty);
+          expect(identical(disposedAfterInit.canvas, initialCanvas1), isTrue);
+          expect(disposedAfterInit.skSurface, isNull);
+          expect(disposedAfterInit.glContext, -1);
+
+          // Case 2: Disposed while rasterizeToImageBitmaps is suspended on initialization.
+          final disposedWhilePending = CkOffscreenSurface(OffscreenCanvasProvider());
+          final DomEventTarget initialCanvas2 = disposedWhilePending.canvas;
+          final Future<List<DomImageBitmap>> pendingFuture = disposedWhilePending
+              .rasterizeToImageBitmaps(const BitmapSize(20, 20), <ui.Picture>[
+                drawRectPicture(const ui.Rect.fromLTWH(0, 0, 20, 20), const ui.Color(0xFF00FF00)),
+              ]);
+          disposedWhilePending.dispose();
+
+          final List<DomImageBitmap> bitmaps2 = await pendingFuture;
+          expect(bitmaps2, isEmpty);
+          expect(identical(disposedWhilePending.canvas, initialCanvas2), isTrue);
+          expect(disposedWhilePending.skSurface, isNull);
+          expect(disposedWhilePending.glContext, -1);
+        },
+      );
     });
   });
 }
@@ -1396,6 +1392,13 @@ Future<List<int>> renderRectAndReadPixel(
   ui.Canvas(recorder).drawRect(rect, ui.Paint()..color = color);
   await surface.rasterizeToCanvas(recorder.endRecording());
   return readSurfacePixel(surface, x, y);
+}
+
+/// Records a [ui.Picture] containing [rect] filled with [color].
+ui.Picture drawRectPicture(ui.Rect rect, ui.Color color) {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawRect(rect, ui.Paint()..color = color);
+  return recorder.endRecording();
 }
 
 /// Reads back the RGBA bytes of the pixel at ([x], [y]) from [bitmap].

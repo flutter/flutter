@@ -52,6 +52,13 @@ bool get isIOS15 => debugIsIOS15 ?? _isIOS && ui_web.browser.userAgent.contains(
 /// Use in tests to simulate the detection of iOS 15.
 bool? debugIsIOS15;
 
+final RegExp _chromeMajorVersionRegexp = RegExp(r'Chrom(e|ium)\/([0-9]+)\.');
+
+int? _parseChromeMajorVersion(String userAgent) {
+  final RegExpMatch? match = _chromeMajorVersionRegexp.firstMatch(userAgent);
+  return match != null ? int.parse(match.group(2)!) : null;
+}
+
 /// Detect if running on Chrome version 110 or older.
 ///
 /// These versions of Chrome have a bug which causes rendering to be flipped
@@ -63,16 +70,10 @@ bool get isChrome110OrOlder {
   if (debugIsChrome110OrOlder != null) {
     return debugIsChrome110OrOlder!;
   }
-  if (_cachedIsChrome110OrOlder != null) {
-    return _cachedIsChrome110OrOlder!;
-  }
-  final chromeRegexp = RegExp(r'Chrom(e|ium)\/([0-9]+)\.');
-  final RegExpMatch? match = chromeRegexp.firstMatch(ui_web.browser.userAgent);
-  if (match != null) {
-    final int chromeVersion = int.parse(match.group(2)!);
-    return _cachedIsChrome110OrOlder = chromeVersion <= 110;
-  }
-  return _cachedIsChrome110OrOlder = false;
+  return _cachedIsChrome110OrOlder ??= () {
+    final int? version = _parseChromeMajorVersion(ui_web.browser.userAgent);
+    return version != null && version <= 110;
+  }();
 }
 
 // Cache the result of checking if the app is running on Chrome 110 on Windows
@@ -81,13 +82,6 @@ bool? _cachedIsChrome110OrOlder;
 
 /// Used in tests to simulate the detection of Chrome 110 or older on Windows.
 bool? debugIsChrome110OrOlder;
-
-final RegExp _chromeMajorVersionRegexp = RegExp(r'Chrom(e|ium)\/([0-9]+)\.');
-
-int? _parseChromeMajorVersion(String userAgent) {
-  final RegExpMatch? match = _chromeMajorVersionRegexp.firstMatch(userAgent);
-  return match != null ? int.parse(match.group(2)!) : null;
-}
 
 /// Detects whether the browser is Chromium 137 or older.
 ///

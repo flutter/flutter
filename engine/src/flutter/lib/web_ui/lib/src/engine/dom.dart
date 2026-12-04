@@ -290,9 +290,7 @@ Future<DomImageBitmap> createImageBitmap(
   ({int x, int y, int width, int height})? bounds,
   ImageBitmapOptions? options,
 }) {
-  if (debugThrowOnCreateImageBitmapIfDisabled && !browserSupportsCreateImageBitmap) {
-    throw UnsupportedError('createImageBitmap is not supported in this browser');
-  }
+  checkCreateImageBitmapSupport();
   final JSPromise<JSAny?> jsPromise;
   if (bounds != null) {
     if (options != null) {
@@ -2201,14 +2199,7 @@ extension type DomOffscreenCanvas._(JSObject _) implements DomEventTarget, DomCa
     return blob.toDart.then((JSAny? value) => value! as DomBlob);
   }
 
-  @JS('transferToImageBitmap')
-  external DomImageBitmap _transferToImageBitmap();
-  DomImageBitmap transferToImageBitmap() {
-    if (debugThrowOnCreateImageBitmapIfDisabled && !browserSupportsCreateImageBitmap) {
-      throw UnsupportedError('createImageBitmap is not supported in this browser');
-    }
-    return _transferToImageBitmap();
-  }
+  external DomImageBitmap transferToImageBitmap();
 }
 
 DomOffscreenCanvas createDomOffscreenCanvas(int width, int height) =>
@@ -2763,6 +2754,14 @@ bool get browserSupportsCreateImageBitmap =>
     domWindow.has('createImageBitmap') &&
     !isChrome110OrOlder &&
     !debugDisableCreateImageBitmapSupport;
+
+/// Throws an [UnsupportedError] if [browserSupportsCreateImageBitmap] is false
+/// and [debugThrowOnCreateImageBitmapIfDisabled] is set.
+void checkCreateImageBitmapSupport() {
+  if (debugThrowOnCreateImageBitmapIfDisabled && !browserSupportsCreateImageBitmap) {
+    throw UnsupportedError('createImageBitmap is not supported in this browser');
+  }
+}
 
 extension JSArrayExtension on JSArray<JSAny?> {
   external void push(JSAny value);
