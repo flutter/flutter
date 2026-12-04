@@ -288,6 +288,28 @@ void main() {
       expect(hitTestRegionTimelineCount(), 1);
     });
 
+    test(
+      'debugAssertAllRenderVarsUnset reports debugEnableHitTestRegionsOnAllPlatforms left on',
+      () {
+        debugEnableHitTestRegionsOnAllPlatforms = true;
+        expect(
+          () => debugAssertAllRenderVarsUnset(
+            'leaked',
+            debugCheckIntrinsicSizesOverride: debugCheckIntrinsicSizes,
+          ),
+          throwsFlutterError,
+        );
+        debugEnableHitTestRegionsOnAllPlatforms = false;
+        expect(
+          debugAssertAllRenderVarsUnset(
+            'leaked',
+            debugCheckIntrinsicSizesOverride: debugCheckIntrinsicSizes,
+          ),
+          isTrue,
+        );
+      },
+    );
+
     test('runs during compositeFrame, after building the scene, and not in the paint phase', () {
       const followerOffset = Offset(10, 15);
       const size = Size(80, 40);
@@ -540,6 +562,88 @@ void main() {
       expect(debugLastHitTestRegionsFor(owner1), isNull);
       expect(debugLastHitTestRegionsFor(owner2), isNull);
       expect(debugLastHitTestRegionsFor(root), isNull);
+    });
+
+    test('flushHitTestRegions and debugLastHitTestRegionsFor reach views two owners down', () {
+      final root = PipelineOwner();
+      addTearDown(root.dispose);
+      final middle = PipelineOwner();
+      root.adoptChild(middle);
+      addTearDown(() {
+        root.dropChild(middle);
+        middle.dispose();
+      });
+      const claim = Rect.fromLTWH(10, 20, 50, 40);
+      final PipelineOwner leaf = createViewOwner(
+        _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 300, 300), _platformView(1)),
+          _at(claim, _hitTarget()),
+        ]),
+        parent: middle,
+      );
+      final Float64List expected = _payload(<(int, List<Rect>)>[
+        (1, <Rect>[claim]),
+      ]);
+      expect(hasAttachedPlatformViews(root), isFalse);
+      expect(hasAttachedPlatformViews(middle), isFalse);
+      expect(hasAttachedPlatformViews(leaf), isTrue);
+
+      root.flushLayout();
+      flushHitTestRegions(root);
+      expect(debugLastHitTestRegionsFor(leaf), expected);
+      expect(debugLastHitTestRegionsFor(middle), expected);
+      expect(debugLastHitTestRegionsFor(root), expected);
+
+      isAutomaticPointerInterceptorsEnabled = false;
+      flushHitTestRegions(root);
+      expect(debugLastHitTestRegionsFor(leaf), isNull);
+      expect(debugLastHitTestRegionsFor(root), isNull);
+    });
+
+    test('IgnorePointer and AbsorbPointer request visual updates only from the owner their '
+        'platform views are attached to, and not while detached', () {
+      var parentUpdates = 0;
+      var childUpdates = 0;
+      final parent = PipelineOwner(onNeedVisualUpdate: () => parentUpdates += 1);
+      final child = PipelineOwner(onNeedVisualUpdate: () => childUpdates += 1);
+      parent.adoptChild(child);
+      final parentIgnorer = RenderIgnorePointer(ignoring: false);
+      final parentAbsorber = RenderAbsorbPointer(absorbing: false);
+      final childIgnorer = RenderIgnorePointer(ignoring: false);
+      final childAbsorber = RenderAbsorbPointer(absorbing: false);
+      parent.rootNode = _stack(<RenderBox>[parentIgnorer, parentAbsorber]);
+      child.rootNode = _stack(<RenderBox>[_platformView(1), childIgnorer, childAbsorber]);
+      addTearDown(() {
+        child.rootNode = null;
+        parent.rootNode = null;
+        parent.dropChild(child);
+        child.dispose();
+        parent.dispose();
+      });
+      expect(hasAttachedPlatformViews(parent), isFalse);
+      expect(hasAttachedPlatformViews(child), isTrue);
+
+      // The parent owner's platform views are all in its child owner, so
+      // nothing it owns can cover one.
+      parentUpdates = 0;
+      childUpdates = 0;
+      parentIgnorer.ignoring = true;
+      parentAbsorber.absorbing = true;
+      expect((parentUpdates, childUpdates), (0, 0));
+
+      childIgnorer.ignoring = true;
+      childAbsorber.absorbing = true;
+      expect((parentUpdates, childUpdates), (0, 2));
+
+      // Moved out of the child owner, the same render objects request nothing.
+      final childStack = child.rootNode! as RenderStack;
+      childStack.remove(childIgnorer);
+      childStack.remove(childAbsorber);
+      expect(childIgnorer.owner, isNull);
+      childUpdates = 0;
+      childIgnorer.ignoring = false;
+      childAbsorber.absorbing = false;
+      expect((parentUpdates, childUpdates), (0, 0));
     });
 
     test('changing IgnorePointer.ignoring or AbsorbPointer.absorbing requests a visual update '
@@ -1481,6 +1585,41 @@ void main() {
         regionsFor(_stack(<RenderBox>[_at(absorber, absorbingOver(3))])),
         _payload(<(int, List<Rect>)>[
           (3, <Rect>[absorber]),
+        ]),
+      );
+    });
+
+    test('an absorbing AbsorbPointer claims its own clipped and transformed bounds after a '
+        'scaled subtree', () {
+      // The clip is the 200x200 box at (50, 50). The AbsorbPointer is shifted
+      // by (20, 30) inside it, and the platform view inside the AbsorbPointer
+      // is scaled down by half.
+      final RenderStack root = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
+        _at(
+          const Rect.fromLTWH(50, 50, 200, 200),
+          RenderClipRect(
+            child: RenderTransform(
+              transform: Matrix4.translationValues(20, 30, 0),
+              child: RenderAbsorbPointer(
+                child: RenderTransform(
+                  transform: Matrix4.diagonal3Values(0.5, 0.5, 1),
+                  child: _stack(<RenderBox>[
+                    _at(const Rect.fromLTWH(0, 0, 200, 200), _platformView(2)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]);
+      expect(
+        regionsFor(root),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[]),
+          // (70, 80, 270, 280) clipped to (50, 50, 250, 250), not the
+          // platform view's scaled-down (70, 80, 170, 180).
+          (2, <Rect>[const Rect.fromLTRB(70, 80, 250, 250)]),
         ]),
       );
     });
