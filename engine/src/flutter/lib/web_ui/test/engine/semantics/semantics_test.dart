@@ -1208,6 +1208,49 @@ label''');
     semantics().semanticsEnabled = false;
   });
 
+  test('DomTextRepresentation keeps its text node while the label is unchanged', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    void updateButton({required String label, required bool isFocused}) {
+      tester.updateNode(
+        id: 0,
+        label: label,
+        flags: ui.SemanticsFlags(
+          isFocused: isFocused ? ui.Tristate.isTrue : ui.Tristate.isFalse,
+          isEnabled: ui.Tristate.isTrue,
+          isButton: true,
+        ),
+        hasTap: true,
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      );
+      tester.apply();
+    }
+
+    updateButton(label: 'Hello', isFocused: false);
+    final DomElement element = tester.getSemanticsObject(0).element;
+    expect(
+      tester.getSemanticsObject(0).semanticRole?.labelAndValue?.preferredRepresentation,
+      LabelRepresentation.domText,
+    );
+    final DomNode textNode = element.firstChild!;
+    expect(element.text, 'Hello');
+
+    // A focus change updates the node but not its label, so the text node
+    // must stay in place.
+    updateButton(label: 'Hello', isFocused: true);
+    expect(element.contains(textNode), isTrue);
+    expect(element.text, 'Hello');
+
+    updateButton(label: 'World', isFocused: true);
+    expect(element.contains(textNode), isFalse);
+    expect(element.text, 'World');
+
+    semantics().semanticsEnabled = false;
+  });
+
   test(
     'LabelAndValue fallback appends aria-describedby span to document.body when no parent',
     () async {
