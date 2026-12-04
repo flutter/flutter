@@ -10,6 +10,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 
 import 'actions.dart';
 import 'basic.dart';
@@ -40,6 +41,30 @@ BuildContext? _getAncestor(BuildContext context, {int count = 1}) {
     return true;
   });
   return target;
+}
+
+/// Returns whether `node` and all of its ancestor render objects have been laid
+/// out so that [FocusNode.rect] and [Scrollable.ensureVisible] can safely query
+/// their geometry without throwing.
+bool _hasLayout(FocusNode node) {
+  final BuildContext? context = node.context;
+  if (context == null || !context.mounted) {
+    return false;
+  }
+  RenderObject? renderObject = context.findRenderObject();
+  if (renderObject == null || !renderObject.attached) {
+    return false;
+  }
+  while (renderObject != null) {
+    if (renderObject is RenderBox && !renderObject.hasSize) {
+      return false;
+    }
+    if (renderObject is RenderSliver && renderObject.geometry == null) {
+      return false;
+    }
+    renderObject = renderObject.parent;
+  }
+  return true;
 }
 
 /// Signature for the callback that's called when a traversal policy
@@ -210,13 +235,15 @@ abstract class FocusTraversalPolicy with Diagnosticable {
     Curve? curve,
   }) {
     node.requestFocus();
-    Scrollable.ensureVisible(
-      node.context!,
-      alignment: alignment ?? 1,
-      alignmentPolicy: alignmentPolicy ?? ScrollPositionAlignmentPolicy.explicit,
-      duration: duration ?? Duration.zero,
-      curve: curve ?? Curves.ease,
-    );
+    if (_hasLayout(node)) {
+      Scrollable.ensureVisible(
+        node.context!,
+        alignment: alignment ?? 1,
+        alignmentPolicy: alignmentPolicy ?? ScrollPositionAlignmentPolicy.explicit,
+        duration: duration ?? Duration.zero,
+        curve: curve ?? Curves.ease,
+      );
+    }
   }
 
   /// Request focus on a focus node as a result of a tab traversal.
@@ -435,7 +462,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   Iterable<FocusNode> sortDescendants(Iterable<FocusNode> descendants, FocusNode currentNode);
 
   static bool _canRequestTraversalFocus(FocusNode node) {
-    return node.canRequestFocus && !node.skipTraversal;
+    return node.canRequestFocus && !node.skipTraversal && _hasLayout(node);
   }
 
   static Iterable<FocusNode> _getDescendantsWithoutExpandingScope(FocusNode node) {
@@ -485,7 +512,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       //
       // Current focused node needs to be in the group so that the caller can
       // find the next traversable node from the current focused node.
-      if (node == currentNode || (node.canRequestFocus && !node.skipTraversal)) {
+      if (node == currentNode || _canRequestTraversalFocus(node)) {
         groups[groupNode] ??= _FocusTraversalGroupInfo(
           groupNode,
           members: <FocusNode>[],
@@ -778,7 +805,9 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
 
   @override
   FocusNode? findFirstFocusInDirection(FocusNode currentNode, TraversalDirection direction) {
-    final Iterable<FocusNode> nodes = currentNode.nearestScope!.traversalDescendants;
+    final Iterable<FocusNode> nodes = currentNode.nearestScope!.traversalDescendants.where(
+      _hasLayout,
+    );
     final List<FocusNode> sorted = nodes.toList();
     final (bool vertical, bool first) = switch (direction) {
       TraversalDirection.up => (true, false), // Start with the bottom-most node.
@@ -814,13 +843,17 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
     TraversalDirection direction, {
     bool forward = true,
   }) {
+    if (!_hasLayout(focusedChild)) {
+      return null;
+    }
+    final Iterable<FocusNode> laidOutDescendants = traversalDescendants.where(_hasLayout);
     switch (direction) {
       case TraversalDirection.down:
       case TraversalDirection.up:
         Iterable<FocusNode> eligibleNodes = _sortAndFilterVertically(
           direction,
           focusedChild.rect,
-          traversalDescendants,
+          laidOutDescendants,
           forward: forward,
         );
         if (eligibleNodes.isEmpty) {
@@ -876,7 +909,7 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
         Iterable<FocusNode> eligibleNodes = _sortAndFilterHorizontally(
           direction,
           focusedChild.rect,
-          traversalDescendants,
+          laidOutDescendants,
           forward: forward,
         );
         if (eligibleNodes.isEmpty) {
@@ -1129,7 +1162,8 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
     if (policyData != null &&
         policyData.history.isNotEmpty &&
         policyData.history.first.direction != direction) {
-      if (policyData.history.last.node.parent == null) {
+      if (policyData.history.last.node.parent == null ||
+          !_hasLayout(policyData.history.last.node)) {
         // If a node has been removed from the tree, then we should stop
         // referencing it and reset the scope data so that we don't try and
         // request focus on it. This can happen in slivers where the rendered
@@ -1630,9 +1664,18 @@ class ReadingOrderTraversalPolicy extends FocusTraversalPolicy
       return nodes;
     }
 
-    final data = <_ReadingOrderSortData>[
-      for (final FocusNode node in nodes) _ReadingOrderSortData(node),
-    ];
+    final data = <_ReadingOrderSortData>[];
+    final unlaidOut = <FocusNode>[];
+    for (final FocusNode node in nodes) {
+      if (_hasLayout(node)) {
+        data.add(_ReadingOrderSortData(node));
+      } else {
+        unlaidOut.add(node);
+      }
+    }
+    if (data.length <= 1) {
+      return <FocusNode>[for (final _ReadingOrderSortData entry in data) entry.node, ...unlaidOut];
+    }
 
     final sortedList = <FocusNode>[];
     final unplaced = data;
@@ -1652,6 +1695,7 @@ class ReadingOrderTraversalPolicy extends FocusTraversalPolicy
       sortedList.add(current.node);
       unplaced.remove(current);
     }
+    sortedList.addAll(unlaidOut);
     return sortedList;
   }
 
