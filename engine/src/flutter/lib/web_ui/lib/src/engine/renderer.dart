@@ -369,8 +369,38 @@ abstract class Renderer {
     ui.FilterQuality filterQuality,
   );
 
-  void clearFragmentProgramCache();
-  Future<ui.FragmentProgram> createFragmentProgram(String assetKey);
+  /// Compiles [source] into a backend runtime effect for a fragment program.
+  ///
+  /// Throws an [Exception] describing the compilation error if [source] is not
+  /// valid SkSL.
+  BackendFragmentProgram createFragmentProgramFromSource(String source);
+
+  final Map<String, Future<ui.FragmentProgram>> _programs = <String, Future<ui.FragmentProgram>>{};
+
+  void clearFragmentProgramCache() {
+    _programs.clear();
+  }
+
+  Future<ui.FragmentProgram> createFragmentProgram(String assetKey) {
+    final Future<ui.FragmentProgram>? cached = _programs[assetKey];
+    if (cached != null) {
+      return cached;
+    }
+    late final Future<ui.FragmentProgram> future;
+    future = () async {
+      try {
+        final ByteData data = await ui_web.assetManager.load(assetKey);
+        return EngineFragmentProgram.fromBytes(assetKey, Uint8List.sublistView(data));
+      } catch (_) {
+        // Do not cache failed loads, so that a later call can retry.
+        if (identical(_programs[assetKey], future)) {
+          unawaited(_programs.remove(assetKey));
+        }
+        rethrow;
+      }
+    }();
+    return _programs[assetKey] = future;
+  }
 
   BackendPathConstructors get pathConstructors;
 
