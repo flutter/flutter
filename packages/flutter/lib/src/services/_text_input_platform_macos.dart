@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert' show utf8;
 import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'dart:math' as math;
@@ -401,7 +400,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
 
   // Native FFI callback trampolines.
 
-  Pointer<_Utf8> _onGetSubstring(
+  Pointer<Uint16> _onGetSubstring(
     int location,
     int length,
     Pointer<_FlutterTextInputRange> outActualRange,
@@ -416,7 +415,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     outActualRange.ref
       ..location = result.actualRange.start
       ..length = result.actualRange.end - result.actualRange.start;
-    return result.text.toNativeUtf8();
+    return result.text.toNativeUtf16();
   }
 
   void _onGetSelectedRange(Pointer<_FlutterTextInputRange> outRange) {
@@ -458,8 +457,13 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     return true;
   }
 
-  void _onInsertText(Pointer<_Utf8> textPtr, int replacementLocation, int replacementLength) {
-    final String text = textPtr == nullptr ? '' : textPtr.toDartString();
+  void _onInsertText(
+    Pointer<Uint16> textPtr,
+    int textLength,
+    int replacementLocation,
+    int replacementLength,
+  ) {
+    final String text = _fromNativeUtf16(textPtr, textLength);
     handleInsertText(
       text,
       replacementLocation: replacementLocation,
@@ -468,13 +472,14 @@ class MacOSTextInputPlatform extends TextInputPlatform {
   }
 
   void _onSetMarkedText(
-    Pointer<_Utf8> textPtr,
+    Pointer<Uint16> textPtr,
+    int textLength,
     int selectedLocation,
     int selectedLength,
     int replacementLocation,
     int replacementLength,
   ) {
-    final String text = textPtr == nullptr ? '' : textPtr.toDartString();
+    final String text = _fromNativeUtf16(textPtr, textLength);
     handleSetMarkedText(
       text,
       selectedLocation: selectedLocation,
@@ -488,11 +493,11 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     handleUnmarkText();
   }
 
-  void _onPerformSelector(Pointer<_Utf8> selectorPtr) {
-    if (selectorPtr == nullptr) {
+  void _onPerformSelector(Pointer<Uint16> selectorPtr, int length) {
+    if (selectorPtr == nullptr || length <= 0) {
       return;
     }
-    handlePerformSelector(selectorPtr.toDartString());
+    handlePerformSelector(_fromNativeUtf16(selectorPtr, length));
   }
 
   // Helpers.
@@ -665,17 +670,17 @@ final class _FlutterTextInputRect extends Struct {
   external double height;
 }
 
-typedef _GetSubstringNative = Pointer<_Utf8> Function(
+typedef _GetSubstringNative = Pointer<Uint16> Function(
   Int64,
   Int64,
   Pointer<_FlutterTextInputRange>,
 );
 typedef _GetRangeNative = Void Function(Pointer<_FlutterTextInputRange>);
 typedef _GetFirstRectNative = Bool Function(Int64, Int64, Pointer<_FlutterTextInputRect>);
-typedef _InsertTextNative = Void Function(Pointer<_Utf8>, Int64, Int64);
-typedef _SetMarkedTextNative = Void Function(Pointer<_Utf8>, Int64, Int64, Int64, Int64);
+typedef _InsertTextNative = Void Function(Pointer<Uint16>, Int64, Int64, Int64);
+typedef _SetMarkedTextNative = Void Function(Pointer<Uint16>, Int64, Int64, Int64, Int64, Int64);
 typedef _UnmarkTextNative = Void Function();
-typedef _PerformSelectorNative = Void Function(Pointer<_Utf8>);
+typedef _PerformSelectorNative = Void Function(Pointer<Uint16>, Int64);
 
 final class _FlutterTextInputCallbacks extends Struct {
   external Pointer<NativeFunction<_GetSubstringNative>> getSubstring;
@@ -744,29 +749,21 @@ final class _CallocAllocator implements Allocator {
   }
 }
 
-final class _Utf8 extends Opaque {}
-
-extension _Utf8Pointer on Pointer<_Utf8> {
-  String toDartString() {
-    if (this == nullptr) {
-      return '';
-    }
-    final Pointer<Uint8> codeUnits = cast<Uint8>();
-    var length = 0;
-    while (codeUnits[length] != 0) {
-      length++;
-    }
-    return utf8.decode(codeUnits.asTypedList(length));
+String _fromNativeUtf16(Pointer<Uint16> codeUnits, int length) {
+  if (codeUnits == nullptr || length <= 0) {
+    return '';
   }
+  return String.fromCharCodes(codeUnits.asTypedList(length));
 }
 
-extension _StringUtf8Pointer on String {
-  Pointer<_Utf8> toNativeUtf8({Allocator allocator = _allocator}) {
-    final Uint8List units = utf8.encode(this);
-    final Pointer<Uint8> result = allocator<Uint8>(units.length + 1);
-    final Uint8List nativeString = result.asTypedList(units.length + 1);
-    nativeString.setAll(0, units);
-    nativeString[units.length] = 0;
-    return result.cast();
+extension _StringUtf16Pointer on String {
+  Pointer<Uint16> toNativeUtf16({Allocator allocator = _allocator}) {
+    final List<int> units = codeUnits;
+    if (units.isEmpty) {
+      return nullptr;
+    }
+    final Pointer<Uint16> result = allocator<Uint16>(units.length);
+    result.asTypedList(units.length).setAll(0, units);
+    return result;
   }
 }

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <vector>
 
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterViewController_Internal.h"
@@ -241,6 +242,16 @@ static char ffiMarkerKey;
   return _textInputContext;
 }
 
+static std::vector<uint16_t> CopyNSStringToUTF16(NSString* string) {
+  if (string == nil || string.length == 0) {
+    return {};
+  }
+  std::vector<uint16_t> units(string.length);
+  [string getCharacters:reinterpret_cast<unichar*>(units.data())
+                  range:NSMakeRange(0, string.length)];
+  return units;
+}
+
 #pragma mark - NSTextInputClient
 
 - (void)insertTab:(id)sender {
@@ -252,9 +263,10 @@ static char ffiMarkerKey;
     return;
   }
   _eventProducedOutput = YES;
-  const NSString* rawString =
+  NSString* rawString =
       [string isKindOfClass:[NSAttributedString class]] ? [string string] : string;
-  _callbacks.insert_text(rawString ? rawString.UTF8String : "",
+  std::vector<uint16_t> utf16 = CopyNSStringToUTF16(rawString);
+  _callbacks.insert_text(utf16.empty() ? nullptr : utf16.data(), static_cast<int64_t>(utf16.size()),
                          range.location == NSNotFound ? -1 : static_cast<int64_t>(range.location),
                          range.location == NSNotFound ? 0 : static_cast<int64_t>(range.length));
 }
@@ -262,7 +274,9 @@ static char ffiMarkerKey;
 - (void)doCommandBySelector:(SEL)selector {
   _eventProducedOutput |= selector != NSSelectorFromString(@"noop:");
   if (_callbacks.perform_selector != nullptr) {
-    _callbacks.perform_selector(NSStringFromSelector(selector).UTF8String);
+    std::vector<uint16_t> utf16 = CopyNSStringToUTF16(NSStringFromSelector(selector));
+    _callbacks.perform_selector(utf16.empty() ? nullptr : utf16.data(),
+                                static_cast<int64_t>(utf16.size()));
   }
 }
 
@@ -273,10 +287,11 @@ static char ffiMarkerKey;
     return;
   }
   _eventProducedOutput = YES;
-  const NSString* rawString =
+  NSString* rawString =
       [string isKindOfClass:[NSAttributedString class]] ? [string string] : string;
+  std::vector<uint16_t> utf16 = CopyNSStringToUTF16(rawString);
   _callbacks.set_marked_text(
-      rawString ? rawString.UTF8String : "",
+      utf16.empty() ? nullptr : utf16.data(), static_cast<int64_t>(utf16.size()),
       selectedRange.location == NSNotFound ? -1 : static_cast<int64_t>(selectedRange.location),
       selectedRange.location == NSNotFound ? 0 : static_cast<int64_t>(selectedRange.length),
       replacementRange.location == NSNotFound ? -1
@@ -325,19 +340,24 @@ static char ffiMarkerKey;
     return nil;
   }
   FlutterTextInputRange actual = {-1, 0};
-  char* utf8 = _callbacks.get_substring(static_cast<int64_t>(range.location),
-                                        static_cast<int64_t>(range.length), &actual);
-  if (utf8 == nullptr) {
+  uint16_t* utf16 = _callbacks.get_substring(static_cast<int64_t>(range.location),
+                                             static_cast<int64_t>(range.length), &actual);
+  if (actual.location < 0) {
+    free(utf16);
     return nil;
   }
-  NSString* substring = [NSString stringWithUTF8String:utf8];
-  free(utf8);
+  NSUInteger length = static_cast<NSUInteger>(std::max<int64_t>(0, actual.length));
+  NSString* substring =
+      utf16 != nullptr
+          ? [[NSString alloc] initWithCharacters:reinterpret_cast<const unichar*>(utf16)
+                                          length:length]
+          : @"";
+  free(utf16);
   if (substring == nil) {
     return nil;
   }
-  if (actualRange != nil && actual.location >= 0) {
-    *actualRange = NSMakeRange(static_cast<NSUInteger>(actual.location),
-                               static_cast<NSUInteger>(std::max<int64_t>(0, actual.length)));
+  if (actualRange != nil) {
+    *actualRange = NSMakeRange(static_cast<NSUInteger>(actual.location), length);
   }
   return [[NSAttributedString alloc] initWithString:substring attributes:nil];
 }

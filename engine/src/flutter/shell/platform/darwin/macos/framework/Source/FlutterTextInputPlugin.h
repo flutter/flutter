@@ -37,7 +37,8 @@ typedef struct {
   int64_t length;
 } FlutterTextInputRange;
 
-/// A rectangle in Flutter view coordinates exchanged over FFI.
+/// A rectangle in logical Flutter view coordinates (top-left origin) exchanged
+/// over FFI.
 typedef struct {
   double x;
   double y;
@@ -55,12 +56,16 @@ typedef enum {
 
 /// Synchronous `NSTextInputClient` callbacks invoked directly on the Dart
 /// isolate via `NativeCallable.isolateLocal`.
+///
+/// All strings and character ranges are in UTF-16 code units.
 typedef struct {
-  /// Returns a newly allocated (calloc/malloc) NUL-terminated UTF-8 substring
-  /// for `[location, location + length)` (UTF-16 code units), writing the
-  /// clamped range to `out_actual_range`, or nullptr if out of bounds /
-  /// detached. Caller frees the returned buffer.
-  char* (*get_substring)(int64_t location, int64_t length, FlutterTextInputRange* out_actual_range);
+  /// Returns a newly allocated (calloc/malloc) UTF-16 code-unit buffer for
+  /// `[location, location + length)`, writing the clamped range (whose
+  /// `length` is the number of returned code units) to `out_actual_range`, or
+  /// nullptr if out of bounds / detached. Caller frees the returned buffer.
+  uint16_t* (*get_substring)(int64_t location,
+                             int64_t length,
+                             FlutterTextInputRange* out_actual_range);
 
   /// Writes the current selection range (UTF-16 code units) to `out_range`, or
   /// `location = -1` if invalid.
@@ -70,18 +75,27 @@ typedef struct {
   /// `out_range`, or `location = -1` if not composing.
   void (*get_marked_range)(FlutterTextInputRange* out_range);
 
-  /// Writes the bounding rect in Flutter view coordinates for the character
-  /// range `[location, location + length)` to `out_rect`. Returns false if
-  /// unavailable.
+  /// Writes the bounding rect in logical Flutter view coordinates (top-left
+  /// origin) for `[location, location + length)` to `out_rect`. Returns false
+  /// if unavailable.
   bool (*get_first_rect)(int64_t location, int64_t length, FlutterTextInputRect* out_rect);
 
-  /// Inserts `text` (UTF-8), replacing
+  /// Inserts `text` (`text_length` UTF-16 code units), replacing document range
   /// `[replacement_location, replacement_location + replacement_length)` when
-  /// `replacement_location >= 0`.
-  void (*insert_text)(const char* text, int64_t replacement_location, int64_t replacement_length);
+  /// `replacement_location >= 0` (`-1` represents `NSNotFound`).
+  void (*insert_text)(const uint16_t* text,
+                      int64_t text_length,
+                      int64_t replacement_location,
+                      int64_t replacement_length);
 
-  /// Updates marked (composing) text.
-  void (*set_marked_text)(const char* text,
+  /// Updates marked (composing) text (`text_length` UTF-16 code units).
+  ///
+  /// `selected_location` / `selected_length` are relative to the start of the
+  /// marked text (`selected_location < 0` represents `NSNotFound`).
+  /// `replacement_location` / `replacement_length` are in the full document
+  /// (`replacement_location < 0` represents `NSNotFound`).
+  void (*set_marked_text)(const uint16_t* text,
+                          int64_t text_length,
                           int64_t selected_location,
                           int64_t selected_length,
                           int64_t replacement_location,
@@ -90,8 +104,9 @@ typedef struct {
   /// Commits/clears the current marked (composing) range.
   void (*unmark_text)(void);
 
-  /// Dispatches an `NSResponder` selector name (including `insertNewline:`).
-  void (*perform_selector)(const char* selector_name);
+  /// Dispatches an `NSResponder` selector name (`length` UTF-16 code units,
+  /// including `insertNewline:`).
+  void (*perform_selector)(const uint16_t* selector_name, int64_t length);
 } FlutterTextInputCallbacks;
 
 FLUTTER_DARWIN_EXPORT

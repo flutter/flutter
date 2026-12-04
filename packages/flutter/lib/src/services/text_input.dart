@@ -2737,9 +2737,10 @@ abstract class TextInputPlatform with TextInputControl {
 
   /// The active [TextInputPlatform] implementation.
   ///
-  /// If no implementation has been set before first access, defaults to
-  /// [MethodChannelTextInputPlatform], which communicates over
-  /// [SystemChannels.textInput].
+  /// If no implementation has been set before first access, defaults to the
+  /// platform's built-in implementation (`MacOSTextInputPlatform` on macOS
+  /// when running in a native engine, and [MethodChannelTextInputPlatform]
+  /// elsewhere).
   static TextInputPlatform get instance {
     if (_instance == null) {
       final TextInputPlatform defaultPlatform = text_input_platform

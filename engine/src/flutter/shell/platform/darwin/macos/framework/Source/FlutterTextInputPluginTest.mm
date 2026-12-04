@@ -21,22 +21,24 @@ namespace flutter::testing {
 namespace {
 
 struct FakeDartTextInputState {
-  std::string text;
+  std::u16string text;
   FlutterTextInputRange selected = {-1, 0};
   FlutterTextInputRange marked = {-1, 0};
   bool has_first_rect = false;
   FlutterTextInputRect first_rect = {};
 
-  std::vector<std::string> inserted_texts;
+  std::vector<std::u16string> inserted_texts;
   std::vector<FlutterTextInputRange> inserted_replacement_ranges;
-  std::vector<std::string> marked_texts;
-  std::vector<std::string> selectors;
+  std::vector<std::u16string> marked_texts;
+  std::vector<std::u16string> selectors;
   int unmark_count = 0;
 };
 
 FakeDartTextInputState* g_state = nullptr;
 
-char* FakeGetSubstring(int64_t location, int64_t length, FlutterTextInputRange* out_actual_range) {
+uint16_t* FakeGetSubstring(int64_t location,
+                           int64_t length,
+                           FlutterTextInputRange* out_actual_range) {
   if (location < 0 || static_cast<size_t>(location) >= g_state->text.size()) {
     out_actual_range->location = -1;
     out_actual_range->length = 0;
@@ -45,8 +47,8 @@ char* FakeGetSubstring(int64_t location, int64_t length, FlutterTextInputRange* 
   size_t clamped = std::min<size_t>(static_cast<size_t>(length), g_state->text.size() - location);
   out_actual_range->location = location;
   out_actual_range->length = static_cast<int64_t>(clamped);
-  char* buf = static_cast<char*>(calloc(clamped + 1, 1));
-  memcpy(buf, g_state->text.data() + location, clamped);
+  uint16_t* buf = static_cast<uint16_t*>(calloc(clamped, sizeof(uint16_t)));
+  memcpy(buf, g_state->text.data() + location, clamped * sizeof(uint16_t));
   return buf;
 }
 
@@ -66,25 +68,35 @@ bool FakeGetFirstRect(int64_t location, int64_t length, FlutterTextInputRect* ou
   return true;
 }
 
-void FakeInsertText(const char* text, int64_t replacement_location, int64_t replacement_length) {
-  g_state->inserted_texts.emplace_back(text ? text : "");
+void FakeInsertText(const uint16_t* text,
+                    int64_t text_length,
+                    int64_t replacement_location,
+                    int64_t replacement_length) {
+  g_state->inserted_texts.emplace_back(
+      text ? reinterpret_cast<const char16_t*>(text) : u"",
+      text && text_length > 0 ? static_cast<size_t>(text_length) : 0);
   g_state->inserted_replacement_ranges.push_back({replacement_location, replacement_length});
 }
 
-void FakeSetMarkedText(const char* text,
+void FakeSetMarkedText(const uint16_t* text,
+                       int64_t text_length,
                        int64_t selected_location,
                        int64_t selected_length,
                        int64_t replacement_location,
                        int64_t replacement_length) {
-  g_state->marked_texts.emplace_back(text ? text : "");
+  g_state->marked_texts.emplace_back(
+      text ? reinterpret_cast<const char16_t*>(text) : u"",
+      text && text_length > 0 ? static_cast<size_t>(text_length) : 0);
 }
 
 void FakeUnmarkText(void) {
   g_state->unmark_count++;
 }
 
-void FakePerformSelector(const char* selector_name) {
-  g_state->selectors.emplace_back(selector_name ? selector_name : "");
+void FakePerformSelector(const uint16_t* selector_name, int64_t length) {
+  g_state->selectors.emplace_back(
+      selector_name ? reinterpret_cast<const char16_t*>(selector_name) : u"",
+      selector_name && length > 0 ? static_cast<size_t>(length) : 0);
 }
 
 FlutterTextInputCallbacks MakeCallbacks() {
@@ -126,7 +138,7 @@ TEST(FlutterTextInputPluginTest, QueriesDartStateSynchronously) {
   int64_t engineId = viewController.engine.engineIdentifier;
 
   FakeDartTextInputState state;
-  state.text = "hello world";
+  state.text = u"hello world";
   state.selected = {2, 3};
   state.marked = {6, 5};
 
@@ -170,7 +182,7 @@ TEST(FlutterTextInputPluginTest, ForwardsEditsAndSelectorsToDart) {
 
   [plugin insertText:@"abc" replacementRange:NSMakeRange(1, 2)];
   ASSERT_EQ(state.inserted_texts.size(), 1u);
-  EXPECT_EQ(state.inserted_texts[0], "abc");
+  EXPECT_EQ(state.inserted_texts[0], u"abc");
   EXPECT_EQ(state.inserted_replacement_ranges[0].location, 1);
   EXPECT_EQ(state.inserted_replacement_ranges[0].length, 2);
 
@@ -178,7 +190,7 @@ TEST(FlutterTextInputPluginTest, ForwardsEditsAndSelectorsToDart) {
           selectedRange:NSMakeRange(5, 0)
        replacementRange:NSMakeRange(NSNotFound, 0)];
   ASSERT_EQ(state.marked_texts.size(), 1u);
-  EXPECT_EQ(state.marked_texts[0], "nihon");
+  EXPECT_EQ(state.marked_texts[0], u"nihon");
 
   [plugin unmarkText];
   EXPECT_EQ(state.unmark_count, 1);
@@ -186,8 +198,8 @@ TEST(FlutterTextInputPluginTest, ForwardsEditsAndSelectorsToDart) {
   [plugin doCommandBySelector:@selector(insertNewline:)];
   [plugin doCommandBySelector:@selector(moveLeft:)];
   ASSERT_EQ(state.selectors.size(), 2u);
-  EXPECT_EQ(state.selectors[0], "insertNewline:");
-  EXPECT_EQ(state.selectors[1], "moveLeft:");
+  EXPECT_EQ(state.selectors[0], u"insertNewline:");
+  EXPECT_EQ(state.selectors[1], u"moveLeft:");
 
   InternalFlutter_TextInput_Dispose(engineId);
 }
