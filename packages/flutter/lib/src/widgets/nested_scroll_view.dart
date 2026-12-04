@@ -771,6 +771,25 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
       for (final _NestedScrollPosition position in _innerPositions)
         if (position._tickersEnabled) position,
     ];
+    _beginBallisticActivities(velocity, bodies, settledBodies);
+    // A muted body cannot spring back. End its drag activity before jumping,
+    // and leave its offset alone if layout is restarting the fling.
+    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      for (final _NestedScrollPosition position in _innerPositions) {
+        if (position.hasContentDimensions && position.outOfRange && !bodies.contains(position)) {
+          position.localJumpTo(
+            clampDouble(position.pixels, position.minScrollExtent, position.maxScrollExtent),
+          );
+        }
+      }
+    }
+  }
+
+  void _beginBallisticActivities(
+    double velocity,
+    List<_NestedScrollPosition> bodies,
+    Set<_NestedScrollPosition> settledBodies,
+  ) {
     if (bodies.isEmpty) {
       beginActivity(
         _outerPosition!.createBallisticScrollActivity(

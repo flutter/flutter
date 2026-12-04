@@ -4297,6 +4297,47 @@ void _testBallisticCoordination() {
     });
   }
 
+  testWidgets('NestedScrollView restores an overscrolled muted tab when the drag ends', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    Widget build(int visibleTab) => _buildBallisticTestWidget(
+      key,
+      body: Stack(
+        children: <Widget>[
+          for (var i = 0; i < 2; i++)
+            Visibility(
+              visible: i == visibleTab,
+              maintainState: true,
+              child: ListView(
+                primary: true,
+                physics: const BouncingScrollPhysics(),
+                children: const <Widget>[SizedBox(height: 1200)],
+              ),
+            ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(build(1));
+    final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+    final Drag drag = bodies[1].drag(DragStartDetails(), () {});
+    drag.update(
+      DragUpdateDetails(
+        globalPosition: Offset.zero,
+        primaryDelta: 100,
+        delta: const Offset(0, 100),
+      ),
+    );
+    await tester.pump();
+    expect(bodies[0].pixels, lessThan(bodies[0].minScrollExtent));
+    drag.end(DragEndDetails(primaryVelocity: 0));
+    await tester.pumpAndSettle();
+    expect(bodies[1].pixels, bodies[1].minScrollExtent);
+    await tester.pumpWidget(build(0));
+    expect(key.currentState!.innerController.positions.first, same(bodies[0]));
+    expect(bodies[0].pixels, bodies[0].minScrollExtent);
+  });
+
   for (final enabledBodies in <int>[1, 2]) {
     testWidgets('NestedScrollView flings past a body with muted tickers ($enabledBodies active)', (
       WidgetTester tester,
