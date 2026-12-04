@@ -21,9 +21,11 @@ void main() {
 const String _platformViewType = 'color-filter-test-view';
 
 const ui.Color _red = ui.Color(0xFFFF0000);
+const ui.Color _blue = ui.Color(0xFF0000FF);
 const ui.Color _white = ui.Color(0xFFFFFFFF);
 
 const List<int> _transparent = <int>[0, 0, 0, 0];
+const List<int> _opaqueRed = <int>[255, 0, 0, 255];
 const List<int> _opaqueWhite = <int>[255, 255, 255, 255];
 const List<int> _opaqueBlue = <int>[0, 0, 255, 255];
 
@@ -97,16 +99,8 @@ Future<List<DomHTMLCanvasElement>> _renderAndQueryCanvases(ui.SceneBuilder sb) a
   return sceneHost.querySelectorAll('flt-scene canvas').cast<DomHTMLCanvasElement>().toList();
 }
 
-List<int> _readCanvasPixel(DomHTMLCanvasElement sourceCanvas, int x, int y) {
-  final DomHTMLCanvasElement probeCanvas = createDomCanvasElement(
-    width: sourceCanvas.width!.toInt(),
-    height: sourceCanvas.height!.toInt(),
-  );
-  final DomCanvasRenderingContext2D ctx = probeCanvas.context2D;
-  ctx.drawImage(sourceCanvas, 0, 0);
-  final Uint8ClampedList data = ctx.getImageData(x, y, 1, 1).data;
-  return <int>[data[0], data[1], data[2], data[3]];
-}
+List<int> _readCanvasPixel(DomHTMLCanvasElement sourceCanvas, int x, int y) =>
+    _readCompositedPixel(<DomHTMLCanvasElement>[sourceCanvas], x, y);
 
 List<int> _readCompositedPixel(List<DomHTMLCanvasElement> canvases, int x, int y) {
   final DomHTMLCanvasElement probeCanvas = createDomCanvasElement(
@@ -280,7 +274,7 @@ Future<void> testMain() async {
       sb.pushOffset(0, 0);
       sb.pushColorFilter(_saturationFilter);
       sb.pushImageFilter(
-        const ui.ColorFilter.mode(ui.Color(0xFF0000FF), ui.BlendMode.srcIn),
+        const ui.ColorFilter.mode(_blue, ui.BlendMode.srcIn),
         offset: const ui.Offset(8, 8),
       );
       // Painted at (308, 24, 64, 64) after the offset, beside the dialog.
@@ -397,33 +391,46 @@ Future<void> testMain() async {
       addTearDown(image.dispose);
       expect(colorFilterLayer.paintBounds.contains(const ui.Offset(25, 25)), isTrue);
       expect(await _readImagePixel(image, 25, 25), _transparent);
-      expect(await _readImagePixel(image, 70, 70), <int>[255, 0, 0, 255]);
+      expect(await _readImagePixel(image, 70, 70), _opaqueRed);
     });
 
-    test('color filter wrapping a childless backdrop filter still filters the backdrop', () async {
-      final sb = ui.SceneBuilder();
-      sb.pushOffset(0, 0);
-      sb.addPicture(ui.Offset.zero, _rectPicture(const ui.Rect.fromLTWH(0, 0, 200, 200), _red));
-      sb.pushColorFilter(const ui.ColorFilter.mode(ui.Color(0xFF0000FF), ui.BlendMode.srcIn));
-      sb.pushClipRect(const ui.Rect.fromLTWH(0, 0, 100, 100));
-      sb.pushBackdropFilter(const ui.ColorFilter.mode(ui.Color(0xFF00FF00), ui.BlendMode.srcOver));
-      sb.pop();
-      sb.pop();
-      sb.pop();
-      sb.pop();
+    final filtersWrappingBackdrop = <String, void Function(ui.SceneBuilder)>{
+      'color filter': (ui.SceneBuilder sb) {
+        sb.pushColorFilter(const ui.ColorFilter.mode(_blue, ui.BlendMode.srcIn));
+      },
+      'image filter': (ui.SceneBuilder sb) {
+        sb.pushImageFilter(const ui.ColorFilter.mode(_blue, ui.BlendMode.srcIn));
+      },
+    };
 
-      final List<DomHTMLCanvasElement> canvases = await _renderAndQueryCanvases(sb);
-      expect(canvases, hasLength(1));
-
-      if (_canReadBackCanvases) {
-        expect(
-          _readCanvasPixel(canvases[0], 50, 50),
-          _opaqueBlue,
-          reason:
-              'Red means the backdrop filter was skipped; green means the '
-              'color filter was dropped.',
+    filtersWrappingBackdrop.forEach((String filterKind, void Function(ui.SceneBuilder) pushFilter) {
+      test('$filterKind wrapping a childless backdrop filter still filters the backdrop', () async {
+        final sb = ui.SceneBuilder();
+        sb.pushOffset(0, 0);
+        sb.addPicture(ui.Offset.zero, _rectPicture(const ui.Rect.fromLTWH(0, 0, 200, 200), _red));
+        pushFilter(sb);
+        sb.pushClipRect(const ui.Rect.fromLTWH(0, 0, 100, 100));
+        sb.pushBackdropFilter(
+          const ui.ColorFilter.mode(ui.Color(0xFF00FF00), ui.BlendMode.srcOver),
         );
-      }
+        sb.pop();
+        sb.pop();
+        sb.pop();
+        sb.pop();
+
+        final List<DomHTMLCanvasElement> canvases = await _renderAndQueryCanvases(sb);
+        expect(canvases, hasLength(1));
+
+        if (_canReadBackCanvases) {
+          expect(
+            _readCanvasPixel(canvases[0], 50, 50),
+            _opaqueBlue,
+            reason:
+                'Red means the backdrop filter was skipped; green means the '
+                '$filterKind was dropped.',
+          );
+        }
+      });
     });
 
     test(
@@ -487,7 +494,7 @@ Future<void> testMain() async {
         sb.pop();
         sb.addPicture(ui.Offset.zero, _rectPicture(_dialogRect, _white));
         _addPlatformView(sb);
-        sb.addPicture(ui.Offset.zero, _rectPicture(_overlayRect, const ui.Color(0xFF0000FF)));
+        sb.addPicture(ui.Offset.zero, _rectPicture(_overlayRect, _blue));
         sb.pop();
 
         final List<DomHTMLCanvasElement> canvases = await _renderAndQueryCanvases(sb);
@@ -537,32 +544,6 @@ Future<void> testMain() async {
         expect(_readCanvasPixel(canvases[1], 50, 50), _transparent);
       }
     });
-
-    test('image filter wrapping a childless backdrop filter still filters the backdrop', () async {
-      final sb = ui.SceneBuilder();
-      sb.pushOffset(0, 0);
-      sb.addPicture(ui.Offset.zero, _rectPicture(const ui.Rect.fromLTWH(0, 0, 200, 200), _red));
-      sb.pushImageFilter(const ui.ColorFilter.mode(ui.Color(0xFF0000FF), ui.BlendMode.srcIn));
-      sb.pushClipRect(const ui.Rect.fromLTWH(0, 0, 100, 100));
-      sb.pushBackdropFilter(const ui.ColorFilter.mode(ui.Color(0xFF00FF00), ui.BlendMode.srcOver));
-      sb.pop();
-      sb.pop();
-      sb.pop();
-      sb.pop();
-
-      final List<DomHTMLCanvasElement> canvases = await _renderAndQueryCanvases(sb);
-      expect(canvases, hasLength(1));
-
-      if (_canReadBackCanvases) {
-        expect(
-          _readCanvasPixel(canvases[0], 50, 50),
-          _opaqueBlue,
-          reason:
-              'Red means the backdrop filter was skipped; green means the '
-              'image filter was dropped.',
-        );
-      }
-    });
   });
 
   test('Scene.toImage applies a color filter to its pictures', () async {
@@ -583,7 +564,7 @@ Future<void> testMain() async {
   test('Scene.toImage applies an image filter wrapping a childless backdrop filter', () async {
     final sb = ui.SceneBuilder();
     sb.addPicture(ui.Offset.zero, _rectPicture(const ui.Rect.fromLTWH(0, 0, 100, 100), _red));
-    sb.pushImageFilter(const ui.ColorFilter.mode(ui.Color(0xFF0000FF), ui.BlendMode.srcIn));
+    sb.pushImageFilter(const ui.ColorFilter.mode(_blue, ui.BlendMode.srcIn));
     sb.pushClipRect(const ui.Rect.fromLTWH(0, 0, 60, 60));
     sb.pushBackdropFilter(const ui.ColorFilter.mode(ui.Color(0xFF00FF00), ui.BlendMode.srcOver));
     sb.pop();
@@ -596,7 +577,7 @@ Future<void> testMain() async {
     addTearDown(image.dispose);
 
     expect(await _readImagePixel(image, 30, 30), _opaqueBlue);
-    expect(await _readImagePixel(image, 80, 80), <int>[255, 0, 0, 255]);
+    expect(await _readImagePixel(image, 80, 80), _opaqueRed);
   });
 }
 

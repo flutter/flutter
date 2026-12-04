@@ -498,12 +498,13 @@ class PaintVisitor extends LayerVisitor<void> {
 
   final ui.Canvas? toImageCanvas;
 
-  final Map<ContainerLayer, List<ui.Canvas>> _targetCanvasesCache =
-      <ContainerLayer, List<ui.Canvas>>{};
+  Map<ContainerLayer, Set<ui.Canvas>>? _targetCanvasesCache;
 
   /// Returns the canvases that receive painting from [container]'s subtree.
-  List<ui.Canvas> _targetCanvasesFor(ContainerLayer container) {
-    final List<ui.Canvas>? cached = _targetCanvasesCache[container];
+  Set<ui.Canvas> _targetCanvasesFor(ContainerLayer container) {
+    final Map<ContainerLayer, Set<ui.Canvas>> cache = _targetCanvasesCache ??=
+        <ContainerLayer, Set<ui.Canvas>>{};
+    final Set<ui.Canvas>? cached = cache[container];
     if (cached != null) {
       return cached;
     }
@@ -523,6 +524,9 @@ class PaintVisitor extends LayerVisitor<void> {
           canvases.add(toImageCanvas!);
         }
       } else if (child is BackdropFilterEngineLayer) {
+        // A backdrop filter operates on prior backdrop content across all frame
+        // canvases via `nWayCanvas` and may have zero child pictures, so any
+        // enclosing filter must apply to every canvas in the frame.
         if (viewEmbedder != null) {
           canvases.addAll(viewEmbedder!.getOptimizedCanvases());
         } else {
@@ -534,9 +538,8 @@ class PaintVisitor extends LayerVisitor<void> {
       }
     }
 
-    final List<ui.Canvas> result = canvases.toList();
-    _targetCanvasesCache[container] = result;
-    return result;
+    cache[container] = canvases;
+    return canvases;
   }
 
   /// Calls [paint] on all child layers that need painting.
@@ -670,7 +673,7 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitImageFilter(ImageFilterEngineLayer imageFilter) {
     assert(imageFilter.needsPainting);
-    final List<ui.Canvas> targetCanvases = _targetCanvasesFor(imageFilter);
+    final Set<ui.Canvas> targetCanvases = _targetCanvasesFor(imageFilter);
     if (targetCanvases.isEmpty) {
       return;
     }
@@ -766,7 +769,7 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitColorFilter(ColorFilterEngineLayer colorFilter) {
     assert(colorFilter.needsPainting);
-    final List<ui.Canvas> targetCanvases = _targetCanvasesFor(colorFilter);
+    final Set<ui.Canvas> targetCanvases = _targetCanvasesFor(colorFilter);
     if (targetCanvases.isEmpty) {
       return;
     }
