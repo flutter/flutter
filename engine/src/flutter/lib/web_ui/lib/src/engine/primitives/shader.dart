@@ -325,11 +325,13 @@ class EngineImageShader extends EngineShader implements ui.ImageShader {
   }
 }
 
+/// Disposes a [BackendFragmentProgram] once its owning [EngineFragmentProgram]
+/// is garbage collected.
 final Finalizer _fragmentProgramFinalizer = NativeMemoryFinalizer((Object program) {
   (program as BackendFragmentProgram).dispose();
 });
 
-/// A compiled fragment program shared by all web renderers.
+/// The web engine implementation of [ui.FragmentProgram].
 ///
 /// Parses the shader bundle and owns the backend runtime effect. Each
 /// [EngineFragmentShader] created from this program holds a strong reference
@@ -422,10 +424,16 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
   /// The backend image shaders currently bound to samplers, keyed by sampler
   /// index.
   @visibleForTesting
-  Map<int, BackendImageShader> get debugImageSamplers => <int, BackendImageShader>{
-    for (var i = 0; i < _samplerSlots.length; i++)
-      if (_samplerSlots[i] case final BackendImageShader sampler) i: sampler,
-  };
+  Map<int, BackendImageShader> get debugImageSamplers {
+    final result = <int, BackendImageShader>{};
+    for (var i = 0; i < _samplerSlots.length; i++) {
+      final BackendImageShader? sampler = _samplerSlots[i];
+      if (sampler != null) {
+        result[i] = sampler;
+      }
+    }
+    return result;
+  }
 
   /// The staged float uniform values, followed by each sampler's width and
   /// height.
