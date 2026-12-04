@@ -1217,6 +1217,10 @@ extension type DomCanvasRenderingContext2D._(JSObject _) implements JSObject {
       return _fillTextCluster(textCluster.toJSAnyDeep, x, y, options.toJSAnyDeep);
     }
   }
+
+  external DomShapedText shapeText(String text);
+
+  external void fillGlyphRuns(JSArray<DomGlyphRun> glyphRuns, double x, double y);
 }
 
 @JS('ImageBitmapRenderingContext')
@@ -1701,6 +1705,23 @@ extension type DomTextMetrics._(JSObject _) implements JSObject {
   external JSArray<JSAny> _getSelectionRects(int start, int end);
   List<DomRectReadOnly> getSelectionRects(int start, int end) =>
       _getSelectionRects(start, end).toDart.cast<DomRectReadOnly>();
+}
+
+// Result of CanvasRenderingContext2D.shapeText: text is shaped once with the font,
+// direction, and baseline set on the context at the time of the call.
+@JS('ShapedText')
+extension type DomShapedText._(JSObject _) implements JSObject {
+  external double get width;
+
+  @JS('glyphClusters')
+  external JSArray<DomGlyphRun> _glyphClusters();
+  List<DomGlyphRun> glyphClusters() => _glyphClusters().toDart;
+
+  external DomRectReadOnly actualBoundingBox(int start, int end);
+
+  @JS('selectionRects')
+  external JSArray<DomRectReadOnly> _selectionRects(int start, int end);
+  List<DomRectReadOnly> selectionRects(int start, int end) => _selectionRects(start, end).toDart;
 }
 
 @JS('DOMException')
@@ -2783,4 +2804,18 @@ extension type DomTextCluster._(JSObject _) implements JSObject {
   external int get end;
   external double get x;
   external double get y;
+}
+
+@JS('window.ShapedText')
+external JSAny? get _shapedTextConstructor;
+
+@JS('window.GlyphRun')
+external JSAny? get _glyphRunConstructor;
+
+bool browserSupportsShapedText = _shapedTextConstructor != null && _glyphRunConstructor != null;
+
+@JS('GlyphRun')
+extension type DomGlyphRun._(JSObject _) implements JSObject {
+  external int get start;
+  external int get end;
 }
