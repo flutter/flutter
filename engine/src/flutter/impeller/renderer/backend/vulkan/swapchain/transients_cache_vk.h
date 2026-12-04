@@ -42,6 +42,10 @@ class Context;
 ///             until `Clear`. Dropping a set from the cache does not free it
 ///             while a render target still holds it.
 ///
+///             `GetTransients`, and access to the textures of the sets it
+///             returns, must run on the raster thread. `Clear` and `Shutdown`
+///             may be called from any thread.
+///
 class TransientsCacheVK {
  public:
   /// The number of distinct sets kept. Enough for a few views of different
@@ -66,8 +70,8 @@ class TransientsCacheVK {
 
   //----------------------------------------------------------------------------
   /// @brief      The transients for a render target of `desc`'s size and
-  ///             format, created on first request. Null once `Shutdown` has
-  ///             been called.
+  ///             format, created on first request. Null for an empty size,
+  ///             and once `Shutdown` has been called.
   ///
   std::shared_ptr<SwapchainTransientsVK> GetTransients(
       const TextureDescriptor& desc,

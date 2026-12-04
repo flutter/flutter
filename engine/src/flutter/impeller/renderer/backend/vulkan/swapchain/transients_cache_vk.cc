@@ -21,17 +21,24 @@ std::shared_ptr<SwapchainTransientsVK> TransientsCacheVK::GetTransients(
   // Declared before the lock so that it is destroyed after it.
   std::vector<Entry> dropped;
   Lock lock(mutex_);
-  if (is_shut_down_) {
+  if (is_shut_down_ || desc.size.IsEmpty()) {
     return nullptr;
   }
   const uint64_t request = ++request_count_;
-  DropIdle(request, dropped);
+  // Look up before pruning, so a set asked for right on the idle boundary is
+  // kept rather than dropped and allocated again.
+  std::shared_ptr<SwapchainTransientsVK> hit;
   for (auto& entry : entries_) {
     if (entry.format == desc.format && entry.size == desc.size &&
         entry.enable_msaa == enable_msaa) {
       entry.last_used = request;
-      return entry.transients;
+      hit = entry.transients;
+      break;
     }
+  }
+  DropIdle(request, dropped);
+  if (hit) {
+    return hit;
   }
 
   EvictIfFull(dropped);

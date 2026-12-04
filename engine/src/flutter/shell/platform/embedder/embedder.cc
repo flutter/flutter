@@ -110,10 +110,9 @@ extern const intptr_t kPlatformStrongDillSize;
 #include "impeller/renderer/backend/vulkan/context_vk.h"            // nogncheck
 #include "impeller/renderer/backend/vulkan/formats_vk.h"            // nogncheck
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"  // nogncheck
-#include "impeller/renderer/backend/vulkan/swapchain/swapchain_transients_vk.h"  // nogncheck
-#include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"  // nogncheck
-#include "impeller/renderer/context.h"                            // nogncheck
-#include "impeller/renderer/render_target.h"                      // nogncheck
+#include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"    // nogncheck
+#include "impeller/renderer/context.h"                              // nogncheck
+#include "impeller/renderer/render_target.h"                        // nogncheck
 #endif  // IMPELLER_SUPPORTS_RENDERING
 #endif  // SHELL_ENABLE_VULKAN
 
@@ -1312,21 +1311,14 @@ MakeRenderTargetFromBackingStoreImpeller(
     return nullptr;
   }
 
-  // Shared with every other render target of this size and format: an
-  // embedder that hands out a new backing store each frame would otherwise
-  // allocate a full set of MSAA and depth-stencil attachments every frame.
-  auto transients =
-      vk_context.GetSwapchainTransients(desc, /*enable_msaa=*/true);
-  if (!transients) {
-    FML_LOG(ERROR) << "Could not get transient attachments for the embedder "
-                      "supplied Vulkan image.";
-    return nullptr;
-  }
-
   // TODO(https://github.com/flutter/flutter/issues/194238): Extract an
   // offscreen render-target helper with configurable presentation layouts.
+  // The MSAA and depth-stencil attachments come from the context's cache,
+  // shared with every other render target of this size and format: an
+  // embedder that hands out a new backing store each frame would otherwise
+  // allocate a full set of them every frame.
   auto surface = impeller::SurfaceVK::WrapSwapchainImage(
-      transients, texture_source, []() -> bool { return true; });
+      vk_context, texture_source, []() -> bool { return true; });
   if (!surface) {
     FML_LOG(ERROR) << "Could not wrap embedder supplied Vulkan image as a "
                       "surface.";

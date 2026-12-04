@@ -274,6 +274,10 @@ class ContextVK final : public Context,
   ///             format, shared by every such render target on this context.
   ///             Null after `Shutdown`.
   ///
+  ///             Call this, and use the textures of the set it returns, on the
+  ///             raster thread. `ClearCachedTransients` and `Shutdown` may be
+  ///             called from any thread.
+  ///
   /// @see        TransientsCacheVK
   ///
   std::shared_ptr<SwapchainTransientsVK> GetSwapchainTransients(
@@ -346,6 +350,10 @@ class ContextVK final : public Context,
   std::shared_ptr<GPUTracerVK> gpu_tracer_;
   std::shared_ptr<CommandQueue> command_queue_vk_;
   std::shared_ptr<const IdleWaiter> idle_waiter_vk_;
+  // Must stay declared after `allocator_` and `resource_manager_`. The
+  // embedder path never calls `Shutdown`, so destruction order is all that
+  // releases the cached textures before the allocator and resource manager
+  // that free them go away.
   std::unique_ptr<TransientsCacheVK> transients_cache_;
   WorkaroundsVK workarounds_;
 

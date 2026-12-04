@@ -164,22 +164,15 @@ std::unique_ptr<SurfaceFrame> GPUSurfaceVulkanImpeller::AcquireFrame(
     desc.compression_type = impeller::CompressionType::kLossless;
     desc.usage = impeller::TextureUsage::kRenderTarget;
 
-    auto wrapped_onscreen = impeller::WrapTextureSourceVK(
-        impeller::ContextVK::Cast(*impeller_context_), desc, vk_image);
+    auto& context_vk = impeller::ContextVK::Cast(*impeller_context_);
+    auto wrapped_onscreen =
+        impeller::WrapTextureSourceVK(context_vk, desc, vk_image);
     if (!wrapped_onscreen) {
       return nullptr;
     }
 
-    auto transients = impeller::ContextVK::Cast(*impeller_context_)
-                          .GetSwapchainTransients(desc, /*enable_msaa=*/true);
-    if (!transients) {
-      FML_LOG(ERROR) << "Could not get transient attachments for the "
-                        "swapchain image.";
-      return nullptr;
-    }
-
     auto surface = impeller::SurfaceVK::WrapSwapchainImage(
-        transients, wrapped_onscreen, [&]() -> bool { return true; });
+        context_vk, wrapped_onscreen, [&]() -> bool { return true; });
     if (!surface) {
       return nullptr;
     }

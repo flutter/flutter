@@ -8,6 +8,7 @@
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "gtest/gtest.h"
 #include "impeller/core/formats.h"
+#include "impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
 
@@ -167,6 +168,46 @@ TEST(TransientsCacheVKTest, ContextSharesTheCacheAndClearsIt) {
   std::weak_ptr<SwapchainTransientsVK> weak = a;
   a.reset();
   context->ClearCachedTransients();
+  EXPECT_TRUE(weak.expired());
+}
+
+TEST(TransientsCacheVKTest, RefusesAnEmptySize) {
+  auto const context = MockVulkanContextBuilder().Build();
+  TransientsCacheVK cache(context);
+  EXPECT_EQ(cache.GetTransients(DescriptorFor({0, 100}), true), nullptr);
+  EXPECT_EQ(cache.GetEntryCountForTesting(), 0u);
+}
+
+TEST(TransientsCacheVKTest, KeepsASetRequestedOnTheIdleBoundary) {
+  auto const context = MockVulkanContextBuilder().Build();
+  TransientsCacheVK cache(context);
+  auto const a = cache.GetTransients(DescriptorFor({100, 100}), true);
+  // Other requests, up to the point where `a` would be pruned as idle.
+  for (uint64_t i = 0; i < TransientsCacheVK::kMaxIdleRequests; ++i) {
+    cache.GetTransients(DescriptorFor({200, 200}), true);
+  }
+  EXPECT_EQ(cache.GetTransients(DescriptorFor({100, 100}), true), a);
+}
+
+TEST(TransientsCacheVKTest, SurfaceContextForwardsClearToItsParent) {
+  auto const context = MockVulkanContextBuilder().Build();
+  auto const surface_context = context->CreateSurfaceContext();
+  ASSERT_NE(surface_context, nullptr);
+  std::weak_ptr<SwapchainTransientsVK> weak =
+      context->GetSwapchainTransients(DescriptorFor({100, 100}), true);
+  ASSERT_FALSE(weak.expired());
+  surface_context->ClearCachedTransients();
+  EXPECT_TRUE(weak.expired());
+}
+
+TEST(TransientsCacheVKTest, SwapchainTeardownClearsTheParentsCache) {
+  auto const context = MockVulkanContextBuilder().Build();
+  auto const surface_context = context->CreateSurfaceContext();
+  ASSERT_NE(surface_context, nullptr);
+  std::weak_ptr<SwapchainTransientsVK> weak =
+      context->GetSwapchainTransients(DescriptorFor({100, 100}), true);
+  ASSERT_FALSE(weak.expired());
+  surface_context->TeardownSwapchain();
   EXPECT_TRUE(weak.expired());
 }
 

@@ -158,27 +158,39 @@ TEST(GPUSurfaceVulkanImpeller, TakesTransientsFromTheContext) {
   std::unique_ptr<Surface> surface =
       std::make_unique<GPUSurfaceVulkanImpeller>(&delegate, context);
 
-  auto TransientsFor = [&context](impeller::ISize size) {
+  // The MSAA texture of the set the context's cache holds for `size`,
+  // populated here before any frame asks for it.
+  auto CachedMSAATexture = [&context](impeller::ISize size) {
     impeller::TextureDescriptor desc;
     desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
     desc.size = size;
-    return context->GetSwapchainTransients(desc, /*enable_msaa=*/true);
+    auto transients =
+        context->GetSwapchainTransients(desc, /*enable_msaa=*/true);
+    return transients ? transients->GetMSAATexture() : nullptr;
   };
 
+  auto small = CachedMSAATexture(impeller::ISize(100, 100));
+  auto wide = CachedMSAATexture(impeller::ISize(200, 100));
+  ASSERT_NE(small, nullptr);
+  ASSERT_NE(wide, nullptr);
+  const auto small_idle = small.use_count();
+  const auto wide_idle = wide.use_count();
+
+  // A frame holds the cached set for its size, and only that one: a frame
+  // that allocated its own attachments would leave both counts alone.
   auto frame = surface->AcquireFrame(DlISize(100, 100));
   ASSERT_NE(frame, nullptr);
-  auto transients = TransientsFor(impeller::ISize(100, 100));
-  ASSERT_NE(transients, nullptr);
+  EXPECT_GT(small.use_count(), small_idle);
+  EXPECT_EQ(wide.use_count(), wide_idle);
+  frame.reset();
+  EXPECT_EQ(small.use_count(), small_idle);
 
-  // A second frame of the same size reuses that set.
-  frame = surface->AcquireFrame(DlISize(100, 100));
-  ASSERT_NE(frame, nullptr);
-  EXPECT_EQ(TransientsFor(impeller::ISize(100, 100)), transients);
-
-  // A frame of another size gets its own.
   frame = surface->AcquireFrame(DlISize(200, 100));
   ASSERT_NE(frame, nullptr);
-  EXPECT_NE(TransientsFor(impeller::ISize(200, 100)), transients);
+  EXPECT_GT(wide.use_count(), wide_idle);
+  EXPECT_EQ(small.use_count(), small_idle);
+  frame.reset();
+  EXPECT_EQ(wide.use_count(), wide_idle);
 }
 
 class MockSwapchainVK : public impeller::SwapchainVK {
