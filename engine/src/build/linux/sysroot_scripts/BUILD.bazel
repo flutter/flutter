@@ -4,6 +4,11 @@
 
 # sysroots.json is the single source of truth for the Debian sysroot pins:
 # install-sysroot.py (a gclient hook) and the Bazel `synced_deps` module
-# extension both read it.
+# extension both read it. The script also patches the sysroot it unpacks;
+# the extension's downloads repeat that (fetched_archive.bzl), and a test of
+# tools/bazel_tools reads the script to see that the two agree.
 
-exports_files(["sysroots.json"])
+exports_files([
+    "install-sysroot.py",
+    "sysroots.json",
+])
