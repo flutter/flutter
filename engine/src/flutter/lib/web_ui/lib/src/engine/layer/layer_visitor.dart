@@ -502,6 +502,11 @@ class PaintVisitor extends LayerVisitor<void> {
 
   /// Returns the canvases that receive painting from [container]'s subtree.
   Set<ui.Canvas> _targetCanvasesFor(ContainerLayer container) {
+    final int maxCanvases = viewEmbedder != null ? viewEmbedder!.getOptimizedCanvases().length : 1;
+    if (maxCanvases == 0) {
+      return const <ui.Canvas>{};
+    }
+
     final Map<ContainerLayer, Set<ui.Canvas>> cache = _targetCanvasesCache ??=
         <ContainerLayer, Set<ui.Canvas>>{};
     final Set<ui.Canvas>? cached = cache[container];
@@ -535,6 +540,9 @@ class PaintVisitor extends LayerVisitor<void> {
         break;
       } else if (child is ContainerLayer) {
         canvases.addAll(_targetCanvasesFor(child));
+      }
+      if (canvases.length == maxCanvases) {
+        break;
       }
     }
 
