@@ -61,6 +61,16 @@ enum RemovedFlutterTemplateType implements ParsedFlutterTemplateType {
         'followed some community best practices. For up to date resources, see '
         'https://flutter.github.io/samples, https://docs.flutter.dev/codelabs, '
         'and community resources such as https://flutter-builder.app/.',
+  ),
+
+  /// Formerly generated an FFI native plugin project.
+  pluginFfi(
+    helpText:
+        'Formerly generated a shareable Flutter project containing an API '
+        'in Dart code with a platform-specific implementation through dart:ffi. '
+        'Use the "package_ffi" template instead (or "plugin" if you need access '
+        'to Flutter plugin APIs). For more information, see '
+        'https://docs.flutter.dev/platform-integration/bind-native-code.',
   );
 
   const RemovedFlutterTemplateType({required this.helpText});
@@ -110,15 +120,6 @@ enum FlutterTemplateType implements ParsedFlutterTemplateType {
         'Generate a shareable Flutter project containing an API '
         'in Dart code with a platform-specific implementation through method channels for Android, iOS, '
         'Linux, macOS, Windows, web, or any combination of these.',
-  ),
-
-  /// This is an FFI native plugin project.
-  pluginFfi(
-    helpText:
-        '(deprecated) Generate a shareable Flutter project containing an API '
-        'in Dart code with a platform-specific implementation through dart:ffi for Android, iOS, '
-        'Linux, macOS, Windows, or any combination of these. '
-        'Use "package_ffi" instead.',
   );
 
   const FlutterTemplateType({required this.helpText});

@@ -11,16 +11,13 @@ import 'test_utils.dart';
 
 void main() {
   late Directory tempDirPluginMethodChannels;
-  late Directory tempDirPluginFfi;
 
   setUp(() async {
     tempDirPluginMethodChannels = createResolvedTempDirectorySync('flutter_plugin_test.');
-    tempDirPluginFfi = createResolvedTempDirectorySync('flutter_ffi_plugin_test.');
   });
 
   tearDown(() async {
     tryToDelete(tempDirPluginMethodChannels);
-    tryToDelete(tempDirPluginFfi);
   });
 
   /// Creates a plugin from [template] in [tempDir] and returns its example app.
@@ -105,11 +102,6 @@ android {
       ),
     );
     expect(exampleApk, exists);
-
-    if (template == 'plugin_ffi') {
-      // Does not support AGP 3.3.0.
-      return;
-    }
 
     // The staging build type minifies the app. Check that R8 keeps the plugin
     // classes.
@@ -237,18 +229,10 @@ android.useAndroidX=true''');
     await testPlugin(template: 'plugin', tempDir: tempDirPluginMethodChannels);
   });
 
-  test('FFI plugin example can be built using current Flutter Gradle plugin', () async {
-    await testPlugin(template: 'plugin_ffi', tempDir: tempDirPluginFfi);
-  });
-
   test('plugin example builds with android.newDsl and android.builtInKotlin enabled', () async {
     await testPluginWithNewDslAndBuiltInKotlin(
       template: 'plugin',
       tempDir: tempDirPluginMethodChannels,
     );
-  });
-
-  test('FFI plugin example builds with android.newDsl and android.builtInKotlin enabled', () async {
-    await testPluginWithNewDslAndBuiltInKotlin(template: 'plugin_ffi', tempDir: tempDirPluginFfi);
   });
 }

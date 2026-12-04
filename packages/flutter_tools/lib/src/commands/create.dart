@@ -347,15 +347,6 @@ class CreateCommand extends FlutterCommand with CreateBase {
 
     final ParsedFlutterTemplateType template = _getProjectType(projectDir);
 
-    if (template == FlutterTemplateType.pluginFfi) {
-      logger.printWarning(
-        'The "plugin_ffi" template is deprecated and will be removed in a future '
-        'version of Flutter. Use the "package_ffi" template instead. '
-        'For more information, see: '
-        'https://docs.flutter.dev/platform-integration/bind-native-code',
-      );
-    }
-
     if (sampleArgument != null) {
       if (template != FlutterTemplateType.app) {
         throwToolExit(
@@ -373,8 +364,6 @@ class CreateCommand extends FlutterCommand with CreateBase {
     final generateModule = template == FlutterTemplateType.module;
     final generateMethodChannelsPlugin = template == FlutterTemplateType.plugin;
     final generateFfiPackage = template == FlutterTemplateType.packageFfi;
-    final generateFfiPlugin = template == FlutterTemplateType.pluginFfi;
-    final bool generateFfi = generateFfiPlugin || generateFfiPackage;
     final generatePackage = template == FlutterTemplateType.package;
 
     final List<String> platforms = stringsArg('platforms');
@@ -388,11 +377,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
       );
     } else if (platforms.isEmpty) {
       throwToolExit('Must specify at least one platform using --platforms', exitCode: 2);
-    } else if (generateFfiPlugin &&
-        argResults!.wasParsed('platforms') &&
-        platforms.contains('web')) {
-      throwToolExit('The web platform is not supported in plugin_ffi template.', exitCode: 2);
-    } else if (generateFfi && argResults!.wasParsed('android-language')) {
+    } else if (generateFfiPackage && argResults!.wasParsed('android-language')) {
       throwToolExit(
         'The "android-language" option is not supported with the ${template.cliName} '
         'template: the language will always be C or C++.',
@@ -501,7 +486,6 @@ class CreateCommand extends FlutterCommand with CreateBase {
       flutterRoot: flutterRoot,
       withPlatformChannelPluginHook: generateMethodChannelsPlugin,
       withSwiftPackageManager: withSwiftPackageManager,
-      withFfiPluginHook: generateFfiPlugin,
       withFfiPackage: generateFfiPackage,
       withEmptyMain: emptyArgument,
       androidLanguage: stringArg('android-language'),
@@ -569,15 +553,6 @@ class CreateCommand extends FlutterCommand with CreateBase {
         pubContext = PubContext.createPackage;
       case FlutterTemplateType.plugin:
         generatedFileCount += await _generateMethodChannelPlugin(
-          relativeDir,
-          templateContext,
-          overwrite: overwrite,
-          printStatusWhenWriting: !creatingNewProject,
-          projectType: template as FlutterTemplateType,
-        );
-        pubContext = PubContext.createPlugin;
-      case FlutterTemplateType.pluginFfi:
-        generatedFileCount += await _generateFfiPlugin(
           relativeDir,
           templateContext,
           overwrite: overwrite,
@@ -653,7 +628,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
         fs.path.join(relativeDirPath, 'lib', 'main.dart'),
       );
       logger.printStatus('Your module code is in $relativeMainPath.');
-    } else if (generateMethodChannelsPlugin || generateFfiPlugin) {
+    } else if (generateMethodChannelsPlugin) {
       final String relativePluginPath = fs.path.normalize(fs.path.relative(projectDirPath));
       final List<String> requestedPlatforms = _getUserRequestedPlatforms();
       final String platformsString = requestedPlatforms.join(', ');
@@ -677,13 +652,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
       if (platformsToWarn.isNotEmpty) {
         _printWarningDisabledPlatform(platformsToWarn, logger: logger);
       }
-      final template = generateMethodChannelsPlugin ? 'plugin' : 'plugin_ffi';
-      _printPluginAddPlatformMessage(
-        relativePluginPath,
-        template,
-        logger: logger,
-        usesPigeon: generateMethodChannelsPlugin,
-      );
+      _printPluginAddPlatformMessage(relativePluginPath, logger: logger);
     } else {
       // Tell the user the next steps.
       final FlutterProject project = projectFactory.fromDirectory(fs.directory(projectDirPath));
@@ -900,94 +869,6 @@ Your $application code is in $relativeAppMain.
 
     generatedCount += await generateApp(
       <String>['app', 'app_test_widget', 'app_integration_test'],
-      project.example.directory,
-      templateContext,
-      overwrite: overwrite,
-      pluginExampleApp: true,
-      printStatusWhenWriting: printStatusWhenWriting,
-      projectType: projectType,
-    );
-    return generatedCount;
-  }
-
-  Future<int> _generateFfiPlugin(
-    Directory directory,
-    Map<String, Object?> templateContext, {
-    bool overwrite = false,
-    bool printStatusWhenWriting = true,
-    required FlutterTemplateType projectType,
-  }) async {
-    // Plugins only add a platform if it was requested explicitly by the user.
-    if (!argResults!.wasParsed('platforms')) {
-      for (final String platform in kAllCreatePlatforms) {
-        templateContext[platform] = false;
-      }
-    }
-    final List<String> platformsToAdd = _getSupportedPlatformsFromTemplateContext(templateContext);
-
-    final List<String> existingPlatforms = _getSupportedPlatformsInPlugin(
-      directory,
-      fs: toolContext.fs,
-      logger: toolContext.logger,
-    );
-    for (final existingPlatform in existingPlatforms) {
-      // re-generate files for existing platforms
-      templateContext[existingPlatform] = true;
-    }
-
-    final bool willAddPlatforms = platformsToAdd.isNotEmpty;
-    templateContext['no_platforms'] = !willAddPlatforms;
-    var generatedCount = 0;
-    final String? description = argResults!.wasParsed('description')
-        ? stringArg('description')
-        : 'A new Flutter FFI plugin project.';
-    templateContext['description'] = description;
-    generatedCount += await renderMerged(
-      <String>['plugin_ffi', 'plugin_shared'],
-      directory,
-      templateContext,
-      overwrite: overwrite,
-      printStatusWhenWriting: printStatusWhenWriting,
-    );
-
-    final FlutterProject project = toolContext.projectFactory.fromDirectory(directory);
-    final generateAndroid = templateContext['android'] == true;
-    if (generateAndroid) {
-      gradle.updateLocalProperties(
-        project: project,
-        requireAndroidSdk: false,
-        cache: toolContext.cache,
-      );
-    }
-
-    final projectName = templateContext['projectName'] as String?;
-    final organization =
-        templateContext['organization']! as String; // Required to make the context.
-    final androidPluginIdentifier = templateContext['androidIdentifier'] as String?;
-    final exampleProjectName = '${projectName}_example';
-    templateContext['projectName'] = exampleProjectName;
-    templateContext['androidIdentifier'] = CreateBase.createAndroidIdentifier(
-      organization,
-      exampleProjectName,
-    );
-    templateContext['iosIdentifier'] = CreateBase.createUTIIdentifier(
-      organization,
-      exampleProjectName,
-    );
-    templateContext['macosIdentifier'] = CreateBase.createUTIIdentifier(
-      organization,
-      exampleProjectName,
-    );
-    templateContext['windowsIdentifier'] = CreateBase.createWindowsIdentifier(
-      organization,
-      exampleProjectName,
-    );
-    templateContext['description'] = 'Demonstrates how to use the $projectName plugin.';
-    templateContext['pluginProjectName'] = projectName;
-    templateContext['androidPluginIdentifier'] = androidPluginIdentifier;
-
-    generatedCount += await generateApp(
-      <String>['app'],
       project.example.directory,
       templateContext,
       overwrite: overwrite,
@@ -1237,15 +1118,10 @@ You've created a plugin project that doesn't yet support any platforms.
 ''');
 }
 
-void _printPluginAddPlatformMessage(
-  String pluginPath,
-  String template, {
-  required Logger logger,
-  required bool usesPigeon,
-}) {
+void _printPluginAddPlatformMessage(String pluginPath, {required Logger logger}) {
   logger.printStatus('''
-To add platforms, run `flutter create -t $template --platforms <platforms> .` under $pluginPath,
-then update ${usesPigeon ? 'pigeon/messages.dart and ' : ''}pubspec.yaml to include the new platforms.
+To add platforms, run `flutter create -t plugin --platforms <platforms> .` under $pluginPath,
+then update pigeon/messages.dart and pubspec.yaml to include the new platforms.
 For more information, see https://flutter.dev/to/pubspec-plugin-platforms.
 
 ''');
@@ -1363,7 +1239,7 @@ void _printIncompatibleJavaAgpGradleVersionsWarning({
       );
 
   if (!javaGradleVersionsCompatible) {
-    if (projectType == FlutterTemplateType.plugin || projectType == FlutterTemplateType.pluginFfi) {
+    if (projectType == FlutterTemplateType.plugin) {
       // Only impacted files could be in sample code.
       return;
     }
@@ -1469,7 +1345,6 @@ String? _getGradleWrapperPropertiesFilePath(
         '.android/gradle/wrapper/gradle-wrapper.properties',
       );
     case FlutterTemplateType.plugin:
-    case FlutterTemplateType.pluginFfi:
     case FlutterTemplateType.package:
     case FlutterTemplateType.packageFfi:
       // TODO(camsim99): Add relevant file path for packageFfi when Android is supported.
@@ -1490,7 +1365,6 @@ List<String>? _getBuildGradleConfigurationFilePaths(
   final buildGradleConfigurationFilePaths = <String>[];
   switch (projectType) {
     case FlutterTemplateType.app:
-    case FlutterTemplateType.pluginFfi:
       buildGradleConfigurationFilePaths.add(fs.path.join(projectDirPath, 'android/build.gradle'));
     case FlutterTemplateType.module:
       const moduleBuildGradleFilePath = '.android/build.gradle';

@@ -3297,13 +3297,6 @@ void main() {
         'ios.tmpl',
         'projectName.podspec.tmpl',
       ),
-      localFs.path.join(
-        flutterToolsAbsolutePath,
-        'templates',
-        'plugin_ffi',
-        'ios.tmpl',
-        'projectName.podspec.tmpl',
-      ),
     ];
 
     for (final templatePath in iosPluginTemplates) {
@@ -3365,30 +3358,6 @@ void main() {
     ]);
 
     final File buildGradleFile = localFs.file('${projectDir.path}/android/build.gradle.kts');
-
-    expect(buildGradleFile.existsSync(), true);
-
-    final String buildGradleContent = await buildGradleFile.readAsString();
-
-    expect(buildGradleContent.contains('namespace = "com.bar.foo.flutter_project"'), true);
-  });
-
-  test('Android FFI plugin contains namespace', () async {
-    final CreateCommand command = createCreateCommand();
-    final CommandRunner<void> runner = _createCommandRunner(command);
-
-    await runner.run(<String>[
-      'create',
-      '--no-pub',
-      '-t',
-      'plugin_ffi',
-      '--org',
-      'com.bar.foo',
-      '--platforms=android',
-      projectDir.path,
-    ]);
-
-    final File buildGradleFile = localFs.file('${projectDir.path}/android/build.gradle');
 
     expect(buildGradleFile.existsSync(), true);
 
@@ -3613,33 +3582,6 @@ void main() {
       expect(pubspec.contains('darwin:'), isFalse);
     },
   );
-
-  test('Android FFI plugin contains 16kb page support', () async {
-    final CreateCommand command = createCreateCommand();
-    final CommandRunner<void> runner = _createCommandRunner(command);
-
-    await runner.run(<String>[
-      'create',
-      '--no-pub',
-      '-t',
-      'plugin_ffi',
-      '--org',
-      'com.bar.foo',
-      '--platforms=android',
-      projectDir.path,
-    ]);
-
-    final File cmakeLists = localFs.file('${projectDir.path}/src/CMakeLists.txt');
-
-    expect(cmakeLists.existsSync(), true);
-
-    final String cmakeListsContent = await cmakeLists.readAsString();
-    // If we ever change the flags, this should be accounted for in the
-    // migration as well:
-    // lib/src/android/migrations/cmake_android_16k_pages_migration.dart
-    const expected16KbFlags = 'PRIVATE "-Wl,-z,max-page-size=16384")';
-    expect(cmakeListsContent, contains(expected16KbFlags));
-  });
 
   test('Android Kotlin plugin contains namespace', () async {
     final CreateCommand command = createCreateCommand();
@@ -3957,25 +3899,6 @@ void main() {
     );
   });
 
-  test('created FFI plugin supports no platforms should print `no platforms` message', () async {
-    final CreateCommand command = createCreateCommand();
-    final CommandRunner<void> runner = _createCommandRunner(command);
-
-    await runner.run(<String>['create', '--no-pub', '--template=plugin_ffi', projectDir.path]);
-    expect(logger.errorText, contains(_kNoPlatformsMessage));
-    expect(
-      logger.statusText,
-      contains(
-        'To add platforms, run `flutter create -t plugin_ffi --platforms <platforms> .` under ${localFs.path.normalize(localFs.path.relative(projectDir.path))},\n'
-        'then update pubspec.yaml to include the new platforms.',
-      ),
-    );
-    expect(
-      logger.statusText,
-      contains('For more information, see https://flutter.dev/to/pubspec-plugin-platforms.'),
-    );
-  });
-
   test('created plugin with no --platforms flag should not print `no platforms` message if the existing plugin supports a platform.', () async {
     final CreateCommand command = createCreateCommand();
     final CommandRunner<void> runner = _createCommandRunner(command);
@@ -4142,120 +4065,50 @@ void main() {
     );
   });
 
-  test('create an FFI plugin with ios, then add macos', () async {
-    final CreateCommand command = createCreateCommand(
-      featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-    );
+  test('show an error message for removed --template=plugin_ffi', () async {
+    final CreateCommand command = createCreateCommand();
     final CommandRunner<void> runner = _createCommandRunner(command);
-    await runner.run(<String>[
-      'create',
-      '--no-pub',
-      '--template=plugin_ffi',
-      '--platform=ios',
-      projectDir.path,
-    ]);
-    expect(projectDir.childDirectory('src'), exists);
-    expect(projectDir.childDirectory('ios'), exists);
-    expect(projectDir.childDirectory('example').childDirectory('ios'), exists);
-    validatePubspecForPlugin(
-      projectDir: projectDir.absolute.path,
-      expectedPlatforms: const <String>['ios'],
-      ffiPlugin: true,
-      unexpectedPlatforms: <String>['some_platform'],
+    await expectLater(
+      runner.run(<String>['create', '--no-pub', '--template=plugin_ffi', projectDir.path]),
+      throwsToolExit(message: 'The template plugin_ffi is no longer available'),
     );
-
-    await runner.run(<String>[
-      'create',
-      '--no-pub',
-      '--template=plugin_ffi',
-      '--platform=macos',
-      projectDir.path,
-    ]);
-    expect(projectDir.childDirectory('macos'), exists);
-    expect(projectDir.childDirectory('example').childDirectory('macos'), exists);
-    expect(projectDir.childDirectory('ios'), exists);
-    expect(projectDir.childDirectory('example').childDirectory('ios'), exists);
   });
 
-  for (final template in <String>['package_ffi', 'plugin_ffi']) {
-    test('$template error android language', () async {
-      final CreateCommand command = createCreateCommand(
-        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
-      );
-      final CommandRunner<void> runner = _createCommandRunner(command);
-      final args = <String>[
-        'create',
-        '--no-pub',
-        '--template=$template',
-        '-a',
-        'kotlin',
-        if (template == 'plugin_ffi') '--platforms=android',
-        projectDir.path,
-      ];
+  test('package_ffi template generates tool/ffigen.dart instead of ffigen.yaml', () async {
+    final CreateCommand command = createCreateCommand(
+      featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
+    );
+    final CommandRunner<void> runner = _createCommandRunner(command);
+    await runner.run(<String>['create', '--no-pub', '--template=package_ffi', projectDir.path]);
+    expect(projectDir.childDirectory('tool').childFile('ffigen.dart'), exists);
+    expect(projectDir.childFile('ffigen.yaml'), isNot(exists));
+    expect(
+      projectDir.childFile('README.md').readAsStringSync(),
+      contains('dart run tool/ffigen.dart'),
+    );
+  });
 
-      await expectLater(
-        runner.run(args),
-        throwsToolExit(
-          message:
-              'The "android-language" option is not supported with the $template template: the language will always be C or C++.',
-        ),
-      );
-    });
-  }
-
-  test('FFI plugins error web platform', () async {
-    final CreateCommand command = createCreateCommand();
+  test('package_ffi error android language', () async {
+    final CreateCommand command = createCreateCommand(
+      featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
+    );
     final CommandRunner<void> runner = _createCommandRunner(command);
     final args = <String>[
       'create',
       '--no-pub',
-      '--template=plugin_ffi',
-      '--platforms=web',
+      '--template=package_ffi',
+      '-a',
+      'kotlin',
       projectDir.path,
     ];
 
     await expectLater(
       runner.run(args),
-      throwsToolExit(message: 'The web platform is not supported in plugin_ffi template.'),
+      throwsToolExit(
+        message: 'The "android-language" option is not supported with the package_ffi template: the language will always be C or C++.',
+      ),
     );
   });
-
-  test('plugin_ffi template shows deprecation warning', () async {
-    final CreateCommand command = createCreateCommand();
-    final CommandRunner<void> runner = _createCommandRunner(command);
-
-    await runner.run(<String>[
-      'create',
-      '--no-pub',
-      '--template=plugin_ffi',
-      '--platforms=android',
-      projectDir.path,
-    ]);
-    expect(logger.warningText, contains('The "plugin_ffi" template is deprecated'));
-    expect(logger.warningText, contains('Use the "package_ffi" template instead.'));
-    expect(
-      logger.warningText,
-      contains('https://docs.flutter.dev/platform-integration/bind-native-code'),
-    );
-  });
-
-  test(
-    'should show warning when disabled platforms are selected while creating an FFI plugin',
-    () async {
-      final CreateCommand command = createCreateCommand();
-      final CommandRunner<void> runner = _createCommandRunner(command);
-
-      await runner.run(<String>[
-        'create',
-        '--no-pub',
-        '--template=plugin_ffi',
-        '--platforms=android,ios,windows,macos,linux',
-        projectDir.path,
-      ]);
-      await runner.run(<String>['create', '--no-pub', '--template=plugin_ffi', projectDir.path]);
-      expect(logger.statusText, contains(_kDisabledPlatformRequestedMessage));
-    },
-  );
 
   test('should not show warning for incompatible Java/template Gradle versions when Java version not found', () async {
     // createCreateCommand defaults java to null.
@@ -4330,8 +4183,6 @@ To keep the default AGP version $templateAndroidGradlePluginVersion, download a 
     tryToDelete(projectDir);
     // Test creating project types without configured Gradle versions.
     await runner.run(<String>['create', '--no-pub', '--template=plugin', projectDir.path]);
-    tryToDelete(projectDir);
-    await runner.run(<String>['create', '--no-pub', '--template=plugin_ffi', projectDir.path]);
 
     expect(
       logger.warningText,
@@ -4368,19 +4219,6 @@ To keep the default AGP version $templateAndroidGradlePluginVersion, download a 
             templateDefaultGradleVersion,
             templateAndroidGradlePluginVersion,
             'plugin',
-          ),
-        ),
-      ),
-    );
-    expect(
-      logger.warningText,
-      isNot(
-        contains(
-          getIncompatibleJavaGradleAgpMessageHeader(
-            false,
-            templateDefaultGradleVersion,
-            templateAndroidGradlePluginVersion,
-            'pluginFfi',
           ),
         ),
       ),
@@ -4594,7 +4432,6 @@ To keep the default AGP version $templateAndroidGradlePluginVersion, download a 
       final CommandRunner<void> runner = _createCommandRunner(command);
       final relevantProjectTypes = <FlutterTemplateType>[
         FlutterTemplateType.app,
-        FlutterTemplateType.pluginFfi,
         FlutterTemplateType.module,
         FlutterTemplateType.plugin,
       ];
@@ -4644,7 +4481,6 @@ To keep the default AGP version $templateAndroidGradlePluginVersion, download a 
     final CommandRunner<void> runner = _createCommandRunner(command);
     final relevantProjectTypes = <FlutterTemplateType>[
       FlutterTemplateType.app,
-      FlutterTemplateType.pluginFfi,
       FlutterTemplateType.module,
       FlutterTemplateType.plugin,
     ];
@@ -4692,7 +4528,6 @@ To keep the default AGP version $templateAndroidGradlePluginVersion, download a 
     final CommandRunner<void> runner = _createCommandRunner(command);
     final relevantProjectTypes = <FlutterTemplateType>[
       FlutterTemplateType.app,
-      FlutterTemplateType.pluginFfi,
       FlutterTemplateType.module,
       FlutterTemplateType.plugin,
     ];

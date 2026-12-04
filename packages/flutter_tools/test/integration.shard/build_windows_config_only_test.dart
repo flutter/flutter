@@ -75,7 +75,7 @@ void main() {
           processManager.run(<String>[
             flutterBin,
             'create',
-            '--template=plugin_ffi',
+            '--template=plugin',
             '--platforms=windows',
             '--no-pub',
             'install_prefix_test',
@@ -85,16 +85,18 @@ void main() {
         final Directory pluginDirectory = tempDir.childDirectory('install_prefix_test');
 
         // Make a plugin fail the configure, as there are no system dependencies to
-        // remove on Windows.
-        pluginDirectory
+        // remove on Windows. Disable the plugin's native test target so CMake
+        // does not fetch googletest from the network during configure.
+        final File pluginCmake = pluginDirectory
             .childDirectory('windows')
-            .childFile('CMakeLists.txt')
-            .writeAsStringSync(
-              'if(DEFINED ENV{FAIL_CONFIGURE})\n'
-              '  message(FATAL_ERROR "Configure failed")\n'
-              'endif()\n',
-              mode: FileMode.append,
-            );
+            .childFile('CMakeLists.txt');
+        pluginCmake.writeAsStringSync(
+          'if(DEFINED ENV{FAIL_CONFIGURE})\n'
+          '  message(FATAL_ERROR "Configure failed")\n'
+          'endif()\n'
+          'set(include_install_prefix_test_tests FALSE)\n'
+          '${pluginCmake.readAsStringSync()}',
+        );
 
         final String workingDirectory = pluginDirectory.childDirectory('example').path;
         final buildCommand = <String>[
