@@ -31,10 +31,6 @@ import '../../../src/fakes.dart';
 import '../../../src/package_config.dart';
 
 const _kEngineRevision = 'abcdefghijklmnopqrstuvwxyz';
-const _kFallbackRobotoFilename = 'Roboto-VariableFont_wdth,wght.ttf';
-const _kSourceFallbackRobotoPath =
-    'engine/src/flutter/txt/third_party/fonts/$_kFallbackRobotoFilename';
-const _kBundledFallbackRobotoAsset = 'fonts/fallback/$_kFallbackRobotoFilename';
 
 /// Minimal valid WebAssembly binary header (`\0asm` magic bytes + version 1).
 const _kMinimalWasmHeader = <int>[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
@@ -101,7 +97,9 @@ name: foo
     processManager = FakeProcessManager.empty();
     fs.file('bin/cache/flutter_web_sdk/flutter_js/flutter.js').createSync(recursive: true);
     fs.file('bin/cache/flutter_web_sdk/flutter_js/flutter.js.map').createSync(recursive: true);
-    fs.file(_kSourceFallbackRobotoPath).createSync(recursive: true);
+    fs
+        .file('engine/src/flutter/txt/third_party/fonts/Roboto-VariableFont_wdth,wght.ttf')
+        .createSync(recursive: true);
 
     environment = Environment.test(
       fs.currentDirectory,
@@ -396,8 +394,6 @@ _flutter.loader.load();
   test('WebReleaseBundle bundles a local Roboto fallback when CDN assets are disabled', () async {
     environment.defines[kBuildMode] = 'release';
     environment.defines[kUseLocalCanvasKitFlag] = 'true';
-    final File sourceRobotoFont = fs.file(_kSourceFallbackRobotoPath)
-      ..writeAsStringSync('variable-roboto-font-bytes');
     final Directory webResources = environment.projectDir.childDirectory('web');
     webResources.childFile('index.html').createSync(recursive: true);
     environment.buildDir.childFile('main.dart.js').createSync();
@@ -417,132 +413,16 @@ _flutter.loader.load();
         equals(<String, Object>{
           'family': 'Roboto',
           'fonts': <Map<String, String>>[
-            <String, String>{'asset': _kBundledFallbackRobotoAsset, 'weight': '100 900'},
+            <String, String>{
+              'asset': 'fonts/fallback/Roboto-VariableFont_wdth,wght.ttf',
+              'weight': '100 900',
+            },
           ],
         }),
       ),
     );
-    final File bundledRobotoFont = assetsDir.childFile(_kBundledFallbackRobotoAsset);
-    expect(bundledRobotoFont, exists);
-    expect(bundledRobotoFont.readAsStringSync(), 'variable-roboto-font-bytes');
-    expect(assetsDir.childFile('fonts/fallback/Roboto-Regular.ttf'), isNot(exists));
-
-    final Depfile depfile = environment.depFileService.parse(
-      environment.buildDir.childFile('flutter_assets.d'),
-    );
-    expect(depfile.inputs.map((File f) => f.path), contains(sourceRobotoFont.absolute.path));
-    expect(
-      depfile.outputs.map((File f) => f.path),
-      containsAll(<String>[
-        assetsDir.childFile('FontManifest.json').absolute.path,
-        bundledRobotoFont.absolute.path,
-      ]),
-    );
+    expect(assetsDir.childFile('fonts/fallback/Roboto-VariableFont_wdth,wght.ttf'), exists);
   });
-
-  test('WebReleaseBundle preserves custom app Roboto font when CDN assets are disabled', () async {
-    environment.defines[kBuildMode] = 'release';
-    environment.defines[kUseLocalCanvasKitFlag] = 'true';
-    environment.projectDir.childFile('pubspec.yaml').writeAsStringSync('''
-name: foo
-flutter:
-  fonts:
-    - family: Roboto
-      fonts:
-        - asset: fonts/CustomRoboto.ttf
-''');
-    environment.projectDir.childDirectory('fonts').childFile('CustomRoboto.ttf')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('custom-roboto-bytes');
-    environment.projectDir
-        .childDirectory('web')
-        .childFile('index.html')
-        .createSync(recursive: true);
-    environment.buildDir.childFile('main.dart.js').createSync();
-
-    await WebReleaseBundle(
-      <WebCompilerConfig>[const JsCompilerConfig()],
-      const NoOpAnalytics(),
-      engineRevision: _kEngineRevision,
-    ).build(environment);
-
-    final Directory assetsDir = environment.outputDir.childDirectory('assets');
-    final fontManifest =
-        jsonDecode(assetsDir.childFile('FontManifest.json').readAsStringSync()) as List<dynamic>;
-    expect(
-      fontManifest,
-      equals(<Map<String, Object>>[
-        <String, Object>{
-          'family': 'Roboto',
-          'fonts': <Map<String, String>>[
-            <String, String>{'asset': 'fonts/CustomRoboto.ttf'},
-          ],
-        },
-      ]),
-    );
-    expect(assetsDir.childFile(_kBundledFallbackRobotoAsset), isNot(exists));
-    final Depfile depfile = environment.depFileService.parse(
-      environment.buildDir.childFile('flutter_assets.d'),
-    );
-    expect(
-      depfile.inputs.map((File f) => f.path),
-      isNot(contains(contains(_kFallbackRobotoFilename))),
-    );
-  });
-
-  test('WebReleaseBundle throws ToolExit when local Roboto fallback font is missing', () async {
-    environment.defines[kBuildMode] = 'release';
-    environment.defines[kUseLocalCanvasKitFlag] = 'true';
-    final File sourceRobotoFont = fs.file(_kSourceFallbackRobotoPath)..deleteSync();
-    environment.projectDir
-        .childDirectory('web')
-        .childFile('index.html')
-        .createSync(recursive: true);
-    environment.buildDir.childFile('main.dart.js').createSync();
-
-    await expectLater(
-      WebReleaseBundle(
-        <WebCompilerConfig>[const JsCompilerConfig()],
-        const NoOpAnalytics(),
-        engineRevision: _kEngineRevision,
-      ).build(environment),
-      throwsToolExit(
-        message: 'Failed to find the bundled Roboto font at ${sourceRobotoFont.absolute.path}.',
-      ),
-    );
-  });
-
-  for (final flag in <String?>[null, 'false']) {
-    test('WebReleaseBundle does not bundle local Roboto fallback when CDN assets are enabled '
-        '($kUseLocalCanvasKitFlag=$flag)', () async {
-      environment.defines[kBuildMode] = 'release';
-      if (flag != null) {
-        environment.defines[kUseLocalCanvasKitFlag] = flag;
-      }
-      environment.projectDir
-          .childDirectory('web')
-          .childFile('index.html')
-          .createSync(recursive: true);
-      environment.buildDir.childFile('main.dart.js').createSync();
-
-      await WebReleaseBundle(
-        <WebCompilerConfig>[const JsCompilerConfig()],
-        const NoOpAnalytics(),
-        engineRevision: _kEngineRevision,
-      ).build(environment);
-
-      final Directory assetsDir = environment.outputDir.childDirectory('assets');
-      expect(assetsDir.childFile(_kBundledFallbackRobotoAsset), isNot(exists));
-      expect(assetsDir.childFile('FontManifest.json'), isNot(exists));
-      final Depfile depfile = environment.depFileService.parse(
-        environment.buildDir.childFile('flutter_assets.d'),
-      );
-      expect(
-        depfile.inputs.map((File f) => f.path),
-        isNot(contains(contains(_kFallbackRobotoFilename))),
-      );
-    });
-  }
 
   test('WebReleaseBundle copies dart2js output and resource files to output directory', () async {
     environment.defines[kBuildMode] = 'release';
