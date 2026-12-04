@@ -781,6 +781,115 @@ void main() {
       expect(callAndCount(child, isParent: false), 0);
     });
 
+    test('requestHitTestRegionsUpdate and pointer toggles handle null callbacks, disposed owners, '
+        'and re-entrant detaches', () {
+      // Owner with onNeedVisualUpdate == null and no manifold.
+      final silentOwner = PipelineOwner();
+      final silentIgnorer = RenderIgnorePointer(ignoring: false);
+      final silentAbsorber = RenderAbsorbPointer(absorbing: false);
+      silentOwner.rootNode = _stack(<RenderBox>[_platformView(1), silentIgnorer, silentAbsorber]);
+      expect(hasAttachedPlatformViews(silentOwner), isTrue);
+      expect(() => requestHitTestRegionsUpdate(silentOwner), returnsNormally);
+      expect(() => silentIgnorer.ignoring = true, returnsNormally);
+      expect(() => silentAbsorber.absorbing = true, returnsNormally);
+      silentOwner.rootNode = null;
+      silentOwner.dispose();
+
+      // Rootless and disposed owners never invoke visual updates or throw.
+      var disposedUpdates = 0;
+      final disposedOwner = PipelineOwner(onNeedVisualUpdate: () => disposedUpdates += 1);
+      expect(() => requestHitTestRegionsUpdate(disposedOwner), returnsNormally);
+      expect(disposedUpdates, 0);
+      disposedOwner.dispose();
+      expect(() => requestHitTestRegionsUpdate(disposedOwner), returnsNormally);
+      expect(disposedUpdates, 0);
+
+      // Re-entrant onNeedVisualUpdate during hitTestBehavior transitions sees
+      // updated tracking and can safely detach the platform view.
+      var reentrantUpdates = 0;
+      late final PipelineOwner reentrantOwner;
+      final PlatformViewRenderBox pv = _platformView(2);
+      final ignorer = RenderIgnorePointer(ignoring: false);
+      final absorber = RenderAbsorbPointer(absorbing: false);
+      final RenderStack root = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 200, 200), pv),
+        ignorer,
+        absorber,
+      ]);
+      void Function()? onUpdate;
+      reentrantOwner = PipelineOwner(
+        onNeedVisualUpdate: () {
+          reentrantUpdates += 1;
+          onUpdate?.call();
+        },
+      );
+      final reentrantView = RenderView(
+        configuration: _viewConfiguration(),
+        view: _FakeFlutterView(viewId: nextFakeViewId++),
+      );
+      reentrantOwner.rootNode = reentrantView;
+      reentrantView.prepareInitialFrame();
+      reentrantView.child = root;
+      addTearDown(() {
+        onUpdate = null;
+        reentrantView.child = null;
+        reentrantOwner.rootNode = null;
+        reentrantView.dispose();
+        reentrantOwner.dispose();
+      });
+
+      void flushClean() {
+        reentrantOwner.flushLayout();
+        reentrantOwner.flushCompositingBits();
+        reentrantOwner.flushPaint();
+      }
+
+      flushClean();
+      bool? trackedDuringTransparentCallback;
+      onUpdate = () {
+        onUpdate = null;
+        trackedDuringTransparentCallback = hasAttachedPlatformViews(reentrantOwner);
+        root.remove(pv);
+      };
+      pv.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
+      expect(trackedDuringTransparentCallback, isFalse);
+      expect(attachedPlatformViewsFor(reentrantOwner), isEmpty);
+
+      // Reattach as transparent, flush clean, transition to opaque, and detach
+      // re-entrantly inside onNeedVisualUpdate.
+      root.insert(_at(const Rect.fromLTWH(0, 0, 200, 200), pv));
+      flushClean();
+      expect(hasAttachedPlatformViews(reentrantOwner), isFalse);
+      bool? trackedDuringOpaqueCallback;
+      onUpdate = () {
+        onUpdate = null;
+        trackedDuringOpaqueCallback = hasAttachedPlatformViews(reentrantOwner);
+        root.remove(pv);
+      };
+      pv.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
+      expect(trackedDuringOpaqueCallback, isTrue);
+      expect(attachedPlatformViewsFor(reentrantOwner), isEmpty);
+
+      // Reattach opaque; detaching inside onNeedVisualUpdate from an
+      // IgnorePointer toggle suppresses a re-entrant AbsorbPointer toggle.
+      root.insert(_at(const Rect.fromLTWH(0, 0, 200, 200), pv));
+      flushClean();
+      var ignorerCallbackRan = false;
+      int? updatesFromAbsorber;
+      onUpdate = () {
+        onUpdate = null;
+        ignorerCallbackRan = true;
+        root.remove(pv);
+        final beforeAbsorber = reentrantUpdates;
+        absorber.absorbing = true;
+        updatesFromAbsorber = reentrantUpdates - beforeAbsorber;
+      };
+      ignorer.ignoring = true;
+      expect(ignorerCallbackRan, isTrue);
+      expect(updatesFromAbsorber, 0);
+      expect(hasAttachedPlatformViews(reentrantOwner), isFalse);
+    });
+
     test('skips layout and compositingBits phases, and flushes during composite before semantics in later phases', () {
       final SemanticsHandle semantics = binding.ensureSemantics();
       addTearDown(semantics.dispose);
@@ -1987,6 +2096,148 @@ void main() {
         computeHitTestRegions(root),
         _payload(<(int, List<Rect>)>[
           (1, <Rect>[claimOverPv1AndPv2]),
+        ]),
+      );
+    });
+
+    test(
+      'empty, zero-sized, and unlaid-out IgnorePointer and AbsorbPointer handle boundaries cleanly',
+      () {
+        // Unlaid-out pointers passed directly return null without throwing.
+        final unlaidOutAbsorber = RenderAbsorbPointer();
+        final unlaidOutIgnorer = RenderIgnorePointer();
+        addTearDown(() {
+          unlaidOutAbsorber.dispose();
+          unlaidOutIgnorer.dispose();
+        });
+        expect(computeHitTestRegions(unlaidOutAbsorber), isNull);
+        expect(computeHitTestRegions(unlaidOutIgnorer), isNull);
+
+        const childlessAbsorberRect = Rect.fromLTWH(20, 20, 80, 40);
+        final Float64List? regions = regionsFor(
+          _stack(<RenderBox>[
+            _at(const Rect.fromLTWH(0, 0, 300, 300), _platformView(1)),
+            // Zero-sized absorbing AbsorbPointer claims nothing.
+            _at(const Rect.fromLTWH(50, 50, 0, 0), RenderAbsorbPointer()),
+            // Childless absorbing AbsorbPointer with non-zero size still claims.
+            _at(childlessAbsorberRect, RenderAbsorbPointer()),
+            // Childless non-absorbing AbsorbPointer and IgnorePointers claim nothing.
+            _at(const Rect.fromLTWH(120, 20, 80, 40), RenderAbsorbPointer(absorbing: false)),
+            _at(const Rect.fromLTWH(120, 80, 80, 40), RenderIgnorePointer()),
+            _at(const Rect.fromLTWH(120, 140, 80, 40), RenderIgnorePointer(ignoring: false)),
+          ]),
+        );
+        expect(
+          regions,
+          _payload(<(int, List<Rect>)>[
+            (1, <Rect>[childlessAbsorberRect]),
+          ]),
+        );
+      },
+    );
+
+    test('an absorbing AbsorbPointer inside a non-absorbing AbsorbPointer claims its bounds until '
+        'the outer absorbs', () {
+      const outerRect = Rect.fromLTWH(10, 10, 300, 300);
+      const innerAbsorber1Local = Rect.fromLTWH(10, 10, 80, 40);
+      const innerAbsorber1Global = Rect.fromLTWH(20, 20, 80, 40);
+      const innerAbsorber2Local = Rect.fromLTWH(100, 100, 120, 120);
+      const innerAbsorber2Global = Rect.fromLTWH(110, 110, 120, 120);
+
+      final outer = RenderAbsorbPointer(
+        absorbing: false,
+        child: _stack(<RenderBox>[
+          _at(innerAbsorber1Local, RenderAbsorbPointer(child: _hitTarget())),
+          _at(innerAbsorber2Local, RenderAbsorbPointer(child: _platformView(2))),
+        ]),
+      );
+      final RenderStack root = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
+        _at(outerRect, outer),
+      ]);
+
+      expect(
+        regionsFor(root),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[innerAbsorber1Global]),
+          (2, <Rect>[innerAbsorber2Global]),
+        ]),
+      );
+
+      outer.absorbing = true;
+      expect(
+        regionsAfterFrame(),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[]),
+          (2, <Rect>[outerRect]),
+        ]),
+      );
+
+      outer.absorbing = false;
+      expect(
+        regionsAfterFrame(),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[innerAbsorber1Global]),
+          (2, <Rect>[innerAbsorber2Global]),
+        ]),
+      );
+    });
+
+    test('an absorbing AbsorbPointer over only a transparent or non-hit-testable platform view '
+        'claims nothing', () {
+      // Transparent platform view alone inside an absorbing AbsorbPointer.
+      final RenderStack onlyTransparent = _stack(<RenderBox>[
+        _at(
+          const Rect.fromLTWH(0, 0, 200, 200),
+          RenderAbsorbPointer(
+            child: _platformView(1, hitTestBehavior: PlatformViewHitTestBehavior.transparent),
+          ),
+        ),
+      ]);
+      layout(onlyTransparent);
+      expect(computeHitTestRegions(onlyTransparent), isNull);
+
+      // Non-hit-testable platform view alone inside an absorbing AbsorbPointer,
+      // both via direct computeHitTestRegions and through a full composited frame.
+      final RenderStack onlyNonHitTestable = _stack(<RenderBox>[
+        _at(
+          const Rect.fromLTWH(0, 0, 200, 200),
+          RenderAbsorbPointer(
+            child: _NonHitTestablePlatformViewRenderBox(controller: FakePlatformViewController(2)),
+          ),
+        ),
+      ]);
+      expect(regionsFor(onlyNonHitTestable), isNull);
+      expect(computeHitTestRegions(onlyNonHitTestable), isNull);
+
+      // With an earlier PV1, a disjoint AbsorbPointer over a non-hit-testable
+      // PV2 claims nothing, while an overlapping one attributes its claim to PV1.
+      const overlappingAbsorber = Rect.fromLTWH(50, 0, 100, 100);
+      final Float64List? regions = regionsFor(
+        _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 100, 100), _platformView(1)),
+          _at(
+            const Rect.fromLTWH(200, 0, 100, 100),
+            RenderAbsorbPointer(
+              child: _NonHitTestablePlatformViewRenderBox(
+                controller: FakePlatformViewController(2),
+              ),
+            ),
+          ),
+          _at(
+            overlappingAbsorber,
+            RenderAbsorbPointer(
+              child: _NonHitTestablePlatformViewRenderBox(
+                controller: FakePlatformViewController(3),
+              ),
+            ),
+          ),
+        ]),
+      );
+      expect(
+        regions,
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[overlappingAbsorber]),
         ]),
       );
     });
