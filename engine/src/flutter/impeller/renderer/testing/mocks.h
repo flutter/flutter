@@ -311,6 +311,7 @@ class MockCapabilities : public Capabilities {
               SupportsVertexFormat,
               (VertexAttributeFormat),
               (const override));
+  MOCK_METHOD(bool, SupportsFloat16Formats, (), (const override));
   MOCK_METHOD(PixelFormat, GetDefaultColorFormat, (), (const, override));
   MOCK_METHOD(PixelFormat, GetDefaultStencilFormat, (), (const, override));
   MOCK_METHOD(PixelFormat, GetDefaultDepthStencilFormat, (), (const, override));

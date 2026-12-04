@@ -7,7 +7,6 @@
 #include <mutex>
 #include <string>
 
-#include "flutter/fml/build_config.h"
 #include "flutter/fml/mapping.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
@@ -405,10 +404,7 @@ TEST_F(DartIsolateTest, CanReceiveArguments) {
 }
 
 TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
-#if (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_DEBUG) && \
-    (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_PROFILE)
-  GTEST_SKIP();
-#endif
+  FLUTTER_GTEST_SKIP_RELEASE();
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
   fml::AutoResetWaitableEvent service_isolate_latch;
   struct ServerUriState {
@@ -462,13 +458,7 @@ TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
   ASSERT_TRUE(DartServiceIsolate::RemoveServerStatusCallback(callback_handle));
   {
     std::scoped_lock lock(state->mutex);
-#if defined(OS_FUCHSIA)
-    // Fuchsia test components run without socket capabilities, so VM service
-    // HTTP server startup fails and notifies nullptr (mapped to "").
-    ASSERT_TRUE(state->uri.empty());
-#else
     ASSERT_EQ(state->uri.rfind("http://127.0.0.1:", 0), 0u);
-#endif
   }
 }
 
