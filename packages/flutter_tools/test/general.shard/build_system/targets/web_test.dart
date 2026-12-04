@@ -412,15 +412,17 @@ _flutter.loader.load();
         jsonDecode(assetsDir.childFile('FontManifest.json').readAsStringSync()) as List<dynamic>;
     expect(
       fontManifest,
-      contains(<String, Object>{
-        'family': 'Roboto',
-        'fonts': <Map<String, String>>[
-          <String, String>{
-            'asset': 'fonts/fallback/Roboto-VariableFont_wdth,wght.ttf',
-            'weight': '100 900',
-          },
-        ],
-      }),
+      contains(
+        equals(<String, Object>{
+          'family': 'Roboto',
+          'fonts': <Map<String, String>>[
+            <String, String>{
+              'asset': 'fonts/fallback/Roboto-VariableFont_wdth,wght.ttf',
+              'weight': '100 900',
+            },
+          ],
+        }),
+      ),
     );
     final File bundledRobotoFont = assetsDir.childFile(
       'fonts/fallback/Roboto-VariableFont_wdth,wght.ttf',
