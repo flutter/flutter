@@ -10,7 +10,9 @@ import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
+import '../common/fake_asset_manager.dart';
 import '../common/test_initialization.dart';
+import 'utils.dart';
 
 void main() {
   internalBootstrapBrowserTest(() => testMain);
@@ -263,93 +265,106 @@ const String kJsonArrayIPLR = r'''
 }
 ''';
 
+// A shader whose SkSL fails to compile because it references an undefined
+// symbol.
+const String kInvalidSkSlSource = 'half4 main(float2 fragCoord) { return undefinedColor; }';
+const String kInvalidSkSlIPLR =
+    '''
+{
+  "sksl": {
+    "entrypoint": "main",
+    "shader": "$kInvalidSkSlSource",
+    "stage": 1,
+    "uniforms": []
+  }
+}
+''';
+
 void testMain() {
-  setUpAll(() async {
-    await bootstrapAndRunApp();
+  setUpUnitTests(withImplicitView: true, setUpTestViewDimensions: false);
+
+  late FakeAssetScope assetScope;
+  setUpAll(() {
+    assetScope = fakeAssetManager.pushAssetScope();
   });
 
-  test('FragmentProgram can be created from JSON IPLR bundle', () {
-    final Uint8List data = utf8.encode(kJsonIPLR);
-    final program = CkFragmentProgram.fromBytes('test', data);
+  tearDownAll(() {
+    fakeAssetManager.popAssetScope(assetScope);
+  });
 
-    expect(program.effect, isNotNull);
-    expect(program.floatCount, 32);
-    expect(program.textureCount, 0);
-    expect(program.uniforms, hasLength(17));
-    expect(program.name, 'test');
+  setUp(() {
+    renderer.clearFragmentProgramCache();
+  });
 
-    {
-      final shader = (program.fragmentShader() as EngineFragmentShader).getBackendShader(
-        ui.FilterQuality.none,
-      ) as CkFragmentShader;
+  test('FragmentProgram parses uniform metadata from JSON IPLR bundles', () {
+    const cases = <({String json, int floatCount, int uniformCount, String lastUniform})>[
+      (json: kJsonIPLR, floatCount: 32, uniformCount: 17, lastUniform: 'u_rotation3'),
+      // Columns, rows and array elements are all accounted for.
+      (json: kJsonArrayIPLR, floatCount: 70, uniformCount: 7, lastUniform: 'uLoneMatrix'),
+    ];
+    for (final c in cases) {
+      final program = EngineFragmentProgram.fromBytes('test', utf8.encode(c.json));
+      expect(program.name, 'test');
+      expect(program.floatCount, c.floatCount);
+      expect(program.textureCount, 0);
+      expect(program.uniforms, hasLength(c.uniformCount));
+      expect(program.uniforms.last.name, c.lastUniform);
 
-      shader.setFloat(0, 4);
-      expect(reason: 'SkShaders are created lazily', shader.ref, isNull);
-
-      final SkShader skShader = shader.skShader;
-      final CkUniqueRef<SkShader> ref = shader.ref!;
-      expect(skShader, same(ref.nativeObject));
-      expect(ref.isDisposed, false);
-
+      final shader = program.fragmentShader() as EngineFragmentShader;
+      expect(shader.debugFloats, hasLength(c.floatCount));
       shader.dispose();
-      expect(ref.isDisposed, true);
-      expect(shader.ref, isNull);
-      expect(shader.debugDisposed, true);
-    }
-
-    {
-      final shader = (program.fragmentShader() as EngineFragmentShader).getBackendShader(
-        ui.FilterQuality.none,
-      ) as CkFragmentShader;
-      shader.setFloat(0, 5);
-
-      final SkShader skShader1 = shader.skShader;
-      final CkUniqueRef<SkShader> ref1 = shader.ref!;
-
-      final SkShader skShader2 = shader.skShader;
-      final CkUniqueRef<SkShader> ref2 = shader.ref!;
-      expect(ref1, isNot(same(ref2)));
-      expect(
-        reason: 'skShader creates a new shader every time. Old references should be disposed of.',
-        ref1.isDisposed,
-        true,
-      );
-      expect(ref2.isDisposed, false);
-
-      expect(
-        reason:
-            'Fragment shaders are mutable, so a new instance is created with every application.',
-        skShader1,
-        isNot(same(skShader2)),
-      );
-
-      shader.dispose();
-      expect(shader.debugDisposed, true);
-      expect(
-        reason: 'The last remaining SkShader reference should be disposed of when the FragmentShader itself is disposed of.',
-        ref2.isDisposed,
-        true,
-      );
+      program.dispose();
     }
   });
 
-  test('FragmentProgram can be created from JSON IPLR bundle with arrays and matrices', () {
-    final Uint8List data = utf8.encode(kJsonArrayIPLR);
-    final program = CkFragmentProgram.fromBytes('test', data);
+  test('FragmentShader reuses its backend shader until a uniform changes', () {
+    final program = EngineFragmentProgram.fromBytes('test', utf8.encode(kJsonIPLR));
+    final shader = program.fragmentShader() as EngineFragmentShader;
 
-    expect(program.effect, isNotNull);
+    shader.setFloat(0, 4);
+    expect(reason: 'Backend shaders are created lazily', shader.cachedBackendShader, isNull);
+
+    final BackendShader backendShader1 = shader.backendShader;
+    expect(shader.cachedBackendShader, same(backendShader1));
     expect(
-      program.floatCount,
-      70,
-      reason: 'Columns, rows and array elements should be accounted for',
+      reason: 'An unchanged shader reuses its backend shader across draws',
+      shader.getBackendShader(ui.FilterQuality.medium),
+      same(backendShader1),
     );
-    expect(program.textureCount, 0);
-    expect(program.uniforms, hasLength(7));
-    expect(program.name, 'test');
+    expect(backendShader1.debugDisposed, isFalse);
 
-    final shader = (program.fragmentShader() as EngineFragmentShader).getBackendShader(
-      ui.FilterQuality.none,
-    ) as CkFragmentShader;
+    shader.setFloat(0, 5);
+    expect(
+      reason: 'Changing a uniform disposes the backend shader built from the old uniforms',
+      backendShader1.debugDisposed,
+      isTrue,
+    );
+    expect(shader.cachedBackendShader, isNull);
+    expect(shader.debugFloats[0], 5);
+
+    final BackendShader backendShader2 = shader.backendShader;
+    expect(backendShader2, isNot(same(backendShader1)));
+    expect(backendShader2.debugDisposed, isFalse);
+
+    shader.getUniformFloat('u_alpha').set(0.5);
+    expect(
+      reason: 'Writing through a uniform slot also invalidates the backend shader',
+      backendShader2.debugDisposed,
+      isTrue,
+    );
+    expect(shader.debugFloats[4], 0.5);
+
+    final BackendShader backendShader3 = shader.backendShader;
+    shader.dispose();
+    expect(shader.debugDisposed, isTrue);
+    expect(backendShader3.debugDisposed, isTrue);
+    expect(shader.cachedBackendShader, isNull);
+    program.dispose();
+  });
+
+  test('FragmentShader uniform arrays address every element', () {
+    final program = EngineFragmentProgram.fromBytes('test', utf8.encode(kJsonArrayIPLR));
+    final shader = program.fragmentShader() as EngineFragmentShader;
 
     final ui.UniformArray<ui.UniformFloatSlot> floatArray = shader.getUniformFloatArray('uFloats');
     expect(floatArray.length, 10);
@@ -358,20 +373,119 @@ void testMain() {
       expect(floatArray[i].index, i);
       expect(floatArray[i].shaderIndex, 2 + i);
     }
+    floatArray[9].set(0.25);
+    expect(shader.debugFloats[11], 0.25);
 
     final ui.UniformArray<ui.UniformVec2Slot> vec2Array = shader.getUniformVec2Array('uVectors');
     expect(vec2Array.length, 3);
     vec2Array[0].set(1.0, 2.0);
-    expect(shader.floats[13], 1.0);
-    expect(shader.floats[14], 2.0);
     vec2Array[1].set(3.0, 4.0);
-    expect(shader.floats[15], 3.0);
-    expect(shader.floats[16], 4.0);
     vec2Array[2].set(5.0, 6.0);
-    expect(shader.floats[17], 5.0);
-    expect(shader.floats[18], 6.0);
+    expect(shader.debugFloats.sublist(13, 19), <double>[1, 2, 3, 4, 5, 6]);
 
     final ui.UniformArray<ui.UniformMat4Slot> mat4Array = shader.getUniformMat4Array('uMatrices');
     expect(mat4Array.length, 2);
+    mat4Array[1].set(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
+    expect(
+      reason: 'The second matrix starts 16 floats after uMatrices at offset 22',
+      shader.debugFloats.sublist(38, 54),
+      <double>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+    );
+    expect(shader.debugFloats.sublist(22, 38), everyElement(0));
+
+    shader.dispose();
+    program.dispose();
+  });
+
+  test('uniform slots of a disposed FragmentShader reject writes', () {
+    final program = EngineFragmentProgram.fromBytes('test', utf8.encode(kJsonArrayIPLR));
+    final shader = program.fragmentShader() as EngineFragmentShader;
+    // Resolve the slots while the shader is alive, then write after disposal.
+    final ui.UniformFloatSlot floatSlot = shader.getUniformFloat('uLoneFloat');
+    final ui.UniformFloatSlot arraySlot = shader.getUniformFloatArray('uFloats')[9];
+    final ui.UniformVec2Slot vec2Slot = shader.getUniformVec2('uSize');
+    final ui.UniformVec3Slot vec3Slot = shader.getUniformVec3('uLoneVector');
+    final ui.UniformMat4Slot mat4Slot = shader.getUniformMat4('uLoneMatrix');
+    floatSlot.set(1);
+    expect(shader.debugFloats[12], 1);
+
+    shader.dispose();
+
+    final postDisposeWrites = <String, void Function()>{
+      'UniformFloatSlot': () => floatSlot.set(2),
+      'UniformFloatSlot in UniformArray': () => arraySlot.set(2),
+      'UniformVec2Slot': () => vec2Slot.set(2, 3),
+      'UniformVec3Slot': () => vec3Slot.set(2, 3, 4),
+      'UniformMat4Slot': () => mat4Slot.set(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17),
+    };
+    for (final MapEntry<String, void Function()> write in postDisposeWrites.entries) {
+      expect(write.value, throwsA(isA<AssertionError>()), reason: write.key);
+    }
+    program.dispose();
+  });
+
+  test(
+    'FragmentProgram reports invalid SkSL like native dart:ui',
+    () {
+      expect(
+        () => EngineFragmentProgram.fromBytes('invalid', utf8.encode(kInvalidSkSlIPLR)),
+        throwsA(
+          isA<Exception>()
+              .having((Exception e) => e is FormatException, 'is FormatException', isFalse)
+              .having(
+                (Exception e) => e.toString(),
+                'toString()',
+                allOf(
+                  startsWith('Exception: Invalid SkSL:\n$kInvalidSkSlSource\nSkSL Error:\n'),
+                  hasLength(
+                    greaterThan(
+                      'Exception: Invalid SkSL:\n$kInvalidSkSlSource\nSkSL Error:\n'.length,
+                    ),
+                  ),
+                ),
+              ),
+        ),
+      );
+    },
+    skip: isWimp, // https://github.com/flutter/flutter/issues/175431
+  );
+
+  test('createFragmentProgram reads asset bytes from a ByteData subview', () async {
+    final Uint8List json = utf8.encode(kJsonArrayIPLR);
+    // Surround the shader bundle with bytes that are not valid JSON, so reading
+    // the whole underlying buffer instead of the view fails to parse.
+    final padded = Uint8List(json.length + 16)..fillRange(0, json.length + 16, 0x5D);
+    padded.setRange(8, 8 + json.length, json);
+    assetScope.setAsset('subview_shader', ByteData.sublistView(padded, 8, 8 + json.length));
+
+    final program = await renderer.createFragmentProgram('subview_shader') as EngineFragmentProgram;
+    expect(program.name, 'subview_shader');
+    expect(program.floatCount, 70);
+    expect(program.uniforms, hasLength(7));
+  });
+
+  test('createFragmentProgram does not cache failed loads', () async {
+    const assetKey = 'eventually_valid_shader';
+
+    // The asset does not exist yet.
+    await expectLater(
+      renderer.createFragmentProgram(assetKey),
+      throwsA(isA<HttpFetchNoPayloadError>()),
+    );
+
+    // The asset exists but is not a shader bundle.
+    assetScope.setAsset(assetKey, stringAsUtf8Data('not a shader bundle'));
+    await expectLater(renderer.createFragmentProgram(assetKey), throwsFormatException);
+
+    assetScope.setAsset(assetKey, stringAsUtf8Data(kJsonArrayIPLR));
+    final Future<ui.FragmentProgram> load = renderer.createFragmentProgram(assetKey);
+    expect(
+      reason: 'Successful loads are cached',
+      renderer.createFragmentProgram(assetKey),
+      same(load),
+    );
+    final program = await load as EngineFragmentProgram;
+    expect(program.name, assetKey);
+    expect(program.floatCount, 70);
   });
 }
