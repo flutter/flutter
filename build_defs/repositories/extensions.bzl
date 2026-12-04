@@ -19,11 +19,10 @@ Bazel whatever the checkout has, by setting
 repositories have the same layout either way.
 """
 
-load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 load("//engine/src/flutter/build/bazel/toolchains/emscripten:lto_libraries.bzl", "emsdk_lto_libraries")
 load(":deps.lock.bzl", "CIPD_DEPS", "CIPD_SHA256", "GCLIENT_GN_ARGS", "GCLIENT_GN_ARGS_FILE", "GIT_DEPS", "VARS")
 load(":engine_packages.bzl", "ENGINE_PACKAGE_CONFIG_FILE", "engine_package_config")
-load(":fetched_archive.bzl", "fetched_archive")
+load(":fetched_archive.bzl", "fetched_archive", "fetched_sysroot")
 load(":flutter_bin_cache.bzl", "PREBUILT_ENGINE_ENV")
 load(":git_deps.bzl", "fetched_tree")
 load(":host_files.bzl", "host_files")
@@ -671,7 +670,8 @@ _TOOL_REPOSITORIES = {
 # in sysroots.json (read below, so there is one source of truth). Like the
 # tools, they are symlinked from the checkout, downloaded where the checkout
 # has none, and downloaded whatever the checkout has when
-# FLUTTER_BAZEL_FETCH_TOOLCHAINS is set.
+# FLUTTER_BAZEL_FETCH_TOOLCHAINS is set. A downloaded one is patched as the
+# hook patches the checkout's (fetched_archive.bzl).
 _SYSROOT_REPOSITORIES = {
     "sysroot_linux_x64": struct(
         key = "bullseye_amd64",
@@ -764,12 +764,12 @@ def _sysroot_repositories(mctx, fetch):
         if entry == None:
             fail("synced_deps: %s has no %r entry" % (_SYSROOTS_JSON, spec.key))
         if fetch:
-            # install-sysroot.py downloads `<URL>/<sha256>` (a .tar.xz).
-            http_archive(
+            # install-sysroot.py downloads `<URL>/<sha256>` (a .tar.xz) and
+            # patches what it unpacked.
+            fetched_sysroot(
                 name = name,
                 url = entry["URL"] + "/" + entry["Sha256Sum"],
                 sha256 = entry["Sha256Sum"],
-                type = "tar.xz",
                 build_file = spec.build_file,
             )
         else:
@@ -782,6 +782,7 @@ def _sysroot_repositories(mctx, fetch):
                 url = entry["URL"] + "/" + entry["Sha256Sum"],
                 sha256 = entry["Sha256Sum"],
                 type = "tar.xz",
+                sysroot = True,
             )
             synced_repository(
                 name = name,
