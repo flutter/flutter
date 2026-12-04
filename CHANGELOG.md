@@ -33,11 +33,11 @@ docs/releases/Hotfix-Documentation-Best-Practices.md
 ## Flutter 3.50 Changes
 
 ### [3.50.2](https://github.com/flutter/flutter/releases/tag/3.50.2)
-- [flutter/196897](https://github.com/flutter/flutter/pull/196897) Fix Windows crash when IO and raster threads do concurrent GPU work
+- [flutter/196897](https://github.com/flutter/flutter/pull/196897) Fix Windows crash when IO and raster threads do concurrent GPU work.
 - [flutter/website/14114](https://github.com/flutter/website/issues/14114) When visiting existing api website link to Listenable and its related class [on api.website.dev], the link shows 404
-- [flutter/195700](https://github.com/flutter/flutter/issues/195700): When running `flutter test --platform=chrome`, each test suite re-downloads all test assets, making web tests slow.
+- [flutter/195700](https://github.com/flutter/flutter/issues/195700) When running `flutter test --platform=chrome`, each test suite re-downloads all test assets, making web tests slow.
 - [flutter/191072](https://github.com/flutter/flutter/issues/191072) When generating localizations with `gen-l10n` in an app using standalone `material_ui` or `cupertino_ui` packages, `app_localizations.dart` imports `flutter_localizations` and `flutter/widgets.dart` instead of the standalone UI package delegates.
-- [flutter/101591](https://github.com/flutter/flutter/issues/101591) [flutter/196529](https://github.com/flutter/flutter/issues/196529) Fix performance and lockup issues with new Linux rendering
+- [flutter/101591](https://github.com/flutter/flutter/issues/101591) [flutter/196529](https://github.com/flutter/flutter/issues/196529) Fix performance and lockup issues with new Linux rendering.
 - [flutter/195495](https://github.com/flutter/flutter/issues/195495) When a plugin sends a platform message or registers a channel after the engine has been shut down on iOS, the app crashes with "Sending a message before the FlutterEngine has been run".
 - [flutter/197400](https://github.com/flutter/flutter/issues/197400) When resolving the Flutter SDK repository URL or reading `FLUTTER_GIT_URL` on any platform, `flutter_tools` retains embedded credentials in `http`, `https`, and `ssh` repository URLs.
 - [flutter/195906](https://github.com/flutter/flutter/issues/195906) When the temporary Xcode build directory is deleted before `buildXcodeProject` finishes during an iOS build on macOS, `flutter_tools` crashes with an unhandled `PathNotFoundException`.
