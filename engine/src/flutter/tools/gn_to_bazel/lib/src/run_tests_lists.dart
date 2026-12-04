@@ -61,6 +61,15 @@ List<String> vulkanSyncValidationTests(String source) =>
 /// (run_impeller_vulkan_sync_validation_tests: impeller_unittests under the
 /// display and the validation environment, the hand-picked tests, the
 /// binary's `--enable_vulkan_sync_validation` switch).
+///
+/// The script's flags are `--gtest_filter=...`, `--`,
+/// `--enable_vulkan_sync_validation`: they are gtest-parallel's, which takes
+/// the filter for itself and passes the binary what follows the `--`. The
+/// Bazel test runs the binary itself, so its arguments are the filter and
+/// the switch and no `--`: the engine's command line (fml::CommandLine)
+/// ends its options at one, and a switch behind it is a positional
+/// argument nobody reads -- the tests would run, and pass, without the
+/// validation the run is for.
 String impellerAppendix(GnSourceTree tree) {
   final String source = File(p.join(tree.root, runTestsScript)).readAsStringSync();
   final List<String> tests = vulkanSyncValidationTests(source);
@@ -71,13 +80,15 @@ String impellerAppendix(GnSourceTree tree) {
     ..writeln("# of its VULKAN_SYNC_VALIDATION_TESTS (the converter reads the script's list;")
     ..writeln('# tools/gn_to_bazel/lib/src/run_tests_lists.dart) with the Vulkan validation')
     ..writeln("# layers' synchronization validation on, under the display and the validation")
-    ..writeln('# environment, as the suite above runs.')
+    ..writeln('# environment, as the suite above runs. The script gives its flags to')
+    ..writeln('# gtest-parallel, with a `--` ahead of the switch for the binary; the binary')
+    ..writeln('# is run as it is here and gets the switch without one, since its own')
+    ..writeln('# command line ends its options at a `--`.')
     ..writeln('flutter_display_test_variant(')
     ..writeln('    name = "impeller_vulkan_sync_validation_unittests",')
     ..writeln('    size = "large",')
     ..writeln('    args = [')
     ..writeln('        "--gtest_filter=${tests.join(':')}",')
-    ..writeln('        "--",')
     ..writeln('        "--enable_vulkan_sync_validation",')
     ..writeln('    ],')
     ..writeln('    data = [":gpu_test_backends"],')

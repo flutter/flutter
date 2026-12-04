@@ -307,6 +307,16 @@ and so runs nothing (`[0/0]` in upstream's bot log), while the binary run
 whole runs its tests. `impeller_dart_unittests`, the other Impeller suite,
 the script runs whole itself.
 
+The Vulkan synchronization validation run of `impeller_unittests`
+(`impeller_vulkan_sync_validation_unittests`, the script's
+`impeller-vulkan-sync-validation` type) differs as the suite does: the
+script's runner gives each of the seventeen tests a process of its own,
+without a repeat, and the Bazel test runs them in one. The switch is the
+binary's in both, `--enable_vulkan_sync_validation`. The `--` ahead of it
+among the script's flags is the runner's separator, and the binary run by
+itself must not get it: its command line ends its options there, and the
+tests would run, and pass, without the validation.
+
 ## The benchmarks (`--type benchmarks`)
 
 `run_tests.py --type benchmarks` (`run_engine_benchmarks`; of the CI
