@@ -19230,6 +19230,92 @@ void main() {
     // [intended] only applies to platforms where we supply the context menu.
     skip: kIsWeb,
   );
+
+  testWidgets(
+    'pasteProvidedText applies formatters, fires onChanged, and skips Clipboard.getData',
+    (WidgetTester tester) async {
+      var clipboardReads = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          if (call.method == 'Clipboard.getData') {
+            clipboardReads += 1;
+          }
+          return null;
+        },
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
+
+      final controller = TextEditingController(text: 'Hello world');
+      final focusNode = FocusNode();
+      addTearDown(() {
+        controller.dispose();
+        focusNode.dispose();
+      });
+      final changed = <String>[];
+      SelectionChangedCause? lastCause;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: EditableText(
+              controller: controller,
+              focusNode: focusNode,
+              style: const TextStyle(),
+              cursorColor: Colors.blue,
+              backgroundCursorColor: Colors.grey,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z ]')),
+                LengthLimitingTextInputFormatter(10),
+              ],
+              onChanged: changed.add,
+              onSelectionChanged: (TextSelection selection, SelectionChangedCause? cause) {
+                lastCause = cause;
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(EditableText));
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      await tester.pump();
+
+      final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+      state.pasteProvidedText(SelectionChangedCause.toolbar, 'Hey123!');
+      await tester.pump();
+
+      expect(controller.text, 'Hey world');
+      expect(controller.selection, const TextSelection.collapsed(offset: 3));
+      expect(changed, <String>['Hey world']);
+      expect(lastCause, SelectionChangedCause.toolbar);
+      expect(clipboardReads, 0);
+
+      // Read-only fields ignore pasteProvidedText.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: EditableText(
+              readOnly: true,
+              controller: controller,
+              focusNode: focusNode,
+              style: const TextStyle(),
+              cursorColor: Colors.blue,
+              backgroundCursorColor: Colors.grey,
+            ),
+          ),
+        ),
+      );
+      state.pasteProvidedText(SelectionChangedCause.toolbar, 'more');
+      await tester.pump();
+      expect(controller.text, 'Hey world');
+    },
+  );
 }
 
 class UnsettableController extends TextEditingController {
