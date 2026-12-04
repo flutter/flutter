@@ -589,13 +589,16 @@ void main() {
   );
 
   group('when the flag is already on before enablePass', () {
+    late bool initialGroupInterceptorsEnabled;
+
     setUpAll(() {
+      initialGroupInterceptorsEnabled = isAutomaticPointerInterceptorsEnabled;
       isAutomaticPointerInterceptorsEnabled = true;
     });
 
     tearDownAll(() {
       final bool restored = isAutomaticPointerInterceptorsEnabled;
-      isAutomaticPointerInterceptorsEnabled = false;
+      isAutomaticPointerInterceptorsEnabled = initialGroupInterceptorsEnabled;
       // enablePass restored the value the test started with, not a hardcoded
       // false.
       expect(restored, isTrue);

@@ -65,24 +65,18 @@ Float64List _payload(List<(int, List<Rect>)> groups, {double scale = 1.0}) {
   ]);
 }
 
-/// A proxy box whose [hitTestsChildren] is read from [childrenHitTestable],
-/// so pointer events reach its child only while that is true.
-///
-/// It is not a render object type the framework knows about, so the
-/// hit-test region pass can only learn about its children through
-/// [hitTestsChildren].
-class _RenderChildHitTestGate extends RenderProxyBoxWithHitTestBehavior {
-  _RenderChildHitTestGate({required this.childrenHitTestable, super.behavior, super.child});
-
-  bool childrenHitTestable;
-
-  @override
-  bool get hitTestsChildren => childrenHitTestable;
+/// A [PlatformViewRenderBox] constructed with [PlatformViewHitTestBehavior.opaque]
+/// whose [hitTestSelf] returns false, to verify [computeHitTestRegions] checks
+/// [hitTestSelf] rather than a behavior getter.
+class _NonHitTestablePlatformViewRenderBox extends PlatformViewRenderBox {
+  _NonHitTestablePlatformViewRenderBox({required super.controller})
+    : super(
+        hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+        gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+      );
 
   @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    return childrenHitTestable && super.hitTestChildren(result, position: position);
-  }
+  bool hitTestSelf(Offset position) => false;
 }
 
 ViewConfiguration _viewConfiguration({double devicePixelRatio = 1.0}) {
@@ -709,6 +703,84 @@ void main() {
       expect(visualUpdates, 2);
     });
 
+    test('requestHitTestRegionsUpdate requests a visual update only when enabled, supported, '
+        'and owner has attached platform views', () {
+      expect(() => requestHitTestRegionsUpdate(null), returnsNormally);
+
+      var parentUpdates = 0;
+      var childUpdates = 0;
+      final parent = PipelineOwner(onNeedVisualUpdate: () => parentUpdates += 1);
+      final child = PipelineOwner(onNeedVisualUpdate: () => childUpdates += 1);
+      parent.adoptChild(child);
+      final PlatformViewRenderBox pv = _platformView(
+        1,
+        hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+      );
+      final RenderStack childRoot = _stack(<RenderBox>[pv]);
+      parent.rootNode = _stack(<RenderBox>[]);
+      child.rootNode = childRoot;
+      addTearDown(() {
+        child.rootNode = null;
+        parent.rootNode = null;
+        parent.dropChild(child);
+        child.dispose();
+        parent.dispose();
+      });
+
+      int callAndCount(PipelineOwner target, {required bool isParent}) {
+        parentUpdates = 0;
+        childUpdates = 0;
+        requestHitTestRegionsUpdate(target);
+        return isParent ? parentUpdates : childUpdates;
+      }
+
+      // Neither owner has an interceptable platform view (parent has none,
+      // child only has a transparent one).
+      expect(hasAttachedPlatformViews(parent), isFalse);
+      expect(hasAttachedPlatformViews(child), isFalse);
+      expect(callAndCount(parent, isParent: true), 0);
+      expect(callAndCount(child, isParent: false), 0);
+
+      // Once the child's platform view becomes opaque, only the child owner
+      // receives visual updates (parent still has none attached directly).
+      pv.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
+      expect(hasAttachedPlatformViews(parent), isFalse);
+      expect(hasAttachedPlatformViews(child), isTrue);
+      expect(callAndCount(parent, isParent: true), 0);
+      expect(childUpdates, 0);
+      expect(callAndCount(child, isParent: false), 1);
+      expect(parentUpdates, 0);
+
+      // Translucent platform views also count as attached.
+      pv.hitTestBehavior = PlatformViewHitTestBehavior.translucent;
+      expect(callAndCount(child, isParent: false), 1);
+
+      // Feature flag off suppresses visual updates.
+      isAutomaticPointerInterceptorsEnabled = false;
+      expect(callAndCount(child, isParent: false), 0);
+      isAutomaticPointerInterceptorsEnabled = true;
+
+      // Off the web without the debug flag suppresses visual updates.
+      if (!kIsWeb) {
+        debugEnableHitTestRegionsOnAllPlatforms = false;
+        expect(callAndCount(child, isParent: false), 0);
+        debugEnableHitTestRegionsOnAllPlatforms = true;
+      }
+
+      // Re-enabling everything resumes visual updates.
+      expect(callAndCount(child, isParent: false), 1);
+
+      // Switching back to transparent or detaching stops visual updates.
+      pv.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
+      expect(callAndCount(child, isParent: false), 0);
+
+      pv.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
+      expect(callAndCount(child, isParent: false), 1);
+      childRoot.remove(pv);
+      expect(hasAttachedPlatformViews(child), isFalse);
+      expect(callAndCount(child, isParent: false), 0);
+    });
+
     test('skips layout and compositingBits phases, and flushes during composite before semantics in later phases', () {
       final SemanticsHandle semantics = binding.ensureSemantics();
       addTearDown(semantics.dispose);
@@ -799,7 +871,6 @@ void main() {
         1,
         hitTestBehavior: PlatformViewHitTestBehavior.transparent,
       );
-      expect(transparentPv.platformViewHitTestBehavior, PlatformViewHitTestBehavior.transparent);
 
       final RenderStack root = _stack(<RenderBox>[
         _at(const Rect.fromLTWH(0, 0, 400, 400), transparentPv),
@@ -807,6 +878,7 @@ void main() {
       ]);
       FlutterTimeline.debugReset();
       expect(regionsFor(root), isNull);
+      expect(transparentPv.hitTest(BoxHitTestResult(), position: Offset.zero), isFalse);
       expect(attachedPlatformViewsFor(binding.rootPipelineOwner), isEmpty);
       expect(hasAttachedPlatformViews(binding.rootPipelineOwner), isFalse);
       expect(hitTestRegionTimelineCount(), 0);
@@ -815,7 +887,6 @@ void main() {
         2,
         hitTestBehavior: PlatformViewHitTestBehavior.translucent,
       );
-      expect(translucentPv.platformViewHitTestBehavior, PlatformViewHitTestBehavior.translucent);
       root.insert(_at(const Rect.fromLTWH(0, 0, 400, 400), translucentPv));
       expect(attachedPlatformViewsFor(binding.rootPipelineOwner), <PlatformViewRenderBox>[
         translucentPv,
@@ -828,6 +899,11 @@ void main() {
           (2, <Rect>[claim]),
         ]),
       );
+      final translucentResult = BoxHitTestResult();
+      expect(translucentPv.hitTest(translucentResult, position: Offset.zero), isFalse);
+      expect(translucentResult.path.map((HitTestEntry entry) => entry.target), <HitTestTarget>[
+        translucentPv,
+      ]);
       expect(hitTestRegionTimelineCount(), 1);
 
       // Detaching a transparent view leaves the translucent view registered.
@@ -857,17 +933,19 @@ void main() {
         final Float64List expected1 = _payload(<(int, List<Rect>)>[
           (1, <Rect>[claim]),
         ]);
-        expect(pv1.platformViewHitTestBehavior, PlatformViewHitTestBehavior.opaque);
         expect(attachedPlatformViewsFor(owner), <PlatformViewRenderBox>[pv1]);
         FlutterTimeline.debugReset();
         flushOwner(owner);
+        expect(pv1.hitTest(BoxHitTestResult(), position: Offset.zero), isTrue);
         expect(debugLastHitTestRegionsFor(owner), expected1);
         expect(hitTestRegionTimelineCount(), 1);
 
         // Switching to transparent unregisters the view, clears the regions, and
         // skips the walk on this and subsequent flushes.
         pv1.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
-        expect(pv1.platformViewHitTestBehavior, PlatformViewHitTestBehavior.transparent);
+        final transparentResult = BoxHitTestResult();
+        expect(pv1.hitTest(transparentResult, position: Offset.zero), isFalse);
+        expect(transparentResult.path, isEmpty);
         expect(attachedPlatformViewsFor(owner), isEmpty);
         expect(hasAttachedPlatformViews(owner), isFalse);
         FlutterTimeline.debugReset();
@@ -878,7 +956,7 @@ void main() {
 
         // Switching back to opaque re-registers the view and resumes the walk.
         pv1.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
-        expect(pv1.platformViewHitTestBehavior, PlatformViewHitTestBehavior.opaque);
+        expect(pv1.hitTest(BoxHitTestResult(), position: Offset.zero), isTrue);
         expect(attachedPlatformViewsFor(owner), <PlatformViewRenderBox>[pv1]);
         expect(hasAttachedPlatformViews(owner), isTrue);
         FlutterTimeline.debugReset();
@@ -889,11 +967,15 @@ void main() {
         // Switching between opaque and translucent (and setting the same value)
         // keeps the view registered once.
         pv1.hitTestBehavior = PlatformViewHitTestBehavior.translucent;
-        expect(pv1.platformViewHitTestBehavior, PlatformViewHitTestBehavior.translucent);
+        final translucentResult = BoxHitTestResult();
+        expect(pv1.hitTest(translucentResult, position: Offset.zero), isFalse);
+        expect(translucentResult.path.map((HitTestEntry entry) => entry.target), <HitTestTarget>[
+          pv1,
+        ]);
         expect(attachedPlatformViewsFor(owner), <PlatformViewRenderBox>[pv1]);
         pv1.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
         pv1.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
-        expect(pv1.platformViewHitTestBehavior, PlatformViewHitTestBehavior.opaque);
+        expect(pv1.hitTest(BoxHitTestResult(), position: Offset.zero), isTrue);
         expect(attachedPlatformViewsFor(owner), <PlatformViewRenderBox>[pv1]);
 
         // Multiple attached views are tracked independently by identity.
@@ -1002,12 +1084,6 @@ void main() {
           transparentView.dispose();
           opaqueView.dispose();
         });
-
-        expect(
-          transparentView.platformViewHitTestBehavior,
-          PlatformViewHitTestBehavior.transparent,
-        );
-        expect(opaqueView.platformViewHitTestBehavior, PlatformViewHitTestBehavior.opaque);
 
         final RenderStack root = _stack(<RenderBox>[
           _at(const Rect.fromLTWH(0, 0, 300, 300), transparentView),
@@ -1200,13 +1276,16 @@ void main() {
   });
 
   group('when the flag is already on before setUp', () {
+    late bool initialGroupInterceptorsEnabled;
+
     setUpAll(() {
+      initialGroupInterceptorsEnabled = isAutomaticPointerInterceptorsEnabled;
       isAutomaticPointerInterceptorsEnabled = true;
     });
 
     tearDownAll(() {
       final bool restored = isAutomaticPointerInterceptorsEnabled;
-      isAutomaticPointerInterceptorsEnabled = false;
+      isAutomaticPointerInterceptorsEnabled = initialGroupInterceptorsEnabled;
       // tearDown restored the value the test started with, not a hardcoded
       // false.
       expect(restored, isTrue);
@@ -1550,6 +1629,44 @@ void main() {
           (1, <Rect>[overlay]),
         ]),
       );
+
+      // A second platform view inside an ignoring IgnorePointer over PV1 still
+      // starts group 2; toggling ignoring to false re-enables claims on both.
+      const ignoredBeforePv2 = Rect.fromLTWH(60, 60, 60, 40);
+      const ignoredOverPv2 = Rect.fromLTWH(160, 160, 40, 40);
+      const outerOverlay = Rect.fromLTWH(250, 250, 100, 100);
+      final ignorer = RenderIgnorePointer(
+        child: _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(10, 10, 60, 40), _hitTarget()),
+          _at(const Rect.fromLTWH(100, 100, 150, 150), _platformView(2)),
+          // Its own ignoring is false, but its ancestor's is true.
+          _at(
+            const Rect.fromLTWH(110, 110, 40, 40),
+            RenderIgnorePointer(ignoring: false, child: _hitTarget()),
+          ),
+        ]),
+      );
+      final RenderStack nested = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
+        _at(const Rect.fromLTWH(50, 50, 300, 300), ignorer),
+        _at(outerOverlay, _hitTarget()),
+      ]);
+      expect(
+        regionsFor(nested),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[]),
+          (2, <Rect>[outerOverlay]),
+        ]),
+      );
+
+      ignorer.ignoring = false;
+      expect(
+        regionsAfterFrame(),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[ignoredBeforePv2]),
+          (2, <Rect>[ignoredOverPv2, outerOverlay]),
+        ]),
+      );
     });
 
     test('an absorbing AbsorbPointer claims after its descendants, so a platform view inside it '
@@ -1624,77 +1741,14 @@ void main() {
       );
     });
 
-    test('descendants of a render object whose hitTestsChildren is false claim nothing, '
-        'but platform views among them still start groups', () {
-      const opaqueOverPv1 = Rect.fromLTWH(60, 60, 60, 40);
-      const nestedOverPv2 = Rect.fromLTWH(160, 160, 40, 40);
-      const overlay = Rect.fromLTWH(250, 250, 100, 100);
-      final gate = _RenderChildHitTestGate(
-        childrenHitTestable: false,
-        child: _stack(<RenderBox>[
-          _at(const Rect.fromLTWH(10, 10, 60, 40), _hitTarget()),
-          _at(const Rect.fromLTWH(100, 100, 150, 150), _platformView(2)),
-          // Its own hitTestsChildren is true, but its ancestor's is not.
-          _at(
-            const Rect.fromLTWH(110, 110, 40, 40),
-            _RenderChildHitTestGate(childrenHitTestable: true, child: _hitTarget()),
-          ),
-        ]),
-      );
-      final RenderStack root = _stack(<RenderBox>[
-        _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
-        _at(const Rect.fromLTWH(50, 50, 300, 300), gate),
-        _at(overlay, _hitTarget()),
-      ]);
-      expect(
-        regionsFor(root),
-        _payload(<(int, List<Rect>)>[
-          (1, <Rect>[]),
-          (2, <Rect>[overlay]),
-        ]),
-      );
-
-      // Changing hitTestsChildren marks nothing as needing layout or paint;
-      // the next frame's pass still sees the new value.
-      gate.childrenHitTestable = true;
-      expect(
-        regionsAfterFrame(),
-        _payload(<(int, List<Rect>)>[
-          (1, <Rect>[opaqueOverPv1]),
-          (2, <Rect>[nestedOverPv2, overlay]),
-        ]),
-      );
-    });
-
-    test('a render object whose hitTestsChildren is false still claims its own bounds', () {
-      const gateRect = Rect.fromLTWH(20, 30, 200, 150);
+    test('an absorbing AbsorbPointer under an ignoring IgnorePointer or absorbing AbsorbPointer '
+        'does not claim its own bounds', () {
+      const outerAbsorber = Rect.fromLTWH(200, 200, 150, 150);
       final Float64List? regions = regionsFor(
         _stack(<RenderBox>[
           _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
           _at(
-            gateRect,
-            _RenderChildHitTestGate(
-              childrenHitTestable: false,
-              behavior: HitTestBehavior.opaque,
-              child: _stack(<RenderBox>[_at(const Rect.fromLTWH(10, 15, 60, 40), _hitTarget())]),
-            ),
-          ),
-        ]),
-      );
-      expect(
-        regions,
-        _payload(<(int, List<Rect>)>[
-          (1, <Rect>[gateRect]),
-        ]),
-      );
-    });
-
-    test('a render object under an ignoring IgnorePointer does not claim its own bounds', () {
-      final Float64List? regions = regionsFor(
-        _stack(<RenderBox>[
-          _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
-          _at(
-            const Rect.fromLTWH(0, 0, 300, 300),
+            const Rect.fromLTWH(0, 0, 200, 200),
             RenderIgnorePointer(
               child: _stack(<RenderBox>[
                 _at(
@@ -1702,19 +1756,29 @@ void main() {
                   RenderAbsorbPointer(child: _hitTarget()),
                 ),
                 _at(
-                  const Rect.fromLTWH(150, 150, 100, 100),
-                  _RenderChildHitTestGate(
-                    childrenHitTestable: false,
-                    behavior: HitTestBehavior.opaque,
-                    child: _hitTarget(),
-                  ),
+                  const Rect.fromLTWH(120, 10, 60, 60),
+                  RenderAbsorbPointer(child: _platformView(2)),
                 ),
+              ]),
+            ),
+          ),
+          _at(
+            outerAbsorber,
+            RenderAbsorbPointer(
+              child: _stack(<RenderBox>[
+                _at(const Rect.fromLTWH(10, 10, 50, 50), RenderAbsorbPointer(child: _hitTarget())),
               ]),
             ),
           ),
         ]),
       );
-      expect(regions, _payload(<(int, List<Rect>)>[(1, <Rect>[])]));
+      expect(
+        regions,
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[]),
+          (2, <Rect>[outerAbsorber]),
+        ]),
+      );
     });
 
     test('a non-ignoring IgnorePointer or non-absorbing AbsorbPointer under an ignoring '
@@ -1896,6 +1960,33 @@ void main() {
         computeHitTestRegions(mixed),
         _payload(<(int, List<Rect>)>[
           (1, <Rect>[absorberRect, barrier]),
+        ]),
+      );
+    });
+
+    test('computeHitTestRegions skips a PlatformViewRenderBox whose hitTestSelf returns false', () {
+      final nonHitTestableRoot = _NonHitTestablePlatformViewRenderBox(
+        controller: FakePlatformViewController(1),
+      );
+      layout(nonHitTestableRoot);
+      expect(computeHitTestRegions(nonHitTestableRoot), isNull);
+
+      const claimOverPv1AndPv2 = Rect.fromLTWH(120, 10, 50, 50);
+      const claimOnlyOverPv2 = Rect.fromLTWH(250, 10, 50, 50);
+      final RenderStack root = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 200, 200), _platformView(1)),
+        _at(
+          const Rect.fromLTWH(100, 0, 300, 200),
+          _NonHitTestablePlatformViewRenderBox(controller: FakePlatformViewController(2)),
+        ),
+        _at(claimOverPv1AndPv2, _hitTarget()),
+        _at(claimOnlyOverPv2, _hitTarget()),
+      ]);
+      layout(root);
+      expect(
+        computeHitTestRegions(root),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[claimOverPv1AndPv2]),
         ]),
       );
     });
