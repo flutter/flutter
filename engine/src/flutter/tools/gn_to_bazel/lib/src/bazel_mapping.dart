@@ -180,6 +180,7 @@ const Set<String> gtestParallelSuites = <String>{
   '//flutter/fml:fml_unittests',
   '//flutter/shell/geometry:geometry_unittests',
   '//flutter/shell/gpu:gpu_surface_unittests',
+  '//flutter/lib/gpu:gpu_unittests',
   '//flutter/runtime:no_dart_plugin_registrant_unittests',
   '//flutter/runtime:runtime_unittests',
   '//flutter/testing:testing_unittests',

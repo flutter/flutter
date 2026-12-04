@@ -262,7 +262,7 @@ with `--repeat=2`: the runner lists the suite's tests and runs each in a
 process of its own, every test twice, on as many workers as the machine has
 cores -- a test that leaks state into its process, or fails the second time
 round, fails there, and a single-process run would not see it. The
-twenty-seven suites of that list on a Linux host (`gtestParallelSuites` in
+twenty-eight suites of that list on a Linux host (`gtestParallelSuites` in
 bazel_mapping.dart; every suite `bazel test //engine/src/flutter/...` has
 except the two Impeller ones, whose builders run the binaries whole, and the
 smoke tests of the Bazel setup itself) are therefore `flutter_cc_test`

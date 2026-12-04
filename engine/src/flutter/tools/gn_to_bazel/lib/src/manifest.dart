@@ -254,9 +254,6 @@ const List<ConvertedFile> convertedFiles = <ConvertedFile>[
       // The Dart test fixtures (build/dart/test, a file not converted).
       '//flutter/build/dart/test:gen_dartcli_call',
       '//flutter/build/dart/test:gen_executable_call',
-      // A suite not converted in its file: Flutter GPU's (skipped there: it
-      // crashes identically under GN and run_tests.py never runs it).
-      '//flutter/lib/gpu:gpu_unittests',
     ],
     appendix: r'''
 load("@host_platform//:host.bzl", "ENGINE_PACKAGE_CONFIG")
@@ -2261,17 +2258,6 @@ filegroup(
   ConvertedFile('//flutter/shell/profiling'),
   ConvertedFile(
     '//flutter/lib/gpu',
-    skip: <String, String>{
-      'gpu_unittests_fixtures': 'with gpu_unittests',
-      // The suite converts and links (it did, once), and its GN binary
-      // and Bazel binary fail identically: FlutterGpuCommandBufferTest
-      // constructs a ref-counted CommandBuffer on the stack, which trips
-      // fml's adoption check in debug builds. testing/run_tests.py does
-      // not run it on any platform.
-      'gpu_unittests':
-          'crashes at this revision in debug builds '
-          '(FlutterGpuCommandBufferTest, fml adoption check); run_tests.py does not run it',
-    },
     // The Flutter GPU Dart library, which impeller/fixtures' entry point
     // imports by relative path (templateAttributeOverrides).
     appendix: '''
