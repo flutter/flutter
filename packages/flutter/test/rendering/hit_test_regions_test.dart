@@ -217,19 +217,26 @@ void main() {
 
   var nextFakeViewId = 100;
 
+  void flushPipeline(PipelineOwner owner) {
+    owner.flushLayout();
+    owner.flushCompositingBits();
+    owner.flushPaint();
+  }
+
   /// Creates a pipeline owner for a view showing [child], adopted by [parent]
   /// (if any) as in a multi-view app.
   PipelineOwner createViewOwner(
     RenderBox child, {
     PipelineOwner? parent,
+    VoidCallback? onNeedVisualUpdate,
     void Function(ui.Scene scene)? onRender,
   }) {
-    final owner = PipelineOwner();
+    final owner = PipelineOwner(onNeedVisualUpdate: onNeedVisualUpdate);
     parent?.adoptChild(owner);
     final registerWithBinding = parent == binding.rootPipelineOwner;
     final view = RenderView(
       configuration: _viewConfiguration(),
-      view: registerWithBinding || onRender != null
+      view: registerWithBinding || onRender != null || onNeedVisualUpdate != null
           ? _FakeFlutterView(viewId: nextFakeViewId++, onRender: onRender)
           : binding.platformDispatcher.views.single,
     );
@@ -404,9 +411,7 @@ void main() {
       final view = owner.rootNode! as RenderView;
 
       void composite() {
-        owner.flushLayout();
-        owner.flushCompositingBits();
-        owner.flushPaint();
+        flushPipeline(owner);
         view.compositeFrame();
       }
 
@@ -458,9 +463,7 @@ void main() {
       final view = owner.rootNode! as RenderView;
 
       void flushView() {
-        owner.flushLayout();
-        owner.flushCompositingBits();
-        owner.flushPaint();
+        flushPipeline(owner);
         final ui.Scene scene = view.debugLayer!.buildScene(binding.createSceneBuilder());
         try {
           flushViewHitTestRegions(owner, view, scene);
@@ -817,32 +820,16 @@ void main() {
         absorber,
       ]);
       void Function()? onUpdate;
-      reentrantOwner = PipelineOwner(
+      reentrantOwner = createViewOwner(
+        root,
         onNeedVisualUpdate: () {
           reentrantUpdates += 1;
           onUpdate?.call();
         },
       );
-      final reentrantView = RenderView(
-        configuration: _viewConfiguration(),
-        view: _FakeFlutterView(viewId: nextFakeViewId++),
-      );
-      reentrantOwner.rootNode = reentrantView;
-      reentrantView.prepareInitialFrame();
-      reentrantView.child = root;
-      addTearDown(() {
-        onUpdate = null;
-        reentrantView.child = null;
-        reentrantOwner.rootNode = null;
-        reentrantView.dispose();
-        reentrantOwner.dispose();
-      });
+      addTearDown(() => onUpdate = null);
 
-      void flushClean() {
-        reentrantOwner.flushLayout();
-        reentrantOwner.flushCompositingBits();
-        reentrantOwner.flushPaint();
-      }
+      void flushClean() => flushPipeline(reentrantOwner);
 
       flushClean();
       bool? trackedDuringTransparentCallback;
@@ -1261,9 +1248,7 @@ void main() {
         ]),
       );
       final view2 = owner2.rootNode! as RenderView;
-      owner2.flushLayout();
-      owner2.flushCompositingBits();
-      owner2.flushPaint();
+      flushPipeline(owner2);
 
       expect(hasAttachedPlatformViews(null), isFalse);
 
@@ -1284,27 +1269,16 @@ void main() {
 
       // A standalone view that is later detached from its owner.
       var standaloneRenders = 0;
-      final standaloneOwner = PipelineOwner();
-      final standaloneView = RenderView(
-        configuration: _viewConfiguration(),
-        view: _FakeFlutterView(viewId: nextFakeViewId++, onRender: (_) => standaloneRenders += 1),
-      );
-      addTearDown(() {
-        standaloneView.child = null;
-        standaloneOwner.rootNode = null;
-        standaloneView.dispose();
-        standaloneOwner.dispose();
-      });
       final PlatformViewRenderBox standalonePv = _platformView(9);
-      standaloneOwner.rootNode = standaloneView;
-      standaloneView.prepareInitialFrame();
-      standaloneView.child = _stack(<RenderBox>[
-        _at(const Rect.fromLTWH(0, 0, 300, 300), standalonePv),
-        _at(claim, _hitTarget()),
-      ]);
-      standaloneOwner.flushLayout();
-      standaloneOwner.flushCompositingBits();
-      standaloneOwner.flushPaint();
+      final PipelineOwner standaloneOwner = createViewOwner(
+        _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 300, 300), standalonePv),
+          _at(claim, _hitTarget()),
+        ]),
+        onRender: (_) => standaloneRenders += 1,
+      );
+      final standaloneView = standaloneOwner.rootNode! as RenderView;
+      flushPipeline(standaloneOwner);
       standaloneView.compositeFrame();
       expect(
         debugLastHitTestRegionsFor(standaloneOwner),

@@ -790,12 +790,14 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
     context.addLayer(PlatformViewLayer(rect: offset & size, viewId: _controller.viewId));
   }
 
-  bool get _tracksHitTestRegions => _hitTestBehavior != PlatformViewHitTestBehavior.transparent;
+  bool get _tracksHitTestRegions =>
+      (kIsWeb || kDebugMode) && _hitTestBehavior != PlatformViewHitTestBehavior.transparent;
 
   @override
   set hitTestBehavior(PlatformViewHitTestBehavior value) {
     final bool wasTracked = _tracksHitTestRegions;
-    final shouldTrack = value != PlatformViewHitTestBehavior.transparent;
+    final bool shouldTrack =
+        (kIsWeb || kDebugMode) && value != PlatformViewHitTestBehavior.transparent;
     // Constructors and detached callers may assign hitTestBehavior before
     // attach(), when owner is null and _hitTestBehavior may still be null.
     // Update owner registration before super.hitTestBehavior triggers

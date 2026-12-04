@@ -57,9 +57,19 @@ bool get hitTestRegionsSupportedOnPlatform {
 final Expando<Set<PlatformViewRenderBox>> _attachedPlatformViews =
     Expando<Set<PlatformViewRenderBox>>('attached platform views');
 
+// Fast-path count of live registrations across all owners so
+// [hasAttachedPlatformViews] avoids an Expando (JS WeakMap) lookup when no
+// interceptable platform view is attached.
+int _attachedPlatformViewCount = 0;
+
 // The payload computed by the most recent pass over each root render object
 // (the RenderView in production), or null if it was cleared.
 final Expando<Float64List> _lastHitTestRegions = Expando<Float64List>('hit-test regions');
+
+// Fast-path count of cached non-null payloads so [_flushHitTestRegionsForRoot]
+// avoids writing null into the Expando (JS WeakMap.set) on every frame while
+// the pass is disabled or idle.
+int _cachedHitTestRegionCount = 0;
 
 /// Records that [platformView], which is not
 /// [PlatformViewHitTestBehavior.transparent], is attached to [owner].
@@ -72,6 +82,9 @@ void registerAttachedPlatformView(PipelineOwner owner, PlatformViewRenderBox pla
       HashSet<PlatformViewRenderBox>.identity();
   final bool added = platformViews.add(platformView);
   assert(added, '$platformView is already registered with $owner.');
+  if (added) {
+    _attachedPlatformViewCount += 1;
+  }
 }
 
 /// Records that [platformView] is no longer an interceptable platform view
@@ -85,6 +98,9 @@ void unregisterAttachedPlatformView(PipelineOwner owner, PlatformViewRenderBox p
   final Set<PlatformViewRenderBox>? platformViews = _attachedPlatformViews[owner];
   final bool removed = platformViews?.remove(platformView) ?? false;
   assert(removed, '$platformView is not registered with $owner.');
+  if (removed) {
+    _attachedPlatformViewCount -= 1;
+  }
   if (platformViews != null && platformViews.isEmpty) {
     _attachedPlatformViews[owner] = null;
   }
@@ -94,7 +110,7 @@ void unregisterAttachedPlatformView(PipelineOwner owner, PlatformViewRenderBox p
 /// [owner] (not counting those attached to its child pipeline owners).
 @internal
 bool hasAttachedPlatformViews(PipelineOwner? owner) {
-  if (owner == null) {
+  if (owner == null || _attachedPlatformViewCount == 0) {
     return false;
   }
   return _attachedPlatformViews[owner]?.isNotEmpty ?? false;
@@ -113,8 +129,8 @@ bool hasAttachedPlatformViews(PipelineOwner? owner) {
 /// platform, or if no interceptable platform view is attached to [owner].
 @internal
 void requestHitTestRegionsUpdate(PipelineOwner? owner) {
-  if (isAutomaticPointerInterceptorsEnabled &&
-      hitTestRegionsSupportedOnPlatform &&
+  if (hitTestRegionsSupportedOnPlatform &&
+      isAutomaticPointerInterceptorsEnabled &&
       hasAttachedPlatformViews(owner)) {
     owner!.requestVisualUpdate();
   }
@@ -150,7 +166,15 @@ void _flushHitTestRegionsForRoot(PipelineOwner owner, RenderObject? root) {
       }
     }
   }
-  _lastHitTestRegions[root] = regions;
+  if (regions != null) {
+    if (_lastHitTestRegions[root] == null) {
+      _cachedHitTestRegionCount += 1;
+    }
+    _lastHitTestRegions[root] = regions;
+  } else if (_cachedHitTestRegionCount > 0 && _lastHitTestRegions[root] != null) {
+    _lastHitTestRegions[root] = null;
+    _cachedHitTestRegionCount -= 1;
+  }
 }
 
 /// Computes the hit-test regions that overlap the interceptable platform views
@@ -164,9 +188,9 @@ void _flushHitTestRegionsForRoot(PipelineOwner owner, RenderObject? root) {
 ///
 /// Clears the cached payload instead if the internal
 /// `isAutomaticPointerInterceptorsEnabled` feature flag is off, if no
-/// interceptable platform view is attached to [owner], or if none of them has
-/// a non-empty size. Does nothing if [owner] is null, and does not recurse into
-/// child pipeline owners (each view flushes its own).
+/// interceptable platform view is attached to [owner], or if
+/// [computeHitTestRegions] returns null. Does nothing if [owner] is null, and
+/// does not recurse into child pipeline owners (each view flushes its own).
 @internal
 void flushViewHitTestRegions(PipelineOwner? owner, RenderView view, ui.Scene scene) {
   if (owner == null) {
@@ -233,6 +257,43 @@ bool _hitTestsChildrenFor(RenderObject node) {
     RenderAbsorbPointer() => !node.absorbing,
     _ => true,
   };
+}
+
+// Whether [transform] is finite and invertible both in 3D (matching
+// RenderTransform.paint and Matrix4.zero() skip cases) and in its 2D
+// perspective-removed projection (matching BoxHitTestResult.addWithPaintTransform).
+bool _hasInvertiblePaintTransform(Matrix4 transform) {
+  final double det = transform.determinant();
+  if (det == 0.0 || !det.isFinite) {
+    return false;
+  }
+  final Float64List s = transform.storage;
+  final double det2d =
+      s[0] * (s[5] * s[15] - s[13] * s[7]) -
+      s[4] * (s[1] * s[15] - s[13] * s[3]) +
+      s[12] * (s[1] * s[7] - s[5] * s[3]);
+  return det2d != 0.0 && det2d.isFinite;
+}
+
+// Flattens [groups] into [viewId, rectCount, left0, top0, right0, bottom0, ...].
+Float64List _encodeHitTestRegionGroups(List<_PlatformViewHitTestGroup> groups) {
+  var totalFloats = 0;
+  for (final group in groups) {
+    totalFloats += 2 + group.rects.length * 4;
+  }
+  final payload = Float64List(totalFloats);
+  var index = 0;
+  for (final group in groups) {
+    payload[index++] = group.viewId.toDouble();
+    payload[index++] = group.rects.length.toDouble();
+    for (final Rect rect in group.rects) {
+      payload[index++] = rect.left;
+      payload[index++] = rect.top;
+      payload[index++] = rect.right;
+      payload[index++] = rect.bottom;
+    }
+  }
+  return payload;
 }
 
 /// Walks the render tree rooted at [root] in child order (an approximation of
@@ -316,8 +377,6 @@ Float64List? computeHitTestRegions(RenderObject root) {
   // Records [node]'s bounds as a hit-test region if they cover a platform
   // view that has already been painted.
   void addClaimedRect(RenderBox node, Matrix4 transform, Rect? clip) {
-    // Map the node's local bounds into the root coordinate space and clip them
-    // to what is actually visible.
     Rect claimedRect = MatrixUtils.transformRect(transform, Offset.zero & node.size);
     if (clip != null) {
       claimedRect = claimedRect.intersect(clip);
@@ -355,21 +414,7 @@ Float64List? computeHitTestRegions(RenderObject root) {
       return;
     }
 
-    // Subtrees whose paint transform is singular or non-finite are neither
-    // painted (for example, RenderTransform skips painting when determinant()
-    // is zero, and RenderFittedBox / keep-alive slivers apply Matrix4.zero())
-    // nor 2D hit tested (BoxHitTestResult.addWithPaintTransform rejects
-    // transforms whose 2D projection after removing perspective is singular).
-    final double det = transform.determinant();
-    if (det == 0.0 || !det.isFinite) {
-      return;
-    }
-    final Float64List s = transform.storage;
-    final double det2d =
-        s[0] * (s[5] * s[15] - s[13] * s[7]) -
-        s[4] * (s[1] * s[15] - s[13] * s[3]) +
-        s[12] * (s[1] * s[7] - s[5] * s[3]);
-    if (det2d == 0.0 || !det2d.isFinite) {
+    if (!_hasInvertiblePaintTransform(transform)) {
       return;
     }
 
@@ -414,21 +459,12 @@ Float64List? computeHitTestRegions(RenderObject root) {
         canClaim &&
         node is RenderBox &&
         node is! RenderAbsorbPointer &&
-        !node.size.isEmpty) {
-      // Ask whether the box would accept a pointer event at its center
-      // without running a full hit test.
-      // ignore: invalid_use_of_protected_member
-      final bool hitsSelf = node.hitTestSelf(node.size.center(Offset.zero));
-      if (hitsSelf) {
-        // The box itself accepts pointer events (for example, it paints an
-        // opaque background or handles gestures), so its bounds are a
-        // region.
-        addClaimedRect(node, transform, clip);
-      }
+        !node.size.isEmpty &&
+        // ignore: invalid_use_of_protected_member
+        node.hitTestSelf(node.size.center(Offset.zero))) {
+      addClaimedRect(node, transform, clip);
     }
 
-    // Descend into the children in child order, accumulating each child's
-    // paint transform and clip.
     node.visitChildren((RenderObject child) {
       // A box that has never been laid out (for example, an overlay entry
       // that has been offstage since it was inserted) is not painted, and
@@ -470,24 +506,5 @@ Float64List? computeHitTestRegions(RenderObject root) {
     return null;
   }
 
-  // Flatten the groups into the encoding described above: for each group,
-  // [viewId, rectCount] followed by rectCount * [left, top, right, bottom].
-  var totalFloats = 0;
-  for (final group in groups) {
-    totalFloats += 2 + group.rects.length * 4;
-  }
-
-  final payload = Float64List(totalFloats);
-  var index = 0;
-  for (final group in groups) {
-    payload[index++] = group.viewId.toDouble();
-    payload[index++] = group.rects.length.toDouble();
-    for (final Rect rect in group.rects) {
-      payload[index++] = rect.left;
-      payload[index++] = rect.top;
-      payload[index++] = rect.right;
-      payload[index++] = rect.bottom;
-    }
-  }
-  return payload;
+  return _encodeHitTestRegionGroups(groups);
 }
