@@ -111,7 +111,6 @@ void main() {
         fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'package'),
         fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'package_ffi'),
         fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'plugin'),
-        fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'plugin_ffi'),
         fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'plugin_shared'),
         fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'plugin_cocoapods'),
         fs.path.join(
@@ -208,12 +207,7 @@ void main() {
         (await command.unifiedAnalyticsUsageValues('create')).eventData['createProjectType'],
         'plugin',
       );
-      await runner.run(<String>['create', '--no-pub', '--template=plugin_ffi', 'testy5']);
-      expect(
-        (await command.unifiedAnalyticsUsageValues('create')).eventData['createProjectType'],
-        'plugin_ffi',
-      );
-      await runner.run(<String>['create', '--no-pub', '--template=package_ffi', 'testy6']);
+      await runner.run(<String>['create', '--no-pub', '--template=package_ffi', 'testy5']);
       expect(
         (await command.unifiedAnalyticsUsageValues('create')).eventData['createProjectType'],
         'package_ffi',
@@ -265,12 +259,12 @@ void main() {
       );
     });
 
-    test('plugin_ffi template is marked as deprecated in help', () {
+    test('plugin_ffi template help explains removal', () {
       final CreateCommand command = createCreateCommand();
       final String? templateHelp =
           command.argParser.options['template']?.allowedHelp?['plugin_ffi'];
-      expect(templateHelp, contains('(deprecated)'));
-      expect(templateHelp, contains('Use "package_ffi" instead.'));
+      expect(templateHelp, contains('Formerly generated'));
+      expect(templateHelp, contains('Use the "package_ffi" template instead'));
     });
   });
 }

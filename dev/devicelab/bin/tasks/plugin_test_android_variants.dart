@@ -10,8 +10,6 @@ Future<void> main() async {
     combine(<TaskFunction>[
       // Test that Dart-only plugins are supported.
       PluginTest('apk', <String>['--platforms=android'], dartOnlyPlugin: true).call,
-      // Test that FFI plugins are supported.
-      PluginTest('apk', <String>['--platforms=android'], template: 'plugin_ffi').call,
     ]),
   );
 }

@@ -54,10 +54,6 @@ class PluginTest {
 
   Future<TaskResult> call() async {
     final Directory tempDir = Directory.systemTemp.createTempSync('flutter_devicelab_plugin_test.');
-    // FFI plugins do not have support for `flutter test`.
-    // `flutter test` does not do a native build.
-    // Supporting `flutter test` would require invoking a native build.
-    final runFlutterTest = template != 'plugin_ffi';
     try {
       section('Create plugin');
       final _FlutterProject plugin = await _FlutterProject.create(
@@ -73,18 +69,16 @@ class PluginTest {
       }
       if (testPlugin) {
         section('Test plugin');
-        if (runFlutterTest) {
-          await plugin.runFlutterTest();
-          if (!dartOnlyPlugin) {
-            await plugin.example.runNativeTests(buildTarget);
-            if (buildTarget == 'ios') {
-              var runResult = false;
-              await testWithNewIOSSimulator('TestPluginExample', (String deviceId) async {
-                runResult = await plugin.example.runApp(options: <String>['-d', deviceId]);
-              });
-              if (!runResult) {
-                return TaskResult.failure('flutter run either failed or had an engine error.');
-              }
+        await plugin.runFlutterTest();
+        if (!dartOnlyPlugin) {
+          await plugin.example.runNativeTests(buildTarget);
+          if (buildTarget == 'ios') {
+            var runResult = false;
+            await testWithNewIOSSimulator('TestPluginExample', (String deviceId) async {
+              runResult = await plugin.example.runApp(options: <String>['-d', deviceId]);
+            });
+            if (!runResult) {
+              return TaskResult.failure('flutter run either failed or had an engine error.');
             }
           }
         }
@@ -114,10 +108,8 @@ class PluginTest {
           await app.addCocoapodsTransitiveFlutterDependency();
           await app.build(buildTarget, validateNativeBuildProject: !dartOnlyPlugin);
         }
-        if (runFlutterTest) {
-          section('Test app');
-          await app.runFlutterTest();
-        }
+        section('Test app');
+        await app.runFlutterTest();
         // Validate local engine handling. Currently only implemented for macOS.
         if (!dartOnlyPlugin) {
           section('Validate local engine configuration');
