@@ -790,13 +790,6 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
     context.addLayer(PlatformViewLayer(rect: offset & size, viewId: _controller.viewId));
   }
 
-  /// The current hit test behavior of this platform view.
-  ///
-  /// Used by the hit-test region pass to skip
-  /// [PlatformViewHitTestBehavior.transparent] platform views.
-  @internal
-  PlatformViewHitTestBehavior? get platformViewHitTestBehavior => _hitTestBehavior;
-
   bool get _tracksHitTestRegions => _hitTestBehavior != PlatformViewHitTestBehavior.transparent;
 
   @override

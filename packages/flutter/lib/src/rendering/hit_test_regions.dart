@@ -100,6 +100,26 @@ bool hasAttachedPlatformViews(PipelineOwner? owner) {
   return _attachedPlatformViews[owner]?.isNotEmpty ?? false;
 }
 
+/// Requests a visual update on [owner] so the hit-test regions over platform
+/// views are recomputed on the next frame.
+///
+/// Called when a render object's hit-testing configuration changes in a way
+/// that affects the hit-test regions computed over platform views without
+/// otherwise needing a new frame (for example, toggling
+/// [RenderIgnorePointer.ignoring] or [RenderAbsorbPointer.absorbing]).
+///
+/// Does nothing if the internal `isAutomaticPointerInterceptorsEnabled` feature
+/// flag is off, if the hit-test region pass is not supported on the current
+/// platform, or if no interceptable platform view is attached to [owner].
+@internal
+void requestHitTestRegionsUpdate(PipelineOwner? owner) {
+  if (isAutomaticPointerInterceptorsEnabled &&
+      hitTestRegionsSupportedOnPlatform &&
+      hasAttachedPlatformViews(owner)) {
+    owner!.requestVisualUpdate();
+  }
+}
+
 /// The interceptable (non-transparent) platform views attached to [owner]
 /// (not counting those attached to its child pipeline owners).
 @visibleForTesting
@@ -206,6 +226,15 @@ Float64List? debugLastHitTestRegionsFor(PipelineOwner owner) {
 ///   overlap a platform view and accept pointer events.
 typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Rect> rects});
 
+// Whether pointer events can reach [node]'s children.
+bool _hitTestsChildrenFor(RenderObject node) {
+  return switch (node) {
+    RenderIgnorePointer() => !node.ignoring,
+    RenderAbsorbPointer() => !node.absorbing,
+    _ => true,
+  };
+}
+
 /// Walks the render tree rooted at [root] in child order (an approximation of
 /// paint order; see below) and encodes the bounding rectangles of render
 /// objects that paint on top of one or more [PlatformViewRenderBox] instances
@@ -237,12 +266,12 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 /// * Subtrees that cannot be painted or receive pointer events are skipped:
 ///   offstage subtrees ([RenderOffstage]), render boxes that have never been
 ///   laid out, and subtrees with singular or non-finite paint transforms are
-///   not visited at all, and no descendant of a render object whose
-///   [RenderObject.hitTestsChildren] is false (such as an ignoring
-///   [RenderIgnorePointer] or an absorbing [RenderAbsorbPointer]) claims a
-///   region. Such a render object may still claim its own bounds, and a
-///   platform view in its subtree still starts a group, because the browser
-///   still delivers pointer events to the platform view.
+///   not visited at all. For render objects handled by top-level dispatch that
+///   block pointer events from reaching their children — an ignoring
+///   [RenderIgnorePointer] or an absorbing [RenderAbsorbPointer] — no
+///   descendant claims a region. Such a render object may still claim its own
+///   bounds, and a platform view in its subtree still starts a group, because
+///   the browser still delivers pointer events to the platform view.
 /// * A render box claims its bounds if it is an absorbing
 ///   [RenderAbsorbPointer], or if [RenderBox.hitTestSelf] returns true at its
 ///   center. An absorbing [RenderAbsorbPointer] claims its bounds after its
@@ -256,9 +285,9 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 ///   to the most recently painted platform view (even if it only overlaps an
 ///   earlier one), because that is the platform view directly beneath it in
 ///   paint order.
-/// * Platform views whose [PlatformViewRenderBox.platformViewHitTestBehavior]
-///   is [PlatformViewHitTestBehavior.transparent] do not receive pointer
-///   events, so they are skipped and do not start a group.
+/// * Platform views whose [PlatformViewRenderBox.hitTestSelf] returns false
+///   (such as [PlatformViewHitTestBehavior.transparent] platform views) do not
+///   receive pointer events, so they are skipped and do not start a group.
 /// * Platform views themselves are leaves of the walk; their children (if any)
 ///   are not visited.
 ///
@@ -317,8 +346,8 @@ Float64List? computeHitTestRegions(RenderObject root) {
   // Visits [node] and its descendants in child order (see above). [transform] maps
   // [node]'s local coordinates to the root's, [clip] is the accumulated paint
   // clip in root coordinates (or null if unclipped), and [canClaim] is false
-  // when pointer events cannot reach [node] because an ancestor's
-  // [RenderObject.hitTestsChildren] is false.
+  // when pointer events cannot reach [node] because an ancestor blocks hits to
+  // its children (see [_hitTestsChildrenFor]).
   void visit(RenderObject node, Matrix4 transform, Rect? clip, {required bool canClaim}) {
     // Offstage subtrees and boxes that have never been laid out are neither
     // painted nor hit tested, and computing clips or transforms may read size.
@@ -346,17 +375,18 @@ Float64List? computeHitTestRegions(RenderObject root) {
 
     // Pointer events reach [node]'s children only if they reach [node] and
     // [node] passes them on. A render object that stops them from reaching its
-    // children (for example, an ignoring IgnorePointer or an absorbing
-    // AbsorbPointer) may still claim its own bounds, but nothing in its
+    // children (an ignoring RenderIgnorePointer or an absorbing
+    // RenderAbsorbPointer) may still claim its own bounds, but nothing in its
     // subtree does.
-    // ignore: invalid_use_of_protected_member
-    final bool childrenCanClaim = canClaim && node.hitTestsChildren;
+    final bool childrenCanClaim = canClaim && _hitTestsChildrenFor(node);
 
     // A non-transparent platform view starts a new group. Everything visited
-    // after this point paints on top of it. Transparent platform views do not
+    // after this point paints on top of it. Platform views that do not hit-test
+    // themselves (such as PlatformViewHitTestBehavior.transparent views) do not
     // receive pointer events and are skipped.
     if (node is PlatformViewRenderBox) {
-      if (node.platformViewHitTestBehavior == PlatformViewHitTestBehavior.transparent) {
+      // ignore: invalid_use_of_protected_member
+      if (!node.hitTestSelf(Offset.zero)) {
         return;
       }
       if (!node.size.isEmpty) {
@@ -422,9 +452,9 @@ Float64List? computeHitTestRegions(RenderObject root) {
     // An absorbing AbsorbPointer absorbs pointer events over its whole bounds,
     // including over any platform view inside it, so it claims its bounds
     // after its subtree has been visited (its subtree claims nothing, because
-    // its hitTestsChildren is false). That way the claim lands in the group of
-    // the last platform view painted inside it, if any, and covers that
-    // platform view too.
+    // _hitTestsChildrenFor returns false). That way the claim lands in the
+    // group of the last platform view painted inside it, if any, and covers
+    // that platform view too.
     if (groups.isNotEmpty &&
         canClaim &&
         node is RenderAbsorbPointer &&

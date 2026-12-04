@@ -16,7 +16,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
-import '../foundation/_features.dart';
 import 'binding.dart';
 import 'box.dart';
 import 'hit_test_regions.dart';
@@ -3711,18 +3710,6 @@ class RenderRepaintBoundary extends RenderProxyBox {
   }
 }
 
-// Changing whether a render object passes pointer events on to its children
-// changes the hit-test regions computed over platform views, but does not
-// otherwise need a new frame (without semantics). Requests one while the
-// hit-test region pass can run for [owner].
-void _requestHitTestRegionsUpdate(PipelineOwner? owner) {
-  if (isAutomaticPointerInterceptorsEnabled &&
-      hitTestRegionsSupportedOnPlatform &&
-      hasAttachedPlatformViews(owner)) {
-    owner!.requestVisualUpdate();
-  }
-}
-
 /// A render object that is invisible during hit testing.
 ///
 /// When [ignoring] is true, this render object (and its subtree) is invisible
@@ -3759,18 +3746,13 @@ class RenderIgnorePointer extends RenderProxyBox {
     }
     _ignoring = value;
     markNeedsSemanticsUpdate();
-    _requestHitTestRegionsUpdate(owner);
+    requestHitTestRegionsUpdate(owner);
   }
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     return !ignoring && super.hitTest(result, position: position);
   }
-
-  @override
-  @internal
-  @protected
-  bool get hitTestsChildren => !ignoring;
 
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
@@ -3966,18 +3948,13 @@ class RenderAbsorbPointer extends RenderProxyBox {
     }
     _absorbing = value;
     markNeedsSemanticsUpdate();
-    _requestHitTestRegionsUpdate(owner);
+    requestHitTestRegionsUpdate(owner);
   }
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     return absorbing ? size.contains(position) : super.hitTest(result, position: position);
   }
-
-  @override
-  @internal
-  @protected
-  bool get hitTestsChildren => !absorbing;
 
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
