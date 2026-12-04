@@ -377,10 +377,16 @@ abstract class Renderer {
 
   final Map<String, Future<ui.FragmentProgram>> _programs = <String, Future<ui.FragmentProgram>>{};
 
+  /// Forgets all cached fragment programs, so the next
+  /// [createFragmentProgram] call for each asset loads it again.
   void clearFragmentProgramCache() {
     _programs.clear();
   }
 
+  /// Loads and compiles the fragment program asset [assetKey].
+  ///
+  /// In-flight and successful loads are cached by key; failed loads are
+  /// evicted so that a later call retries.
   Future<ui.FragmentProgram> createFragmentProgram(String assetKey) {
     final Future<ui.FragmentProgram>? cached = _programs[assetKey];
     if (cached != null) {
@@ -394,6 +400,7 @@ abstract class Renderer {
       } catch (_) {
         // Do not cache failed loads, so that a later call can retry.
         if (identical(_programs[assetKey], future)) {
+          // The removed future is this one, which the caller awaits.
           unawaited(_programs.remove(assetKey));
         }
         rethrow;

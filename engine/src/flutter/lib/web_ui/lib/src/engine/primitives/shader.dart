@@ -351,13 +351,22 @@ class EngineFragmentProgram implements ui.FragmentProgram {
     return EngineFragmentProgram._(name, backendProgram, shaderData);
   }
 
+  /// The asset key or name this program was created from.
   final String name;
+
+  /// The compiled backend runtime effect that builds shaders for this program.
   final BackendFragmentProgram backendProgram;
   final ShaderData _shaderData;
   bool _disposed = false;
 
+  /// The uniforms declared by the shader, in declaration order.
   List<UniformData> get uniforms => _shaderData.uniforms;
+
+  /// The number of float uniform values, counting every vector component,
+  /// matrix entry, and array element.
   int get floatCount => _shaderData.floatCount;
+
+  /// The number of image sampler uniforms.
   int get textureCount => _shaderData.textureCount;
 
   /// Eagerly releases the backend runtime effect instead of waiting for
@@ -379,7 +388,10 @@ class EngineFragmentProgram implements ui.FragmentProgram {
   }
 }
 
+/// A [ui.FragmentShader] whose uniform values are staged in the frontend and
+/// snapshotted into an immutable [BackendShader] when it is drawn.
 class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
+  /// Creates a shader for [_program] with all uniforms set to zero.
   EngineFragmentShader(this._program)
     : _floats = Float32List(_program.floatCount + _program.textureCount * 2),
       _samplerSlots = List<BackendImageShader?>.filled(_program.textureCount, null);
