@@ -17,9 +17,9 @@
 import 'dart:async';
 import 'dart:ffi' as ffi;
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' show Display, FlutterView;
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
@@ -121,7 +121,7 @@ class WindowingOwnerWin32 extends WindowingOwner {
   ///
   ///  * [WindowingOwner], the abstract class that manages native windows.
   @internal
-  WindowingOwnerWin32() : allocator = _CallocAllocator() {
+  WindowingOwnerWin32() : allocator = calloc {
     if (!isWindowingEnabled) {
       throw UnsupportedError(_kWindowingDisabledErrorMessage);
     }
@@ -1736,7 +1736,7 @@ class _Win32PlatformInterface {
   external static _ActualContentSize getWindowContentSize(HWND windowHandle);
 
   static void setWindowTitle(ffi.Allocator allocator, HWND windowHandle, String title) {
-    final ffi.Pointer<_Utf16> titlePointer = title.toNativeUtf16(allocator: allocator);
+    final ffi.Pointer<Utf16> titlePointer = title.toNativeUtf16(allocator: allocator);
     try {
       _setWindowTitle(windowHandle, titlePointer);
     } finally {
@@ -1744,8 +1744,8 @@ class _Win32PlatformInterface {
     }
   }
 
-  @ffi.Native<ffi.Void Function(HWND, ffi.Pointer<_Utf16>)>(symbol: 'SetWindowTextW')
-  external static void _setWindowTitle(HWND windowHandle, ffi.Pointer<_Utf16> title);
+  @ffi.Native<ffi.Void Function(HWND, ffi.Pointer<Utf16>)>(symbol: 'SetWindowTextW')
+  external static void _setWindowTitle(HWND windowHandle, ffi.Pointer<Utf16> title);
 
   static void setWindowContentSize(ffi.Allocator allocator, HWND windowHandle, Size? size) {
     final ffi.Pointer<_WindowSizeRequest> request = allocator<_WindowSizeRequest>();
@@ -1827,12 +1827,8 @@ class _Win32PlatformInterface {
   @ffi.Native<ffi.Int32 Function(HWND)>(symbol: 'GetWindowTextLengthW')
   external static int _getWindowTextLength(HWND windowHandle);
 
-  @ffi.Native<ffi.Int32 Function(HWND, ffi.Pointer<_Utf16>, ffi.Int32)>(symbol: 'GetWindowTextW')
-  external static int _getWindowText(
-    HWND windowHandle,
-    ffi.Pointer<_Utf16> lpString,
-    int maxLength,
-  );
+  @ffi.Native<ffi.Int32 Function(HWND, ffi.Pointer<Utf16>, ffi.Int32)>(symbol: 'GetWindowTextW')
+  external static int _getWindowText(HWND windowHandle, ffi.Pointer<Utf16> lpString, int maxLength);
 
   static String getWindowTitle(ffi.Allocator allocator, HWND windowHandle) {
     final int length = _getWindowTextLength(windowHandle);
@@ -1842,7 +1838,7 @@ class _Win32PlatformInterface {
 
     final ffi.Pointer<ffi.Uint16> data = allocator<ffi.Uint16>(length + 1);
     try {
-      final ffi.Pointer<_Utf16> buffer = data.cast<_Utf16>();
+      final ffi.Pointer<Utf16> buffer = data.cast<Utf16>();
       _getWindowText(windowHandle, buffer, length + 1);
       return buffer.toDartString();
     } finally {
@@ -1921,7 +1917,7 @@ class _Win32PlatformInterface {
 final class _WindowCreationRequest extends ffi.Struct {
   external _WindowSizeRequest size;
   external _WindowConstraintsRequest constraints;
-  external ffi.Pointer<_Utf16> title;
+  external ffi.Pointer<Utf16> title;
 
   @ffi.Bool()
   external bool shrinkWrap;
@@ -1934,7 +1930,7 @@ final class _WindowCreationRequest extends ffi.Struct {
 final class _DialogWindowCreationRequest extends ffi.Struct {
   external _WindowSizeRequest size;
   external _WindowConstraintsRequest constraints;
-  external ffi.Pointer<_Utf16> title;
+  external ffi.Pointer<Utf16> title;
   external HWND parentOrNull;
 
   @ffi.Bool()
@@ -1983,7 +1979,7 @@ final class _SatelliteWindowCreationRequest extends ffi.Struct {
   external _WindowConstraintsRequest constraints;
   external HWND parent;
   external ffi.Pointer<ffi.NativeFunction<_GetWindowPositionNative>> onGetWindowPosition;
-  external ffi.Pointer<_Utf16> title;
+  external ffi.Pointer<Utf16> title;
 
   @ffi.Bool()
   external bool shrinkWrap;
@@ -2088,137 +2084,4 @@ final class _WindowFullscreenRequest extends ffi.Struct {
 
   @ffi.Uint64()
   external int displayId;
-}
-
-/// The contents of a native zero-terminated array of UTF-16 code units.
-///
-/// The Utf16 type itself has no functionality, it's only intended to be used
-/// through a `Pointer<Utf16>` representing the entire array. This pointer is
-/// the equivalent of a char pointer (`const wchar_t*`) in C code. The
-/// individual UTF-16 code units are stored in native byte order.
-final class _Utf16 extends ffi.Opaque {}
-
-/// Extension method for converting a`Pointer<Utf16>` to a [String].
-extension _Utf16Pointer on ffi.Pointer<_Utf16> {
-  /// Converts this UTF-16 encoded string to a Dart string.
-  ///
-  /// Decodes the UTF-16 code units of this zero-terminated code unit array as
-  /// Unicode code points and creates a Dart string containing those code
-  /// points.
-  ///
-  /// If [length] is provided, zero-termination is ignored and the result can
-  /// contain NUL characters.
-  ///
-  /// If [length] is not provided, the returned string is the string up til
-  /// but not including the first NUL character.
-  String toDartString({int? length}) {
-    _ensureNotNullptr('toDartString');
-    final ffi.Pointer<ffi.Uint16> codeUnits = cast<ffi.Uint16>();
-    if (length == null) {
-      return _toUnknownLengthString(codeUnits);
-    } else {
-      RangeError.checkNotNegative(length, 'length');
-      return _toKnownLengthString(codeUnits, length);
-    }
-  }
-
-  static String _toKnownLengthString(ffi.Pointer<ffi.Uint16> codeUnits, int length) =>
-      String.fromCharCodes(codeUnits.asTypedList(length));
-
-  static String _toUnknownLengthString(ffi.Pointer<ffi.Uint16> codeUnits) {
-    final buffer = StringBuffer();
-    var i = 0;
-    while (true) {
-      final int char = (codeUnits + i).value;
-      if (char == 0) {
-        return buffer.toString();
-      }
-      buffer.writeCharCode(char);
-      i++;
-    }
-  }
-
-  void _ensureNotNullptr(String operation) {
-    if (this == ffi.nullptr) {
-      throw UnsupportedError("Operation '$operation' not allowed on a 'nullptr'.");
-    }
-  }
-}
-
-/// Extension method for converting a [String] to a `Pointer<_Utf16>`.
-extension _StringUtf16Pointer on String {
-  /// Creates a zero-terminated [_Utf16] code-unit array from this String.
-  ///
-  /// If this [String] contains NUL characters, converting it back to a string
-  /// using [_Utf16Pointer.toDartString] will truncate the result if a length is
-  /// not passed.
-  ///
-  /// Returns an [allocator]-allocated pointer to the result.
-  ffi.Pointer<_Utf16> toNativeUtf16({required ffi.Allocator allocator}) {
-    final List<int> units = codeUnits;
-    final ffi.Pointer<ffi.Uint16> result = allocator<ffi.Uint16>(units.length + 1);
-    final Uint16List nativeString = result.asTypedList(units.length + 1);
-    nativeString.setRange(0, units.length, units);
-    nativeString[units.length] = 0;
-    return result.cast();
-  }
-}
-
-typedef _WinCoTaskMemAllocNative = ffi.Pointer<ffi.NativeType> Function(ffi.Size);
-typedef _WinCoTaskMemAlloc = ffi.Pointer<ffi.NativeType> Function(int);
-typedef _WinCoTaskMemFreeNative = ffi.Void Function(ffi.Pointer<ffi.NativeType>);
-typedef _WinCoTaskMemFree = void Function(ffi.Pointer<ffi.NativeType>);
-
-final class _CallocAllocator implements ffi.Allocator {
-  _CallocAllocator() {
-    _ole32lib = ffi.DynamicLibrary.open('ole32.dll');
-    _winCoTaskMemAlloc = _ole32lib.lookupFunction<_WinCoTaskMemAllocNative, _WinCoTaskMemAlloc>(
-      'CoTaskMemAlloc',
-    );
-    _winCoTaskMemFreePointer = _ole32lib.lookup('CoTaskMemFree');
-    _winCoTaskMemFree = _winCoTaskMemFreePointer.asFunction();
-  }
-
-  late final ffi.DynamicLibrary _ole32lib;
-  late final _WinCoTaskMemAlloc _winCoTaskMemAlloc;
-  late final ffi.Pointer<ffi.NativeFunction<_WinCoTaskMemFreeNative>> _winCoTaskMemFreePointer;
-  late final _WinCoTaskMemFree _winCoTaskMemFree;
-
-  /// Fills a block of memory with a specified value.
-  // ignore: always_specify_types
-  void _fillMemory(ffi.Pointer destination, int length, int fill) {
-    final ffi.Pointer<ffi.Uint8> ptr = destination.cast<ffi.Uint8>();
-    for (var i = 0; i < length; i++) {
-      ptr[i] = fill;
-    }
-  }
-
-  /// Fills a block of memory with zeros.
-  // ignore: always_specify_types
-  void _zeroMemory(ffi.Pointer destination, int length) => _fillMemory(destination, length, 0);
-
-  /// Allocates [byteCount] bytes of zero-initialized of memory on the native
-  /// heap.
-  @override
-  ffi.Pointer<T> allocate<T extends ffi.NativeType>(int byteCount, {int? alignment}) {
-    ffi.Pointer<T> result;
-    result = _winCoTaskMemAlloc(byteCount).cast();
-    if (result.address == 0) {
-      throw ArgumentError('Could not allocate $byteCount bytes.');
-    }
-    if (Platform.isWindows) {
-      _zeroMemory(result, byteCount);
-    }
-    return result;
-  }
-
-  /// Releases memory allocated on the native heap.
-  @override
-  // ignore: always_specify_types
-  void free(ffi.Pointer pointer) {
-    _winCoTaskMemFree(pointer);
-  }
-
-  /// Returns a pointer to a native free function.
-  ffi.Pointer<ffi.NativeFinalizerFunction> get nativeFree => _winCoTaskMemFreePointer;
 }
