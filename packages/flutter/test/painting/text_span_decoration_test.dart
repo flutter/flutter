@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' as ui show LocaleStringAttribute, SpellOutStringAttribute;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -148,6 +150,122 @@ void main() {
       offset += text.length;
     }
     expect(offset, 2000);
+  });
+
+  test('many overlapping decorations: each character has the styles that cover it', () {
+    // 100 spans of 10 characters, and 400 decorations of different lengths
+    // that overlap each other, in no order. The expected style of a character
+    // is computed here without the merge: every decoration that covers it, in
+    // the order of the list.
+    final span = TextSpan(
+      children: <InlineSpan>[for (var i = 0; i < 100; i += 1) const TextSpan(text: '0123456789')],
+    );
+    final decorations = <TextSpanDecoration>[
+      for (var i = 0; i < 400; i += 1)
+        _style(
+          (i * 37) % 1000,
+          (i * 37) % 1000 + 1 + (i * 13) % 40,
+          i.isEven
+              ? TextStyle(backgroundColor: Color(0xFF000000 + i))
+              : TextStyle(color: Color(0xFF000000 + i)),
+        ),
+    ];
+    final InlineSpan result = decorateTextSpan(span, decorations).span;
+    expect(result.toPlainText(), span.toPlainText());
+    var offset = 0;
+    for (final (String text, TextStyle? style) in _leaves(result)) {
+      for (var i = 0; i < text.length; i += 1) {
+        TextStyle? expected;
+        for (final decoration in decorations) {
+          if (decoration.range.start <= offset + i && offset + i < decoration.range.end) {
+            expected = expected?.merge(decoration.style) ?? decoration.style;
+          }
+        }
+        expect(style, expected, reason: 'offset ${offset + i}');
+      }
+      offset += text.length;
+    }
+    expect(offset, 1000);
+  });
+
+  test('a span that is split keeps what its children inherit from it', () {
+    const span = TextSpan(
+      text: 'bonjour ',
+      style: TextStyle(fontSize: 20),
+      locale: Locale('fr'),
+      spellOut: true,
+      children: <InlineSpan>[TextSpan(text: 'monde')],
+    );
+    final result =
+        decorateTextSpan(span, <TextSpanDecoration>[_style(3, 5, _yellow)]).span as TextSpan;
+    expect(result.text, isNull);
+    expect(result.style, const TextStyle(fontSize: 20));
+    expect(result.locale, const Locale('fr'));
+    expect(result.spellOut, isTrue);
+    expect(_leaves(result), <(String, TextStyle?)>[
+      ('bon', const TextStyle(fontSize: 20)),
+      ('jo', const TextStyle(fontSize: 20, backgroundColor: Color(0xFFFFFF00))),
+      ('ur ', const TextStyle(fontSize: 20)),
+      ('monde', const TextStyle(fontSize: 20)),
+    ]);
+    // The pieces and the child are still in French and are spelled out.
+    for (final InlineSpanSemanticsInformation info in result.getSemanticsInformation()) {
+      expect(
+        info.stringAttributes.whereType<ui.LocaleStringAttribute>().single.locale,
+        const Locale('fr'),
+        reason: info.text,
+      );
+      expect(info.stringAttributes.whereType<ui.SpellOutStringAttribute>(), hasLength(1));
+    }
+  });
+
+  test('text without a recognizer or a label is the same for assistive technology', () {
+    const span = TextSpan(
+      text: 'hello ',
+      children: <InlineSpan>[
+        TextSpan(text: 'big', style: TextStyle(fontSize: 30)),
+        TextSpan(text: ' world'),
+      ],
+    );
+    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+      _style(3, 8, _yellow),
+      _style(11, 13, _red),
+    ]).span;
+    expect(
+      combineSemanticsInfo(result.getSemanticsInformation()),
+      combineSemanticsInfo(span.getSemanticsInformation()),
+    );
+  });
+
+  test('a span with a recognizer that is split is one entry for each piece', () {
+    final tap = TapGestureRecognizer();
+    addTearDown(tap.dispose);
+    final span = TextSpan(
+      text: 'Read ',
+      children: <InlineSpan>[
+        TextSpan(text: 'the docs', recognizer: tap),
+        const TextSpan(text: ' now'),
+      ],
+    );
+    expect(
+      combineSemanticsInfo(span.getSemanticsInformation())
+          .where((InlineSpanSemanticsInformation info) => info.recognizer != null),
+      <InlineSpanSemanticsInformation>[InlineSpanSemanticsInformation('the docs', recognizer: tap)],
+    );
+    // A decoration on "e d" cuts the link in three. Each piece has the
+    // recognizer, so each is an entry of its own for assistive technology.
+    final InlineSpan result = decorateTextSpan(span, <TextSpanDecoration>[
+      _style(7, 10, _yellow),
+    ]).span;
+    expect(
+      combineSemanticsInfo(result.getSemanticsInformation())
+          .where((InlineSpanSemanticsInformation info) => info.recognizer != null),
+      <InlineSpanSemanticsInformation>[
+        InlineSpanSemanticsInformation('th', recognizer: tap),
+        InlineSpanSemanticsInformation('e d', recognizer: tap),
+        InlineSpanSemanticsInformation('ocs', recognizer: tap),
+      ],
+    );
   });
 
   test('keeps the nesting of the tree, so styles are inherited as before', () {
