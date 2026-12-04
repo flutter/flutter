@@ -1271,9 +1271,7 @@ public class FlutterView extends FrameLayout
     getContext()
         .getContentResolver()
         .registerContentObserver(
-            Settings.System.getUriFor(Settings.System.TIME_12_24),
-            false,
-            systemSettingsObserver);
+            Settings.System.getUriFor(Settings.System.TIME_12_24), false, systemSettingsObserver);
 
     sendViewportMetricsToFlutter();
 
