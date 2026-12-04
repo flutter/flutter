@@ -1930,7 +1930,7 @@ class _NestedGroupedBallisticActivity extends BallisticScrollActivity {
       group.restartVelocity(simulation.position),
       // A lifecycle restart shares the leader's velocity only with unfinished
       // participants. Settled bodies must not rejoin the fling, unless their
-      // new bounds require recovery. New gestures still start every body.
+      // new bounds require recovery.
       settledBodies: <_NestedScrollPosition>{
         for (final entry in group._simulations.entries)
           if (entry.value._done && entry.value.outerFinished && !entry.key.outOfRange) entry.key,

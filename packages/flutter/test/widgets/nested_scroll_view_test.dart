@@ -4023,7 +4023,6 @@ void _testBallisticCoordination() {
         expect(outer.pixels, outer.maxScrollExtent);
         expect(bodies[1].pixels, greaterThan(100));
         expect(bodies[2].pixels, greaterThan(peerOffset));
-        // A new gesture must still be able to move the previously settled body.
         _flingBallisticBody(bodies[0], velocity);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 16));
@@ -4398,7 +4397,6 @@ void _testBallisticCoordination() {
     await tester.pump();
     expect(bodies[0].pixels, lessThan(bodies[0].minScrollExtent));
     expect(bodies[1].pixels, bodies[1].minScrollExtent);
-    // Hide the overscrolled body before the drag releases it.
     await tester.pumpWidget(build(1));
     expect(bodies[0].outOfRange, isTrue);
     drag.end(DragEndDetails(primaryVelocity: 0));
@@ -6477,7 +6475,6 @@ void _testBallisticCoordination() {
     testWidgets('NestedScrollView preserves an explicit outer Clamping simulation ($velocity)', (
       WidgetTester tester,
     ) async {
-      // An explicit override can retain the previous clamping default on every platform.
       final key = GlobalKey<NestedScrollViewState>();
       await tester.pumpWidget(
         _buildBallisticTestWidget(key, physics: const ClampingScrollPhysics()),
@@ -7399,7 +7396,6 @@ void _testDetachedBallisticGroup() {
           : ScrollDirection.idle;
       expect(outer.userScrollDirection, expected);
       expect(directions, <ScrollDirection>[expected]);
-      // Dispose the entire NestedScrollView, including any ongoing drag.
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
     });
