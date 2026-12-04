@@ -44,6 +44,17 @@ unset GTEST_TOTAL_SHARDS GTEST_SHARD_INDEX GTEST_SHARD_STATUS_FILE
 # platform, the listing). Without the variable Bazel writes the file itself:
 # the suite as one case, passed or failed, with this log.
 unset XML_OUTPUT_FILE
+# Bazel also names a file in $TEST_PREMATURE_EXIT_FILE, which a googletest
+# binary creates when it starts and removes when it ends, so that a test
+# that calls exit() is told from one that ran to its end. Here every test's
+# process would create and remove that one file, side by side. Most then
+# find it gone when they come to remove it, and googletest writes to the
+# file without a look at what fopen() returned: a process whose fopen()
+# fails crashes there (seen on an RBE worker: SIGSEGV in fwrite under
+# ScopedPrematureExitFile in one of a suite's 132 processes, before its
+# test ran, while 29 others found the file already removed).
+# gtest-parallel tells a process that ends early by its exit code.
+unset TEST_PREMATURE_EXIT_FILE
 if [[ -n "${TEST_UNDECLARED_OUTPUTS_DIR:-}" ]]; then
   options+=("--output_dir=$TEST_UNDECLARED_OUTPUTS_DIR")
 fi
