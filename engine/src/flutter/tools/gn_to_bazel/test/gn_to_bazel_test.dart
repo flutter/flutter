@@ -11449,6 +11449,9 @@ OTHER = [
           ),
         );
         expect(appendix, contains('"--enable_vulkan_sync_validation",'));
+        // The script's `--` is gtest-parallel's; given to the binary, it
+        // would end the options before the switch.
+        expect(appendix, isNot(contains('"--",')));
         expect(appendix, contains('test = ":impeller_unittests",'));
         // The checkout's own script has the list, and the type names the variant.
         final String real = File(
