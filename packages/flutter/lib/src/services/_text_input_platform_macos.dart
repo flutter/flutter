@@ -14,27 +14,19 @@ import 'text_input.dart';
 
 /// Synchronous FFI-backed [TextInputPlatform] implementation for macOS.
 ///
-/// Routes calls to the macOS `FlutterTextInputPlugin` via
-/// [PlatformDispatcher.engineId] and keeps all text, selection, composing,
-/// delta, and geometry state in Dart.
-class MacOSTextInputPlatform extends TextInputPlatform {
+/// Keeps all text, selection, composing, delta, and geometry state in Dart and
+/// delegates native macOS `FlutterTextInputPlugin` communication to
+/// [_MacOSTextInputBridge].
+class MacOSTextInputPlatform extends TextInputPlatform implements _MacOSTextInputBridgeDelegate {
   /// Creates a [MacOSTextInputPlatform] for the current macOS engine.
-  MacOSTextInputPlatform() : _bindNative = true {
-    if (!Platform.isMacOS) {
-      throw UnsupportedError('MacOSTextInputPlatform is only supported on macOS.');
-    }
-    assert(
-      PlatformDispatcher.instance.engineId != null,
-      'MacOSTextInputPlatform requires a non-null PlatformDispatcher.engineId.',
-    );
-  }
+  MacOSTextInputPlatform() : _bridge = _MacOSTextInputBridge();
 
   /// Creates a [MacOSTextInputPlatform] without binding to native FFI symbols,
   /// allowing the synchronous Dart editing logic to be unit-tested.
   @visibleForTesting
-  MacOSTextInputPlatform.forTesting() : _bindNative = false;
+  MacOSTextInputPlatform.forTesting() : _bridge = null;
 
-  final bool _bindNative;
+  final _MacOSTextInputBridge? _bridge;
 
   TextInputPlatformDelegate? _delegate;
   TextInputClient? _client;
@@ -43,73 +35,15 @@ class MacOSTextInputPlatform extends TextInputPlatform {
   Matrix4? _editableTransform;
   Rect? _caretRect;
 
-  // Synchronous isolate-local native callables registered with FlutterTextInputPlugin.
-  NativeCallable<_GetSubstringNative>? _getSubstringCallable;
-  NativeCallable<_GetRangeNative>? _getSelectedRangeCallable;
-  NativeCallable<_GetRangeNative>? _getMarkedRangeCallable;
-  NativeCallable<_GetFirstRectNative>? _getFirstRectCallable;
-  NativeCallable<_InsertTextNative>? _insertTextCallable;
-  NativeCallable<_SetMarkedTextNative>? _setMarkedTextCallable;
-  NativeCallable<_UnmarkTextNative>? _unmarkTextCallable;
-  NativeCallable<_PerformSelectorNative>? _performSelectorCallable;
-
   @override
   void initialize(TextInputPlatformDelegate delegate) {
     _delegate = delegate;
-    if (!_bindNative) {
-      return;
-    }
-
-    _getSubstringCallable = NativeCallable<_GetSubstringNative>.isolateLocal(_onGetSubstring);
-    _getSelectedRangeCallable = NativeCallable<_GetRangeNative>.isolateLocal(_onGetSelectedRange);
-    _getMarkedRangeCallable = NativeCallable<_GetRangeNative>.isolateLocal(_onGetMarkedRange);
-    _getFirstRectCallable = NativeCallable<_GetFirstRectNative>.isolateLocal(
-      _onGetFirstRect,
-      exceptionalReturn: false,
-    );
-    _insertTextCallable = NativeCallable<_InsertTextNative>.isolateLocal(_onInsertText);
-    _setMarkedTextCallable = NativeCallable<_SetMarkedTextNative>.isolateLocal(_onSetMarkedText);
-    _unmarkTextCallable = NativeCallable<_UnmarkTextNative>.isolateLocal(_onUnmarkText);
-    _performSelectorCallable = NativeCallable<_PerformSelectorNative>.isolateLocal(
-      _onPerformSelector,
-    );
-
-    final Pointer<_FlutterTextInputCallbacks> callbacks = _allocator<_FlutterTextInputCallbacks>();
-    callbacks.ref
-      ..getSubstring = _getSubstringCallable!.nativeFunction
-      ..getSelectedRange = _getSelectedRangeCallable!.nativeFunction
-      ..getMarkedRange = _getMarkedRangeCallable!.nativeFunction
-      ..getFirstRect = _getFirstRectCallable!.nativeFunction
-      ..insertText = _insertTextCallable!.nativeFunction
-      ..setMarkedText = _setMarkedTextCallable!.nativeFunction
-      ..unmarkText = _unmarkTextCallable!.nativeFunction
-      ..performSelector = _performSelectorCallable!.nativeFunction;
-
-    _nativeInitialize(PlatformDispatcher.instance.engineId!, callbacks);
-    _allocator.free(callbacks);
+    _bridge?.initialize(this);
   }
 
   @override
   void dispose() {
-    if (_bindNative) {
-      _nativeDispose(PlatformDispatcher.instance.engineId!);
-    }
-    _getSubstringCallable?.close();
-    _getSelectedRangeCallable?.close();
-    _getMarkedRangeCallable?.close();
-    _getFirstRectCallable?.close();
-    _insertTextCallable?.close();
-    _setMarkedTextCallable?.close();
-    _unmarkTextCallable?.close();
-    _performSelectorCallable?.close();
-    _getSubstringCallable = null;
-    _getSelectedRangeCallable = null;
-    _getMarkedRangeCallable = null;
-    _getFirstRectCallable = null;
-    _insertTextCallable = null;
-    _setMarkedTextCallable = null;
-    _unmarkTextCallable = null;
-    _performSelectorCallable = null;
+    _bridge?.dispose();
     _delegate = null;
     _client = null;
     _configuration = null;
@@ -127,14 +61,11 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     _wasComposing = _isComposing(client.currentTextEditingValue);
     _editableTransform = null;
     _caretRect = null;
-    if (_bindNative) {
-      _nativeAttach(
-        PlatformDispatcher.instance.engineId!,
-        configuration.viewId ?? 0,
-        _enableAutocomplete(configuration),
-        _contentType(configuration),
-      );
-    }
+    _bridge?.attach(
+      viewId: configuration.viewId ?? 0,
+      enableAutocomplete: _enableAutocomplete(configuration),
+      contentType: _contentType(configuration),
+    );
   }
 
   @override
@@ -146,35 +77,26 @@ class MacOSTextInputPlatform extends TextInputPlatform {
       _editableTransform = null;
       _caretRect = null;
     }
-    if (_bindNative) {
-      _nativeDetach(PlatformDispatcher.instance.engineId!);
-    }
+    _bridge?.detach();
   }
 
   @override
   void show() {
-    if (_bindNative) {
-      _nativeShow(PlatformDispatcher.instance.engineId!);
-    }
+    _bridge?.show();
   }
 
   @override
   void hide() {
-    if (_bindNative) {
-      _nativeHide(PlatformDispatcher.instance.engineId!);
-    }
+    _bridge?.hide();
   }
 
   @override
   void updateConfig(TextInputConfiguration configuration) {
     _configuration = configuration;
-    if (_bindNative) {
-      _nativeUpdateConfig(
-        PlatformDispatcher.instance.engineId!,
-        _enableAutocomplete(configuration),
-        _contentType(configuration),
-      );
-    }
+    _bridge?.updateConfig(
+      enableAutocomplete: _enableAutocomplete(configuration),
+      contentType: _contentType(configuration),
+    );
   }
 
   @override
@@ -182,8 +104,8 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     final bool isNowComposing = _isComposing(value);
     final bool clearMarkedText = _wasComposing && !isNowComposing;
     _wasComposing = isNowComposing;
-    if (clearMarkedText && _bindNative) {
-      _nativeDiscardMarkedText(PlatformDispatcher.instance.engineId!);
+    if (clearMarkedText) {
+      _bridge?.discardMarkedText();
     }
   }
 
@@ -197,7 +119,8 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     _caretRect = rect;
   }
 
-  // Synchronous Dart-source-of-truth queries & mutations (also exposed for unit tests).
+  // _MacOSTextInputBridgeDelegate implementation (synchronous Dart-source-of-truth
+  // queries & mutations, also exposed for unit tests).
 
   /// Returns the current text from the attached [TextInputClient], or null if
   /// no client is attached.
@@ -206,6 +129,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
 
   /// Returns the current selection range (UTF-16 code units) from the attached
   /// [TextInputClient], or null if invalid/detached.
+  @override
   @visibleForTesting
   TextRange? get currentSelectedRange {
     final TextEditingValue? value = _client?.currentTextEditingValue;
@@ -217,6 +141,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
 
   /// Returns the current composing (marked) range (UTF-16 code units) from the
   /// attached [TextInputClient], or null if not composing.
+  @override
   @visibleForTesting
   TextRange? get currentMarkedRange {
     final TextEditingValue? value = _client?.currentTextEditingValue;
@@ -229,6 +154,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
   /// Returns the clamped substring and actual range for
   /// `[location, location + length)` in UTF-16 code units, or null if out of
   /// bounds or detached.
+  @override
   @visibleForTesting
   ({String text, TextRange actualRange})? getSubstring(int location, int length) {
     final String? text = currentText;
@@ -242,6 +168,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
 
   /// Computes the bounding rect in Flutter view coordinates for the given
   /// character range using the current editable transform and caret rect.
+  @override
   @visibleForTesting
   Rect? getFirstRectForCharacterRange(int location, int length) {
     final Rect? caretRect = _caretRect;
@@ -254,6 +181,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
 
   /// Synchronously handles `NSTextInputClient.insertText:replacementRange:`
   /// against the attached [TextInputClient]'s current [TextEditingValue].
+  @override
   @visibleForTesting
   void handleInsertText(String text, {int replacementLocation = -1, int replacementLength = 0}) {
     final TextInputClient? client = _client;
@@ -290,6 +218,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
   /// Synchronously handles
   /// `NSTextInputClient.setMarkedText:selectedRange:replacementRange:` against
   /// the attached [TextInputClient]'s current [TextEditingValue].
+  @override
   @visibleForTesting
   void handleSetMarkedText(
     String text, {
@@ -343,6 +272,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
   }
 
   /// Synchronously handles `NSTextInputClient.unmarkText`.
+  @override
   @visibleForTesting
   void handleUnmarkText() {
     final TextInputClient? client = _client;
@@ -369,6 +299,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
   }
 
   /// Synchronously handles `NSTextInputClient.doCommandBySelector:`.
+  @override
   @visibleForTesting
   void handlePerformSelector(String selectorName) {
     if (_client == null) {
@@ -396,108 +327,6 @@ class MacOSTextInputPlatform extends TextInputPlatform {
       handleInsertText('\n');
     }
     delegate.performAction(config.inputAction);
-  }
-
-  // Native FFI callback trampolines.
-
-  Pointer<Uint16> _onGetSubstring(
-    int location,
-    int length,
-    Pointer<_FlutterTextInputRange> outActualRange,
-  ) {
-    final ({String text, TextRange actualRange})? result = getSubstring(location, length);
-    if (result == null) {
-      outActualRange.ref
-        ..location = -1
-        ..length = 0;
-      return nullptr;
-    }
-    outActualRange.ref
-      ..location = result.actualRange.start
-      ..length = result.actualRange.end - result.actualRange.start;
-    return result.text.toNativeUtf16();
-  }
-
-  void _onGetSelectedRange(Pointer<_FlutterTextInputRange> outRange) {
-    final TextRange? range = currentSelectedRange;
-    if (range == null) {
-      outRange.ref
-        ..location = -1
-        ..length = 0;
-    } else {
-      outRange.ref
-        ..location = range.start
-        ..length = range.end - range.start;
-    }
-  }
-
-  void _onGetMarkedRange(Pointer<_FlutterTextInputRange> outRange) {
-    final TextRange? range = currentMarkedRange;
-    if (range == null) {
-      outRange.ref
-        ..location = -1
-        ..length = 0;
-    } else {
-      outRange.ref
-        ..location = range.start
-        ..length = range.end - range.start;
-    }
-  }
-
-  bool _onGetFirstRect(int location, int length, Pointer<_FlutterTextInputRect> outRect) {
-    final Rect? rect = getFirstRectForCharacterRange(location, length);
-    if (rect == null) {
-      return false;
-    }
-    outRect.ref
-      ..x = rect.left
-      ..y = rect.top
-      ..width = rect.width
-      ..height = rect.height;
-    return true;
-  }
-
-  void _onInsertText(
-    Pointer<Uint16> textPtr,
-    int textLength,
-    int replacementLocation,
-    int replacementLength,
-  ) {
-    final String text = _fromNativeUtf16(textPtr, textLength);
-    handleInsertText(
-      text,
-      replacementLocation: replacementLocation,
-      replacementLength: replacementLength,
-    );
-  }
-
-  void _onSetMarkedText(
-    Pointer<Uint16> textPtr,
-    int textLength,
-    int selectedLocation,
-    int selectedLength,
-    int replacementLocation,
-    int replacementLength,
-  ) {
-    final String text = _fromNativeUtf16(textPtr, textLength);
-    handleSetMarkedText(
-      text,
-      selectedLocation: selectedLocation,
-      selectedLength: selectedLength,
-      replacementLocation: replacementLocation,
-      replacementLength: replacementLength,
-    );
-  }
-
-  void _onUnmarkText() {
-    handleUnmarkText();
-  }
-
-  void _onPerformSelector(Pointer<Uint16> selectorPtr, int length) {
-    if (selectorPtr == nullptr || length <= 0) {
-      return;
-    }
-    handlePerformSelector(_fromNativeUtf16(selectorPtr, length));
   }
 
   // Helpers.
@@ -631,18 +460,259 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     return true;
   }
 
-  // Matches FlutterTextInputContentType in FlutterTextInputPlugin.h.
-  static int _contentType(TextInputConfiguration config) {
+  static _MacOSTextInputContentType _contentType(TextInputConfiguration config) {
     final String? hint = _firstAutofillHint(config.autofillConfiguration);
     switch (hint) {
       case 'username':
-        return 1;
+        return _MacOSTextInputContentType.username;
       case 'password':
-        return 2;
+        return _MacOSTextInputContentType.password;
       case 'oneTimeCode':
-        return 3;
+        return _MacOSTextInputContentType.oneTimeCode;
     }
-    return config.obscureText ? 2 : 0;
+    return config.obscureText
+        ? _MacOSTextInputContentType.password
+        : _MacOSTextInputContentType.none;
+  }
+}
+
+/// Content type values matching `FlutterTextInputContentType` in
+/// `FlutterTextInputPlugin.h`.
+enum _MacOSTextInputContentType { none, username, password, oneTimeCode }
+
+/// Delegate implemented by [MacOSTextInputPlatform] to handle synchronous
+/// queries and edits arriving from [_MacOSTextInputBridge].
+abstract interface class _MacOSTextInputBridgeDelegate {
+  TextRange? get currentSelectedRange;
+  TextRange? get currentMarkedRange;
+  ({String text, TextRange actualRange})? getSubstring(int location, int length);
+  Rect? getFirstRectForCharacterRange(int location, int length);
+  void handleInsertText(String text, {int replacementLocation = -1, int replacementLength = 0});
+  void handleSetMarkedText(
+    String text, {
+    required int selectedLocation,
+    required int selectedLength,
+    int replacementLocation = -1,
+    int replacementLength = 0,
+  });
+  void handleUnmarkText();
+  void handlePerformSelector(String selectorName);
+}
+
+/// FFI bridge between [MacOSTextInputPlatform] and the macOS engine's
+/// `FlutterTextInputPlugin`.
+class _MacOSTextInputBridge {
+  _MacOSTextInputBridge() {
+    if (!Platform.isMacOS) {
+      throw UnsupportedError('MacOSTextInputPlatform is only supported on macOS.');
+    }
+    assert(
+      PlatformDispatcher.instance.engineId != null,
+      'MacOSTextInputPlatform requires a non-null PlatformDispatcher.engineId.',
+    );
+  }
+
+  _MacOSTextInputBridgeDelegate? _delegate;
+
+  // Synchronous isolate-local native callables registered with FlutterTextInputPlugin.
+  NativeCallable<_GetSubstringNative>? _getSubstringCallable;
+  NativeCallable<_GetRangeNative>? _getSelectedRangeCallable;
+  NativeCallable<_GetRangeNative>? _getMarkedRangeCallable;
+  NativeCallable<_GetFirstRectNative>? _getFirstRectCallable;
+  NativeCallable<_InsertTextNative>? _insertTextCallable;
+  NativeCallable<_SetMarkedTextNative>? _setMarkedTextCallable;
+  NativeCallable<_UnmarkTextNative>? _unmarkTextCallable;
+  NativeCallable<_PerformSelectorNative>? _performSelectorCallable;
+
+  int get _engineId => PlatformDispatcher.instance.engineId!;
+
+  void initialize(_MacOSTextInputBridgeDelegate delegate) {
+    _delegate = delegate;
+
+    _getSubstringCallable = NativeCallable<_GetSubstringNative>.isolateLocal(_onGetSubstring);
+    _getSelectedRangeCallable = NativeCallable<_GetRangeNative>.isolateLocal(_onGetSelectedRange);
+    _getMarkedRangeCallable = NativeCallable<_GetRangeNative>.isolateLocal(_onGetMarkedRange);
+    _getFirstRectCallable = NativeCallable<_GetFirstRectNative>.isolateLocal(
+      _onGetFirstRect,
+      exceptionalReturn: false,
+    );
+    _insertTextCallable = NativeCallable<_InsertTextNative>.isolateLocal(_onInsertText);
+    _setMarkedTextCallable = NativeCallable<_SetMarkedTextNative>.isolateLocal(_onSetMarkedText);
+    _unmarkTextCallable = NativeCallable<_UnmarkTextNative>.isolateLocal(_onUnmarkText);
+    _performSelectorCallable = NativeCallable<_PerformSelectorNative>.isolateLocal(
+      _onPerformSelector,
+    );
+
+    final Pointer<_FlutterTextInputCallbacks> callbacks = _allocator<_FlutterTextInputCallbacks>();
+    callbacks.ref
+      ..getSubstring = _getSubstringCallable!.nativeFunction
+      ..getSelectedRange = _getSelectedRangeCallable!.nativeFunction
+      ..getMarkedRange = _getMarkedRangeCallable!.nativeFunction
+      ..getFirstRect = _getFirstRectCallable!.nativeFunction
+      ..insertText = _insertTextCallable!.nativeFunction
+      ..setMarkedText = _setMarkedTextCallable!.nativeFunction
+      ..unmarkText = _unmarkTextCallable!.nativeFunction
+      ..performSelector = _performSelectorCallable!.nativeFunction;
+
+    _nativeInitialize(_engineId, callbacks);
+    _allocator.free(callbacks);
+  }
+
+  void dispose() {
+    _nativeDispose(_engineId);
+    _getSubstringCallable?.close();
+    _getSelectedRangeCallable?.close();
+    _getMarkedRangeCallable?.close();
+    _getFirstRectCallable?.close();
+    _insertTextCallable?.close();
+    _setMarkedTextCallable?.close();
+    _unmarkTextCallable?.close();
+    _performSelectorCallable?.close();
+    _getSubstringCallable = null;
+    _getSelectedRangeCallable = null;
+    _getMarkedRangeCallable = null;
+    _getFirstRectCallable = null;
+    _insertTextCallable = null;
+    _setMarkedTextCallable = null;
+    _unmarkTextCallable = null;
+    _performSelectorCallable = null;
+    _delegate = null;
+  }
+
+  void attach({
+    required int viewId,
+    required bool enableAutocomplete,
+    required _MacOSTextInputContentType contentType,
+  }) {
+    _nativeAttach(_engineId, viewId, enableAutocomplete, contentType.index);
+  }
+
+  void detach() {
+    _nativeDetach(_engineId);
+  }
+
+  void show() {
+    _nativeShow(_engineId);
+  }
+
+  void hide() {
+    _nativeHide(_engineId);
+  }
+
+  void updateConfig({
+    required bool enableAutocomplete,
+    required _MacOSTextInputContentType contentType,
+  }) {
+    _nativeUpdateConfig(_engineId, enableAutocomplete, contentType.index);
+  }
+
+  void discardMarkedText() {
+    _nativeDiscardMarkedText(_engineId);
+  }
+
+  // Native FFI callback trampolines.
+
+  Pointer<Uint16> _onGetSubstring(
+    int location,
+    int length,
+    Pointer<_FlutterTextInputRange> outActualRange,
+  ) {
+    final ({String text, TextRange actualRange})? result = _delegate?.getSubstring(
+      location,
+      length,
+    );
+    if (result == null) {
+      outActualRange.ref
+        ..location = -1
+        ..length = 0;
+      return nullptr;
+    }
+    outActualRange.ref
+      ..location = result.actualRange.start
+      ..length = result.actualRange.end - result.actualRange.start;
+    return result.text.toNativeUtf16();
+  }
+
+  void _onGetSelectedRange(Pointer<_FlutterTextInputRange> outRange) {
+    final TextRange? range = _delegate?.currentSelectedRange;
+    if (range == null) {
+      outRange.ref
+        ..location = -1
+        ..length = 0;
+    } else {
+      outRange.ref
+        ..location = range.start
+        ..length = range.end - range.start;
+    }
+  }
+
+  void _onGetMarkedRange(Pointer<_FlutterTextInputRange> outRange) {
+    final TextRange? range = _delegate?.currentMarkedRange;
+    if (range == null) {
+      outRange.ref
+        ..location = -1
+        ..length = 0;
+    } else {
+      outRange.ref
+        ..location = range.start
+        ..length = range.end - range.start;
+    }
+  }
+
+  bool _onGetFirstRect(int location, int length, Pointer<_FlutterTextInputRect> outRect) {
+    final Rect? rect = _delegate?.getFirstRectForCharacterRange(location, length);
+    if (rect == null) {
+      return false;
+    }
+    outRect.ref
+      ..x = rect.left
+      ..y = rect.top
+      ..width = rect.width
+      ..height = rect.height;
+    return true;
+  }
+
+  void _onInsertText(
+    Pointer<Uint16> textPtr,
+    int textLength,
+    int replacementLocation,
+    int replacementLength,
+  ) {
+    final String text = _fromNativeUtf16(textPtr, textLength);
+    _delegate?.handleInsertText(
+      text,
+      replacementLocation: replacementLocation,
+      replacementLength: replacementLength,
+    );
+  }
+
+  void _onSetMarkedText(
+    Pointer<Uint16> textPtr,
+    int textLength,
+    int selectedLocation,
+    int selectedLength,
+    int replacementLocation,
+    int replacementLength,
+  ) {
+    final String text = _fromNativeUtf16(textPtr, textLength);
+    _delegate?.handleSetMarkedText(
+      text,
+      selectedLocation: selectedLocation,
+      selectedLength: selectedLength,
+      replacementLocation: replacementLocation,
+      replacementLength: replacementLength,
+    );
+  }
+
+  void _onUnmarkText() {
+    _delegate?.handleUnmarkText();
+  }
+
+  void _onPerformSelector(Pointer<Uint16> selectorPtr, int length) {
+    if (selectorPtr == nullptr || length <= 0) {
+      return;
+    }
+    _delegate?.handlePerformSelector(_fromNativeUtf16(selectorPtr, length));
   }
 }
 
@@ -719,7 +789,7 @@ external void _nativeUpdateConfig(int engineId, bool enableAutocomplete, int con
 @Native<Void Function(Int64)>(symbol: 'InternalFlutter_TextInput_DiscardMarkedText')
 external void _nativeDiscardMarkedText(int engineId);
 
-// FFI allocator & UTF-8 helpers (matching _window_macos.dart).
+// FFI allocator & UTF-16 helpers (matching _window_macos.dart).
 
 typedef _PosixCallocNative = Pointer<Void> Function(IntPtr num, IntPtr size);
 
