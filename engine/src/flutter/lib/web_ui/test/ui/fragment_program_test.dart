@@ -549,4 +549,43 @@ void testMain() {
     third.dispose();
     program.dispose();
   });
+
+  test('createFragmentProgram does not cache synchronous assetManager.load throws', () async {
+    const assetKey = 'sync_throwing_shader';
+    debugOnlyAssetManager = _SyncThrowingAssetManager();
+    try {
+      await expectLater(
+        renderer.createFragmentProgram(assetKey),
+        throwsA(
+          isA<StateError>().having(
+            (StateError e) => e.message,
+            'message',
+            'asset manager not initialized',
+          ),
+        ),
+      );
+    } finally {
+      debugOnlyAssetManager = fakeAssetManager;
+    }
+
+    assetScope.setAsset(assetKey, stringAsUtf8Data(kJsonArrayIPLR));
+    final program = await renderer.createFragmentProgram(assetKey) as EngineFragmentProgram;
+    expect(program.name, assetKey);
+    expect(program.floatCount, 70);
+  });
+
+  test('FragmentShader.backendShader asserts if its FragmentProgram was disposed', () {
+    final program = EngineFragmentProgram.fromBytes('disposed_program', utf8.encode(kJsonIPLR));
+    final shader = program.fragmentShader() as EngineFragmentShader;
+    program.dispose();
+    expect(() => shader.backendShader, throwsA(isA<AssertionError>()));
+    shader.dispose();
+  });
+}
+
+class _SyncThrowingAssetManager extends FakeAssetManager {
+  @override
+  Future<ByteData> load(String assetKey) {
+    throw StateError('asset manager not initialized');
+  }
 }

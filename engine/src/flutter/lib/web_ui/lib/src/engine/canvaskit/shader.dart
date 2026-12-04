@@ -233,9 +233,10 @@ class CkFragmentProgram implements BackendFragmentProgram {
         ? effect.makeShader(uniforms)
         : effect.makeShaderWithChildren(
             uniforms,
-            samplers
-                .map((BackendImageShader sampler) => (sampler as CkImageShader).skShader)
-                .toList(),
+            <SkShader>[
+              for (final BackendImageShader sampler in samplers)
+                (sampler as CkImageShader).skShader,
+            ],
           );
     if (result == null) {
       throw Exception('Invalid uniform data for fragment shader.');

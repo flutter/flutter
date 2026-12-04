@@ -410,7 +410,6 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
   /// if it has not been built since they last changed.
   BackendShader? _backendShader;
 
-  final Map<int, BackendImageShader> _imageSamplers = <int, BackendImageShader>{};
   // _samplerImages preserves the caller's original ui.Image handles for
   // samplerImages identity, while _retainedSamplerImages holds the
   // shader-owned clones that keep CountedRef and ImageSource alive.
@@ -421,7 +420,10 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
   Iterable<ui.Image> get samplerImages => _samplerImages.values;
 
   @visibleForTesting
-  Map<int, BackendImageShader> get debugImageSamplers => _imageSamplers;
+  Map<int, BackendImageShader> get debugImageSamplers => <int, BackendImageShader>{
+    for (var i = 0; i < _samplerSlots.length; i++)
+      if (_samplerSlots[i] case final BackendImageShader sampler) i: sampler,
+  };
 
   @visibleForTesting
   Float32List get debugFloats => _floats;
@@ -437,20 +439,29 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
   @override
   BackendShader get backendShader {
     assert(!debugDisposed, 'Tried to use a disposed Shader: $this');
+    assert(
+      !_program._disposed,
+      'Tried to use a FragmentShader whose FragmentProgram was disposed: ${_program.name}',
+    );
     final BackendShader? cached = _backendShader;
     if (cached != null) {
       return cached;
     }
-    final samplers = <BackendImageShader>[];
-    for (var i = 0; i < _samplerSlots.length; i++) {
-      final BackendImageShader? sampler = _samplerSlots[i];
-      if (sampler == null) {
-        throw Exception(
-          'Invalid uniform data for shader ${_program.name}: '
-          'image sampler $i has not been set.',
-        );
+    final List<BackendImageShader> samplers;
+    if (_samplerSlots.isEmpty) {
+      samplers = const <BackendImageShader>[];
+    } else {
+      samplers = <BackendImageShader>[];
+      for (var i = 0; i < _samplerSlots.length; i++) {
+        final BackendImageShader? sampler = _samplerSlots[i];
+        if (sampler == null) {
+          throw Exception(
+            'Invalid uniform data for shader ${_program.name}: '
+            'image sampler $i has not been set.',
+          );
+        }
+        samplers.add(sampler);
       }
-      samplers.add(sampler);
     }
     final BackendShader shader = _cacheAndAttach(
       _program.backendProgram.createShader(_floats, samplers),
@@ -502,18 +513,17 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
       clonedImage.dispose();
       rethrow;
     }
-    final BackendImageShader? oldSampler = _imageSamplers[index];
+    final BackendImageShader? oldSampler = _samplerSlots[index];
     if (oldSampler != null) {
       _shaderFinalizer.detach(oldSampler);
       oldSampler.dispose();
     }
     _retainedSamplerImages[index]?.dispose();
-    _imageSamplers[index] = sampler;
+    _samplerSlots[index] = sampler;
     _samplerImages[index] = image;
     _retainedSamplerImages[index] = clonedImage;
     _shaderFinalizer.attach(this, sampler, detach: sampler);
 
-    _samplerSlots[index] = sampler;
     final int sizeIndex = _program.floatCount + 2 * index;
     _floats[sizeIndex] = image.width.toDouble();
     _floats[sizeIndex + 1] = image.height.toDouble();
@@ -527,17 +537,19 @@ class EngineFragmentShader extends EngineShader implements ui.FragmentShader {
     super.dispose();
     if (isFirstDispose) {
       _backendShader = null;
-      for (final BackendImageShader sampler in _imageSamplers.values) {
-        _shaderFinalizer.detach(sampler);
-        sampler.dispose();
+      for (var i = 0; i < _samplerSlots.length; i++) {
+        final BackendImageShader? sampler = _samplerSlots[i];
+        if (sampler != null) {
+          _shaderFinalizer.detach(sampler);
+          sampler.dispose();
+          _samplerSlots[i] = null;
+        }
       }
-      _imageSamplers.clear();
       for (final EngineImage retainedImage in _retainedSamplerImages.values) {
         retainedImage.dispose();
       }
       _retainedSamplerImages.clear();
       _samplerImages.clear();
-      _samplerSlots.fillRange(0, _samplerSlots.length);
     }
   }
 

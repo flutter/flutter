@@ -10,7 +10,7 @@
 
 namespace Skwasm {
 sk_sp<flutter::DlRuntimeEffect> CreateRuntimeEffect(SkString* source,
-                                                    SkString** /*error_out*/) {
+                                                    SkString** error_out) {
   // TODO(jacksongardner): Implement runtime effect for wimp
   // https://github.com/flutter/flutter/issues/175431
   return flutter::DlRuntimeEffectImpeller::Make(nullptr);

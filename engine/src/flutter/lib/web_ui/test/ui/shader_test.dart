@@ -190,6 +190,7 @@ void testMain() {
       fragmentShader.dispose();
       expect(sampler2.debugDisposed, isTrue);
       expect(backendShader2.debugDisposed, isTrue);
+      expect(fragmentShader.debugImageSamplers, isEmpty);
       expect(() => fragmentShader.setImageSampler(0, image1), throwsA(isA<AssertionError>()));
 
       image1.dispose();
@@ -212,6 +213,7 @@ void testMain() {
       fragmentShader.setFloat(1, 6);
       // Bind the second sampler first, so its size must not depend on call order.
       fragmentShader.setImageSampler(1, tall);
+      expect(fragmentShader.debugImageSamplers.keys, orderedEquals(<int>[1]));
       expect(fragmentShader.debugFloats, <double>[5, 6, 0, 0, 1, 4]);
       expect(
         () => fragmentShader.backendShader,
@@ -225,10 +227,12 @@ void testMain() {
       );
 
       fragmentShader.setImageSampler(0, wide);
+      expect(fragmentShader.debugImageSamplers.keys, orderedEquals(<int>[0, 1]));
       expect(fragmentShader.debugFloats, <double>[5, 6, 3, 1, 1, 4]);
       expect(fragmentShader.backendShader.debugDisposed, isFalse);
 
       fragmentShader.dispose();
+      expect(fragmentShader.debugImageSamplers, isEmpty);
       wide.dispose();
       tall.dispose();
       program.dispose();

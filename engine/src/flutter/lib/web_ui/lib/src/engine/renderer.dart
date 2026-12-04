@@ -392,21 +392,27 @@ abstract class Renderer {
     if (cached != null) {
       return cached;
     }
-    late final Future<ui.FragmentProgram> future;
+    Future<ui.FragmentProgram>? future;
+    var failedSynchronously = false;
     future = () async {
       try {
         final ByteData data = await ui_web.assetManager.load(assetKey);
         return EngineFragmentProgram.fromBytes(assetKey, Uint8List.sublistView(data));
       } catch (_) {
         // Do not cache failed loads, so that a later call can retry.
-        if (identical(_programs[assetKey], future)) {
+        if (future == null) {
+          failedSynchronously = true;
+        } else if (identical(_programs[assetKey], future)) {
           // The removed future is this one, which the caller awaits.
           unawaited(_programs.remove(assetKey));
         }
         rethrow;
       }
     }();
-    return _programs[assetKey] = future;
+    if (!failedSynchronously) {
+      _programs[assetKey] = future;
+    }
+    return future;
   }
 
   BackendPathConstructors get pathConstructors;
