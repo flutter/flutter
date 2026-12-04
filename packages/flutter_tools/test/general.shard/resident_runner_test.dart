@@ -1232,12 +1232,12 @@ flutter:
   });
 
   test('ResidentRunner printHelpDetails hides v on web in profile mode', () async {
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      FakeDevice(targetPlatform: TargetPlatform.web_javascript),
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
-      buildInfo: BuildInfo.profile,
-      target: 'lib/main.dart',
-    );
+    final FlutterDevice flutterDevice =
+        await FakeDevice(targetPlatform: TargetPlatform.web_javascript).createFlutterDevice(
+          buildInfo: BuildInfo.profile,
+          flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+          toolContext: FakeToolContext(artifacts: Artifacts.test()),
+        );
 
     final ResidentRunner residentRunner = createHotRunner(
       <FlutterDevice>[flutterDevice],
@@ -1593,16 +1593,15 @@ flutter:
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
     final device = FakeDevice(targetPlatform: TargetPlatform.web_javascript);
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: toolContext,
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
                 treeShakeIcons: false,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: toolContext,
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1635,9 +1634,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1645,7 +1642,8 @@ flutter:
                 extraFrontEndOptions: <String>[],
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1660,9 +1658,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1671,7 +1667,8 @@ flutter:
                 initializeFromDill: '/foo/bar.dill',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1684,9 +1681,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1695,7 +1690,8 @@ flutter:
                 assumeInitializeFromDillUpToDate: true,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1707,9 +1703,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1717,7 +1711,8 @@ flutter:
                 frontendServerStarterPath: '/foo/bar/frontend_server_starter.dart',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -2188,11 +2183,11 @@ flutter:
     });
   });
 
-  test('FlutterDevice.create uses provided ResidentCompilerFactory', () async {
+  test('FlutterDevice.createDefault uses provided ResidentCompilerFactory', () async {
     final expectedCompiler = FakeResidentCompiler();
     final compilerFactory = _FakeResidentCompilerFactory(expectedCompiler);
     final device = FakeDevice();
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
+    final FlutterDevice flutterDevice = await FlutterDevice.createDefault(
       device,
       toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
@@ -2201,7 +2196,6 @@ flutter:
         processManager: FakeProcessManager.any(),
       ),
       buildInfo: BuildInfo.debug,
-      target: null,
       residentCompilerFactory: compilerFactory,
       targetModelOverride: TargetModel.flutterRunner,
     );
