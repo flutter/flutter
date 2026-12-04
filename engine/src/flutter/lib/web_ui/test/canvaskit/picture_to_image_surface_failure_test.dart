@@ -44,6 +44,9 @@ void testMain() {
       CanvasKitRenderer.instance.debugResetRasterizer();
       expect(() => picture.toImageSync(1, 1), _throwsStateError(_canvasNotFoundMessage));
 
+      canvasKit['MakeSWCanvasSurface'] = _jsThrowUnprintable();
+      expect(() => picture.toImageSync(1, 1), _throwsStateError('<unprintable JavaScript error>'));
+
       CkSurface.debugForceGLFailure = false;
       canvasKit['MakeSWCanvasSurface'] = originalMakeSWCanvasSurface;
       CanvasKitRenderer.instance.debugResetRasterizer();
@@ -51,6 +54,9 @@ void testMain() {
       canvasKit['MakeImage'] = _jsThrow('MakeImage failed');
       expect(() => picture.toImageSync(4, 4), _throwsStateError('MakeImage failed'));
       await expectLater(picture.toImage(4, 4), _throwsStateError('MakeImage failed'));
+
+      canvasKit['MakeImage'] = _jsThrowUnprintable();
+      expect(() => picture.toImageSync(4, 4), _throwsStateError('<unprintable JavaScript error>'));
 
       // Dart errors and exceptions are not wrapped.
       JSAny? throwArgumentError(JSAny? info, JSAny? pixels, JSAny? rowBytes) =>
@@ -101,6 +107,10 @@ Matcher _throwsStateError(String detail) {
 
 JSFunction _jsThrow(String message) {
   return globalContext.callMethod<JSFunction>('Function'.toJS, 'throw "$message";'.toJS);
+}
+
+JSFunction _jsThrowUnprintable() {
+  return globalContext.callMethod<JSFunction>('Function'.toJS, 'throw Object.create(null);'.toJS);
 }
 
 ui.Picture _createSolidGreenPicture() {

@@ -15,6 +15,7 @@ import 'canvaskit_api.dart';
 import 'image.dart';
 import 'renderer.dart';
 import 'surface.dart';
+import 'util.dart';
 
 /// The CanvasKit [BackendPicture], wrapping an [SkPicture].
 class CkPicture implements BackendPicture {
@@ -54,16 +55,15 @@ class CkPicture implements BackendPicture {
       // TODO(hterkelsen): This is a hack to get the pixels from the SkImage.
       // We should be able to do this without creating a new image. This is
       // a workaround for a bug in CanvasKit.
-      final SkImageInfo imageInfo;
+      final imageInfo = SkImageInfo(
+        alphaType: canvasKit.AlphaType.Premul,
+        colorType: canvasKit.ColorType.RGBA_8888,
+        colorSpace: SkColorSpaceSRGB,
+        width: width.toDouble(),
+        height: height.toDouble(),
+      );
       final Uint8List? pixels;
       try {
-        imageInfo = SkImageInfo(
-          alphaType: canvasKit.AlphaType.Premul,
-          colorType: canvasKit.ColorType.RGBA_8888,
-          colorSpace: SkColorSpaceSRGB,
-          width: width.toDouble(),
-          height: height.toDouble(),
-        );
         pixels = skImage.readPixels(0, 0, imageInfo);
       } catch (_) {
         try {
@@ -82,18 +82,8 @@ class CkPicture implements BackendPicture {
         throw StateError('Unable to convert image pixels into SkImage.');
       }
       return CkImageDelegate(rasterImage);
-    } on Error {
-      // Dart errors and exceptions (including the StateErrors thrown above)
-      // propagate unchanged. Only non-Dart values thrown by CanvasKit are
-      // wrapped, so callers never observe a bare JavaScript value.
-      rethrow;
-    } on Exception {
-      rethrow;
     } catch (error, stackTrace) {
-      Error.throwWithStackTrace(
-        StateError('Failed to render picture to image: ${_describeJsError(error)}'),
-        stackTrace,
-      );
+      rethrowOrWrapJsError(error, stackTrace, 'Failed to render picture to image');
     }
   }
 
@@ -125,13 +115,5 @@ class CkPictureRecorder implements BackendPictureRecorder {
       recorder.delete();
     }
     _skRecorder = null;
-  }
-}
-
-String _describeJsError(Object error) {
-  try {
-    return error.toString();
-  } catch (_) {
-    return '<unprintable JavaScript error>';
   }
 }
