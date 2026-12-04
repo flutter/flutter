@@ -249,7 +249,8 @@ void main() {
       textPlugins: <TextPlugin>[plugin],
     );
     layout(paragraph, constraints: const BoxConstraints(maxWidth: 300));
-    expect(_highlighted(paragraph), <String>['k he']);
+    // A span with a recognizer is not split: all of it has the decoration.
+    expect(_highlighted(paragraph), <String>['click here']);
 
     // Before, inside and after the decoration.
     for (final x in <double>[15, 55, 95]) {
