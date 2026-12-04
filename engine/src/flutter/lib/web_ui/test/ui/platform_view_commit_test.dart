@@ -170,7 +170,7 @@ void testMain() {
         rasterizer.hold(preparation: true);
         final Future<void> pending = draw(width: 40);
         await whilePaused(pending, () {
-          final List<LayerPictureRecorder> recorders =
+          final List<EnginePictureRecorder> recorders =
               rasterizer.viewEmbedder.debugContext.optimizedCanvasRecorders!;
           expect(recorders, isNotEmpty);
           rasterizer.dispose();
