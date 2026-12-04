@@ -753,9 +753,7 @@ class ScrollableState extends State<Scrollable>
   @override
   @protected
   void setSemanticsActions(Set<SemanticsAction> actions) {
-    if (_gestureDetectorKey.currentState != null) {
-      _gestureDetectorKey.currentState!.replaceSemanticsActions(actions);
-    }
+    _gestureDetectorKey.currentState?.replaceSemanticsActions(actions);
   }
 
   // GESTURE RECOGNITION AND POINTER IGNORING
@@ -837,9 +835,7 @@ class ScrollableState extends State<Scrollable>
     }
     _lastCanDrag = value;
     _lastAxisDirection = widget.axis;
-    if (_gestureDetectorKey.currentState != null) {
-      _gestureDetectorKey.currentState!.replaceGestureRecognizers(_gestureRecognizers);
-    }
+    _gestureDetectorKey.currentState?.replaceGestureRecognizers(_gestureRecognizers);
   }
 
   @override
@@ -2419,9 +2415,7 @@ class _VerticalOuterDimensionState extends ScrollableState {
           _handleDragCancel();
           _lastCanDrag = value;
           _lastAxisDirection = widget.axis;
-          if (_gestureDetectorKey.currentState != null) {
-            _gestureDetectorKey.currentState!.replaceGestureRecognizers(_gestureRecognizers);
-          }
+          _gestureDetectorKey.currentState?.replaceGestureRecognizers(_gestureRecognizers);
         }
         return;
     }
@@ -2537,9 +2531,7 @@ class _HorizontalInnerDimensionState extends ScrollableState {
           _handleDragCancel();
           _lastCanDrag = value;
           _lastAxisDirection = widget.axis;
-          if (_gestureDetectorKey.currentState != null) {
-            _gestureDetectorKey.currentState!.replaceGestureRecognizers(_gestureRecognizers);
-          }
+          _gestureDetectorKey.currentState?.replaceGestureRecognizers(_gestureRecognizers);
         }
         return;
     }
