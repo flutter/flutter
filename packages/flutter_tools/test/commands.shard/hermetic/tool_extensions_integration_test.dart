@@ -390,7 +390,9 @@ dev_dependencies:
 
         expect(
           () => templateManager.resolveTemplateDirectory('package:my_custom_ext/../outside'),
-          throwsArgumentError,
+          throwsA(
+            isArgumentError.having((ArgumentError e) => e.message, 'message', contains('escapes')),
+          ),
         );
 
         await manager.dispose();

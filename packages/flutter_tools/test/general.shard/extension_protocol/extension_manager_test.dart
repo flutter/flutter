@@ -279,7 +279,8 @@ dev_dependencies:
       expect(spawnedExtensions, isEmpty);
 
       // 2. Cold .dills are compiled and spawned once to record capabilities;
-      //    non-matching services ('build_ext') and unsupported hosts ('win_ext') are disposed.
+      //    unsupported hosts ('win_ext') are disposed while compatible extensions
+      //    ('build_ext', 'diag_ext') stay registered to avoid double-spawning.
       await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
       expect(compiler.compiledExtensions, const <String>['build_ext', 'diag_ext', 'win_ext']);
       expect(spawnedExtensions, const <String>['build_ext', 'diag_ext', 'win_ext']);
@@ -288,10 +289,11 @@ dev_dependencies:
         compiler.cachedCapabilities.keys,
         containsAll(<String>['build_ext', 'diag_ext', 'win_ext']),
       );
-      expect(spawnedConnections['build_ext']!.isDisposed, isTrue);
       expect(spawnedConnections['win_ext']!.isDisposed, isTrue);
+      expect(spawnedConnections['build_ext']!.isDisposed, isFalse);
       expect(spawnedConnections['diag_ext']!.isDisposed, isFalse);
       expect(manager.connections.map((ExtensionConnection c) => c.extensionName), const <String>[
+        'build_ext',
         'diag_ext',
       ]);
       expect(manager.diagnosticsExtensions, hasLength(1));
@@ -301,26 +303,21 @@ dev_dependencies:
       expect(compiler.compiledExtensions, const <String>['build_ext', 'diag_ext', 'win_ext']);
       expect(spawnedExtensions, const <String>['build_ext', 'diag_ext', 'win_ext']);
 
-      // 4. Requesting 'build' subsequently spawns 'build_ext' without respawning 'diag_ext' or
-      //    'win_ext' or rewriting already-cached capabilities.
+      // 4. Requesting 'build' reuses the already-registered 'build_ext' without recompiling or
+      //    respawning it.
       await manager.ensureInitialized(requiredServices: const <String>{'build'});
-      expect(compiler.compiledExtensions, const <String>[
-        'build_ext',
-        'diag_ext',
-        'win_ext',
-        'build_ext',
-      ]);
-      expect(spawnedExtensions, const <String>['build_ext', 'diag_ext', 'win_ext', 'build_ext']);
+      expect(compiler.compiledExtensions, const <String>['build_ext', 'diag_ext', 'win_ext']);
+      expect(spawnedExtensions, const <String>['build_ext', 'diag_ext', 'win_ext']);
       expect(compiler.capabilityWrites, const <String>['build_ext', 'diag_ext', 'win_ext']);
-      expect(spawnedConnections['build_ext']!.isDisposed, isFalse);
       expect(manager.connections.map((ExtensionConnection c) => c.extensionName), const <String>[
-        'diag_ext',
         'build_ext',
+        'diag_ext',
       ]);
       await manager.dispose();
 
       // 5. A new CLI invocation with warm cached capabilities only spawns matching extensions
-      //    without rewriting capabilities, and re-spawns invalidated extensions to refresh them.
+      //    without rewriting capabilities, spawns 'build_ext' only when 'build' is requested,
+      //    and re-spawns invalidated extensions to refresh them.
       compiler.compiledExtensions.clear();
       compiler.capabilityWrites.clear();
       spawnedExtensions.clear();
@@ -338,15 +335,24 @@ dev_dependencies:
       expect(spawnedExtensions, const <String>['diag_ext']);
       expect(compiler.capabilityWrites, isEmpty);
 
+      await warmManager.ensureInitialized(requiredServices: const <String>{'build'});
+      expect(compiler.compiledExtensions, const <String>['diag_ext', 'build_ext']);
+      expect(spawnedExtensions, const <String>['diag_ext', 'build_ext']);
+      expect(compiler.capabilityWrites, isEmpty);
+      expect(
+        warmManager.connections.map((ExtensionConnection c) => c.extensionName),
+        const <String>['diag_ext', 'build_ext'],
+      );
+
       compiler.invalidate('win_ext');
       await warmManager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
-      expect(compiler.compiledExtensions, const <String>['diag_ext', 'win_ext']);
-      expect(spawnedExtensions, const <String>['diag_ext', 'win_ext']);
+      expect(compiler.compiledExtensions, const <String>['diag_ext', 'build_ext', 'win_ext']);
+      expect(spawnedExtensions, const <String>['diag_ext', 'build_ext', 'win_ext']);
       expect(compiler.capabilityWrites, const <String>['win_ext']);
       expect(spawnedConnections['win_ext']!.isDisposed, isTrue);
       expect(
         warmManager.connections.map((ExtensionConnection c) => c.extensionName),
-        const <String>['diag_ext'],
+        const <String>['diag_ext', 'build_ext'],
       );
 
       await warmManager.dispose();

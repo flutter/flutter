@@ -13,7 +13,6 @@ import '../base/logger.dart';
 import '../features.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
-import 'project_extension_finder.dart';
 
 const Duration _kRpcTimeout = Duration(seconds: 5);
 
@@ -111,45 +110,37 @@ base class ExtensionTemplateManager extends TemplateService {
   ///
   /// Supports `package:flutter_tools/` and discovered project extension package URIs.
   Directory resolveTemplateDirectory(String templatePath) {
-    if (templatePath.startsWith('package:')) {
-      final String withoutScheme = templatePath.substring('package:'.length);
-      final int slashIndex = withoutScheme.indexOf('/');
-      if (slashIndex > 0) {
-        final String packageName = withoutScheme.substring(0, slashIndex);
-        final String relativePath = withoutScheme.substring(slashIndex + 1);
-        if (packageName == 'flutter_tools') {
-          final String absolutePath = _fileSystem.path.join(
-            _flutterRoot,
-            'packages',
-            'flutter_tools',
-            'lib',
-            relativePath,
-          );
-          return _fileSystem.directory(absolutePath);
-        }
-        for (final DiscoveredProjectExtension ext in _extensionManager.discoveredExtensions) {
-          if (ext.name == packageName) {
-            final Directory packageLibDir = _fileSystem.directory(ext.packageUri);
-            final String normalizedLibPath = _fileSystem.path.normalize(
-              packageLibDir.absolute.path,
-            );
-            final String resolvedPath = _fileSystem.path.normalize(
-              _fileSystem.path.joinAll(<String>[normalizedLibPath, ...relativePath.split('/')]),
-            );
-            if (!_fileSystem.path.isWithin(normalizedLibPath, resolvedPath) &&
-                !_fileSystem.path.equals(normalizedLibPath, resolvedPath)) {
-              throw ArgumentError.value(
-                templatePath,
-                'templatePath',
-                'Template path escapes package lib/ directory.',
-              );
-            }
-            return _fileSystem.directory(resolvedPath);
-          }
-        }
-      }
+    if (!templatePath.startsWith('package:')) {
+      throw ArgumentError('Unsupported template path format: $templatePath');
     }
-    throw ArgumentError('Unsupported template path format: $templatePath');
+    final String withoutScheme = templatePath.substring('package:'.length);
+    final int slashIndex = withoutScheme.indexOf('/');
+    if (slashIndex <= 0) {
+      throw ArgumentError('Unsupported template path format: $templatePath');
+    }
+    final String packageName = withoutScheme.substring(0, slashIndex);
+    final String relativePath = withoutScheme.substring(slashIndex + 1);
+    final String packageLibPath;
+    if (packageName == 'flutter_tools') {
+      packageLibPath = _fileSystem.path.join(_flutterRoot, 'packages', 'flutter_tools', 'lib');
+    } else if (_extensionManager.discoveredExtension(packageName) case final ext?) {
+      packageLibPath = _fileSystem.directory(ext.packageUri).absolute.path;
+    } else {
+      throw ArgumentError('Unsupported template path format: $templatePath');
+    }
+    final String normalizedLibPath = _fileSystem.path.normalize(packageLibPath);
+    final String resolvedPath = _fileSystem.path.normalize(
+      _fileSystem.path.joinAll(<String>[normalizedLibPath, ...relativePath.split('/')]),
+    );
+    if (!_fileSystem.path.isWithin(normalizedLibPath, resolvedPath) &&
+        !_fileSystem.path.equals(normalizedLibPath, resolvedPath)) {
+      throw ArgumentError.value(
+        templatePath,
+        'templatePath',
+        'Template path escapes package lib/ directory.',
+      );
+    }
+    return _fileSystem.directory(resolvedPath);
   }
 
   /// Request template parameter generation over extension protocol RPC.
