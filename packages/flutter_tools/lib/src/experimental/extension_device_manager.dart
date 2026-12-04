@@ -267,14 +267,17 @@ final class ExtensionDeviceClient extends DeviceService {
   }
 
   @override
-  Future<void> startLogStream({required String deviceId}) async {
+  Future<void> startLogStream({required String deviceId, String? appId}) async {
     _logger.printTrace(
       'ExtensionDeviceClient starting log stream for "$deviceId" via RPC '
       '("${DeviceService.startLogStreamMethod}")...',
     );
     await connection.sendRequest(
       DeviceService.startLogStreamMethod,
-      params: <String, Object?>{DeviceService.deviceIdParam: deviceId},
+      params: <String, Object?>{
+        DeviceService.deviceIdParam: deviceId,
+        DeviceService.appIdParam: ?appId,
+      },
     );
   }
 
@@ -334,6 +337,7 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
     required DeviceService deviceService,
     required Logger logger,
     required String name,
+    String? appId,
   }) async {
     final reader = ExtensionDeviceLogReader._(
       connection: connection,
@@ -342,7 +346,7 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
       logger: logger,
       name: name,
     );
-    await reader._startLogStream();
+    await reader._startLogStream(appId: appId);
     return reader;
   }
 
@@ -378,7 +382,7 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
     }
   }
 
-  Future<void> _startLogStream() async {
+  Future<void> _startLogStream({String? appId}) async {
     try {
       _notificationSubscription = _connection
           .onNotification(DeviceService.logEntryNotificationMethod)
@@ -408,7 +412,7 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
               }
             },
           );
-      await _deviceService.startLogStream(deviceId: _deviceId);
+      await _deviceService.startLogStream(deviceId: _deviceId, appId: appId);
     } on ToolExtensionException catch (error) {
       _logger.printWarning('Extension "${_connection.extensionName}": ${error.message}');
       await _cleanupOnStartFailure();
@@ -670,6 +674,8 @@ class ExtensionBackedDevice extends Device {
   @override
   DevicePortForwarder? get portForwarder => null;
 
+  /// Returns the cached log reader for this device, keeping its initial [app]
+  /// ID scope for the lifetime of the reader.
   @override
   Future<DeviceLogReader> getLogReader({ApplicationPackage? app, bool includePastLogs = false}) {
     if (_disposed) {
@@ -681,6 +687,7 @@ class ExtensionBackedDevice extends Device {
       deviceService: _deviceService,
       logger: logger,
       name: name,
+      appId: app != null && app.id.isNotEmpty ? app.id : null,
     );
   }
 
