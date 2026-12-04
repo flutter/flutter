@@ -4,6 +4,7 @@
 
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterPlatformNodeDelegateMac.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterCodecs.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterAppDelegate.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterTextInputSemanticsObject.h"
@@ -48,6 +49,22 @@ void FlutterPlatformNodeDelegateMac::NodeDataChanged(const ui::AXNodeData& old_n
     ax_platform_node_->Destroy();
     ax_platform_node_ = new FlutterTextPlatformNode(this, view_controller_);
   }
+}
+
+bool FlutterPlatformNodeDelegateMac::AccessibilityPerformAction(const ui::AXActionData& data) {
+  if (data.action != ax::mojom::Action::kSetValue) {
+    return FlutterPlatformNodeDelegate::AccessibilityPerformAction(data);
+  }
+  auto bridge_ptr = view_controller_.accessibilityBridge.lock();
+  if (!bridge_ptr) {
+    return false;
+  }
+  // The framework decodes the new text with the standard message codec.
+  NSData* encoded = [[FlutterStandardMessageCodec sharedInstance] encode:@(data.value.c_str())];
+  bridge_ptr->DispatchAccessibilityAction(
+      GetAXNode()->id(), FlutterSemanticsAction::kFlutterSemanticsActionSetText,
+      fml::MallocMapping::Copy(encoded.bytes, encoded.length));
+  return true;
 }
 
 const ui::AXNodeData& FlutterPlatformNodeDelegateMac::GetData() const {

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 #include "flutter/testing/testing.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterCodecs.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterEngine.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/AccessibilityBridgeMac.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
@@ -315,6 +316,99 @@ TEST(FlutterPlatformNodeDelegateMac, TextFieldUsesFlutterTextField) {
 
   [native_text_field startEditing];
   EXPECT_EQ([native_text_field.stringValue isEqualToString:@"textfield"], YES);
+}
+
+TEST(FlutterPlatformNodeDelegateMac, TextFieldSetsTextThroughAccessibility) {
+  FlutterViewController* viewController = CreateTestViewController();
+  FlutterEngine* engine = viewController.engine;
+  [viewController loadView];
+  // Creates a NSWindow so that the accessibility bridge can dispatch actions.
+  NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 800, 600)
+                                                 styleMask:NSBorderlessWindowMask
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+  window.contentView = viewController.view;
+  engine.semanticsEnabled = YES;
+
+  auto bridge = viewController.accessibilityBridge.lock();
+  FlutterSemanticsNode2 root;
+  FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
+  FlutterSemanticsFlags child_flags = FlutterSemanticsFlags{.is_text_field = true};
+  root.id = 0;
+  root.flags2 = &flags;
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  root.actions = static_cast<FlutterSemanticsAction>(0);
+  root.label = "root";
+  root.hint = "";
+  root.value = "";
+  root.increased_value = "";
+  root.decreased_value = "";
+  root.tooltip = "";
+  root.child_count = 1;
+  int32_t children[] = {1};
+  root.children_in_traversal_order = children;
+  root.custom_accessibility_actions_count = 0;
+  root.identifier = "";
+  root.rect = {0, 0, 100, 100};  // LTRB
+  root.transform = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+
+  FlutterSemanticsNode2 child1;
+  child1.id = 1;
+  child1.flags2 = &child_flags;
+  child1.actions = FlutterSemanticsAction::kFlutterSemanticsActionSetText;
+  child1.label = "";
+  child1.hint = "";
+  child1.value = "textfield";
+  child1.increased_value = "";
+  child1.decreased_value = "";
+  child1.tooltip = "";
+  // "field" is selected.
+  child1.text_selection_base = 4;
+  child1.text_selection_extent = 9;
+  child1.child_count = 0;
+  child1.custom_accessibility_actions_count = 0;
+  child1.identifier = "";
+  child1.rect = {0, 0, 50, 50};  // LTRB
+  child1.transform = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  bridge->AddFlutterSemanticsNodeUpdate(child1);
+
+  bridge->CommitUpdates();
+
+  FlutterSemanticsAction called_action;
+  uint64_t called_id;
+  NSString* called_text;
+  engine.embedderAPI.DispatchSemanticsAction = MOCK_ENGINE_PROC(
+      DispatchSemanticsAction,
+      ([&called_id, &called_action, &called_text](auto engine, uint64_t id,
+                                                  FlutterSemanticsAction action,
+                                                  const uint8_t* data, size_t data_length) {
+        called_id = id;
+        called_action = action;
+        called_text = [[FlutterStandardMessageCodec sharedInstance]
+            decode:[NSData dataWithBytes:data length:data_length]];
+        return kSuccess;
+      }));
+
+  auto child_platform_node_delegate = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
+  FlutterTextField* native_text_field =
+      (FlutterTextField*)child_platform_node_delegate->GetNativeViewAccessible();
+  ASSERT_TRUE([native_text_field isKindOfClass:[FlutterTextField class]]);
+
+  // Setting the value replaces the text.
+  [native_text_field setAccessibilityValue:@"replaced"];
+  EXPECT_EQ(called_action, FlutterSemanticsAction::kFlutterSemanticsActionSetText);
+  EXPECT_EQ(called_id, 1u);
+  EXPECT_TRUE([called_text isEqualToString:@"replaced"]);
+
+  // Setting the selected text replaces the selection.
+  [native_text_field setAccessibilitySelectedText:@"book"];
+  EXPECT_EQ(called_action, FlutterSemanticsAction::kFlutterSemanticsActionSetText);
+  EXPECT_EQ(called_id, 1u);
+  EXPECT_TRUE([called_text isEqualToString:@"textbook"]);
+
+  [engine setViewController:nil];
+  [engine shutDownEngine];
 }
 
 // A disabled (but otherwise editable) text field must be exposed as static text
