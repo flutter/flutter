@@ -20,27 +20,22 @@ import 'text_input.dart';
 /// delta, and geometry state in Dart.
 class MacOSTextInputPlatform extends TextInputPlatform {
   /// Creates a [MacOSTextInputPlatform] for the current macOS engine.
-  MacOSTextInputPlatform([this._engineId]) : _bindNative = true {
+  MacOSTextInputPlatform() : _bindNative = true {
     if (!Platform.isMacOS) {
       throw UnsupportedError('MacOSTextInputPlatform is only supported on macOS.');
     }
+    assert(
+      PlatformDispatcher.instance.engineId != null,
+      'MacOSTextInputPlatform requires a non-null PlatformDispatcher.engineId.',
+    );
   }
 
   /// Creates a [MacOSTextInputPlatform] without binding to native FFI symbols,
   /// allowing the synchronous Dart editing logic to be unit-tested.
   @visibleForTesting
-  MacOSTextInputPlatform.forTesting() : _engineId = 0, _bindNative = false;
+  MacOSTextInputPlatform.forTesting() : _bindNative = false;
 
-  final int? _engineId;
   final bool _bindNative;
-
-  int get _resolvedEngineId {
-    final int? id = _engineId ?? PlatformDispatcher.instance.engineId;
-    if (id == null) {
-      throw StateError('MacOSTextInputPlatform requires a non-null PlatformDispatcher.engineId.');
-    }
-    return id;
-  }
 
   TextInputPlatformDelegate? _delegate;
   TextInputClient? _client;
@@ -91,14 +86,14 @@ class MacOSTextInputPlatform extends TextInputPlatform {
       ..unmarkText = _unmarkTextCallable!.nativeFunction
       ..performSelector = _performSelectorCallable!.nativeFunction;
 
-    _nativeInitialize(_resolvedEngineId, callbacks);
+    _nativeInitialize(PlatformDispatcher.instance.engineId!, callbacks);
     _allocator.free(callbacks);
   }
 
   @override
   void dispose() {
     if (_bindNative) {
-      _nativeDispose(_resolvedEngineId);
+      _nativeDispose(PlatformDispatcher.instance.engineId!);
     }
     _getSubstringCallable?.close();
     _getSelectedRangeCallable?.close();
@@ -135,7 +130,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     _caretRect = null;
     if (_bindNative) {
       _nativeAttach(
-        _resolvedEngineId,
+        PlatformDispatcher.instance.engineId!,
         configuration.viewId ?? 0,
         _enableAutocomplete(configuration),
         _contentType(configuration),
@@ -153,21 +148,21 @@ class MacOSTextInputPlatform extends TextInputPlatform {
       _caretRect = null;
     }
     if (_bindNative) {
-      _nativeDetach(_resolvedEngineId);
+      _nativeDetach(PlatformDispatcher.instance.engineId!);
     }
   }
 
   @override
   void show() {
     if (_bindNative) {
-      _nativeShow(_resolvedEngineId);
+      _nativeShow(PlatformDispatcher.instance.engineId!);
     }
   }
 
   @override
   void hide() {
     if (_bindNative) {
-      _nativeHide(_resolvedEngineId);
+      _nativeHide(PlatformDispatcher.instance.engineId!);
     }
   }
 
@@ -176,7 +171,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     _configuration = configuration;
     if (_bindNative) {
       _nativeUpdateConfig(
-        _resolvedEngineId,
+        PlatformDispatcher.instance.engineId!,
         _enableAutocomplete(configuration),
         _contentType(configuration),
       );
@@ -189,7 +184,7 @@ class MacOSTextInputPlatform extends TextInputPlatform {
     final bool clearMarkedText = _wasComposing && !isNowComposing;
     _wasComposing = isNowComposing;
     if (clearMarkedText && _bindNative) {
-      _nativeDiscardMarkedText(_resolvedEngineId);
+      _nativeDiscardMarkedText(PlatformDispatcher.instance.engineId!);
     }
   }
 
