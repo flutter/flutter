@@ -52,6 +52,17 @@ FakeCommand _pkgConfigPresentCommand(String version) {
   return FakeCommand(command: const <String>['pkg-config', '--version'], stdout: version);
 }
 
+// A command that will return 'clang++ -print-file-name=libstdc++.so' output.
+//
+// clang++ prints the full path when it can find the library, and only the bare
+// file name when it cannot.
+FakeCommand _libstdcxxCheckCommand({bool present = true}) {
+  return FakeCommand(
+    command: const <String>['clang++', '-print-file-name=libstdc++.so'],
+    stdout: present ? '/usr/lib/gcc/x86_64-linux-gnu/14/libstdc++.so\n' : 'libstdc++.so\n',
+  );
+}
+
 /// A command that returns either success or failure for a pkg-config query
 /// for [library], depending on [exists].
 FakeCommand _libraryCheckCommand(String library, {bool exists = true}) {
@@ -194,47 +205,46 @@ FakeCommand _missingBinaryException(String binary) {
 }
 
 void main() {
-  testWithoutContext(
-    'Full validation when everything is available at the necessary version',
-    () async {
-      final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
-        _clangPresentCommand('4.0.1'),
-        _cmakePresentCommand('3.16.3'),
-        _ninjaPresentCommand('1.10.0'),
-        _pkgConfigPresentCommand('0.29'),
-        ..._gtkLibrariesPresentCommands(),
-        _eglinfoPresentCommand(),
-      ]);
-      final DoctorValidator linuxDoctorValidator = LinuxDoctorValidator(
-        processManager: processManager,
-        userMessages: UserMessages(),
-      );
-      final ValidationResult result = await linuxDoctorValidator.validate();
+  test('Full validation when everything is available at the necessary version', () async {
+    final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+      _clangPresentCommand('4.0.1'),
+      _cmakePresentCommand('3.16.3'),
+      _ninjaPresentCommand('1.10.0'),
+      _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
+      ..._gtkLibrariesPresentCommands(),
+      _eglinfoPresentCommand(),
+    ]);
+    final DoctorValidator linuxDoctorValidator = LinuxDoctorValidator(
+      processManager: processManager,
+      userMessages: UserMessages(),
+    );
+    final ValidationResult result = await linuxDoctorValidator.validate();
 
-      expect(result.type, ValidationType.success);
-      expect(result.messages, const <ValidationMessage>[
-        ValidationMessage('clang version 4.0.1-6+build1'),
-        ValidationMessage('cmake version 3.16.3'),
-        ValidationMessage('ninja version 1.10.0'),
-        ValidationMessage('pkg-config version 0.29'),
-        ValidationMessage('OpenGL core renderer: Mesa Intel(R) UHD Graphics 620 (KBL GT2)'),
-        ValidationMessage('OpenGL core version: 4.6 (Core Profile) Mesa 24.2.8-1ubuntu1~24.10.1'),
-        ValidationMessage('OpenGL core shading language version: 4.60'),
-        ValidationMessage('OpenGL ES renderer: Mesa Intel(R) UHD Graphics 620 (KBL GT2)'),
-        ValidationMessage('OpenGL ES version: OpenGL ES 3.2 Mesa 24.2.8-1ubuntu1~24.10.1'),
-        ValidationMessage('OpenGL ES shading language version: OpenGL ES GLSL ES 3.20'),
-        ValidationMessage('GL_EXT_framebuffer_blit: yes'),
-        ValidationMessage('GL_EXT_texture_format_BGRA8888: yes'),
-      ]);
-    },
-  );
+    expect(result.type, ValidationType.success);
+    expect(result.messages, const <ValidationMessage>[
+      ValidationMessage('clang version 4.0.1-6+build1'),
+      ValidationMessage('cmake version 3.16.3'),
+      ValidationMessage('ninja version 1.10.0'),
+      ValidationMessage('pkg-config version 0.29'),
+      ValidationMessage('OpenGL core renderer: Mesa Intel(R) UHD Graphics 620 (KBL GT2)'),
+      ValidationMessage('OpenGL core version: 4.6 (Core Profile) Mesa 24.2.8-1ubuntu1~24.10.1'),
+      ValidationMessage('OpenGL core shading language version: 4.60'),
+      ValidationMessage('OpenGL ES renderer: Mesa Intel(R) UHD Graphics 620 (KBL GT2)'),
+      ValidationMessage('OpenGL ES version: OpenGL ES 3.2 Mesa 24.2.8-1ubuntu1~24.10.1'),
+      ValidationMessage('OpenGL ES shading language version: OpenGL ES GLSL ES 3.20'),
+      ValidationMessage('GL_EXT_framebuffer_blit: yes'),
+      ValidationMessage('GL_EXT_texture_format_BGRA8888: yes'),
+    ]);
+  });
 
-  testWithoutContext('Partial validation when clang++ version is too old', () async {
+  test('Partial validation when clang++ version is too old', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('2.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -262,12 +272,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Partial validation when CMake version is too old', () async {
+  test('Partial validation when CMake version is too old', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.2.0'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -295,12 +306,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Partial validation when ninja version is too old', () async {
+  test('Partial validation when ninja version is too old', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('0.8.1'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -328,12 +340,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Partial validation when pkg-config version is too old', () async {
+  test('Partial validation when pkg-config version is too old', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.27.0'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -361,13 +374,14 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when pkg-config is missing', () async {
+  test('Missing validation when pkg-config is missing', () async {
     final userMessages = UserMessages();
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _missingBinaryException('pkg-config'),
+      _libstdcxxCheckCommand(),
       // We never check libraries because pkg-config is not present
     ]);
     final DoctorValidator linuxDoctorValidator = LinuxDoctorValidator(
@@ -385,12 +399,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when CMake is not available', () async {
+  test('Missing validation when CMake is not available', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _missingBinaryCommand('cmake'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -420,12 +435,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when CMake version is unparsable', () async {
+  test('Missing validation when CMake version is unparsable', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('bogus'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -455,7 +471,7 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when clang++ is not available', () async {
+  test('Missing validation when clang++ is not available', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _missingBinaryException('clang++'),
       _cmakePresentCommand('3.16.3'),
@@ -490,7 +506,7 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when clang++ version is unparsable', () async {
+  test('Missing validation when clang++ version is unparsable', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('bogus'),
       _cmakePresentCommand('3.16.3'),
@@ -525,12 +541,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when ninja is not available', () async {
+  test('Missing validation when ninja is not available', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _missingBinaryCommand('ninja'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -560,12 +577,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when ninja version is unparsable', () async {
+  test('Missing validation when ninja version is unparsable', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('bogus'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -595,12 +613,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when pkg-config is not available', () async {
+  test('Missing validation when pkg-config is not available', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _missingBinaryCommand('pkg-config'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -620,12 +639,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when pkg-config version is unparsable', () async {
+  test('Missing validation when pkg-config version is unparsable', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('bogus'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -645,12 +665,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when GTK libraries are not available', () async {
+  test('Missing validation when GTK libraries are not available', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesMissingCommands(),
       _eglinfoPresentCommand(),
     ]);
@@ -681,7 +702,44 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Missing validation when multiple dependencies are not available', () async {
+  test('Missing validation when clang++ cannot find libstdc++', () async {
+    final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+      _clangPresentCommand('4.0.1'),
+      _cmakePresentCommand('3.16.3'),
+      _ninjaPresentCommand('1.10.0'),
+      _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(present: false),
+      ..._gtkLibrariesPresentCommands(),
+      _eglinfoPresentCommand(),
+    ]);
+    final userMessages = UserMessages();
+    final DoctorValidator linuxDoctorValidator = LinuxDoctorValidator(
+      processManager: processManager,
+      userMessages: userMessages,
+    );
+    final ValidationResult result = await linuxDoctorValidator.validate();
+
+    expect(result.type, ValidationType.missing);
+    expect(result.messages, <ValidationMessage>[
+      const ValidationMessage('clang version 4.0.1-6+build1'),
+      ValidationMessage.error(userMessages.libstdcxxMissing),
+      const ValidationMessage('cmake version 3.16.3'),
+      const ValidationMessage('ninja version 1.10.0'),
+      const ValidationMessage('pkg-config version 0.29'),
+      const ValidationMessage('OpenGL core renderer: Mesa Intel(R) UHD Graphics 620 (KBL GT2)'),
+      const ValidationMessage(
+        'OpenGL core version: 4.6 (Core Profile) Mesa 24.2.8-1ubuntu1~24.10.1',
+      ),
+      const ValidationMessage('OpenGL core shading language version: 4.60'),
+      const ValidationMessage('OpenGL ES renderer: Mesa Intel(R) UHD Graphics 620 (KBL GT2)'),
+      const ValidationMessage('OpenGL ES version: OpenGL ES 3.2 Mesa 24.2.8-1ubuntu1~24.10.1'),
+      const ValidationMessage('OpenGL ES shading language version: OpenGL ES GLSL ES 3.20'),
+      const ValidationMessage('GL_EXT_framebuffer_blit: yes'),
+      const ValidationMessage('GL_EXT_texture_format_BGRA8888: yes'),
+    ]);
+  });
+
+  test('Missing validation when multiple dependencies are not available', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _missingBinaryCommand('clang++'),
       _missingBinaryCommand('cmake'),
@@ -699,13 +757,14 @@ void main() {
     expect(result.type, ValidationType.missing);
   });
 
-  testWithoutContext('Warning when eglinfo not available', () async {
+  test('Warning when eglinfo not available', () async {
     final userMessages = UserMessages();
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoMissingCommand(),
     ]);
@@ -725,12 +784,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Wayland only platform', () async {
+  test('Wayland only platform', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(x11: false),
     ]);
@@ -759,12 +819,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('X11 only platform', () async {
+  test('X11 only platform', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(wayland: false),
     ]);
@@ -793,12 +854,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('No OpenGL ES', () async {
+  test('No OpenGL ES', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(es: false),
     ]);
@@ -822,12 +884,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('No OpenGL core', () async {
+  test('No OpenGL core', () async {
     final ProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
       _clangPresentCommand('4.0.1'),
       _cmakePresentCommand('3.16.3'),
       _ninjaPresentCommand('1.10.0'),
       _pkgConfigPresentCommand('0.29'),
+      _libstdcxxCheckCommand(),
       ..._gtkLibrariesPresentCommands(),
       _eglinfoPresentCommand(core: false),
     ]);

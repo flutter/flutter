@@ -4,8 +4,10 @@
 
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_swapchain_impl_vk.h"
 
+#include "fml/closure.h"
 #include "impeller/base/validation.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
+#include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_formats.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/external_semaphore_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"
@@ -127,7 +129,7 @@ const android::HardwareBufferDescriptor& AHBSwapchainImplVK::GetDescriptor()
 void AHBSwapchainImplVK::WaitIdle() const {
   if (transients_) {
     if (auto context = transients_->GetContext().lock()) {
-      auto result = ContextVK::Cast(*context).GetDevice().waitIdle();
+      auto result = ContextVK::Cast(*context).WaitIdle();
       if (result != vk::Result::eSuccess) {
         FML_LOG(INFO) << "Device waitIdle failed: " << vk::to_string(result);
       }
@@ -192,19 +194,19 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
 
 bool AHBSwapchainImplVK::Present(
     const std::shared_ptr<AHBTextureSourceVK>& texture) {
+  fml::ScopedCleanupClosure mark_frame_end([&transients = transients_]() {
+    auto context = transients->GetContext().lock();
+    if (context) {
+      ContextVK::Cast(*context).GetGPUTracer()->MarkFrameEnd();
+    }
+  });
+
   auto control = surface_control_.lock();
   if (!control || !control->IsValid()) {
     VALIDATION_LOG << "Surface control died before swapchain image could be "
                       "presented.";
     return false;
   }
-
-#if IMPELLER_DEBUG
-  auto context = transients_->GetContext().lock();
-  if (context) {
-    ContextVK::Cast(*context).GetGPUTracer()->MarkFrameEnd();
-  }
-#endif  // IMPELLER_DEBUG
 
   if (!texture) {
     return false;
