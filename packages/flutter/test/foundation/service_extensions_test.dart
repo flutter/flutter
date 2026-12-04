@@ -1359,24 +1359,31 @@ void main() {
   test('Service extensions - showSemanticsDebugger', () async {
     final Iterable<Map<String, dynamic>> extensionChangedEvents = binding
         .getServiceExtensionStateChangedEvents('ext.flutter.showSemanticsDebugger');
+    var notifications = 0;
+    void onChanged() => notifications += 1;
+    binding.debugShowSemanticsDebuggerOverrideNotifier.addListener(onChanged);
+    addTearDown(() => binding.debugShowSemanticsDebuggerOverrideNotifier.removeListener(onChanged));
+    final int reassembledBefore = binding.reassembled;
     Map<String, dynamic> extensionChangedEvent;
     Map<String, dynamic> result;
 
     expect(binding.frameScheduled, isFalse);
-    expect(WidgetsApp.showSemanticsDebuggerOverride, false);
+    expect(binding.debugShowSemanticsDebuggerOverride, false);
     result = await binding.testExtension(
       WidgetsServiceExtensions.showSemanticsDebugger.name,
       <String, String>{},
     );
     expect(result, <String, String>{'enabled': 'false'});
-    expect(WidgetsApp.showSemanticsDebuggerOverride, false);
+    expect(binding.debugShowSemanticsDebuggerOverride, false);
+    expect(notifications, 0);
     expect(extensionChangedEvents, isEmpty);
     result = await binding.testExtension(
       WidgetsServiceExtensions.showSemanticsDebugger.name,
       <String, String>{'enabled': 'true'},
     );
     expect(result, <String, String>{'enabled': 'true'});
-    expect(WidgetsApp.showSemanticsDebuggerOverride, true);
+    expect(binding.debugShowSemanticsDebuggerOverride, true);
+    expect(notifications, 1);
     expect(extensionChangedEvents.length, 1);
     extensionChangedEvent = extensionChangedEvents.last;
     expect(extensionChangedEvent['extension'], 'ext.flutter.showSemanticsDebugger');
@@ -1386,14 +1393,16 @@ void main() {
       <String, String>{},
     );
     expect(result, <String, String>{'enabled': 'true'});
-    expect(WidgetsApp.showSemanticsDebuggerOverride, true);
+    expect(binding.debugShowSemanticsDebuggerOverride, true);
+    expect(notifications, 1);
     expect(extensionChangedEvents.length, 1);
     result = await binding.testExtension(
       WidgetsServiceExtensions.showSemanticsDebugger.name,
       <String, String>{'enabled': 'false'},
     );
     expect(result, <String, String>{'enabled': 'false'});
-    expect(WidgetsApp.showSemanticsDebuggerOverride, false);
+    expect(binding.debugShowSemanticsDebuggerOverride, false);
+    expect(notifications, 2);
     expect(extensionChangedEvents.length, 2);
     extensionChangedEvent = extensionChangedEvents.last;
     expect(extensionChangedEvent['extension'], 'ext.flutter.showSemanticsDebugger');
@@ -1403,8 +1412,10 @@ void main() {
       <String, String>{},
     );
     expect(result, <String, String>{'enabled': 'false'});
-    expect(WidgetsApp.showSemanticsDebuggerOverride, false);
+    expect(binding.debugShowSemanticsDebuggerOverride, false);
+    expect(notifications, 2);
     expect(extensionChangedEvents.length, 2);
+    expect(binding.reassembled, reassembledBefore);
     expect(binding.frameScheduled, isFalse);
 
     testedExtensions.add(WidgetsServiceExtensions.showSemanticsDebugger.name);

@@ -1231,16 +1231,6 @@ class WidgetsApp extends StatefulWidget {
   /// Used by the `showPerformanceOverlay` VM service extension.
   static bool showPerformanceOverlayOverride = false;
 
-  /// If true, forces the semantics debugger to be visible in all instances.
-  ///
-  /// Used by the `showSemanticsDebugger` VM service extension.
-  ///
-  /// See also:
-  ///
-  ///  * [showSemanticsDebugger], which turns on the semantics debugger for one
-  ///    [WidgetsApp].
-  static bool showSemanticsDebuggerOverride = false;
-
   /// If true, forces the widget inspector to be visible.
   ///
   /// Deprecated.
@@ -1776,11 +1766,30 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       );
     }
 
-    if (widget.showSemanticsDebugger || WidgetsApp.showSemanticsDebuggerOverride) {
+    if (widget.showSemanticsDebugger) {
       result = SemanticsDebugger(child: result);
     }
 
     assert(() {
+      if (!widget.showSemanticsDebugger) {
+        final ValueNotifier<bool> showSemanticsDebugger =
+            WidgetsBinding.instance.debugShowSemanticsDebuggerOverrideNotifier;
+        result = ListenableBuilder(
+          listenable: showSemanticsDebugger,
+          builder: (BuildContext context, Widget? child) {
+            // On top of the app, not around it, so the app does not move in the tree.
+            return _SemanticsDebuggerStack(
+              fit: StackFit.passthrough,
+              children: <Widget>[
+                child!,
+                if (showSemanticsDebugger.value)
+                  const Positioned.fill(child: SemanticsDebugger(child: SizedBox.expand())),
+              ],
+            );
+          },
+          child: result,
+        );
+      }
       if (!WidgetsBinding.instance.debugExcludeRootWidgetInspector) {
         result = ValueListenableBuilder<bool>(
           valueListenable: WidgetsBinding.instance.debugShowWidgetInspectorOverrideNotifier,
@@ -1886,4 +1895,10 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+// Private subclass so `find.byType(Stack)` in tests does not match this
+// internal wrapper.
+class _SemanticsDebuggerStack extends Stack {
+  const _SemanticsDebuggerStack({super.fit, super.children});
 }

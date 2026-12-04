@@ -50,21 +50,21 @@ void main() {
     expect(find.byType(CheckedModeBanner), findsOneWidget);
   });
 
-  testWidgets('showSemanticsDebuggerOverride true', (WidgetTester tester) async {
-    expect(WidgetsApp.showSemanticsDebuggerOverride, false);
-    WidgetsApp.showSemanticsDebuggerOverride = true;
+  testWidgets('debugShowSemanticsDebuggerOverride true', (WidgetTester tester) async {
+    expect(WidgetsBinding.instance.debugShowSemanticsDebuggerOverride, false);
+    WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = true;
     await pumpApp(tester);
     expect(find.byType(WidgetsApp), findsOneWidget);
     expect(find.byType(Navigator), findsOneWidget);
     expect(find.byType(SemanticsDebugger), findsOneWidget);
     expect(find.byType(CheckedModeBanner), findsOneWidget);
-    WidgetsApp.showSemanticsDebuggerOverride = false;
+    WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = false;
   });
 
-  testWidgets('showSemanticsDebuggerOverride false', (WidgetTester tester) async {
-    WidgetsApp.showSemanticsDebuggerOverride = true;
-    expect(WidgetsApp.showSemanticsDebuggerOverride, true);
-    WidgetsApp.showSemanticsDebuggerOverride = false;
+  testWidgets('debugShowSemanticsDebuggerOverride false', (WidgetTester tester) async {
+    WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = true;
+    expect(WidgetsBinding.instance.debugShowSemanticsDebuggerOverride, true);
+    WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = false;
     await pumpApp(tester);
     expect(find.byType(WidgetsApp), findsOneWidget);
     expect(find.byType(Navigator), findsOneWidget);
