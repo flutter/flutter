@@ -63,7 +63,8 @@ EmbedderTestContextVulkan::EmbedderTestContextVulkan(std::string assets_path)
 EmbedderTestContextVulkan::~EmbedderTestContextVulkan() {}
 
 EmbedderTestContextType EmbedderTestContextVulkan::GetContextType() const {
-  return EmbedderTestContextType::kVulkanContext;
+  return enable_impeller_ ? EmbedderTestContextType::kVulkanImpellerContext
+                          : EmbedderTestContextType::kVulkanContext;
 }
 
 void EmbedderTestContextVulkan::SetVulkanInstanceProcAddressCallback(
@@ -82,6 +83,7 @@ VkImage EmbedderTestContextVulkan::GetNextImage(const DlISize& size) {
 bool EmbedderTestContextVulkan::PresentImage(VkImage image) {
   FireRootSurfacePresentCallbackIfPresent(
       [&]() { return surface_->GetSurfaceSnapshot(); });
+  present_callback_mock_.Call();
   present_count_++;
   return true;
 }

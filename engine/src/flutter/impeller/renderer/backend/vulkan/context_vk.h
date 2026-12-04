@@ -5,16 +5,20 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_CONTEXT_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_CONTEXT_VK_H_
 
-#include <format>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "flutter/fml/concurrent_message_loop.h"
 #include "flutter/fml/mapping.h"
 #include "flutter/fml/unique_fd.h"
 #include "impeller/base/backend_cast.h"
+#include "impeller/base/thread.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/runtime_types.h"
+#include "impeller/renderer/backend/vulkan/capabilities_vk.h"
 #include "impeller/renderer/backend/vulkan/command_pool_vk.h"
+#include "impeller/renderer/backend/vulkan/debug_report_vk.h"
 #include "impeller/renderer/backend/vulkan/device_holder_vk.h"
 #include "impeller/renderer/backend/vulkan/driver_info_vk.h"
 #include "impeller/renderer/backend/vulkan/pipeline_library_vk.h"
@@ -26,6 +30,8 @@
 #include "impeller/renderer/command_buffer.h"
 #include "impeller/renderer/command_queue.h"
 #include "impeller/renderer/context.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
+#include "third_party/abseil-cpp/absl/strings/str_cat.h"
 
 namespace impeller {
 
@@ -34,7 +40,6 @@ bool HasValidationLayers();
 class CommandEncoderFactoryVK;
 class CommandEncoderVK;
 class CommandPoolRecyclerVK;
-class DebugReportVK;
 class FenceWaiterVK;
 class ResourceManagerVK;
 class SurfaceContextVK;
@@ -45,13 +50,18 @@ class DescriptorPoolVK;
 
 class IdleWaiterVK : public IdleWaiter {
  public:
-  explicit IdleWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder)
-      : device_holder_(std::move(device_holder)) {}
+  IdleWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder,
+               std::shared_ptr<Mutex> queue_mutex)
+      : device_holder_(std::move(device_holder)),
+        queue_mutex_(std::move(queue_mutex)) {}
 
   void WaitIdle() const override {
     std::shared_ptr<DeviceHolderVK> strong_device_holder_ =
         device_holder_.lock();
     if (strong_device_holder_ && strong_device_holder_->GetDevice()) {
+      // vkDeviceWaitIdle requires external synchronization of all of the
+      // device's queues. See |ContextVK::WaitIdle|.
+      Lock lock(*queue_mutex_);
       [[maybe_unused]] auto result =
           strong_device_holder_->GetDevice().waitIdle();
     }
@@ -59,11 +69,14 @@ class IdleWaiterVK : public IdleWaiter {
 
  private:
   std::weak_ptr<DeviceHolderVK> device_holder_;
+  std::shared_ptr<Mutex> queue_mutex_;
 };
 
 class ContextVK final : public Context,
                         public BackendCast<ContextVK, Context>,
                         public std::enable_shared_from_this<ContextVK> {
+  struct DeviceHolderImpl;
+
  public:
   // Mutable tracker for command buffer submission bookkeeping.
   const std::shared_ptr<GpuSubmissionTracker>& GetMutableSubmissionTracker()
@@ -71,11 +84,11 @@ class ContextVK final : public Context,
 
   /// Embedder Stuff
   struct EmbedderData {
-    VkInstance instance;
-    VkPhysicalDevice physical_device;
-    VkDevice device;
-    uint32_t queue_family_index;
-    VkQueue queue;
+    VkInstance instance = nullptr;
+    VkPhysicalDevice physical_device = nullptr;
+    VkDevice device = nullptr;
+    uint32_t queue_family_index = 0;
+    VkQueue queue = nullptr;
     std::vector<std::string> instance_extensions;
     std::vector<std::string> device_extensions;
   };
@@ -85,6 +98,10 @@ class ContextVK final : public Context,
     std::vector<std::shared_ptr<fml::Mapping>> shader_libraries_data;
     fml::UniqueFD cache_directory;
     bool enable_validation = false;
+    /// If validations are enabled, also enable the synchronization validation
+    /// feature of the validation layers. This detects missing or incorrect
+    /// barriers but adds significant CPU overhead.
+    bool enable_sync_validation = false;
     bool enable_gpu_tracing = false;
     bool enable_surface_control = false;
     /// If validations are requested but cannot be enabled, log a fatal error.
@@ -96,12 +113,33 @@ class ContextVK final : public Context,
     Settings() = default;
 
     Settings(Settings&&) = default;
+    Settings& operator=(Settings&&) = default;
+  };
+
+  /// Holds the Vulkan instance, selected physical device, and its
+  /// `DriverInfoVK` produced by `SelectDevice`, before the logical device,
+  /// allocator, pipeline cache, shader modules, or worker threads are created.
+  struct DeviceSelection {
+    Settings settings;
+    std::shared_ptr<CapabilitiesVK> caps;
+    std::shared_ptr<DeviceHolderImpl> device_holder;
+    std::unique_ptr<DebugReportVK> debug_report;
+    std::unique_ptr<DriverInfoVK> driver_info;
+
+    /// Finish initializing the `ContextVK` for the selected physical device.
+    /// Consumes this `DeviceSelection`.
+    std::shared_ptr<ContextVK> CreateContext();
   };
 
   /// Choose the number of worker threads the context_vk will create.
   ///
   /// Visible for testing.
   static size_t ChooseThreadCountForWorkers(size_t hardware_concurrency);
+
+  /// Initialize the Vulkan instance and select a physical device, returning its
+  /// `DriverInfoVK` so the caller can inspect or reject the device before the
+  /// remainder of context setup runs.
+  static absl::StatusOr<DeviceSelection> SelectDevice(Settings settings);
 
   static std::shared_ptr<ContextVK> Create(Settings settings);
 
@@ -168,7 +206,7 @@ class ContextVK final : public Context,
       // No-op if validation layers are not enabled.
       return true;
     }
-    std::string combined = std::format("{} {}", label, trailing);
+    std::string combined = absl::StrCat(label, " ", trailing);
     return SetDebugName(GetDevice(), handle, combined);
   }
 
@@ -203,6 +241,19 @@ class ContextVK final : public Context,
   vk::Instance GetInstance() const;
 
   const vk::Device& GetDevice() const;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Calls `vkDeviceWaitIdle` while holding exclusive access to all
+  ///             of the context's queues.
+  ///
+  ///             The Vulkan specification requires host access to every
+  ///             `VkQueue` created from the device to be externally
+  ///             synchronized for the duration of `vkDeviceWaitIdle`. Queues
+  ///             are submitted to concurrently from multiple threads (raster,
+  ///             IO, workers), so never call `vkDeviceWaitIdle` directly; use
+  ///             this method instead.
+  ///
+  vk::Result WaitIdle() const;
 
   const std::unique_ptr<DriverInfoVK>& GetDriverInfo() const;
 
@@ -285,6 +336,8 @@ class ContextVK final : public Context,
   std::shared_ptr<SamplerLibraryVK> sampler_library_;
   std::shared_ptr<PipelineLibraryVK> pipeline_library_;
   std::shared_ptr<YUVConversionLibraryVK> yuv_conversion_library_;
+  // Shared by every queue and by device-wide waits. See |WaitIdle|.
+  const std::shared_ptr<Mutex> queue_mutex_ = std::make_shared<Mutex>();
   QueuesVK queues_;
   std::shared_ptr<const Capabilities> device_capabilities_;
   std::shared_ptr<FenceWaiterVK> fence_waiter_;
@@ -316,7 +369,7 @@ class ContextVK final : public Context,
 
   explicit ContextVK(const Flags& flags);
 
-  void Setup(Settings settings);
+  void Setup(DeviceSelection selection);
 
   ContextVK(const ContextVK&) = delete;
 

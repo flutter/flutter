@@ -256,13 +256,20 @@ class PlatformViewEmbedder {
     head.style.transform = float64ListToCssTransform(headTransform.storage);
   }
 
-  /// Sets the transform origin to the top-left corner of the element.
+  /// Sets the transform origin and anchors the element to the top-left corner.
   ///
   /// By default, the transform origin is the center of the element, but
   /// Flutter assumes the transform origin is the top-left point.
+  ///
+  /// Without an explicit left/top, a `position: absolute` element falls back
+  /// to its static position, which is at the right edge of its containing
+  /// block in RTL documents (`dir="rtl"`).
   void _resetAnchor(DomElement element) {
-    element.style.transformOrigin = '0 0 0';
-    element.style.position = 'absolute';
+    element.style
+      ..transformOrigin = '0 0 0'
+      ..position = 'absolute'
+      ..top = '0'
+      ..left = '0';
   }
 
   /// Optimizes the scene to use the fewest possible canvases. This sets up
@@ -276,11 +283,11 @@ class PlatformViewEmbedder {
     _context.optimizedComposition = composition;
     // Create new picture recorders for the optimized canvases and record
     // which pictures go in which canvas.
-    final optimizedCanvasRecorders = <LayerPictureRecorder>[];
+    final optimizedCanvasRecorders = <EnginePictureRecorder>[];
     final optimizedCanvases = <LayerCanvas>[];
     final pictureToOptimizedCanvasMap = <PictureLayer, LayerCanvas>{};
     for (final CompositionCanvas canvas in composition.canvases) {
-      final pictureRecorder = ui.PictureRecorder() as LayerPictureRecorder;
+      final pictureRecorder = EnginePictureRecorder();
       optimizedCanvasRecorders.add(pictureRecorder);
       final layerCanvas =
           ui.Canvas(pictureRecorder, ui.Offset.zero & _frameSize.toSize()) as LayerCanvas;
@@ -324,7 +331,7 @@ class PlatformViewEmbedder {
       picture.dispose();
     }
 
-    for (final LayerPictureRecorder recorder in _context.measuringPictureRecorders.values) {
+    for (final EnginePictureRecorder recorder in _context.measuringPictureRecorders.values) {
       if (recorder.isRecording) {
         recorder.endRecording();
       }
@@ -857,8 +864,8 @@ class PlatformViewSceneElement extends SceneElement {
 class EmbedderFrameContext {
   /// Picture recorders which were created to measure the final bounds of the
   /// picture in the scene.
-  final Map<PictureLayer, LayerPictureRecorder> measuringPictureRecorders =
-      <PictureLayer, LayerPictureRecorder>{};
+  final Map<PictureLayer, EnginePictureRecorder> measuringPictureRecorders =
+      <PictureLayer, EnginePictureRecorder>{};
 
   /// List of picture recorders and platform view ids in the order they were
   /// painted.
@@ -870,7 +877,7 @@ class EmbedderFrameContext {
 
   /// The picture recorders for the optimized composition. This is set by
   /// calling [optimizeComposition].
-  List<LayerPictureRecorder>? optimizedCanvasRecorders;
+  List<EnginePictureRecorder>? optimizedCanvasRecorders;
 
   /// The Canvases which will be drawn into in the optimized composition. This
   /// is set by calling [optimizeComposition].

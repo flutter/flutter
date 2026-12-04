@@ -8,7 +8,9 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/async_guard.dart';
+import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -103,7 +105,7 @@ void main() {
     );
   });
 
-  testWithoutContext('incremental compile single dart compile', () async {
+  test('incremental compile single dart compile', () async {
     fakeProcessManager.addCommand(
       FakeCommand(
         command: const <String>[
@@ -131,7 +133,98 @@ void main() {
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('incremental compile sends correct package URI for pub workspace member package located under root lib/', () async {
+  test('incremental compile exits the tool with cache deletion advice when dartaotruntime cannot run', () async {
+    // Regression test for https://github.com/flutter/flutter/issues/193518.
+    final fileSystem = MemoryFileSystem.test();
+    final generatorWithMissingRuntime = DefaultResidentCompiler(
+      'sdkroot',
+      buildInfo: BuildInfo.debug,
+      logger: testLogger,
+      processManager: fakeProcessManager..excludedExecutables.add('Artifact.engineDartAotRuntime'),
+      artifacts: FakeArtifacts(fileSystem: fileSystem, sdkPath: '/bin/cache/dart-sdk'),
+      platform: FakePlatform(),
+      fileSystem: fileSystem,
+      stdoutHandler: generatorStdoutHandler,
+      shutdownHooks: FakeShutdownHooks(),
+      config: Config.test(),
+    );
+
+    await expectLater(
+      asyncGuard(
+        () => generatorWithMissingRuntime.recompile(
+          Uri.parse('/path/to/main.dart'),
+          null,
+          outputPath: '/build/',
+          packageConfig: PackageConfig.empty,
+          fs: fileSystem,
+          projectRootPath: '',
+        ),
+      ),
+      throwsToolExit(
+        message:
+            'Unable to find dartaotruntime binary at Artifact.engineDartAotRuntime.\n'
+            'The Dart SDK cache appears to be incomplete or corrupted (often caused '
+            'by antivirus software quarantining files).\n'
+            'Please delete /bin/cache and re-run your command '
+            'to re-download the Dart SDK. '
+            'If this issue persists, add your Flutter SDK directory to your antivirus exclusions.',
+      ),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
+
+  test('incremental compile runs the frontend server from source with the Dart binary '
+      'when frontendServerStarterPath is provided', () async {
+    // The starter script is run with dart, so dartaotruntime is not required.
+    fakeProcessManager.excludedExecutables.add('Artifact.engineDartAotRuntime');
+    fakeProcessManager.addCommand(
+      FakeCommand(
+        command: <String>[
+          'Artifact.engineDartBinary',
+          '/path/to/frontend_server_starter.dart',
+          ...frontendServerCommand.skip(2),
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
+        stdout: 'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0',
+        stdin: frontendServerStdIn,
+      ),
+    );
+    final generatorWithStarter = DefaultResidentCompiler(
+      'sdkroot',
+      buildInfo: const BuildInfo(
+        BuildMode.debug,
+        null,
+        trackWidgetCreation: true,
+        treeShakeIcons: false,
+        packageConfigPath: '.dart_tool/package_config.json',
+        frontendServerStarterPath: '/path/to/frontend_server_starter.dart',
+      ),
+      logger: testLogger,
+      processManager: fakeProcessManager,
+      artifacts: Artifacts.test(),
+      platform: FakePlatform(),
+      fileSystem: MemoryFileSystem.test(),
+      stdoutHandler: generatorStdoutHandler,
+      shutdownHooks: FakeShutdownHooks(),
+      config: Config.test(),
+    );
+
+    final CompilerOutput? output = await generatorWithStarter.recompile(
+      Uri.parse('/path/to/main.dart'),
+      null,
+      outputPath: '/build/',
+      packageConfig: PackageConfig.empty,
+      fs: MemoryFileSystem.test(),
+      projectRootPath: '',
+    );
+    expect(frontendServerStdIn.getAndClear(), 'compile /path/to/main.dart\n');
+    expect(output?.outputFilename, equals('/path/to/main.dart.dill'));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
+
+  test('incremental compile sends correct package URI for pub workspace member package located under root lib/', () async {
     final packageConfig = PackageConfig(<Package>[
       Package(
         'root',
@@ -184,7 +277,7 @@ void main() {
     );
   });
 
-  testWithoutContext('incremental compile single dart compile with filesystem scheme', () async {
+  test('incremental compile single dart compile with filesystem scheme', () async {
     fakeProcessManager.addCommand(
       FakeCommand(
         command: const <String>[
@@ -216,7 +309,69 @@ void main() {
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('incremental compile single dart compile abnormally terminates', () async {
+  test('DDC compile forwards compiler diagnostics to stderr', () async {
+    final ddcGenerator = DefaultResidentCompiler(
+      'sdkroot',
+      buildInfo: BuildInfo.debug,
+      logger: testLogger,
+      processManager: fakeProcessManager,
+      artifacts: Artifacts.test(),
+      platform: FakePlatform(),
+      fileSystem: MemoryFileSystem.test(),
+      shutdownHooks: FakeShutdownHooks(),
+      config: Config.test(),
+      targetModel: TargetModel.dartdevc,
+    );
+    const webDartRuntime = 'Artifact.engineDartAotRuntime.TargetPlatform.web_javascript';
+    const webFrontendServer =
+        'Artifact.frontendServerSnapshotForEngineDartSdk'
+        '.TargetPlatform.web_javascript';
+    fakeProcessManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          webDartRuntime,
+          webFrontendServer,
+          '--sdk-root',
+          'sdkroot/',
+          '--incremental',
+          '--target=dartdevc',
+          '--experimental-emit-debug-metadata',
+          '--output-dill',
+          '/build/',
+          '--packages',
+          '.dart_tool/package_config.json',
+          '-Ddart.vm.profile=false',
+          '-Ddart.vm.product=false',
+          '--enable-asserts',
+          '--track-creation-locations',
+          '--initialize-from-dill',
+          'build/471e67e273aac2e3e05542afef95ef7f.cache.dill.track.dill',
+          '--verbosity=error',
+        ],
+        stdout: 'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 2',
+        stderr: 'compiler stderr',
+        stdin: frontendServerStdIn,
+      ),
+    );
+
+    await ddcGenerator.recompile(
+      Uri.parse('/path/to/main.dart'),
+      null /* invalidatedFiles */,
+      outputPath: '/build/',
+      packageConfig: PackageConfig.empty,
+      fs: MemoryFileSystem(),
+      projectRootPath: '',
+    );
+
+    expect(testLogger.statusText, isEmpty);
+    // The stdout and stderr streams are read independently, so their relative
+    // order is not guaranteed.
+    expect(testLogger.errorText, contains('line1\nline2\n'));
+    expect(testLogger.errorText, contains('compiler stderr\n'));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
+
+  test('incremental compile single dart compile abnormally terminates', () async {
     fakeProcessManager.addCommand(
       FakeCommand(
         command: const <String>[
@@ -245,40 +400,105 @@ void main() {
     );
   });
 
-  testWithoutContext(
-    'incremental compile single dart compile abnormally terminates via exitCode',
-    () async {
-      fakeProcessManager.addCommand(
-        FakeCommand(
-          command: const <String>[
-            ...frontendServerCommand,
-            '--initialize-from-dill',
-            expectedCachePath,
-            '--verbosity=error',
-          ],
-          stdin: frontendServerStdIn,
-          exitCode: 1,
-        ),
-      );
+  test('incremental compile single dart compile abnormally terminates via exitCode', () async {
+    fakeProcessManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          ...frontendServerCommand,
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
+        stdin: frontendServerStdIn,
+        exitCode: 1,
+      ),
+    );
 
+    expect(
+      asyncGuard(
+        () => generator.recompile(
+          Uri.parse('/path/to/main.dart'),
+          null,
+          /* invalidatedFiles */
+          outputPath: '/build/',
+          packageConfig: PackageConfig.empty,
+          fs: MemoryFileSystem(),
+          projectRootPath: '',
+        ),
+      ),
+      throwsToolExit(message: 'The Dart compiler exited unexpectedly.'),
+    );
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/197236.
+  for (final nativeAssetsYaml in <Uri?>[null, Uri.parse('file:///build/native_assets.yaml')]) {
+    test('incremental compile does not crash when writing to the stdin of an exited frontend server'
+        '${nativeAssetsYaml != null ? ' with native assets' : ''}', () async {
+      // Collect every uncaught error, not only the first one. The stdin sink
+      // is created in this zone so that its write errors are reported here.
+      final errors = <Object>[];
+      final compileDone = Completer<void>();
+      unawaited(
+        runZonedGuarded(() async {
+          fakeProcessManager.addCommand(
+            FakeCommand(
+              command: <String>[
+                ...frontendServerCommand,
+                '--initialize-from-dill',
+                expectedCachePath,
+                if (nativeAssetsYaml != null) ...<String>[
+                  '--native-assets',
+                  nativeAssetsYaml.toString(),
+                ],
+                '--verbosity=error',
+              ],
+              stdin: IOSink(ClosedStdinController()),
+              exitCode: 1,
+            ),
+          );
+          try {
+            await generator.recompile(
+              Uri.parse('/path/to/main.dart'),
+              null,
+              /* invalidatedFiles */
+              outputPath: '/build/',
+              packageConfig: PackageConfig.empty,
+              fs: MemoryFileSystem.test(),
+              projectRootPath: '',
+              nativeAssetsYaml: nativeAssetsYaml,
+            );
+          } finally {
+            compileDone.complete();
+          }
+        }, (Object error, StackTrace stackTrace) => errors.add(error)),
+      );
+      await compileDone.future;
+      await pumpEventQueue();
+
+      expect(errors, isNot(contains(isA<SocketException>())));
+      expect(errors, isNot(contains(isA<StateError>())));
       expect(
-        asyncGuard(
-          () => generator.recompile(
-            Uri.parse('/path/to/main.dart'),
-            null,
-            /* invalidatedFiles */
-            outputPath: '/build/',
-            packageConfig: PackageConfig.empty,
-            fs: MemoryFileSystem(),
-            projectRootPath: '',
+        errors,
+        contains(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            'The Dart compiler exited unexpectedly.',
           ),
         ),
-        throwsToolExit(message: 'The Dart compiler exited unexpectedly.'),
       );
-    },
-  );
+      // Only the first write is attempted, and it is not logged as sent.
+      expect(
+        'Failed to write to the frontend server: SocketException'.allMatches(testLogger.traceText),
+        hasLength(1),
+      );
+      expect(testLogger.traceText, isNot(contains('<- native-assets')));
+      expect(testLogger.traceText, isNot(contains('<- compile')));
+      expect(fakeProcessManager, hasNoRemainingExpectations);
+    });
+  }
 
-  testWithoutContext('incremental compile and recompile', () async {
+  test('incremental compile and recompile', () async {
     final completer = Completer<void>();
     fakeProcessManager.addCommand(
       FakeCommand(
@@ -345,7 +565,7 @@ void main() {
     );
   });
 
-  testWithoutContext('incremental compile and recompile with filesystem scheme', () async {
+  test('incremental compile and recompile with filesystem scheme', () async {
     final completer = Completer<void>();
     fakeProcessManager.addCommand(
       FakeCommand(
@@ -425,99 +645,96 @@ void main() {
     );
   });
 
-  testWithoutContext(
-    'incremental compile and recompile non-entrypoint file with filesystem scheme',
-    () async {
-      final Uri mainUri = Uri.parse('file:///foo/bar/fizz/main.dart');
-      const expectedMainUri = 'scheme:///main.dart';
-      final updatedUris = <Uri>[mainUri, Uri.parse('file:///foo/bar/fizz/other.dart')];
-      const expectedUpdatedUris = <String>[expectedMainUri, 'scheme:///other.dart'];
+  test('incremental compile and recompile non-entrypoint file with filesystem scheme', () async {
+    final Uri mainUri = Uri.parse('file:///foo/bar/fizz/main.dart');
+    const expectedMainUri = 'scheme:///main.dart';
+    final updatedUris = <Uri>[mainUri, Uri.parse('file:///foo/bar/fizz/other.dart')];
+    const expectedUpdatedUris = <String>[expectedMainUri, 'scheme:///other.dart'];
 
-      final completer = Completer<void>();
-      fakeProcessManager.addCommand(
-        FakeCommand(
-          command: const <String>[
-            ...frontendServerCommand,
-            '--filesystem-root',
-            '/foo/bar/fizz',
-            '--filesystem-scheme',
-            'scheme',
-            '--initialize-from-dill',
-            expectedCachePath,
-            '--verbosity=error',
-          ],
-          stdout: 'result abc\nline0\nline1\nabc\nabc /path/to/main.dart.dill 0',
-          stdin: frontendServerStdIn,
-          completer: completer,
-        ),
-      );
-      await generatorWithScheme.recompile(
-        Uri.parse('file:///foo/bar/fizz/main.dart'),
-        null,
-        /* invalidatedFiles */
-        outputPath: '/build/',
-        packageConfig: PackageConfig.empty,
-        fs: MemoryFileSystem(),
-        projectRootPath: '',
-      );
-      expect(frontendServerStdIn.getAndClear(), 'compile scheme:///main.dart\n');
+    final completer = Completer<void>();
+    fakeProcessManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          ...frontendServerCommand,
+          '--filesystem-root',
+          '/foo/bar/fizz',
+          '--filesystem-scheme',
+          'scheme',
+          '--initialize-from-dill',
+          expectedCachePath,
+          '--verbosity=error',
+        ],
+        stdout: 'result abc\nline0\nline1\nabc\nabc /path/to/main.dart.dill 0',
+        stdin: frontendServerStdIn,
+        completer: completer,
+      ),
+    );
+    await generatorWithScheme.recompile(
+      Uri.parse('file:///foo/bar/fizz/main.dart'),
+      null,
+      /* invalidatedFiles */
+      outputPath: '/build/',
+      packageConfig: PackageConfig.empty,
+      fs: MemoryFileSystem(),
+      projectRootPath: '',
+    );
+    expect(frontendServerStdIn.getAndClear(), 'compile scheme:///main.dart\n');
 
-      // No accept or reject commands should be issued until we
-      // send recompile request.
-      await _accept(generatorWithScheme, frontendServerStdIn, '');
-      await _reject(
-        generatorWithSchemeStdoutHandler,
-        generatorWithScheme,
-        frontendServerStdIn,
-        '',
-        '',
-      );
+    // No accept or reject commands should be issued until we
+    // send recompile request.
+    await _accept(generatorWithScheme, frontendServerStdIn, '');
+    await _reject(
+      generatorWithSchemeStdoutHandler,
+      generatorWithScheme,
+      frontendServerStdIn,
+      '',
+      '',
+    );
 
-      await _recompile(
-        generatorWithSchemeStdoutHandler,
-        generatorWithScheme,
-        frontendServerStdIn,
-        'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0\n',
-        mainUri: mainUri,
-        expectedMainUri: expectedMainUri,
-        updatedUris: updatedUris,
-        expectedUpdatedUris: expectedUpdatedUris,
-      );
+    await _recompile(
+      generatorWithSchemeStdoutHandler,
+      generatorWithScheme,
+      frontendServerStdIn,
+      'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0\n',
+      mainUri: mainUri,
+      expectedMainUri: expectedMainUri,
+      updatedUris: updatedUris,
+      expectedUpdatedUris: expectedUpdatedUris,
+    );
 
-      await _accept(generatorWithScheme, frontendServerStdIn, r'^accept\n$');
+    await _accept(generatorWithScheme, frontendServerStdIn, r'^accept\n$');
 
-      await _recompile(
-        generatorWithSchemeStdoutHandler,
-        generatorWithScheme,
-        frontendServerStdIn,
-        'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0\n',
-        mainUri: mainUri,
-        expectedMainUri: expectedMainUri,
-        updatedUris: updatedUris,
-        expectedUpdatedUris: expectedUpdatedUris,
-      );
-      // No sources returned from reject command.
-      await _reject(
-        generatorWithSchemeStdoutHandler,
-        generatorWithScheme,
-        frontendServerStdIn,
-        'result abc\nabc\n',
-        r'^reject\n$',
-      );
-      completer.complete();
-      expect(frontendServerStdIn.getAndClear(), isEmpty);
-      expect(
-        testLogger.errorText,
-        equals(
-          'line0\nline1\n'
-          'line1\nline2\n'
-          'line1\nline2\n',
-        ),
-      );
-    },
-  );
+    await _recompile(
+      generatorWithSchemeStdoutHandler,
+      generatorWithScheme,
+      frontendServerStdIn,
+      'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0\n',
+      mainUri: mainUri,
+      expectedMainUri: expectedMainUri,
+      updatedUris: updatedUris,
+      expectedUpdatedUris: expectedUpdatedUris,
+    );
+    // No sources returned from reject command.
+    await _reject(
+      generatorWithSchemeStdoutHandler,
+      generatorWithScheme,
+      frontendServerStdIn,
+      'result abc\nabc\n',
+      r'^reject\n$',
+    );
+    completer.complete();
+    expect(frontendServerStdIn.getAndClear(), isEmpty);
+    expect(
+      testLogger.errorText,
+      equals(
+        'line0\nline1\n'
+        'line1\nline2\n'
+        'line1\nline2\n',
+      ),
+    );
+  });
 
-  testWithoutContext('incremental compile can suppress errors', () async {
+  test('incremental compile can suppress errors', () async {
     final completer = Completer<void>();
     fakeProcessManager.addCommand(
       FakeCommand(
@@ -568,7 +785,7 @@ void main() {
     expect(testLogger.traceText, contains('line1\nline2\n'));
   });
 
-  testWithoutContext('incremental compile and recompile twice', () async {
+  test('incremental compile and recompile twice', () async {
     final completer = Completer<void>();
     fakeProcessManager.addCommand(
       FakeCommand(
@@ -618,7 +835,7 @@ void main() {
     );
   });
 
-  testWithoutContext('incremental compile with dartPluginRegistrant', () async {
+  test('incremental compile with dartPluginRegistrant', () async {
     fakeProcessManager.addCommand(
       FakeCommand(
         command: const <String>[
@@ -660,7 +877,7 @@ void main() {
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('compile does not pass libraries-spec when using a platform dill', () async {
+  test('compile does not pass libraries-spec when using a platform dill', () async {
     fakeProcessManager.addCommand(
       FakeCommand(
         command: const <String>[
