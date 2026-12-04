@@ -488,4 +488,65 @@ void testMain() {
     expect(program.name, assetKey);
     expect(program.floatCount, 70);
   });
+
+  test('a stale failed load does not evict a newer load of the same asset', () async {
+    const assetKey = 'concurrently_loaded_shader';
+
+    // The asset does not exist yet, so this load fails once its fetch resolves.
+    final Future<ui.FragmentProgram> staleLoad = renderer.createFragmentProgram(assetKey);
+    expect(
+      reason: 'Concurrent loads of one asset share the in-flight load',
+      renderer.createFragmentProgram(assetKey),
+      same(staleLoad),
+    );
+
+    renderer.clearFragmentProgramCache();
+    assetScope.setAsset(assetKey, stringAsUtf8Data(kJsonArrayIPLR));
+    final Future<ui.FragmentProgram> newLoad = renderer.createFragmentProgram(assetKey);
+    expect(newLoad, isNot(same(staleLoad)));
+
+    await expectLater(staleLoad, throwsA(isA<HttpFetchNoPayloadError>()));
+    expect(
+      reason: 'The stale load failing must not evict the newer cached load',
+      renderer.createFragmentProgram(assetKey),
+      same(newLoad),
+    );
+    final program = await newLoad as EngineFragmentProgram;
+    expect(program.floatCount, 70);
+  });
+
+  test('shaders from one program have independent uniforms and lifetimes', () {
+    final program = EngineFragmentProgram.fromBytes('test', utf8.encode(kJsonIPLR));
+    final first = program.fragmentShader() as EngineFragmentShader;
+    final second = program.fragmentShader() as EngineFragmentShader;
+
+    second.setFloat(0, 7);
+    final BackendShader secondBackend = second.backendShader;
+
+    first.setFloat(0, 3);
+    first.getUniformFloat('u_alpha').set(0.5);
+    expect(second.debugFloats[0], 7);
+    expect(second.debugFloats[4], 0);
+    expect(
+      reason: 'Writing to one shader does not invalidate another shader of the program',
+      second.cachedBackendShader,
+      same(secondBackend),
+    );
+
+    final BackendShader firstBackend = first.backendShader;
+    first.dispose();
+    expect(firstBackend.debugDisposed, isTrue);
+    expect(secondBackend.debugDisposed, isFalse);
+
+    // The program keeps working for the remaining and new shaders.
+    second.setFloat(0, 8);
+    expect(second.backendShader.debugDisposed, isFalse);
+    final third = program.fragmentShader() as EngineFragmentShader;
+    expect(third.debugFloats, everyElement(0));
+    expect(third.backendShader.debugDisposed, isFalse);
+
+    second.dispose();
+    third.dispose();
+    program.dispose();
+  });
 }

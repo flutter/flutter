@@ -13,17 +13,13 @@ import 'package:ui/ui.dart' as ui;
 
 import '../common/test_initialization.dart';
 
-Future<EngineImage> createTestImage() async {
+Future<EngineImage> createTestImage({int width = 2, int height = 2}) async {
   final completer = Completer<EngineImage>();
-  ui.decodeImageFromPixels(
-    Uint8List.fromList(List<int>.filled(16, 0)),
-    2,
-    2,
-    ui.PixelFormat.rgba8888,
-    (ui.Image image) {
-      completer.complete(image as EngineImage);
-    },
-  );
+  ui.decodeImageFromPixels(Uint8List(width * height * 4), width, height, ui.PixelFormat.rgba8888, (
+    ui.Image image,
+  ) {
+    completer.complete(image as EngineImage);
+  });
   return completer.future;
 }
 
@@ -201,6 +197,43 @@ void testMain() {
       program.dispose();
     });
 
+    test('FragmentShader stores each sampler size at its own offset after the uniforms', () async {
+      final program = EngineFragmentProgram.fromBytes(
+        'two_samplers',
+        utf8.encode(_kTwoSamplerShaderJson),
+      );
+      expect(program.floatCount, 2);
+      expect(program.textureCount, 2);
+      final fragmentShader = program.fragmentShader() as EngineFragmentShader;
+      final EngineImage wide = await createTestImage(width: 3, height: 1);
+      final EngineImage tall = await createTestImage(width: 1, height: 4);
+
+      fragmentShader.setFloat(0, 5);
+      fragmentShader.setFloat(1, 6);
+      // Bind the second sampler first, so its size must not depend on call order.
+      fragmentShader.setImageSampler(1, tall);
+      expect(fragmentShader.debugFloats, <double>[5, 6, 0, 0, 1, 4]);
+      expect(
+        () => fragmentShader.backendShader,
+        throwsA(
+          isA<Exception>().having(
+            (Exception e) => e.toString(),
+            'toString()',
+            contains('image sampler 0 has not been set'),
+          ),
+        ),
+      );
+
+      fragmentShader.setImageSampler(0, wide);
+      expect(fragmentShader.debugFloats, <double>[5, 6, 3, 1, 1, 4]);
+      expect(fragmentShader.backendShader.debugDisposed, isFalse);
+
+      fragmentShader.dispose();
+      wide.dispose();
+      tall.dispose();
+      program.dispose();
+    });
+
     test('Gradient validates color stops count', () {
       final threeColors = <ui.Color>[
         const ui.Color(0xFF000000),
@@ -267,6 +300,45 @@ const String _kTextureShaderJson = r'''
         "columns": 1,
         "location": 1,
         "name": "u_texture",
+        "rows": 1,
+        "type": 12
+      }
+    ]
+  }
+}
+''';
+
+const String _kTwoSamplerShaderJson = r'''
+{
+  "sksl": {
+    "entrypoint": "main",
+    "shader": "uniform vec2 u_scale;\nuniform shader u_first;\nuniform shader u_second;\nuniform half2 u_first_size;\nuniform half2 u_second_size;\n\nhalf4 main(float2 fragCoord) {\n  return u_first.eval(fragCoord * u_scale / float2(u_first_size)) + u_second.eval(fragCoord * u_scale / float2(u_second_size));\n}\n",
+    "stage": 1,
+    "uniforms": [
+      {
+        "array_elements": 0,
+        "bit_width": 32,
+        "columns": 1,
+        "location": 0,
+        "name": "u_scale",
+        "rows": 2,
+        "type": 10
+      },
+      {
+        "array_elements": 0,
+        "bit_width": 0,
+        "columns": 1,
+        "location": 1,
+        "name": "u_first",
+        "rows": 1,
+        "type": 12
+      },
+      {
+        "array_elements": 0,
+        "bit_width": 0,
+        "columns": 1,
+        "location": 2,
+        "name": "u_second",
         "rows": 1,
         "type": 12
       }

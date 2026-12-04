@@ -64,14 +64,24 @@ int _liveStringCount() => withStackScope((StackScope scope) {
   return counts[24];
 });
 
-String _shaderBundle(String source) => jsonEncode(<String, Object?>{
-  'sksl': <String, Object?>{
-    'entrypoint': 'main',
-    'shader': source,
-    'stage': 1,
-    'uniforms': <Object?>[],
-  },
+/// The number of native shaders currently alive.
+///
+/// The index matches `shaderCount` in `SkwasmRenderer.dumpDebugInfo`.
+int _liveShaderCount() => withStackScope((StackScope scope) {
+  final Pointer<Uint32> counts = scope.allocUint32Array(28);
+  skwasmGetLiveObjectCounts(counts);
+  return counts[22];
 });
+
+String _shaderBundle(String source, {List<Object?> uniforms = const <Object?>[]}) =>
+    jsonEncode(<String, Object?>{
+      'sksl': <String, Object?>{
+        'entrypoint': 'main',
+        'shader': source,
+        'stage': 1,
+        'uniforms': uniforms,
+      },
+    });
 
 void testMain() {
   setUpUnitTests(setUpTestViewDimensions: false);
@@ -90,6 +100,40 @@ void testMain() {
 
       program.dispose();
       expect(_liveRuntimeEffectCount(), runtimeEffectsBefore);
+    });
+
+    test('Rebuilding a FragmentShader after a uniform change releases the old native shader', () {
+      final program = EngineFragmentProgram.fromBytes(
+        'uniform',
+        utf8.encode(
+          _shaderBundle(
+            'uniform float u_value;\nhalf4 main(float2 fragCoord) { return half4(u_value); }',
+            uniforms: <Object?>[
+              <String, Object?>{
+                'array_elements': 0,
+                'bit_width': 32,
+                'columns': 1,
+                'location': 0,
+                'name': 'u_value',
+                'rows': 1,
+                'type': 10,
+              },
+            ],
+          ),
+        ),
+      );
+      final shader = program.fragmentShader() as EngineFragmentShader;
+      final int shadersBefore = _liveShaderCount();
+
+      for (var i = 0; i < 3; i++) {
+        shader.setFloat(0, i.toDouble());
+        expect(shader.backendShader.debugDisposed, isFalse);
+        expect(_liveShaderCount(), shadersBefore + 1, reason: 'after rebuild $i');
+      }
+
+      shader.dispose();
+      expect(_liveShaderCount(), shadersBefore);
+      program.dispose();
     });
 
     test(
