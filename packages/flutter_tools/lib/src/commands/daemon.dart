@@ -45,6 +45,7 @@ import '../run_cold.dart';
 import '../run_hot.dart';
 import '../runner/flutter_command.dart';
 import '../vmservice.dart';
+import '../web/web_debug_config.dart';
 import '../web/web_runner.dart';
 
 const protocolVersion = '0.6.1';
@@ -67,6 +68,7 @@ class DaemonCommand extends FlutterCommand {
     this._androidWorkflow,
     super.applicationPackages,
     this._deviceManager,
+    this._emulatorManager,
     this._flutterHookRunner,
     this.hidden = false,
     this._webRunnerFactory,
@@ -88,6 +90,7 @@ class DaemonCommand extends FlutterCommand {
   final Xcode? _xcode;
   final AndroidWorkflow? _androidWorkflow;
   final DeviceManager? _deviceManager;
+  final EmulatorManager? _emulatorManager;
 
   AndroidSdk? get _androidSdk => _androidContext.androidSdk;
   Java? get _java => _androidContext.java;
@@ -131,6 +134,7 @@ class DaemonCommand extends FlutterCommand {
         buildTargets: _buildTargets,
         deviceManager: _deviceManager,
         devtoolsLauncher: _devtoolsLauncher,
+        emulatorManager: _emulatorManager,
         featureFlags: runner!.featureFlags,
         flutterHookRunner: _flutterHookRunner,
         java: _java,
@@ -161,6 +165,7 @@ class DaemonCommand extends FlutterCommand {
       buildTargets: _buildTargets,
       deviceManager: _deviceManager,
       devtoolsLauncher: _devtoolsLauncher,
+      emulatorManager: _emulatorManager,
       featureFlags: runner!.featureFlags,
       flutterHookRunner: _flutterHookRunner,
       java: _java,
@@ -195,6 +200,7 @@ class DaemonServer {
     this.androidWorkflow,
     @visibleForTesting this._bind = ServerSocket.bind,
     this.deviceManager,
+    this.emulatorManager,
     this.flutterHookRunner,
     this.java,
     this.notifyingLogger,
@@ -221,6 +227,7 @@ class DaemonServer {
 
   final Analytics analytics;
   final DeviceManager? deviceManager;
+  final EmulatorManager? emulatorManager;
   final Java? java;
   final AndroidSdk? androidSdk;
   final FeatureFlags featureFlags;
@@ -267,6 +274,7 @@ class DaemonServer {
         buildTargets: buildTargets,
         deviceManager: deviceManager,
         devtoolsLauncher: devtoolsLauncher,
+        emulatorManager: emulatorManager,
         featureFlags: featureFlags,
         flutterHookRunner: flutterHookRunner,
         java: java,
@@ -309,6 +317,7 @@ class Daemon {
     AndroidSdk? androidSdk,
     AndroidWorkflow? androidWorkflow,
     DeviceManager? deviceManager,
+    EmulatorManager? emulatorManager,
     FileTransfer fileTransfer = const FileTransfer(),
     FlutterHookRunner? flutterHookRunner,
     Java? java,
@@ -354,6 +363,7 @@ class Daemon {
         iosWorkflow: iosWorkflow,
         xcode: xcode,
         androidSdk: androidSdk,
+        emulatorManager: emulatorManager,
         java: java,
       ),
     );
@@ -385,6 +395,7 @@ class Daemon {
     AndroidSdk? androidSdk,
     AndroidWorkflow? androidWorkflow,
     DeviceManager? deviceManager,
+    EmulatorManager? emulatorManager,
     FlutterHookRunner? flutterHookRunner,
     Java? java,
     WebRunnerFactory? webRunnerFactory,
@@ -404,6 +415,7 @@ class Daemon {
       buildTargets: buildTargets,
       deviceManager: deviceManager,
       devtoolsLauncher: devtoolsLauncher,
+      emulatorManager: emulatorManager,
       featureFlags: featureFlags,
       flutterHookRunner: flutterHookRunner,
       java: java,
@@ -903,7 +915,6 @@ class AppDomain extends Domain {
     String? route,
     DebuggingOptions options,
     bool enableHotReload, {
-    Map<String, String> webDefines = const <String, String>{},
     File? applicationBinary,
     required bool trackWidgetCreation,
     String? projectRootPath,
@@ -928,11 +939,12 @@ class AppDomain extends Domain {
     fs.currentDirectory = fs.directory(projectDirectory);
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
 
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      device,
-      toolContext: toolContext,
+    final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: options.buildInfo,
-      target: target,
+      debuggingOptions: options,
+      flutterProject: flutterProject,
+      toolContext: toolContext,
+      urlTunneller: daemon.daemonDomain.exposeUrl,
       userIdentifier: userIdentifier,
     );
 
@@ -955,7 +967,6 @@ class AppDomain extends Domain {
         target: target,
         toolContext: toolContext,
         urlTunneller: options.webConfig.enableExposeUrl ? daemon.daemonDomain.exposeUrl : null,
-        webDefines: webDefines,
       );
     } else if (enableHotReload) {
       runner = HotRunner(
@@ -1501,6 +1512,7 @@ class DeviceDomain extends Domain {
         castStringKeyedMap(args['debuggingOptions'])!,
         // We are using prebuilts, build info does not matter here.
         BuildInfo.dummy,
+        platformOptionParsers: const <PlatformDebuggingOptionsParser>[WebDebugConfig.tryFromJson],
       ),
       mainPath: _getStringArg(args, 'mainPath'),
       route: _getStringArg(args, 'route'),

@@ -5,7 +5,9 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:macrobenchmarks/src/web/recorder.dart';
@@ -318,4 +320,93 @@ void main() {
       }
     });
   });
+
+  group('ParagraphRecorder', () {
+    tearDown(() {
+      ui.PlatformDispatcher.instance.onBeginFrame = null;
+      ui.PlatformDispatcher.instance.onDrawFrame = null;
+    });
+
+    test('clears PlatformDispatcher frame callbacks on completion', () async {
+      final recorder = _TestParagraphRecorder();
+      final Profile profile = await recorder.run();
+
+      expect(ui.PlatformDispatcher.instance.onBeginFrame, isNull);
+      expect(ui.PlatformDispatcher.instance.onDrawFrame, isNull);
+      expect(
+        profile.scoreData.keys,
+        containsAll(<String>[
+          'buildDuration',
+          'layoutDuration',
+          'cachedLayoutDuration',
+          'paintDuration',
+          'cachedPaintDuration',
+          'totalDuration',
+          'cachedTotalDuration',
+        ]),
+      );
+    });
+
+    test('clears PlatformDispatcher frame callbacks and completes once on error', () async {
+      final failure = StateError('buildParagraphs failed');
+      final recorder = _TestParagraphRecorder(onBuildError: failure);
+
+      Object? caughtError;
+      await runZonedGuarded(
+        () async {
+          try {
+            await recorder.run();
+          } on Object catch (error) {
+            caughtError = error;
+          }
+        },
+        (Object error, StackTrace stackTrace) {
+          // Ignore the rethrown uncaught error on the frame callback zone.
+        },
+      );
+
+      expect(caughtError, same(failure));
+      expect(ui.PlatformDispatcher.instance.onBeginFrame, isNull);
+      expect(ui.PlatformDispatcher.instance.onDrawFrame, isNull);
+      // Clean up the unpaired `startMeasureFrame` call from the failed frame.
+      endMeasureFrame();
+    });
+  });
+}
+
+class _TestParagraphRecorder extends ParagraphRecorder {
+  _TestParagraphRecorder({this.onBuildError}) : super(name: 'test_paragraph');
+
+  final Object? onBuildError;
+  int _completedSamples = 0;
+
+  @override
+  double get layoutWidth => 200.0;
+
+  @override
+  double get relayoutWidth => 160.0;
+
+  @override
+  ui.Offset paragraphOffset(int index, ui.Offset baseOffset) => baseOffset;
+
+  @override
+  List<ui.Paragraph> buildParagraphs(int iteration) {
+    if (onBuildError != null) {
+      throw onBuildError!;
+    }
+    final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 14.0))
+      ..addText('Sample $iteration');
+    return <ui.Paragraph>[builder.build()];
+  }
+
+  @override
+  bool shouldContinue() {
+    _completedSamples += 1;
+    if (_completedSamples == 1) {
+      profile!.stopWarmingUp();
+      return true;
+    }
+    profile!.stopBenchmark();
+    return false;
+  }
 }
