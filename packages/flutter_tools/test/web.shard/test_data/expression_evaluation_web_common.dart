@@ -80,6 +80,7 @@ Future<void> testAll({required bool useDDCLibraryBundleFormat}) async {
       await evaluateErrorExpressions(flutter);
       await evaluateTrivialExpressions(flutter);
       await evaluateComplexExpressions(flutter);
+      await evaluateConcurrentExpressions(flutter);
 
       // Test that the call comes from some Dart getter called `current` (the
       // location of which will be compiler-specific) and that the lines and
@@ -212,6 +213,19 @@ Future<void> evaluateTrivialExpressions(FlutterTestDriver flutter) async {
 Future<void> evaluateComplexExpressions(FlutterTestDriver flutter) async {
   final ObjRef res = await flutter.evaluateInFrame('new DateTime.now().year');
   expectInstance(res, InstanceKind.kDouble, DateTime.now().year.toString());
+}
+
+Future<void> evaluateConcurrentExpressions(FlutterTestDriver flutter) async {
+  const concurrentEvaluations = 20;
+  final List<(int, ObjRef)> results = await Future.wait(
+    List<Future<(int, ObjRef)>>.generate(concurrentEvaluations, (int i) async {
+      final ObjRef res = await flutter.evaluateInFrame('$i');
+      return (i, res);
+    }),
+  );
+  for (final (int i, ObjRef res) in results) {
+    expectInstance(res, InstanceKind.kDouble, i.toString());
+  }
 }
 
 Future<void> evaluateTrivialExpressionsInLibrary(FlutterTestDriver flutter) async {
