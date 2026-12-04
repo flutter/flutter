@@ -841,13 +841,16 @@ class RunCommand extends RunCommandBase {
       }
     }
 
+    final DebuggingOptions debuggingOptions = await createDebuggingOptions(
+      webDevServerConfig: webDevServerConfig,
+    );
     final flutterDevices = <FlutterDevice>[
       for (final Device device in devices!)
-        await FlutterDevice.create(
-          device,
+        await device.createFlutterDevice(
           buildInfo: buildInfo,
+          debuggingOptions: debuggingOptions,
+          flutterProject: project,
           residentCompilerFactory: residentCompilerFactory,
-          target: targetFile,
           toolContext: toolContext,
           userIdentifier: userIdentifier,
         ),
