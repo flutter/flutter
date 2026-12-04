@@ -1004,6 +1004,7 @@ if (enable_unittests) {
 
   fuchsia_test_archive("tonic_unittests") {
     deps = [
+      "//flutter/shell/vmservice:vmservice_snapshot_dill",
       "//flutter/third_party/tonic/tests:tonic_fixtures",
       "//flutter/third_party/tonic/tests:tonic_unittests",
     ]
@@ -1017,6 +1018,10 @@ if (enable_unittests) {
       {
         path = "$root_gen_dir/flutter/third_party/tonic/tests/assets/kernel_blob.bin"
         dest = "data/assets/kernel_blob.bin"
+      },
+      {
+        path = "$root_out_dir/vmservice_snapshot.dill"
+        dest = "data/assets/vmservice_snapshot.dill"
       },
     ]
     if (is_aot_test) {
