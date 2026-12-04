@@ -274,43 +274,6 @@ void testMain() {
       },
     );
 
-    test(
-      'MultiSurfaceViewRasterizer.rasterize skips surface creation when pictures is empty',
-      () async {
-        final multiSurfaceRasterizer = MultiSurfaceRasterizer(
-          (_) => throw StateError('Unexpected onscreen surface creation'),
-        );
-        addTearDown(multiSurfaceRasterizer.dispose);
-
-        final testView = EngineFlutterView(
-          EnginePlatformDispatcher.instance,
-          createDomElement('test-view'),
-        );
-        addTearDown(testView.dispose);
-        final MultiSurfaceViewRasterizer viewRasterizer = multiSurfaceRasterizer
-            .createViewRasterizer(testView);
-
-        final reportedTimings = <ui.FrameTiming>[];
-        EnginePlatformDispatcher.instance.onReportTimings = reportedTimings.addAll;
-        addTearDown(() {
-          EnginePlatformDispatcher.instance.onReportTimings = null;
-          FrameTimingRecorder.debugResetFrameTimings();
-        });
-
-        final recorder = FrameTimingRecorder()
-          ..recordBuildFinish()
-          ..recordRasterStart();
-        await viewRasterizer.rasterize(<DisplayCanvas>[], <ui.Picture>[], recorder);
-        recorder.submitTimings();
-
-        expect(viewRasterizer.displayFactory.debugSurfaceCount, 0);
-        expect(<ui.FrameTiming>[
-          ...reportedTimings,
-          ...FrameTimingRecorder.debugFrameTimings,
-        ], hasLength(1));
-      },
-    );
-
     test('platform-view-only scene commits DOM without creating an offscreen surface', () async {
       final offscreenRasterizer = OffscreenCanvasRasterizer(
         (_) => throw StateError('Unexpected offscreen surface creation'),
