@@ -1854,4 +1854,89 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     );
     expect(tester.getSize(find.byType(Scrollbar)), Size.zero);
   });
+
+  testWidgets('Scrollbar in a short Scaffold body ignores the bottom inset it does not reach', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/171329.
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(800.0, 600.0),
+          padding: EdgeInsets.only(bottom: 34.0),
+        ),
+        child: MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(title: const Text('Title')),
+            body: Scrollbar(
+              controller: controller,
+              thickness: 2.0,
+              thumbVisibility: true,
+              trackVisibility: true,
+              child: SingleChildScrollView(
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                child: const SizedBox(width: 2000.0, height: 100.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The 100px tall scrollbar ends well above the 34px bottom inset, so it
+    // sits flush with its own bottom edge.
+    expect(
+      find.byType(Scrollbar),
+      paints
+        ..rect(rect: const Rect.fromLTRB(0.0, 98.0, 800.0, 100.0)) // track
+        ..rect(rect: const Rect.fromLTRB(0.0, 98.0, 320.0, 100.0)), // thumb
+    );
+  });
+
+  testWidgets('Scrollbar in an extended Scaffold body inside a SafeArea clears the bottom bar', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(800.0, 600.0),
+          padding: EdgeInsets.only(bottom: 34.0),
+        ),
+        child: MaterialApp(
+          home: SafeArea(
+            child: Scaffold(
+              extendBody: true,
+              bottomNavigationBar: const SizedBox(height: 80.0),
+              body: Scrollbar(
+                controller: controller,
+                thickness: 6.0,
+                thumbVisibility: true,
+                child: ListView(
+                  controller: controller,
+                  children: const <Widget>[SizedBox(height: 2000.0)],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The Scaffold ends 34px above the screen bottom and its body extends
+    // under the 80px bar, so the track ends 80px above the body's bottom
+    // (566 - 80 = 486), not 80px above the screen bottom.
+    expect(
+      find.byType(Scrollbar),
+      paints..rect(rect: const Rect.fromLTRB(794.0, 0.0, 800.0, 486.0)), // track
+    );
+  });
 }
