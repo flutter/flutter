@@ -94,7 +94,13 @@ directory and a fetched tree fixes at a path that is the same everywhere.
 The tools and the sysroots come the same way (the previous section's
 packages and the sysroot hooks' tarballs): a `fetched_archive`
 (`fetched_archive.bzl`) per tool, downloaded where the checkout has no such
-directory and read by the tool's `synced_repository`. Both kinds of fetch
+directory and read by the tool's `synced_repository`. A sysroot is patched
+after unpacking as its hook patches the checkout's (`install-sysroot.py`'s
+`PatchAtkVersionHeader`: at-spi2-core's `atkversion.h` gets the
+`G_BEGIN_DECLS`/`G_END_DECLS` it lacks, which the GTK shell's C++ sources
+rely on); the rule repeats the script's anchors, and a test of
+`tools/bazel_tools` (`sysroot_patch_test.dart`) fails when the two differ or
+the script patches anything else. Both kinds of fetch
 are repositories of their own because a `synced_repository` is a local
 rule, run again at every server start: a download made there would be made
 again each time. `third_party/ninja` holds a checked-in README beside where
