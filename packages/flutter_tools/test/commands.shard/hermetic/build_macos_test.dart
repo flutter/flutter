@@ -179,6 +179,9 @@ void main() {
     void Function(List<String> command)? onRun,
     List<String>? additionalCommandArguments,
     String hostPlatformArch = 'x86_64',
+    int exitCode = 0,
+    String? stderr,
+    String? stdout,
   }) {
     final FlutterProject flutterProject = FlutterProject.fromDirectoryTest(
       fileSystem.currentDirectory,
@@ -212,14 +215,19 @@ void main() {
         'COMPILER_INDEX_STORE_ENABLE=NO',
         ...?additionalCommandArguments,
       ],
-      stdout: '''
+      exitCode: exitCode,
+      stdout:
+          stdout ??
+          '''
 STDOUT STUFF
 note: Using new build system
 note: Planning
 note: Build preparation complete
 note: Building targets in dependency order
 ''',
-      stderr: '''
+      stderr:
+          stderr ??
+          '''
 2022-03-24 10:07:21.954 xcodebuild[2096:1927385] Requested but did not find extension point with identifier Xcode.IDEKit.ExtensionSentinelHostApplications for extension Xcode.DebuggerFoundation.AppExtensionHosts.watchOS of plug-in com.apple.dt.IDEWatchSupportCore
 2022-03-24 10:07:21.954 xcodebuild[2096:1927385] Requested but did not find extension point with identifier Xcode.IDEKit.ExtensionPointIdentifierToBundleIdentifier for extension Xcode.DebuggerFoundation.AppExtensionToBundleIdentifierMap.watchOS of plug-in com.apple.dt.IDEWatchSupportCore
 2023-11-10 10:44:58.030 xcodebuild[61115:1017566] [MT] DVTAssertions: Warning in /System/Volumes/Data/SWE/Apps/DT/BuildRoots/BuildRoot11/ActiveBuildRoot/Library/Caches/com.apple.xbs/Sources/IDEFrameworks/IDEFrameworks-22267/IDEFoundation/Provisioning/Capabilities Infrastructure/IDECapabilityQuerySelection.swift:103
@@ -351,6 +359,63 @@ STDERR STUFF
     expect(logger.errorText, isNot(contains('LogStoreManifest.plist')));
     expect(logger.errorText, isNot(contains('NSUnderlyingError')));
     expect(logger.errorText, isNot(contains('Please file a bug at https://feedbackassistant')));
+  });
+
+  test('macOS build filters Command PhaseScriptExecution failure in non-verbose mode', () async {
+    createMinimalMockProjectFiles();
+
+    await expectLater(
+      createBuildRunner(
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          setUpFakeXcodeBuildHandler(
+            'Debug',
+            exitCode: 65,
+            stdout: '''
+lib/unsound.dart:1:1: Error: The specified language version 2.9 is too low.
+Command PhaseScriptExecution failed with a nonzero exit code
+** BUILD FAILED **
+''',
+            stderr: '',
+          ),
+        ]),
+      ).run(const <String>['build', 'macos', '--debug', '--no-pub']),
+      throwsToolExit(message: 'Build process failed'),
+    );
+    expect(
+      logger.errorText,
+      contains('lib/unsound.dart:1:1: Error: The specified language version 2.9 is too low.'),
+    );
+    expect(
+      logger.errorText,
+      isNot(contains('Command PhaseScriptExecution failed with a nonzero exit code')),
+    );
+  });
+
+  test('macOS build preserves Command PhaseScriptExecution failure in verbose mode', () async {
+    createMinimalMockProjectFiles();
+
+    await expectLater(
+      createBuildRunner(
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          setUpFakeXcodeBuildHandler(
+            'Debug',
+            verbose: true,
+            exitCode: 65,
+            stdout: '',
+            stderr: '''
+lib/unsound.dart:1:1: Error: The specified language version 2.9 is too low.
+Command PhaseScriptExecution failed with a nonzero exit code
+** BUILD FAILED **
+''',
+          ),
+        ]),
+      ).run(const <String>['build', 'macos', '--debug', '--no-pub', '-v']),
+      throwsToolExit(message: 'Build process failed'),
+    );
+    expect(
+      logger.errorText,
+      contains('Command PhaseScriptExecution failed with a nonzero exit code'),
+    );
   });
 
   test('macOS build outputs path and size when successful', () async {
