@@ -611,6 +611,7 @@ class _FakePub extends Fake implements Pub {
     required String command,
     bool touchesPackageConfig = false,
     PubOutputMode outputMode = PubOutputMode.all,
+    bool suppressAnalytics = true,
   }) async {
     if (project == null) {
       throw ArgumentError('project must not be null');

@@ -1392,6 +1392,64 @@ exit code: 66
       expect(processManager, hasNoRemainingExpectations);
     },
   );
+
+  test(
+    'Pub.interactively passes --suppress-analytics by default and omits it when false',
+    () async {
+      final FileSystem fileSystem = MemoryFileSystem.test();
+      fileSystem
+          .directory('.pub-preload-cache')
+          .childFile('foo.tar.gz')
+          .createSync(recursive: true);
+
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        const FakeCommand(
+          command: <String>[
+            'bin/cache/dart-sdk/bin/dart',
+            'pub',
+            '--suppress-analytics',
+            'cache',
+            'preload',
+            'foo.tar.gz',
+          ],
+        ),
+        const FakeCommand(
+          command: <String>['bin/cache/dart-sdk/bin/dart', 'pub', 'global', 'list'],
+        ),
+        const FakeCommand(
+          command: <String>[
+            'bin/cache/dart-sdk/bin/dart',
+            'pub',
+            '--suppress-analytics',
+            'outdated',
+          ],
+        ),
+      ]);
+      final pub = Pub.test(
+        flutterRoot: '',
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+        processManager: processManager,
+        platform: FakePlatform(),
+        botDetector: const FakeBotDetector(false),
+        stdio: FakeStdio(),
+      );
+
+      await pub.interactively(
+        <String>['global', 'list'],
+        command: 'global',
+        context: PubContext.pubForward,
+        suppressAnalytics: false,
+      );
+      await pub.interactively(
+        <String>['outdated'],
+        command: 'outdated',
+        context: PubContext.pubForward,
+      );
+
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
 }
 
 String _generateFlutterVersionJson(String version) {

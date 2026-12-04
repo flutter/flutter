@@ -6,9 +6,11 @@ import 'dart:convert';
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
@@ -20,6 +22,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart' show FakeFlutterVersion;
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -299,6 +302,223 @@ void main() {
       );
     }
   });
+
+  CommandRunner<void> createPackagesRunner({
+    Analytics? analytics,
+    Map<String, String> environment = const <String, String>{},
+    bool propagateAnalytics = false,
+  }) {
+    final platform = FakePlatform(environment: environment);
+    final ProcessManager effectiveProcessManager = propagateAnalytics
+        ? ErrorHandlingProcessManager(
+            delegate: processManager,
+            platform: platform,
+            analytics: () => analytics!,
+          )
+        : processManager;
+    return createTestCommandRunner(
+      PackagesCommand(
+        context: TestPackagesCommandContext(
+          analytics: analytics,
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          fs: fileSystem,
+          logger: logger,
+          platform: platform,
+          processManager: effectiveProcessManager,
+        ),
+      ),
+    );
+  }
+
+  test('pub global omits --suppress-analytics and inherits stdio', () async {
+    final CommandRunner<void> runner = createPackagesRunner();
+
+    for (final args in const <List<String>>[
+      <String>['pub', 'global', 'activate', 'webdev'],
+      <String>['pub', 'global', 'run', 'webdev', 'serve'],
+    ]) {
+      processManager.lastCommand = null;
+      processManager.lastStartMode = null;
+      await runner.run(args);
+      expect(processManager.lastCommand?.skip(1).toList(), args);
+      expect(processManager.lastStartMode, io.ProcessStartMode.inheritStdio);
+    }
+
+    processManager.lastCommand = null;
+    await runner.run(<String>['pub', 'global', '--suppress-analytics', 'activate', 'webdev']);
+    expect(processManager.lastCommand?.skip(1).toList(), <String>[
+      'pub',
+      'global',
+      '--suppress-analytics',
+      'activate',
+      'webdev',
+    ]);
+  });
+
+  test('non-global pub subcommands keep --suppress-analytics', () async {
+    fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
+    final CommandRunner<void> runner = createPackagesRunner();
+
+    for (final args in const <List<String>>[
+      <String>['pub', 'get'],
+      <String>['pub', 'run', 'foo'],
+      <String>['pub', 'cache', 'list'],
+      <String>['pub', 'outdated', '--json'],
+    ]) {
+      processManager.lastCommand = null;
+      await runner.run(args);
+      expect(
+        processManager.lastCommand,
+        containsAllInOrder(<String>['pub', '--suppress-analytics', ...args.skip(1)]),
+        reason: 'Expected "${args.join(' ')}" to pass --suppress-analytics.',
+      );
+    }
+  });
+
+  test('packages pub passthrough omits --suppress-analytics only for global', () async {
+    final CommandRunner<void> runner = createPackagesRunner();
+
+    const globalPassthroughCases = <List<String>>[
+      <String>['global', 'activate', 'webdev'],
+      <String>['-v', '--no-color', '--directory=foo', 'global', 'list'],
+      <String>['-C', 'foo', 'global', 'list'],
+      <String>['-Cfoo', 'global', 'list'],
+      <String>['--directory', 'foo', 'global', 'run', 'webdev'],
+    ];
+    for (final pubArgs in globalPassthroughCases) {
+      processManager.lastCommand = null;
+      await runner.run(<String>['packages', 'pub', ...pubArgs]);
+      expect(processManager.lastCommand?.skip(1).toList(), <String>[
+        'pub',
+        ...pubArgs,
+      ], reason: 'Expected "packages pub ${pubArgs.join(' ')}" to omit --suppress-analytics.');
+    }
+
+    const suppressedPassthroughCases = <List<String>>[
+      <String>['get'],
+      <String>['run', 'global'],
+      <String>['-C', 'global', 'get'],
+      <String>['--directory', 'global', 'get'],
+      <String>['-C'],
+      <String>['--directory'],
+      <String>['--', 'global', 'list'],
+      <String>['--suppress-analytics', 'global', 'list'],
+    ];
+    for (final pubArgs in suppressedPassthroughCases) {
+      processManager.lastCommand = null;
+      await runner.run(<String>['packages', 'pub', ...pubArgs]);
+      expect(processManager.lastCommand?.skip(1).toList(), <String>[
+        'pub',
+        '--suppress-analytics',
+        ...pubArgs,
+      ], reason: 'Expected "packages pub ${pubArgs.join(' ')}" to keep --suppress-analytics.');
+    }
+  });
+
+  group('pub global analytics environment propagation', () {
+    Analytics createOnboardedAnalytics() => getInitializedFakeAnalyticsInstance(
+      fs: MemoryFileSystem.test(),
+      fakeFlutterVersion: FakeFlutterVersion(),
+    );
+
+    Future<Map<String, String>?> runPropagating({
+      required Analytics analytics,
+      List<String> args = const <String>['pub', 'global', 'activate', 'webdev'],
+      Map<String, String> environment = const <String, String>{},
+    }) async {
+      processManager.lastCommand = null;
+      processManager.lastEnvironment = null;
+      await createPackagesRunner(
+        analytics: analytics,
+        environment: environment,
+        propagateAnalytics: true,
+      ).run(args);
+      return processManager.lastEnvironment;
+    }
+
+    test('sets DASH__SUPPRESS_ANALYTICS=false and DASH__TOOL=flutter-tool when okToSend', () async {
+      final Analytics analytics = createOnboardedAnalytics();
+      expect(analytics.okToSend, isTrue);
+
+      final Map<String, String>? env = await runPropagating(analytics: analytics);
+
+      expect(processManager.lastCommand?.skip(1).toList(), <String>[
+        'pub',
+        'global',
+        'activate',
+        'webdev',
+      ]);
+      expect(env?['DASH__SUPPRESS_ANALYTICS'], 'false');
+      expect(env?['DASH__TOOL'], 'flutter-tool');
+    });
+
+    test('preserves valid parent DASH__TOOL', () async {
+      final Map<String, String>? env = await runPropagating(
+        analytics: createOnboardedAnalytics(),
+        args: const <String>['pub', 'global', 'list'],
+        environment: const <String, String>{'DASH__TOOL': 'vscode-plugins'},
+      );
+
+      expect(env?['DASH__SUPPRESS_ANALYTICS'], 'false');
+      expect(env?['DASH__TOOL'], 'vscode-plugins');
+    });
+
+    test('suppresses via DASH__SUPPRESS_ANALYTICS=true for --suppress-analytics flags', () async {
+      for (final args in const <List<String>>[
+        <String>['--suppress-analytics', 'pub', 'global', 'activate', 'webdev'],
+        <String>['pub', '--suppress-analytics', 'global', 'activate', 'webdev'],
+      ]) {
+        final Map<String, String>? env = await runPropagating(
+          analytics: createOnboardedAnalytics(),
+          args: args,
+        );
+        expect(
+          env?['DASH__SUPPRESS_ANALYTICS'],
+          'true',
+          reason: 'Expected "${args.join(' ')}" to set DASH__SUPPRESS_ANALYTICS=true.',
+        );
+      }
+    });
+
+    test('suppresses via DASH__SUPPRESS_ANALYTICS=true when telemetry is disabled', () async {
+      final Analytics analytics = createOnboardedAnalytics();
+      await analytics.setTelemetry(false);
+
+      final Map<String, String>? env = await runPropagating(analytics: analytics);
+      expect(env?['DASH__SUPPRESS_ANALYTICS'], 'true');
+    });
+
+    test('suppresses via DASH__SUPPRESS_ANALYTICS=true during first-run consent pending', () async {
+      final fakeVersion = FakeFlutterVersion();
+      final analyticsFs = MemoryFileSystem.test();
+      final FakeAnalytics analytics = Analytics.fake(
+        tool: DashTool.flutterTool,
+        homeDirectory: analyticsFs.currentDirectory,
+        dartVersion: fakeVersion.dartSdkVersion,
+        fs: analyticsFs,
+        flutterChannel: fakeVersion.channel,
+        flutterVersion: fakeVersion.getVersionString(),
+      );
+      expect(analytics.telemetryEnabled, isTrue);
+      expect(analytics.okToSend, isFalse);
+
+      final Map<String, String>? env = await runPropagating(analytics: analytics);
+      expect(env?['DASH__SUPPRESS_ANALYTICS'], 'true');
+    });
+
+    test('suppresses via DASH__SUPPRESS_ANALYTICS=true when inherited from parent', () async {
+      final Map<String, String>? env = await runPropagating(
+        analytics: createOnboardedAnalytics(),
+        environment: const <String, String>{'DASH__SUPPRESS_ANALYTICS': 'true'},
+      );
+      expect(env?['DASH__SUPPRESS_ANALYTICS'], 'true');
+    });
+
+    test('suppresses via DASH__SUPPRESS_ANALYTICS=true for NoOpAnalytics (bots / FLUTTER_SUPPRESS_ANALYTICS)', () async {
+      final Map<String, String>? env = await runPropagating(analytics: const NoOpAnalytics());
+      expect(env?['DASH__SUPPRESS_ANALYTICS'], 'true');
+    });
+  });
 }
 
 class _PubTestProcessManager extends Fake implements ProcessManager {
@@ -306,6 +526,7 @@ class _PubTestProcessManager extends Fake implements ProcessManager {
 
   final FileSystem fileSystem;
   List<String>? lastCommand;
+  Map<String, String>? lastEnvironment;
   io.ProcessStartMode? lastStartMode;
 
   @override
@@ -322,6 +543,7 @@ class _PubTestProcessManager extends Fake implements ProcessManager {
   }) async {
     final stringCommand = <String>[for (final e in command) e.toString()];
     lastCommand = stringCommand;
+    lastEnvironment = environment;
     lastStartMode = mode;
     String? dir;
     const directoryFlagPrefix = '--directory=';
