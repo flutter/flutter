@@ -136,6 +136,9 @@ extension type CanvasKit(JSObject _) implements JSObject {
     DomOffscreenCanvas canvas,
     SkWebGLContextOptions options,
   );
+
+  /// Deletes the Emscripten WebGL context registered for [glContext].
+  external void deleteContext(double glContext);
   external SkGrContext? MakeGrContext(double glContext);
   external SkSurface? MakeOnScreenGLSurface(
     SkGrContext grContext,
@@ -148,10 +151,10 @@ extension type CanvasKit(JSObject _) implements JSObject {
 
   external SkSurface? MakeRenderTarget(SkGrContext grContext, int width, int height);
 
-  external SkSurface MakeSWCanvasSurface(DomHTMLCanvasElement canvas);
+  external SkSurface? MakeSWCanvasSurface(DomHTMLCanvasElement canvas);
 
   @JS('MakeSWCanvasSurface')
-  external SkSurface MakeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
+  external SkSurface? MakeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
 
   /// Creates an image from decoded pixels represented as a list of bytes.
   ///

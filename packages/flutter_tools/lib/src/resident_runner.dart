@@ -39,6 +39,7 @@ import 'context/tool_context.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'features.dart' show FeatureFlags;
 import 'hook_runner.dart' show FlutterHookRunner;
 import 'ios/application_package.dart';
 import 'ios/devices.dart';
@@ -48,6 +49,7 @@ import 'run_cold.dart';
 import 'run_hot.dart';
 import 'version.dart';
 import 'vmservice.dart';
+import 'web/web_debug_config.dart';
 import 'windows/visual_studio.dart';
 
 class FlutterDevice {
@@ -60,18 +62,27 @@ class FlutterDevice {
     required this.targetPlatform,
     @visibleForTesting this.logFlushDelay = const Duration(milliseconds: 500),
     this.userIdentifier,
+    @visibleForTesting this._vmServiceConnector = connectToVmService,
   });
 
   final Duration logFlushDelay;
 
-  /// Create a [FlutterDevice] with optional code generation enabled.
-  static Future<FlutterDevice> create(
+  /// Creates the [DevelopmentShaderCompiler] and optional [ResidentCompiler]
+  /// for [device] and [buildInfo].
+  static Future<
+    ({
+      DevelopmentShaderCompiler developmentShaderCompiler,
+      ResidentCompiler? generator,
+      TargetPlatform targetPlatform,
+    })
+  >
+  createCompilers(
     Device device, {
-    required ToolContext toolContext,
     required BuildInfo buildInfo,
-    required String? target,
+    required ToolContext toolContext,
+    bool createGenerator = true,
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,
-    String? userIdentifier,
   }) async {
     final ToolContext(
       :Artifacts artifacts,
@@ -84,8 +95,7 @@ class FlutterDevice {
     ) = toolContext;
 
     final TargetPlatform targetPlatform = await device.targetPlatform;
-
-    final shaderCompiler = DevelopmentShaderCompiler(
+    final developmentShaderCompiler = DevelopmentShaderCompiler(
       shaderCompiler: ShaderCompiler(
         artifacts: artifacts,
         logger: logger,
@@ -96,27 +106,55 @@ class FlutterDevice {
       fileSystem: fs,
       logger: logger,
     );
-
-    final ResidentCompiler generator = residentCompilerFactory.create(
-      artifacts: artifacts,
-      processManager: processManager,
-      logger: logger,
-      fileSystem: fs,
-      platform: platform,
-      shutdownHooks: shutdownHooks,
-      config: config,
-      targetPlatform: targetPlatform,
-      buildInfo: buildInfo,
-      targetModelOverride: targetModelOverride,
-    );
-
-    return FlutterDevice(
-      device,
-      toolContext: toolContext,
-      buildInfo: buildInfo,
-      developmentShaderCompiler: shaderCompiler,
+    final ResidentCompiler? generator = createGenerator
+        ? residentCompilerFactory.create(
+            artifacts: artifacts,
+            processManager: processManager,
+            logger: logger,
+            fileSystem: fs,
+            platform: platform,
+            shutdownHooks: shutdownHooks,
+            config: config,
+            targetPlatform: targetPlatform,
+            buildInfo: buildInfo,
+            targetModelOverride: targetModelOverride,
+          )
+        : null;
+    return (
+      developmentShaderCompiler: developmentShaderCompiler,
       generator: generator,
       targetPlatform: targetPlatform,
+    );
+  }
+
+  /// Creates a standard [FlutterDevice] backed by the default [ResidentCompiler]
+  /// and [DevelopmentShaderCompiler].
+  static Future<FlutterDevice> createDefault(
+    Device device, {
+    required BuildInfo buildInfo,
+    required ToolContext toolContext,
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
+    String? userIdentifier,
+  }) async {
+    final (
+      :DevelopmentShaderCompiler developmentShaderCompiler,
+      :ResidentCompiler? generator,
+      :TargetPlatform targetPlatform,
+    ) = await createCompilers(
+      device,
+      buildInfo: buildInfo,
+      residentCompilerFactory: residentCompilerFactory,
+      targetModelOverride: targetModelOverride,
+      toolContext: toolContext,
+    );
+    return FlutterDevice(
+      device,
+      buildInfo: buildInfo,
+      developmentShaderCompiler: developmentShaderCompiler,
+      generator: generator,
+      targetPlatform: targetPlatform,
+      toolContext: toolContext,
       userIdentifier: userIdentifier,
     );
   }
@@ -128,6 +166,7 @@ class FlutterDevice {
   final ToolContext _toolContext;
   final String? userIdentifier;
   final DevelopmentShaderCompiler developmentShaderCompiler;
+  final VMServiceConnector _vmServiceConnector;
 
   DevFSWriter? devFSWriter;
   Future<Uri>? vmServiceUri;
@@ -175,7 +214,7 @@ class FlutterDevice {
         // this may not be the case when scraping logcat for URIs. If this URI is
         // from an old application instance, we shouldn't try and start DDS.
         try {
-          service = await connectToVmService(vmServiceUri, logger: logger);
+          service = await _vmServiceConnector(vmServiceUri, logger: logger);
           await service.dispose();
           break;
         } on vm_service.RPCError catch (e) {
@@ -268,7 +307,7 @@ class FlutterDevice {
     // something went wrong that caused DDS to shutdown early.
     try {
       service = await Future.any<dynamic>(<Future<dynamic>>[
-        connectToVmService(
+        _vmServiceConnector(
           debuggingOptions.enableDds ? (device!.dds.uri ?? vmServiceUri) : vmServiceUri,
           reloadSources: reloadSources,
           restart: restart,
@@ -940,6 +979,7 @@ abstract class ResidentRunner extends ResidentHandlers {
     required this.buildSystem,
     required this.buildTargets,
     required this.debuggingOptions,
+    required this.featureFlags,
     required this.target,
     required this.toolContext,
     required this.xcode,
@@ -1002,6 +1042,7 @@ abstract class ResidentRunner extends ResidentHandlers {
   final ApplicationPackageFactory applicationPackageFactory;
   final BuildTargets buildTargets;
   final BuildSystem buildSystem;
+  final FeatureFlags featureFlags;
 
   @override
   final List<FlutterDevice> flutterDevices;
@@ -1039,6 +1080,7 @@ abstract class ResidentRunner extends ResidentHandlers {
     platform: platform,
     analytics: analytics,
     androidSdkBuilder: null,
+    featureFlags: featureFlags,
     projectFactory: toolContext.projectFactory,
     visualStudio: VisualStudio(toolContext: toolContext),
     xcode: xcode,
