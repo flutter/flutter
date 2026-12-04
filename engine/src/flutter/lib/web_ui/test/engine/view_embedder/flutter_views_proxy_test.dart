@@ -11,6 +11,8 @@ import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui_web/src/ui_web.dart';
 
+import '../../common/matchers.dart';
+
 void main() {
   internalBootstrapBrowserTest(() => doTests);
 }
@@ -109,6 +111,9 @@ Future<void> doTests() async {
 
     group('addView and removeView', () {
       test('can add and remove a view', () {
+        debugOverrideJsConfiguration(JsFlutterConfiguration(multiViewEnabled: true));
+        addTearDown(() => debugOverrideJsConfiguration(null));
+
         final DomElement host = createDomElement('div');
         final int viewId = views.addView(
           FlutterViewOptions(
@@ -126,6 +131,15 @@ Future<void> doTests() async {
 
         views.removeView(viewId);
         expect(viewManager[viewId], isNull);
+      });
+
+      test('asserts when multiView is not enabled', () {
+        debugOverrideJsConfiguration(JsFlutterConfiguration(multiViewEnabled: false));
+        addTearDown(() => debugOverrideJsConfiguration(null));
+
+        final DomElement host = createDomElement('div');
+        expect(() => views.addView(FlutterViewOptions(hostElement: host)), throwsAssertionError);
+        expect(() => views.removeView(0), throwsAssertionError);
       });
     });
   });
