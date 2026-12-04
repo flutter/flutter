@@ -66,8 +66,7 @@ bool _isLoopbackHostHeader(String hostHeader) {
 }
 
 /// Middleware that only forwards requests addressed to a loopback host and origin.
-@visibleForTesting
-shelf.Middleware loopbackHostMiddleware() {
+shelf.Middleware _loopbackHostMiddleware() {
   return (shelf.Handler innerHandler) {
     return (shelf.Request request) {
       final String? hostHeader = request.headers[HttpHeaders.hostHeader];
@@ -201,7 +200,7 @@ class FlutterWebPlatform extends PlatformPlugin {
         )
         .add(_packageFilesHandler);
     _server.mount(
-      const shelf.Pipeline().addMiddleware(loopbackHostMiddleware()).addHandler(cascade.handler),
+      const shelf.Pipeline().addMiddleware(_loopbackHostMiddleware()).addHandler(cascade.handler),
     );
     _testGoldenComparator = TestGoldenComparator(
       compilerFactory: () => TestCompiler(
@@ -525,6 +524,9 @@ window.\$dartLoader.loader.nextAttempt();
     }
     final File realTestFile = _fileSystem.file(realTestPath);
     if (goldenKey.hasScheme) {
+      // Reject `file:` URIs and single-letter schemes (Windows drive letters
+      // like `C:/...`), which are local paths rather than custom comparator
+      // schemes.
       if (goldenKey.scheme == 'file' ||
           goldenKey.scheme.length == 1 ||
           goldenKey.pathSegments.any((String s) => s.contains('\u0000'))) {
@@ -550,6 +552,10 @@ window.\$dartLoader.loader.nextAttempt();
         )) {
       return null;
     }
+    // Resolve symlinks on each existing prefix step-by-step because the target
+    // golden file (or new subdirectories) may not exist yet under
+    // `--update-goldens`, while an existing parent symlink could still point
+    // outside `realRoot`.
     String resolvedGoldenPath = _fileSystem.path.dirname(realTestPath);
     for (final String segment in goldenKey.pathSegments) {
       resolvedGoldenPath = _fileSystem.path.normalize(
