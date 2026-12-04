@@ -355,10 +355,15 @@ class SkwasmOffscreenSurface extends SkwasmSurface<DomOffscreenCanvas, Offscreen
 /// A DOM canvas whose backing store is owned by the raster thread.
 class SkwasmOnscreenSurface extends SkwasmSurface<DomHTMLCanvasElement, OnscreenCanvasProvider>
     implements OnscreenSurface {
-  SkwasmOnscreenSurface(super.canvasProvider, {this.onContextLoss});
+  SkwasmOnscreenSurface(super.canvasProvider, {this.onContextLoss, this.onRasterTiming});
 
   /// Requests presentation of the last committed frame on a replacement canvas.
   final ui.VoidCallback? onContextLoss;
+
+  /// Reports the worker's start delay and the time since its previous render
+  /// finished at the moment of submission, both in milliseconds.
+  final void Function(double startDelayMs, double gapMs)? onRasterTiming;
+  double? _lastRasterEndMs;
 
   @override
   void onContextLost() {
@@ -396,7 +401,17 @@ class SkwasmOnscreenSurface extends SkwasmSurface<DomHTMLCanvasElement, Onscreen
   @override
   Future<void> rasterizeToCanvas(ui.Picture picture) async {
     await initialized;
-    await _renderPictures(_currentSize, <ui.Picture>[picture], captureImageBitmaps: false);
+    final double? submitted = onRasterTiming == null ? null : domWindow.performance.now();
+    final RasterResult result = await _renderPictures(_currentSize, <ui.Picture>[
+      picture,
+    ], captureImageBitmaps: false);
+    if (submitted != null) {
+      final double? previousEnd = _lastRasterEndMs;
+      _lastRasterEndMs = result.rasterEndMilliseconds;
+      if (previousEnd != null) {
+        onRasterTiming!(result.rasterStartMilliseconds - submitted, submitted - previousEnd);
+      }
+    }
   }
 
   @override

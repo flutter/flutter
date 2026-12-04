@@ -30,8 +30,11 @@ class SkwasmRenderer extends Renderer {
     final bool useHybrid = configuration.skwasmUseHybridRasterizer ?? false;
     if (useHybrid && browserSupportsTransferControlToOffscreen) {
       return HybridCanvasRasterizer(
-        (OnscreenCanvasProvider provider, ui.VoidCallback onContextLoss) =>
-            SkwasmOnscreenSurface(provider, onContextLoss: onContextLoss),
+        (provider, onContextLoss, onRasterTiming) => SkwasmOnscreenSurface(
+          provider,
+          onContextLoss: onContextLoss,
+          onRasterTiming: isMacOS && isSafari && isMultiThreaded ? onRasterTiming : null,
+        ),
         SkwasmOffscreenSurface.new,
       );
     }

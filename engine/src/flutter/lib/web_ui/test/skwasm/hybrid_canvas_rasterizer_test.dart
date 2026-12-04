@@ -68,6 +68,7 @@ void testMain() {
   late _ExportSurface export;
   late _OnscreenSurface direct;
   late _View first;
+  late void Function(double, double) reportRasterTiming;
   var publishDirect = true;
   var failDirectCreation = false;
   var failDirectInitialization = false;
@@ -84,7 +85,8 @@ void testMain() {
     nativeCallbackDelay = Duration.zero;
     readbackDelay = Duration.zero;
     rasterizer = HybridCanvasRasterizer(
-      (OnscreenCanvasProvider provider, ui.VoidCallback onContextLoss) {
+      (provider, onContextLoss, onRasterTiming) {
+        reportRasterTiming = onRasterTiming;
         directCreations++;
         if (failDirectCreation) {
           throw StateError('Direct canvas creation failed.');
@@ -127,6 +129,45 @@ void testMain() {
     await first.draw(1);
     expect(first.rasterizer.debugIsDirect, isTrue);
     expect(first.rasterizer.sceneElement.querySelector('flt-canvas-staging'), isNull);
+  });
+
+  test('isolated delays and slow wakeups after idle frames keep the direct canvas', () async {
+    await first.draw(1);
+    for (var frame = 2; frame <= 8; frame++) {
+      reportRasterTiming(frame == 5 ? 0.05 : 2.4, 0.3);
+      await first.draw(frame);
+      expect(first.rasterizer.debugIsDirect, isTrue);
+    }
+    for (var frame = 9; frame <= 14; frame++) {
+      reportRasterTiming(2.4, 7.8);
+      await first.draw(frame);
+      expect(first.rasterizer.debugIsDirect, isTrue);
+    }
+  });
+
+  test('busy direct frames switch atomically to bitmaps and idle frames promote again', () async {
+    await first.draw(1);
+    for (var frame = 2; frame <= 5; frame++) {
+      await first.draw(frame);
+      reportRasterTiming(2.4, 0.3);
+    }
+    export.nextFailure = _ExportFailure.exception;
+    await expectLater(first.draw(6), throwsStateError);
+    expect(first.rasterizer.debugIsDirect, isTrue);
+    export.hold();
+    final Future<void> replacement = first.draw(6);
+    await export.reached.future;
+    expect(first.rasterizer.debugIsDirect, isTrue);
+    export.release();
+    await replacement;
+    expect(first.rasterizer.debugIsDirect, isFalse);
+    expect(_pixel(first.canvases.single.canvasElement), <int>[6, 0, 0, 255]);
+    for (var frame = 7; frame <= 10; frame++) {
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+      await first.draw(frame);
+      expect(first.rasterizer.debugIsDirect, frame == 10);
+    }
+    expect(directCreations, 1);
   });
 
   test('continuous resize does not render or read back the direct surface', () async {

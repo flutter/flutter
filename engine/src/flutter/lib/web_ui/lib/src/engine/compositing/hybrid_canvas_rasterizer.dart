@@ -17,7 +17,12 @@ class HybridCanvasRasterizer extends SurfaceRasterizer<HybridCanvasViewRasterize
     OffscreenSurface Function(OffscreenCanvasProvider) createOffscreenSurface,
   ) : surfaceProvider = OffscreenSurfaceProvider(OffscreenCanvasProvider(), createOffscreenSurface);
 
-  final OnscreenSurface Function(OnscreenCanvasProvider, ui.VoidCallback) createOnscreenSurface;
+  final OnscreenSurface Function(
+    OnscreenCanvasProvider provider,
+    ui.VoidCallback onContextLoss,
+    void Function(double startDelayMs, double gapMs) onRasterTiming,
+  )
+  createOnscreenSurface;
   @override
   @protected
   @visibleForTesting
@@ -86,6 +91,29 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
   EnginePicture? _nextDirectPicture;
   int _transparentFramesToSkip = 0;
 
+  // On Safari the previous placeholder update can occupy the raster worker
+  // after its render callback. A run of delayed starts justifies exporting
+  // bitmaps until frames leave the worker enough time between submissions.
+  static const int _consecutiveFrames = 4;
+  int _delayedDirectFrames = 0;
+  int _idleBitmapFrames = 0;
+  double? _lastBitmapCommitMs;
+  bool get _preferBitmaps => _delayedDirectFrames >= _consecutiveFrames;
+
+  void _recordRasterTiming(double startDelayMs, double gapMs) {
+    if (_directCanvas != null) {
+      // A slow wakeup after an idle interval can also occur on a light scene.
+      final bool delayed = startDelayMs >= 1.0 && gapMs < 1.0;
+      _delayedDirectFrames = delayed ? _delayedDirectFrames + 1 : 0;
+    }
+  }
+
+  void _resetRasterDelays() {
+    _delayedDirectFrames = 0;
+    _idleBitmapFrames = 0;
+    _lastBitmapCommitMs = null;
+  }
+
   @override
   final DisplayCanvasFactory<HybridDisplayCanvas> displayFactory =
       DisplayCanvasFactory<HybridDisplayCanvas>(createCanvas: HybridDisplayCanvas.new);
@@ -101,7 +129,7 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
     _directProvider = OnscreenSurfaceProvider(
       OnscreenCanvasProvider(ownerDocument: _directDocument),
       (OnscreenCanvasProvider provider) =>
-          rasterizer.createOnscreenSurface(provider, _onDirectContextLoss),
+          rasterizer.createOnscreenSurface(provider, _onDirectContextLoss, _recordRasterTiming),
     );
     final int? cacheBytes = rasterizer._resourceCacheMaxBytes;
     if (cacheBytes != null) {
@@ -220,6 +248,16 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
     if (metricsChanged || sourceChanged || !single || platformViewsChanged) {
       _promotionAttempted = false;
       _transparentFramesToSkip = 0;
+      _resetRasterDelays();
+    } else if (_preferBitmaps && _lastBitmapCommitMs != null) {
+      // Use actual idle time, so a busy animation keeps its bitmap surface and
+      // a lighter scene can promote again without a resize or a view change.
+      final double idleMs = domWindow.performance.now() - _lastBitmapCommitMs!;
+      _idleBitmapFrames = idleMs >= 4.0 ? _idleBitmapFrames + 1 : 0;
+      if (_idleBitmapFrames >= _consecutiveFrames) {
+        _resetRasterDelays();
+        _promotionAttempted = false;
+      }
     }
     try {
       if (single &&
@@ -227,6 +265,7 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
           !metricsChanged &&
           !sourceChanged &&
           !platformViewsChanged &&
+          !_preferBitmaps &&
           !_directSurfaceFailed) {
         try {
           await _directSurface!.rasterizeToCanvas(pictures.single);
@@ -261,6 +300,7 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
         if (single &&
             !metricsChanged &&
             _directCanvas == null &&
+            !_preferBitmaps &&
             !_promotionAttempted &&
             (sceneElement.isConnected ?? false)) {
           if (_transparentFramesToSkip > 0) {
@@ -416,6 +456,8 @@ class HybridCanvasViewRasterizer extends ViewRasterizer {
     _presentDirectCanvas(next, next == null ? null : _nextDirectPicture);
     if (next != null) {
       _nextDirectPicture = null;
+    } else if (_preferBitmaps) {
+      _lastBitmapCommitMs = domWindow.performance.now();
     }
     // Staging is only needed while observing an entry candidate. Keep the
     // published scene limited to its composition canvases and platform views.
