@@ -98,7 +98,7 @@ name: foo
     fs.file('bin/cache/flutter_web_sdk/flutter_js/flutter.js').createSync(recursive: true);
     fs.file('bin/cache/flutter_web_sdk/flutter_js/flutter.js.map').createSync(recursive: true);
     fs
-        .file('engine/src/flutter/txt/third_party/fonts/Roboto-Regular.ttf')
+        .file('engine/src/flutter/txt/third_party/fonts/Roboto-VariableFont_wdth,wght.ttf')
         .createSync(recursive: true);
 
     environment = Environment.test(
@@ -394,6 +394,9 @@ _flutter.loader.load();
   test('WebReleaseBundle bundles a local Roboto fallback when CDN assets are disabled', () async {
     environment.defines[kBuildMode] = 'release';
     environment.defines[kUseLocalCanvasKitFlag] = 'true';
+    final File sourceRobotoFont = fs.file(
+      'engine/src/flutter/txt/third_party/fonts/Roboto-VariableFont_wdth,wght.ttf',
+    )..writeAsStringSync('variable-roboto-font-bytes');
     final Directory webResources = environment.projectDir.childDirectory('web');
     webResources.childFile('index.html').createSync(recursive: true);
     environment.buildDir.childFile('main.dart.js').createSync();
@@ -404,34 +407,38 @@ _flutter.loader.load();
       engineRevision: _kEngineRevision,
     ).build(environment);
 
-    final fontManifest = jsonDecode(
-      environment.outputDir
-          .childDirectory('assets')
-          .childFile('FontManifest.json')
-          .readAsStringSync(),
-    ) as List<dynamic>;
+    final Directory assetsDir = environment.outputDir.childDirectory('assets');
+    final fontManifest =
+        jsonDecode(assetsDir.childFile('FontManifest.json').readAsStringSync()) as List<dynamic>;
     expect(
       fontManifest,
-      contains(
-        predicate<dynamic>((dynamic entry) {
-          if (entry is! Map<dynamic, dynamic>) {
-            return false;
-          }
-          if (entry['family'] != 'Roboto') {
-            return false;
-          }
-          final dynamic fonts = entry['fonts'];
-          return fonts is List<dynamic> &&
-              fonts.length == 1 &&
-              fonts.single is Map<dynamic, dynamic> &&
-              (fonts.single as Map<dynamic, dynamic>)['asset'] ==
-                  'fonts/fallback/Roboto-Regular.ttf';
-        }),
-      ),
+      contains(<String, Object>{
+        'family': 'Roboto',
+        'fonts': <Map<String, String>>[
+          <String, String>{
+            'asset': 'fonts/fallback/Roboto-VariableFont_wdth,wght.ttf',
+            'weight': '100 900',
+          },
+        ],
+      }),
     );
+    final File bundledRobotoFont = assetsDir.childFile(
+      'fonts/fallback/Roboto-VariableFont_wdth,wght.ttf',
+    );
+    expect(bundledRobotoFont, exists);
+    expect(bundledRobotoFont.readAsStringSync(), 'variable-roboto-font-bytes');
+    expect(assetsDir.childFile('fonts/fallback/Roboto-Regular.ttf'), isNot(exists));
+
+    final Depfile depfile = environment.depFileService.parse(
+      environment.buildDir.childFile('flutter_assets.d'),
+    );
+    expect(depfile.inputs.map((File f) => f.path), contains(sourceRobotoFont.absolute.path));
     expect(
-      environment.outputDir.childDirectory('assets').childFile('fonts/fallback/Roboto-Regular.ttf'),
-      exists,
+      depfile.outputs.map((File f) => f.path),
+      containsAll(<String>[
+        assetsDir.childFile('FontManifest.json').absolute.path,
+        bundledRobotoFont.absolute.path,
+      ]),
     );
   });
 
