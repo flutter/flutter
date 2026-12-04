@@ -229,7 +229,7 @@ void main() {
     expect(log, isEmpty);
     await tester.pump();
 
-    expect(log, equals(<int>[7, 8, 9, 10, 11, 12, 13, 14, 15]));
+    expect(log, equals(<int>[7, 8, 9, 10, 11, 12, 13, 14, 15, 16]));
     log.clear();
 
     position.jumpTo(975.0);
@@ -237,7 +237,7 @@ void main() {
     expect(log, isEmpty);
     await tester.pump();
 
-    expect(log, equals(<int>[6, 5, 4, 3, 2]));
+    expect(log, equals(<int>[6, 5, 4, 3, 2, 1]));
     log.clear();
   });
 
@@ -466,7 +466,7 @@ void main() {
       ),
     );
 
-    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=9']));
+    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=10']));
     delegate.log.clear();
 
     await tester.pumpWidget(
@@ -485,7 +485,7 @@ void main() {
 
     await tester.pump();
 
-    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=7']));
+    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=8']));
     delegate.log.clear();
   });
 
@@ -1096,10 +1096,10 @@ void main() {
         crossAxisExtent: 800.0,
       ),
     );
-    // viewport(600.0) + cache extent after(250.0)
-    expect(buildLog.length, 11);
+    // viewport(600.0) + cache extent after(600.0)
+    expect(buildLog.length, 12);
     expect(buildLog.min, 0);
-    expect(buildLog.max, 10);
+    expect(buildLog.max, 11);
 
     buildLog.clear();
 
@@ -1121,10 +1121,10 @@ void main() {
       ),
     );
     // Scrolling drastically only loading the visible and cached area items.
-    // cache extent before(250.0) + viewport(600.0) + cache extent after(250.0)
-    expect(buildLog.length, 16);
-    expect(buildLog.min, 95);
-    expect(buildLog.max, 110);
+    // cache extent before(600.0) + viewport(600.0) + cache extent after(600.0)
+    expect(buildLog.length, 18);
+    expect(buildLog.min, 94);
+    expect(buildLog.max, 111);
 
     buildLog.clear();
     controller.jumpTo(5000.0);
@@ -1143,10 +1143,10 @@ void main() {
         crossAxisExtent: 800.0,
       ),
     );
-    // cache extent before(250.0) + viewport(600.0) + cache extent after(250.0)
-    expect(buildLog.length, 16);
-    expect(buildLog.min, 45);
-    expect(buildLog.max, 60);
+    // cache extent before(600.0) + viewport(600.0) + cache extent after(600.0)
+    expect(buildLog.length, 18);
+    expect(buildLog.min, 44);
+    expect(buildLog.max, 61);
 
     buildLog.clear();
     controller.jumpTo(4700.0);
@@ -1167,8 +1167,8 @@ void main() {
     );
     // Only newly entered cached area items need to be loaded.
     expect(buildLog.length, 3);
-    expect(buildLog.min, 42);
-    expect(buildLog.max, 44);
+    expect(buildLog.min, 41);
+    expect(buildLog.max, 43);
 
     buildLog.clear();
     controller.jumpTo(5300.0);
@@ -1189,8 +1189,8 @@ void main() {
     );
     // Only newly entered cached area items need to be loaded.
     expect(buildLog.length, 6);
-    expect(buildLog.min, 58);
-    expect(buildLog.max, 63);
+    expect(buildLog.min, 59);
+    expect(buildLog.max, 64);
   });
 
   testWidgets('itemExtent, prototypeItem and itemExtentBuilder conflicts test', (

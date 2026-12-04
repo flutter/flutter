@@ -842,7 +842,7 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(expensiveWidgets, 22);
+    expect(expensiveWidgets, 24);
     expect(cheapWidgets, 0);
 
     // The position value here is different from the maximum velocity we will
@@ -853,21 +853,21 @@ void main() {
     // to reset here.
     controller.animateTo(5000, duration: const Duration(seconds: 2), curve: Curves.linear);
 
-    expect(expensiveWidgets, 22);
+    expect(expensiveWidgets, 24);
     expect(widgetTracker.every((String type) => type == 'expensive'), true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(expensiveWidgets, 22);
+    expect(expensiveWidgets, 24);
     expect(cheapWidgets, 25);
-    expect(widgetTracker.skip(22).every((String type) => type == 'cheap'), true);
+    expect(widgetTracker.skip(24).every((String type) => type == 'cheap'), true);
 
     await tester.pumpAndSettle();
 
-    expect(expensiveWidgets, 27);
+    expect(expensiveWidgets, 29);
     expect(cheapWidgets, 95);
-    expect(widgetTracker.skip(22).skip(25).take(70).every((String type) => type == 'cheap'), true);
+    expect(widgetTracker.skip(24).skip(25).take(70).every((String type) => type == 'cheap'), true);
     expect(
-      widgetTracker.skip(22).skip(25).skip(70).every((String type) => type == 'expensive'),
+      widgetTracker.skip(24).skip(25).skip(70).every((String type) => type == 'expensive'),
       true,
     );
   });
@@ -895,7 +895,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('Box 0')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('Box 52')), findsNothing);
 
-    expect(expensiveWidgets, 22);
+    expect(expensiveWidgets, 24);
     expect(cheapWidgets, 0);
 
     // Getting the tester to simulate a life-like fling is difficult.
@@ -908,8 +908,8 @@ void main() {
     expect(find.byKey(const ValueKey<String>('Box 0')), findsNothing);
     expect(find.byKey(const ValueKey<String>('Box 52')), findsOneWidget);
 
-    expect(expensiveWidgets, 45);
-    expect(cheapWidgets, 20);
+    expect(expensiveWidgets, 47);
+    expect(cheapWidgets, 21);
   });
 
   testWidgets('Can recommendDeferredLoadingForContext - override heuristic', (
@@ -941,8 +941,8 @@ void main() {
     expect(find.byKey(const ValueKey<String>('Box 0')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('Cheap box 52')), findsNothing);
 
-    expect(physics.count, 22);
-    expect(expensiveWidgets, 22);
+    expect(physics.count, 24);
+    expect(expensiveWidgets, 24);
     expect(cheapWidgets, 0);
 
     // Getting the tester to simulate a life-like fling is difficult.
@@ -955,9 +955,9 @@ void main() {
     expect(find.byKey(const ValueKey<String>('Box 0')), findsNothing);
     expect(find.byKey(const ValueKey<String>('Cheap box 52')), findsOneWidget);
 
-    expect(expensiveWidgets, 22);
-    expect(cheapWidgets, 43);
-    expect(physics.count, 43 + 22);
+    expect(expensiveWidgets, 24);
+    expect(cheapWidgets, 44);
+    expect(physics.count, 44 + 24);
   });
 
   testWidgets(
@@ -990,7 +990,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('Cheap box 52')), findsNothing);
 
       expect(expensiveWidgets, 0);
-      expect(cheapWidgets, 22);
+      expect(cheapWidgets, 24);
 
       // Getting the tester to simulate a life-like fling is difficult.
       // Instead, just manually drive the activity with a ballistic simulation as
@@ -1003,7 +1003,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('Cheap box 52')), findsOneWidget);
 
       expect(expensiveWidgets, 0);
-      expect(cheapWidgets, 65);
+      expect(cheapWidgets, 68);
     },
   );
 

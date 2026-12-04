@@ -163,6 +163,11 @@ void main() {
                       textDirection: TextDirection.ltr,
                       flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                     ),
+                    TestSemantics(
+                      label: 'Tile 9',
+                      textDirection: TextDirection.ltr,
+                      flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                    ),
                   ],
                 ),
               ],
@@ -204,6 +209,11 @@ void main() {
                   flags: <SemanticsFlag>[SemanticsFlag.hasImplicitScrolling],
                   scrollIndex: 11,
                   children: <TestSemantics>[
+                    TestSemantics(
+                      label: 'Tile 4',
+                      textDirection: TextDirection.ltr,
+                      flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                    ),
                     TestSemantics(
                       label: 'Tile 5',
                       textDirection: TextDirection.ltr,
@@ -262,6 +272,11 @@ void main() {
                     ),
                     TestSemantics(
                       label: 'Tile 21',
+                      textDirection: TextDirection.ltr,
+                      flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                    ),
+                    TestSemantics(
+                      label: 'Tile 22',
                       textDirection: TextDirection.ltr,
                       flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                     ),

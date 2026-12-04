@@ -845,12 +845,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(buildsPerGroup[0], 22); // First sliver filled the screen and cache extent
+    expect(buildsPerGroup[0], 24); // First sliver filled the screen and cache extent
     expect(buildsPerGroup[1], 1); // Second only lays out one child
     expect(buildsPerGroup[2], 1); // Third only lays out one child
     final renderGroup =
         tester.renderObject(find.byType(SliverMainAxisGroup).first) as RenderSliverMainAxisGroup;
-    expect(renderGroup.geometry!.cacheExtent, 1080.0);
+    expect(renderGroup.geometry!.cacheExtent, 1200.0);
   });
 
   testWidgets('SliverMainAxisGroup has consistent cacheOrigin', (WidgetTester tester) async {
@@ -881,8 +881,8 @@ void main() {
     final sliverList =
         find.byType(SliverList).evaluate().single.findRenderObject()! as RenderSliver;
 
-    expect(sliverList.constraints.cacheOrigin, -480.0);
-    expect(sliverList.constraints.remainingCacheExtent, 1560);
+    expect(sliverList.constraints.cacheOrigin, -600.0);
+    expect(sliverList.constraints.remainingCacheExtent, 1800);
   });
 
   testWidgets('SliverMainAxisGroup correctly handles ensureVisible', (WidgetTester tester) async {
@@ -1413,39 +1413,39 @@ void main() {
           ),
         ),
       );
-      // Only items 9~16 are on the screen (or in cache).
-      expect(find.text('item8'), findsNothing);
+      // Only items 8~15 are on the screen (or in cache).
+      expect(find.text('item7'), findsNothing);
+      expect(find.text('item8'), findsOneWidget);
+      expect(find.text('item15'), findsOneWidget);
+      expect(find.text('item16'), findsNothing);
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0.0, 250.0));
+      await tester.pump();
+
+      // Only items 6~12 are on the screen.
+      expect(find.text('item5'), findsNothing);
+      expect(find.text('item6'), findsOneWidget);
+      expect(find.text('item12'), findsOneWidget);
+      expect(find.text('item13'), findsNothing);
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0.0, 250.0));
+      await tester.pump();
+
+      // Only items 3~9 are on the screen.
+      expect(find.text('item2'), findsNothing);
+      expect(find.text('item3'), findsOneWidget);
       expect(find.text('item9'), findsOneWidget);
-      expect(find.text('item16'), findsOneWidget);
-      expect(find.text('item17'), findsNothing);
-
-      await tester.drag(find.byType(CustomScrollView), const Offset(0.0, 250.0));
-      await tester.pump();
-
-      // Only items 7~13 are on the screen.
-      expect(find.text('item6'), findsNothing);
-      expect(find.text('item7'), findsOneWidget);
-      expect(find.text('item13'), findsOneWidget);
-      expect(find.text('item14'), findsNothing);
-
-      await tester.drag(find.byType(CustomScrollView), const Offset(0.0, 250.0));
-      await tester.pump();
-
-      // Only items 4~10 are on the screen.
-      expect(find.text('item3'), findsNothing);
-      expect(find.text('item4'), findsOneWidget);
-      expect(find.text('item10'), findsOneWidget);
-      expect(find.text('item11'), findsNothing);
+      expect(find.text('item10'), findsNothing);
 
       // The inaccurate scroll offset should reach zero at this point
       await tester.drag(find.byType(CustomScrollView), const Offset(0.0, 250.0));
       await tester.pump();
 
-      // Only items 2~8 are on the screen.
-      expect(find.text('item1'), findsNothing);
-      expect(find.text('item2'), findsOneWidget);
-      expect(find.text('item8'), findsOneWidget);
-      expect(find.text('item9'), findsNothing);
+      // Only items 1~7 are on the screen.
+      expect(find.text('item0'), findsNothing);
+      expect(find.text('item1'), findsOneWidget);
+      expect(find.text('item7'), findsOneWidget);
+      expect(find.text('item8'), findsNothing);
 
       // It will be corrected as we scroll, so we have to drag multiple times.
       await tester.drag(find.byType(CustomScrollView), const Offset(0.0, 250.0));
