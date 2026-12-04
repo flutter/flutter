@@ -205,7 +205,8 @@ class TextDelegate extends ChangeNotifier {
 ///
 /// The mixin keeps one [TextDelegate] for each plugin while the render object
 /// is attached, runs the lifecycle of the plugins, asks them for their
-/// decorations, and merges those into the text with [decorateTextSpan].
+/// decorations, and merges those into the text with
+/// [TextSpanDecoration.applyAll].
 ///
 /// The plugins of a text are applied in the order of [textPlugins]. Where two
 /// of them decorate the same range, the later one wins for a style property
@@ -383,7 +384,7 @@ mixin TextDelegateHostMixin on RenderBox {
     }
     _decoratedFrom = span;
     _decorations = decorations;
-    final InlineSpan decorated = decorateTextSpan(span, decorations).span;
+    final InlineSpan decorated = TextSpanDecoration.applyAll(span, decorations);
     _textIsDecorated = !identical(decorated, span);
     applyDecoratedTextSpan(decorated);
   }
