@@ -1152,6 +1152,35 @@ void main() {
       );
     }
   }, semanticsEnabled: false);
+
+  testWidgets(
+    'guidelines throw FlutterError when no frame has been rendered after enabling semantics',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(_boilerplate(const Text('hello')));
+      final SemanticsHandle handle = tester.ensureSemantics();
+      try {
+        for (final guideline in const <AccessibilityGuideline>[
+          androidTapTargetGuideline,
+          labeledTapTargetGuideline,
+          textContrastGuideline,
+        ]) {
+          await expectLater(
+            guideline.evaluate(tester),
+            throwsA(
+              isA<FlutterError>().having(
+                (FlutterError error) => error.message,
+                'message',
+                contains('Accessibility evaluations require a semantics tree.'),
+              ),
+            ),
+          );
+        }
+      } finally {
+        handle.dispose();
+      }
+    },
+    semanticsEnabled: false,
+  );
 }
 
 Widget _boilerplate(Widget child, {bool? useMaterial3}) {
