@@ -18,6 +18,7 @@ import android.util.SparseArray;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewStructure;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.autofill.AutofillId;
 import android.view.autofill.AutofillManager;
 import android.view.autofill.AutofillValue;
@@ -37,6 +38,7 @@ import io.flutter.embedding.engine.systemchannels.TextInputChannel;
 import io.flutter.embedding.engine.systemchannels.TextInputChannel.TextEditState;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
+import io.flutter.view.AccessibilityBridge;
 import java.util.ArrayList;
 import java.util.HashMap;
 
@@ -345,6 +347,14 @@ public class TextInputPlugin implements ListenableEditingState.EditingStateWatch
             configuration.textCapitalization);
     outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
 
+    // Ask the IME to report, via TextAttribute#isTextSuggestionSelected(), when the user selects
+    // a conversion suggestion (e.g. 漢字 for かんじ). InputConnectionAdaptor uses this to set
+    // TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME on accessibility text change events.
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37
+        && (outAttrs.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
+      outAttrs.inputType |= InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED;
+    }
+
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_26
         && !configuration.enableIMEPersonalizedLearning) {
       outAttrs.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
@@ -547,11 +557,26 @@ public class TextInputPlugin implements ListenableEditingState.EditingStateWatch
 
     mLastKnownFrameworkTextEditingState = state;
     mEditable.setEditingState(state);
+    notifyAccessibilityTextOverwritten(view, state.text);
 
     // Restart if needed. Restarting will also update the selection.
     if (mRestartInputPending) {
       mImm.restartInput(view);
       mRestartInputPending = false;
+    }
+  }
+
+  /**
+   * Lets the accessibility bridge drop pending IME text changes that were just overwritten by
+   * something other than the IME.
+   */
+  private static void notifyAccessibilityTextOverwritten(@NonNull View view, @NonNull String text) {
+    if (Build.VERSION.SDK_INT < API_LEVELS.API_37) {
+      return;
+    }
+    AccessibilityNodeProvider provider = view.getAccessibilityNodeProvider();
+    if (provider instanceof AccessibilityBridge) {
+      ((AccessibilityBridge) provider).onTextOverwritten(text);
     }
   }
 
@@ -895,6 +920,7 @@ public class TextInputPlugin implements ListenableEditingState.EditingStateWatch
         // from the virtual keyboard. Setting the editable to newState and an
         // update will be sent to the framework.
         mEditable.setEditingState(newState);
+        notifyAccessibilityTextOverwritten(mView, value);
       } else {
         editingValues.put(autofill.uniqueIdentifier, newState);
       }
