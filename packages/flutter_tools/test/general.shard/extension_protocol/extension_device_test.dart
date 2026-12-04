@@ -8,6 +8,7 @@ import 'dart:isolate';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -31,6 +32,7 @@ import '../../src/fakes.dart';
 
 const _primaryDeviceId = 'custom_device_1';
 const _secondaryDeviceId = 'custom_device_2';
+const _testAppId = 'com.example.app';
 const _startEventType = 'start';
 const _stopEventType = 'stop';
 const _eventTypeKey = 'type';
@@ -97,13 +99,14 @@ final class _StreamingTestDeviceService extends DeviceService {
   Future<bool> stopApp({required String deviceId}) async => false;
 
   @override
-  Future<void> startLogStream({required String deviceId}) async {
+  Future<void> startLogStream({required String deviceId, String? appId}) async {
     if (throwOnStart) {
       throw StateError('Simulated startLogStream failure');
     }
     eventSendPort.send(<String, Object?>{
       _eventTypeKey: _startEventType,
       DeviceService.deviceIdParam: deviceId,
+      DeviceService.appIdParam: ?appId,
     });
     for (final MapEntry(key: String sourceDeviceId, value: List<String> lines)
         in linesByDevice.entries) {
@@ -592,7 +595,108 @@ void main() {
           ),
         );
       }
+
+      for (final invalidAppId in <Object?>['', 42]) {
+        await expectLater(
+          conn.sendRequest(
+            DeviceService.startLogStreamMethod,
+            params: <String, Object?>{
+              DeviceService.deviceIdParam: _primaryDeviceId,
+              DeviceService.appIdParam: invalidAppId,
+            },
+          ),
+          throwsA(
+            isA<json_rpc.RpcException>().having(
+              (json_rpc.RpcException e) => e.code,
+              'code',
+              error_code.INVALID_PARAMS,
+            ),
+          ),
+        );
+      }
     });
+
+    test(
+      'ExtensionBackedDevice.getLogReader forwards non-empty appId and omits empty appId',
+      () async {
+        final eventPort = ReceivePort();
+        addTearDown(eventPort.close);
+        final Stream<Map<String, Object?>> events = eventPort
+            .cast<Map<String, Object?>>()
+            .asBroadcastStream();
+        final SendPort eventSendPort = eventPort.sendPort;
+
+        void entryPoint(SendPort sendPort) {
+          unawaited(
+            ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+              _StreamingTestDeviceService(
+                eventSendPort: eventSendPort,
+                linesByDevice: const <String, List<String>>{
+                  _primaryDeviceId: <String>['stream-line'],
+                },
+              ),
+            ]),
+          );
+        }
+
+        final ExtensionConnection conn = await ExtensionConnection.spawn(
+          entryPoint,
+          logger: logger,
+        );
+        addTearDown(conn.dispose);
+
+        final client = ExtensionDeviceClient(conn, logger: logger);
+        final List<TargetDevice> targetDevices = await client.getDevices();
+
+        final deviceWithAppId = ExtensionBackedDevice(
+          artifactManager: _NoOpExtensionArtifactManager(),
+          buildManager: _createBuildManager(logger: logger),
+          connection: conn,
+          deviceService: client,
+          fileSystem: MemoryFileSystem.test(),
+          logger: logger,
+          targetDevice: targetDevices.first,
+        );
+        addTearDown(deviceWithAppId.dispose);
+
+        final Future<Map<String, Object?>> appIdStartFuture = events.firstWhere(
+          (Map<String, Object?> event) => event[_eventTypeKey] == _startEventType,
+        );
+        final DeviceLogReader readerWithAppId = await deviceWithAppId.getLogReader(
+          app: _FakeApplicationPackage(id: _testAppId),
+        );
+        expect(readerWithAppId, isA<ExtensionDeviceLogReader>());
+        expect(await readerWithAppId.logLines.first, equals('stream-line'));
+
+        final Map<String, Object?> appIdStart = await appIdStartFuture;
+        expect(appIdStart[DeviceService.deviceIdParam], equals(_primaryDeviceId));
+        expect(appIdStart[DeviceService.appIdParam], equals(_testAppId));
+
+        final deviceWithEmptyAppId = ExtensionBackedDevice(
+          artifactManager: _NoOpExtensionArtifactManager(),
+          buildManager: _createBuildManager(logger: logger),
+          connection: conn,
+          deviceService: client,
+          fileSystem: MemoryFileSystem.test(),
+          logger: logger,
+          targetDevice: targetDevices.first,
+        );
+        addTearDown(deviceWithEmptyAppId.dispose);
+
+        final Future<Map<String, Object?>> emptyAppIdStartFuture = events.firstWhere(
+          (Map<String, Object?> event) => event[_eventTypeKey] == _startEventType,
+        );
+        final DeviceLogReader readerWithEmptyAppId = await deviceWithEmptyAppId.getLogReader(
+          app: _FakeApplicationPackage(id: ''),
+        );
+        expect(readerWithEmptyAppId, isA<ExtensionDeviceLogReader>());
+        expect(await readerWithEmptyAppId.logLines.first, equals('stream-line'));
+
+        final Map<String, Object?> emptyAppIdStart = await emptyAppIdStartFuture;
+        expect(emptyAppIdStart[DeviceService.deviceIdParam], equals(_primaryDeviceId));
+        expect(emptyAppIdStart.containsKey(DeviceService.appIdParam), isFalse);
+      },
+    );
 
     test('multiple concurrent subscribers to logLines across getLogReader calls all receive full log output and startLogStream is called once', () async {
       final eventPort = ReceivePort();
@@ -861,7 +965,7 @@ void main() {
       }
     });
 
-    test('default DeviceService returns null platform, empty emulators, and UnsupportedError or INVALID_PARAMS', () async {
+    test('default DeviceService returns null platform, empty emulators, and unsupported capability error (-32002) or INVALID_PARAMS', () async {
       final ExtensionConnection conn = await ExtensionConnection.spawn(
         _deviceEntryPoint(_TestEmulatorDeviceService()),
         logger: logger,
@@ -874,21 +978,33 @@ void main() {
       await expectLater(
         client.launchEmulator(emulatorId: 'any_id', coldBoot: true),
         throwsA(
-          isA<UnsupportedError>().having(
-            (UnsupportedError e) => e.message,
-            'message',
-            'Launching emulator any_id is not supported.',
-          ),
+          isA<ToolExtensionException>()
+              .having(
+                (ToolExtensionException e) => e.code,
+                'code',
+                ToolExtensionException.unsupportedCapabilityErrorCode,
+              )
+              .having(
+                (ToolExtensionException e) => e.message,
+                'message',
+                'Launching emulator any_id is not supported.',
+              ),
         ),
       );
       await expectLater(
         client.createEmulator(name: 'any_name'),
         throwsA(
-          isA<UnsupportedError>().having(
-            (UnsupportedError e) => e.message,
-            'message',
-            'Creating emulators is not supported.',
-          ),
+          isA<ToolExtensionException>()
+              .having(
+                (ToolExtensionException e) => e.code,
+                'code',
+                ToolExtensionException.unsupportedCapabilityErrorCode,
+              )
+              .having(
+                (ToolExtensionException e) => e.message,
+                'message',
+                'Creating emulators is not supported.',
+              ),
         ),
       );
 
@@ -1529,7 +1645,7 @@ final class _DomainErrorDeviceService extends DeviceService {
   }
 
   @override
-  Future<void> startLogStream({required String deviceId}) async {}
+  Future<void> startLogStream({required String deviceId, String? appId}) async {}
 
   @override
   Future<void> stopLogStream({required String deviceId}) async {}
@@ -1543,6 +1659,13 @@ class _NoOpExtensionArtifactManager extends Fake implements ExtensionArtifactMan
     bool force = false,
     Set<String>? targetPlatforms,
   }) async => const <String, ResolvedExtensionArtifact>{};
+}
+
+final class _FakeApplicationPackage extends Fake implements ApplicationPackage {
+  _FakeApplicationPackage({required this.id});
+
+  @override
+  final String id;
 }
 
 final class _FakeAndroidSdk extends Fake implements AndroidSdk {
