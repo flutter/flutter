@@ -40,9 +40,6 @@ void main() {
     final String pluginBuildGradle = pluginGradleFile.readAsStringSync();
 
     // Configure plugin ndkVersion to 21.4.7075529.
-    final androidNdkVersionRegExp = RegExp(
-      r'ndkVersion = (\"[0-9\.]+\"|flutter.ndkVersion|android.ndkVersion)',
-    );
     final String newPluginGradleFile = pluginBuildGradle.replaceFirst(
       'android {\n',
       'android {\n    ndkVersion = "21.4.7075529"\n',
@@ -72,6 +69,9 @@ void main() {
     final String projectBuildGradle = projectGradleFile.readAsStringSync();
 
     // Bump down plugin example app ndkVersion to 21.1.6352462.
+    final androidNdkVersionRegExp = RegExp(
+      r'ndkVersion = (\"[0-9\.]+\"|flutter.ndkVersion|android.ndkVersion)',
+    );
     final String newProjectGradleFile = projectBuildGradle.replaceAll(
       androidNdkVersionRegExp,
       'ndkVersion = "21.1.6352462"',
