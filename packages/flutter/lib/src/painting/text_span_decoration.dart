@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -85,6 +86,11 @@ class DecoratedTextSpan {
 /// piece. The pieces are plain [TextSpan]s, also if the span that was split
 /// is of a subclass of [TextSpan].
 ///
+/// Each piece of a span with a recognizer is a tap target of its own, also
+/// for assistive technology: a link that is split in three is announced as
+/// three links, for as long as the decoration is there. Text without a
+/// recognizer is the same for assistive technology as before.
+///
 /// A span with a [TextSpan.semanticsLabel] or a
 /// [TextSpan.semanticsIdentifier] is never split, because neither can be
 /// divided over the pieces: a decoration that covers a part of such a span is
@@ -105,119 +111,102 @@ DecoratedTextSpan decorateTextSpan(InlineSpan span, List<TextSpanDecoration> dec
   return DecoratedTextSpan._(decorator.visit(span));
 }
 
+// Walks a span tree in the order of its plain text, and applies decorations
+// to it.
+//
+// The decorations are swept in the same order: while the walk moves forward
+// through the text, [_active] holds the decorations that cover the current
+// offset. A piece of text ends where that set changes, so each decoration is
+// looked at when it starts and when it ends, and not for every piece.
 class _Decorator {
-  _Decorator(List<TextSpanDecoration> decorations) : _decorations = decorations {
-    // The indices of the decorations that do something.
-    final byStart = <int>[];
-    final cuts = <int>{};
-    for (var i = 0; i < decorations.length; i += 1) {
-      final TextRange range = decorations[i].range;
-      if (!range.isValid || !range.isNormalized || range.isCollapsed) {
-        continue;
+  _Decorator(this._decorations) {
+    for (var i = 0; i < _decorations.length; i += 1) {
+      final TextRange range = _decorations[i].range;
+      if (range.isValid && range.isNormalized && !range.isCollapsed) {
+        _byStart.add(i);
       }
-      byStart.add(i);
-      cuts.add(range.start);
-      cuts.add(range.end);
     }
-    _cuts = cuts.toList()..sort();
-    if (byStart.isEmpty) {
-      _active = const <List<int>>[];
-      return;
-    }
-    final List<int> byEnd = byStart.toList();
-    byStart.sort(
-      (int a, int b) => decorations[a].range.start.compareTo(decorations[b].range.start),
-    );
-    byEnd.sort((int a, int b) => decorations[a].range.end.compareTo(decorations[b].range.end));
-
-    // One sweep over the cuts. `active` holds the decorations that cover the
-    // interval that starts at the current cut, in the order of the list.
-    final active = SplayTreeSet<int>();
-    var nextStart = 0;
-    var nextEnd = 0;
-    _active = List<List<int>>.generate(_cuts.length - 1, (int interval) {
-      final int offset = _cuts[interval];
-      while (nextEnd < byEnd.length && decorations[byEnd[nextEnd]].range.end <= offset) {
-        active.remove(byEnd[nextEnd]);
-        nextEnd += 1;
-      }
-      while (nextStart < byStart.length && decorations[byStart[nextStart]].range.start <= offset) {
-        active.add(byStart[nextStart]);
-        nextStart += 1;
-      }
-      return active.isEmpty ? const <int>[] : active.toList(growable: false);
-    }, growable: false);
-    _styles = List<TextStyle?>.filled(_active.length, null);
+    _byEnd = _byStart.toList();
+    _byStart.sort((int a, int b) => _start(a).compareTo(_start(b)));
+    _byEnd.sort((int a, int b) => _end(a).compareTo(_end(b)));
   }
 
   final List<TextSpanDecoration> _decorations;
 
-  // The offsets at which a decoration starts or ends, sorted, without
-  // duplicates.
-  late final List<int> _cuts;
+  // The indices of the decorations that do something, sorted by where they
+  // start and by where they end.
+  final List<int> _byStart = <int>[];
+  late final List<int> _byEnd;
 
-  // For the interval between _cuts[i] and _cuts[i + 1]: the indices of the
-  // decorations that cover it, sorted.
-  late final List<List<int>> _active;
+  bool get isEmpty => _byStart.isEmpty;
 
-  // The merged style of each interval. Computed when it is first needed.
-  late final List<TextStyle?> _styles;
-
-  bool get isEmpty => _active.isEmpty;
+  int _start(int index) => _decorations[index].range.start;
+  int _end(int index) => _decorations[index].range.end;
 
   // The offset in the plain text of the span that is visited next.
   int _offset = 0;
 
-  // The index of the first cut that is greater than [offset].
-  int _firstCutAfter(int offset) {
-    var min = 0;
-    int max = _cuts.length;
-    while (min < max) {
-      final int mid = min + ((max - min) >> 1);
-      if (_cuts[mid] <= offset) {
-        min = mid + 1;
-      } else {
-        max = mid;
+  // The sweep: the indices of the decorations that cover the offset that
+  // [_moveTo] was called with last. It is sorted, so that the styles are
+  // merged in the order of the list of decorations.
+  final SplayTreeSet<int> _active = SplayTreeSet<int>();
+  int _nextStart = 0;
+  int _nextEnd = 0;
+
+  // The merged style of [_active], until [_active] changes.
+  TextStyle? _activeStyle;
+  bool _activeStyleIsValid = true;
+
+  // Moves the sweep forward to [offset].
+  void _moveTo(int offset) {
+    while (_nextEnd < _byEnd.length && _end(_byEnd[_nextEnd]) <= offset) {
+      if (_active.remove(_byEnd[_nextEnd])) {
+        _activeStyleIsValid = false;
       }
+      _nextEnd += 1;
     }
-    return min;
+    while (_nextStart < _byStart.length && _start(_byStart[_nextStart]) <= offset) {
+      final int index = _byStart[_nextStart];
+      // A decoration can be over before the sweep gets to it, if all of it is
+      // inside something that is not split.
+      if (_end(index) > offset) {
+        _active.add(index);
+        _activeStyleIsValid = false;
+      }
+      _nextStart += 1;
+    }
   }
 
-  bool _isDecorated(int interval) {
-    return interval >= 0 && interval < _active.length && _active[interval].isNotEmpty;
+  // The first offset after the position of the sweep at which [_active]
+  // changes, or [limit] if that comes first.
+  int _nextChange(int limit) {
+    var result = limit;
+    if (_nextStart < _byStart.length) {
+      result = math.min(result, _start(_byStart[_nextStart]));
+    }
+    if (_nextEnd < _byEnd.length) {
+      result = math.min(result, _end(_byEnd[_nextEnd]));
+    }
+    return result;
   }
 
-  TextStyle? _merge(Iterable<int> decorations) {
+  TextStyle? _merge(Iterable<int> indices) {
     TextStyle? style;
-    for (final index in decorations) {
+    for (final index in indices) {
       final TextStyle next = _decorations[index].style;
       style = style?.merge(next) ?? next;
     }
     return style;
   }
 
-  // The style of the decorations that cover an interval, or null if there is
-  // none.
-  TextStyle? _styleOf(int interval) {
-    if (!_isDecorated(interval)) {
-      return null;
+  // The style of the decorations that cover the position of the sweep, or
+  // null if there is none.
+  TextStyle? get _style {
+    if (!_activeStyleIsValid) {
+      _activeStyle = _merge(_active);
+      _activeStyleIsValid = true;
     }
-    return _styles[interval] ??= _merge(_active[interval]);
-  }
-
-  // The style of all decorations that overlap a range that ends at `end`,
-  // where `firstInterval` is the interval that contains the start of the
-  // range.
-  TextStyle? _styleOfRange(int firstInterval, int end) {
-    final overlapping = SplayTreeSet<int>();
-    for (
-      var interval = firstInterval < 0 ? 0 : firstInterval;
-      interval < _active.length && _cuts[interval] < end;
-      interval += 1
-    ) {
-      overlapping.addAll(_active[interval]);
-    }
-    return _merge(overlapping);
+    return _activeStyle;
   }
 
   static bool _isInsideSurrogatePair(String text, int index) {
@@ -269,6 +258,7 @@ class _Decorator {
       return span;
     }
     if (pieces == null) {
+      // Only the children changed.
       return TextSpan(
         text: span.text,
         children: newChildren,
@@ -283,6 +273,8 @@ class _Decorator {
         spellOut: span.spellOut,
       );
     }
+    // The text is now in the pieces. This span keeps what its children
+    // inherit from it. What they do not inherit is on each piece.
     return TextSpan(
       style: span.style,
       locale: span.locale,
@@ -294,34 +286,31 @@ class _Decorator {
   // The pieces of the text of [span], which is at [start] to [end] of the
   // plain text. Returns null if no decoration touches the text.
   List<InlineSpan>? _split(TextSpan span, String text, int start, int end) {
-    // The interval that contains the start of the next piece is always
-    // `cutIndex - 1`.
-    int cutIndex = _firstCutAfter(start);
+    _moveTo(start);
     if (span.semanticsLabel != null || span.semanticsIdentifier != null) {
-      // Not split: one piece with every decoration that overlaps it.
-      final TextStyle? style = _styleOfRange(cutIndex - 1, end);
+      // Not split: one piece with every decoration that overlaps it. Those
+      // are the ones that cover its start, and the ones that start inside it.
+      final overlapping = SplayTreeSet<int>.of(_active);
+      for (int i = _nextStart; i < _byStart.length && _start(_byStart[i]) < end; i += 1) {
+        overlapping.add(_byStart[i]);
+      }
+      final TextStyle? style = _merge(overlapping);
       return style == null ? null : <InlineSpan>[_piece(span, text, style)];
     }
-    if ((cutIndex == _cuts.length || _cuts[cutIndex] >= end) && !_isDecorated(cutIndex - 1)) {
+    if (_active.isEmpty && _nextChange(end) == end) {
       return null;
     }
     final pieces = <InlineSpan>[];
     var decorated = false;
     var pieceStart = start;
     while (pieceStart < end) {
-      final TextStyle? style = _styleOf(cutIndex - 1);
-      var pieceEnd = end;
-      if (cutIndex < _cuts.length && _cuts[cutIndex] < end) {
-        pieceEnd = _cuts[cutIndex];
-        cutIndex += 1;
-        if (_isInsideSurrogatePair(text, pieceEnd - start)) {
-          // A span that ends inside a surrogate pair is drawn as two broken
-          // characters, so the cut moves to after the pair.
-          pieceEnd += 1;
-          while (cutIndex < _cuts.length && _cuts[cutIndex] <= pieceEnd) {
-            cutIndex += 1;
-          }
-        }
+      _moveTo(pieceStart);
+      final TextStyle? style = _style;
+      int pieceEnd = _nextChange(end);
+      if (_isInsideSurrogatePair(text, pieceEnd - start)) {
+        // A span that ends inside a surrogate pair is drawn as two broken
+        // characters, so the piece ends after the pair.
+        pieceEnd += 1;
       }
       decorated = decorated || style != null;
       pieces.add(_piece(span, text.substring(pieceStart - start, pieceEnd - start), style));
@@ -332,6 +321,8 @@ class _Decorator {
     return decorated ? pieces : null;
   }
 
+  // A piece of the text of [span], with what a child does not inherit from
+  // its parent.
   static TextSpan _piece(TextSpan span, String text, TextStyle? style) {
     return TextSpan(
       text: text,
