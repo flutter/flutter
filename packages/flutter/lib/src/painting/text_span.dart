@@ -90,7 +90,7 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     this.spellOut,
   }) : mouseCursor =
            mouseCursor ?? (recognizer == null ? MouseCursor.defer : SystemMouseCursors.click),
-       assert(!(text == null && semanticsLabel != null));
+       assert(!(text == null && children == null && semanticsLabel != null));
 
   /// The text contained in this span.
   ///
@@ -229,6 +229,26 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   /// ```dart
   /// const TextSpan(text: r'$$', semanticsLabel: 'Double dollars')
   /// ```
+  ///
+  /// On a span that has no [text] but has [children], the label stands for
+  /// the text of all of the children together. The children can then have
+  /// different styles, and the text is still one unit for assistive
+  /// technology:
+  ///
+  /// ```dart
+  /// const TextSpan(
+  ///   semanticsLabel: 'Double dollars',
+  ///   children: <InlineSpan>[
+  ///     TextSpan(text: r'$'),
+  ///     TextSpan(text: r'$', style: TextStyle(fontWeight: FontWeight.bold)),
+  ///   ],
+  /// )
+  /// ```
+  ///
+  /// The children of such a span have to be text. A [PlaceholderSpan] among
+  /// them is not supported. Their own semantics labels, identifiers and
+  /// recognizers are not used for semantics: the [recognizer] of this span
+  /// is.
   final String? semanticsLabel;
 
   /// A unique identifier for the semantics node for this [TextSpan].
@@ -237,7 +257,16 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   /// to be uniquely identified through the automation tools without having
   /// a dependency on the actual content of the text that can possibly be
   /// dynamic in nature.
+  ///
+  /// On a span that has no [text] but has [children], the identifier is for
+  /// the text of all of the children together, as described for
+  /// [semanticsLabel].
   final String? semanticsIdentifier;
+
+  // Whether [semanticsLabel] and [semanticsIdentifier] describe the text of
+  // the children together, and not a text of this span.
+  bool get _childrenAreOneSemanticsUnit =>
+      text == null && children != null && (semanticsLabel != null || semanticsIdentifier != null);
 
   /// The language of the text in this span and its span children.
   ///
@@ -382,6 +411,11 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     bool includePlaceholders = true,
   }) {
     assert(debugAssertIsValid());
+    if (_childrenAreOneSemanticsUnit && semanticsLabel != null && includeSemanticsLabels) {
+      // The label stands for the text of the children.
+      buffer.write(semanticsLabel);
+      return;
+    }
     if (semanticsLabel != null && includeSemanticsLabels) {
       buffer.write(semanticsLabel);
     } else if (text != null) {
@@ -407,6 +441,42 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     assert(debugAssertIsValid());
     final ui.Locale? effectiveLocale = locale ?? inheritedLocale;
     final bool effectiveSpellOut = spellOut ?? inheritedSpellOut;
+
+    if (_childrenAreOneSemanticsUnit) {
+      // One entry for the text of all children. The entry has the length of
+      // that text, so that the offsets of what follows are right.
+      final buffer = StringBuffer();
+      for (final InlineSpan child in this.children!) {
+        child.computeToPlainText(buffer, includeSemanticsLabels: false);
+      }
+      final childrenText = buffer.toString();
+      assert(
+        !childrenText.contains('\uFFFC'),
+        'A TextSpan whose semanticsLabel or semanticsIdentifier stands for its children '
+        'cannot have a PlaceholderSpan among them.',
+      );
+      if (childrenText.isNotEmpty) {
+        final int textLength = semanticsLabel?.length ?? childrenText.length;
+        collector.add(
+          InlineSpanSemanticsInformation(
+            childrenText,
+            stringAttributes: <ui.StringAttribute>[
+              if (effectiveSpellOut && textLength > 0)
+                ui.SpellOutStringAttribute(range: TextRange(start: 0, end: textLength)),
+              if (effectiveLocale != null && textLength > 0)
+                ui.LocaleStringAttribute(
+                  locale: effectiveLocale,
+                  range: TextRange(start: 0, end: textLength),
+                ),
+            ],
+            semanticsLabel: semanticsLabel,
+            semanticsIdentifier: semanticsIdentifier,
+            recognizer: recognizer,
+          ),
+        );
+      }
+      return;
+    }
 
     if (text != null) {
       final int textLength = semanticsLabel?.length ?? text!.length;
