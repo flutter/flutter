@@ -425,6 +425,144 @@ Future<void> testMain() async {
         );
       }
     });
+
+    test(
+      'retained color filter layer does not leak when a later frame adds a platform view',
+      () async {
+        final sb1 = ui.SceneBuilder();
+        sb1.pushOffset(0, 0);
+        final ui.ColorFilterEngineLayer retained = sb1.pushColorFilter(_saturationFilter);
+        addTearDown(retained.dispose);
+        sb1.addPicture(ui.Offset.zero, _rectPicture(_underDialogRect, _red));
+        sb1.pop();
+        sb1.pop();
+
+        final List<DomHTMLCanvasElement> frame1Canvases = await _renderAndQueryCanvases(sb1);
+        expect(frame1Canvases, hasLength(1));
+        if (_canReadBackCanvases) {
+          expect(
+            _readCanvasPixel(frame1Canvases[0], _underDialogX, _underDialogY),
+            _isPixelCloseTo(_desaturatedRed),
+          );
+        }
+
+        await createPlatformView(1, _platformViewType);
+
+        final sb2 = ui.SceneBuilder();
+        sb2.pushOffset(0, 0);
+        sb2.addRetained(retained);
+        sb2.addPicture(ui.Offset.zero, _rectPicture(_dialogRect, _white));
+        _addPlatformView(sb2);
+        sb2.addPicture(ui.Offset.zero, _rectPicture(_overlayRect, _white));
+        sb2.pop();
+
+        final List<DomHTMLCanvasElement> frame2Canvases = await _renderAndQueryCanvases(sb2);
+        expect(frame2Canvases, hasLength(2));
+        if (_canReadBackCanvases) {
+          expect(
+            _readCanvasPixel(frame2Canvases[1], _underDialogX, _underDialogY),
+            _transparent,
+            reason: 'Retained filter layer must not leak onto the new overlay canvas.',
+          );
+          expect(_readCompositedPixel(frame2Canvases, _underDialogX, _underDialogY), _opaqueWhite);
+        }
+      },
+    );
+
+    test(
+      'color filter wrapping transform, opacity, and clip layers preserves overlay state',
+      () async {
+        await createPlatformView(1, _platformViewType);
+
+        final sb = ui.SceneBuilder();
+        sb.pushOffset(0, 0);
+        sb.pushColorFilter(_saturationFilter);
+        sb.pushTransform(Matrix4.translationValues(20, 10, 0).toFloat64());
+        sb.pushClipRect(const ui.Rect.fromLTWH(0, 0, 250, 80));
+        sb.pushOpacity(128);
+        sb.addPicture(ui.Offset.zero, _rectPicture(const ui.Rect.fromLTWH(180, 6, 64, 64), _red));
+        sb.pop();
+        sb.pop();
+        sb.pop();
+        sb.pop();
+        sb.addPicture(ui.Offset.zero, _rectPicture(_dialogRect, _white));
+        _addPlatformView(sb);
+        sb.addPicture(ui.Offset.zero, _rectPicture(_overlayRect, const ui.Color(0xFF0000FF)));
+        sb.pop();
+
+        final List<DomHTMLCanvasElement> canvases = await _renderAndQueryCanvases(sb);
+        expect(canvases, hasLength(2));
+
+        if (_canReadBackCanvases) {
+          expect(
+            _readCanvasPixel(canvases[1], _underDialogX, _underDialogY),
+            _transparent,
+            reason: 'Nothing is painted above the platform view at this point.',
+          );
+          expect(
+            _readCanvasPixel(canvases[1], _overlayX, _overlayY),
+            _opaqueBlue,
+            reason: 'Overlay painted after the filter must not be clipped, shifted, or dimmed.',
+          );
+          expect(_readCompositedPixel(canvases, _underDialogX, _underDialogY), _opaqueWhite);
+        }
+      },
+    );
+
+    test('empty color filter and image filter layers paint nothing on either canvas', () async {
+      await createPlatformView(1, _platformViewType);
+
+      final sb = ui.SceneBuilder();
+      sb.pushOffset(0, 0);
+      sb.addPicture(ui.Offset.zero, _rectPicture(_dialogRect, _white));
+      sb.pushColorFilter(_saturationFilter);
+      sb.pop();
+      sb.pushImageFilter(
+        ui.ImageFilter.compose(
+          outer: _saturationFilter,
+          inner: ui.ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+        ),
+        offset: const ui.Offset(50, 50),
+      );
+      sb.pop();
+      _addPlatformView(sb);
+      sb.addPicture(ui.Offset.zero, _rectPicture(_overlayRect, _white));
+      sb.pop();
+
+      final List<DomHTMLCanvasElement> canvases = await _renderAndQueryCanvases(sb);
+      expect(canvases, hasLength(2));
+
+      if (_canReadBackCanvases) {
+        expect(_readCanvasPixel(canvases[0], 50, 50), _opaqueWhite);
+        expect(_readCanvasPixel(canvases[1], 50, 50), _transparent);
+      }
+    });
+
+    test('image filter wrapping a childless backdrop filter still filters the backdrop', () async {
+      final sb = ui.SceneBuilder();
+      sb.pushOffset(0, 0);
+      sb.addPicture(ui.Offset.zero, _rectPicture(const ui.Rect.fromLTWH(0, 0, 200, 200), _red));
+      sb.pushImageFilter(const ui.ColorFilter.mode(ui.Color(0xFF0000FF), ui.BlendMode.srcIn));
+      sb.pushClipRect(const ui.Rect.fromLTWH(0, 0, 100, 100));
+      sb.pushBackdropFilter(const ui.ColorFilter.mode(ui.Color(0xFF00FF00), ui.BlendMode.srcOver));
+      sb.pop();
+      sb.pop();
+      sb.pop();
+      sb.pop();
+
+      final List<DomHTMLCanvasElement> canvases = await _renderAndQueryCanvases(sb);
+      expect(canvases, hasLength(1));
+
+      if (_canReadBackCanvases) {
+        expect(
+          _readCanvasPixel(canvases[0], 50, 50),
+          _opaqueBlue,
+          reason:
+              'Red means the backdrop filter was skipped; green means the '
+              'image filter was dropped.',
+        );
+      }
+    });
   });
 
   test('Scene.toImage applies a color filter to its pictures', () async {
@@ -440,6 +578,25 @@ Future<void> testMain() async {
 
     expect(await _readImagePixel(image, 35, 35), _isPixelCloseTo(_desaturatedRed));
     expect(await _readImagePixel(image, 80, 80), _transparent);
+  });
+
+  test('Scene.toImage applies an image filter wrapping a childless backdrop filter', () async {
+    final sb = ui.SceneBuilder();
+    sb.addPicture(ui.Offset.zero, _rectPicture(const ui.Rect.fromLTWH(0, 0, 100, 100), _red));
+    sb.pushImageFilter(const ui.ColorFilter.mode(ui.Color(0xFF0000FF), ui.BlendMode.srcIn));
+    sb.pushClipRect(const ui.Rect.fromLTWH(0, 0, 60, 60));
+    sb.pushBackdropFilter(const ui.ColorFilter.mode(ui.Color(0xFF00FF00), ui.BlendMode.srcOver));
+    sb.pop();
+    sb.pop();
+    sb.pop();
+    final ui.Scene scene = sb.build();
+    addTearDown(scene.dispose);
+
+    final ui.Image image = await scene.toImage(100, 100);
+    addTearDown(image.dispose);
+
+    expect(await _readImagePixel(image, 30, 30), _opaqueBlue);
+    expect(await _readImagePixel(image, 80, 80), <int>[255, 0, 0, 255]);
   });
 }
 
