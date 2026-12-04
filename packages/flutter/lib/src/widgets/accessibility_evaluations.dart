@@ -103,7 +103,7 @@ class AccessibilityEvaluationResult {
 }
 
 // Evaluations inspect the semantics tree, so there is nothing to evaluate
-// while semantics is disabled.
+// while semantics is disabled or before a frame has built the tree.
 void _checkSemanticsEnabled(WidgetsBinding binding) {
   if (!binding.semanticsEnabled) {
     throw FlutterError.fromParts(<DiagnosticsNode>[
@@ -113,6 +113,17 @@ void _checkSemanticsEnabled(WidgetsBinding binding) {
         'test, before evaluating.',
       ),
     ]);
+  }
+  for (final RenderView view in binding.renderViews) {
+    if (view.owner?.semanticsOwner?.rootSemanticsNode == null) {
+      throw FlutterError.fromParts(<DiagnosticsNode>[
+        ErrorSummary('Accessibility evaluations require a semantics tree.'),
+        ErrorHint(
+          'Semantics is enabled, but no frame has been rendered since. Render a frame, '
+          'for example with WidgetTester.pump in a test, before evaluating.',
+        ),
+      ]);
+    }
   }
 }
 
@@ -143,7 +154,8 @@ abstract class AccessibilityEvaluation {
   ///
   /// Semantics must be enabled, for example with
   /// [SemanticsBinding.ensureSemantics], and a frame must have been rendered.
-  /// Built-in evaluations throw a [FlutterError] if semantics is not enabled.
+  /// Built-in evaluations throw a [FlutterError] if semantics is not enabled or
+  /// if no frame has been rendered since enabling semantics.
   ///
   /// [MinimumTextContrastEvaluation] and [MinimumNonTextContrastEvaluation]
   /// read the pixels of [RenderObject.debugLayer], which is only available in
@@ -187,10 +199,8 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     _checkSemanticsEnabled(binding);
     final violations = <AccessibilityViolation>[];
     for (final RenderView view in binding.renderViews) {
-      final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
-      if (root != null) {
-        violations.addAll(_traverse(view.flutterView, root));
-      }
+      final SemanticsNode root = view.owner!.semanticsOwner!.rootSemanticsNode!;
+      violations.addAll(_traverse(view.flutterView, root));
     }
 
     return AccessibilityEvaluationResult(violations);
@@ -291,10 +301,8 @@ class LabeledTapTargetEvaluation extends AccessibilityEvaluation {
     final violations = <AccessibilityViolation>[];
 
     for (final RenderView view in binding.renderViews) {
-      final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
-      if (root != null) {
-        violations.addAll(_traverse(root));
-      }
+      final SemanticsNode root = view.owner!.semanticsOwner!.rootSemanticsNode!;
+      violations.addAll(_traverse(root));
     }
 
     return AccessibilityEvaluationResult(violations);
@@ -507,7 +515,11 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
   /// {@template flutter.widgets.accessibility_evaluations.contrast.isNodeOffScreen}
   /// Returns whether [paintBounds] is off the screen in [window].
   ///
-  /// Allows a node to be partially off-screen before culling it.
+  /// A node is off-screen, and its contrast is not checked, when [paintBounds]
+  /// extends more than 50 logical pixels past any edge of [window], even when
+  /// the rest of the node is visible. Nodes whose [paintBounds] is more than
+  /// 100 logical pixels taller or wider than [window] are therefore never
+  /// checked.
   /// {@endtemplate}
   static bool defaultIsNodeOffScreen(Rect paintBounds, ui.FlutterView window) {
     final Size windowLogicalSize = window.physicalSize / window.devicePixelRatio;
@@ -980,10 +992,8 @@ class UnlabeledLeafNodeEvaluation extends AccessibilityEvaluation {
     _checkSemanticsEnabled(binding);
     final violations = <AccessibilityViolation>[];
     for (final RenderView view in binding.renderViews) {
-      final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
-      if (root != null) {
-        violations.addAll(_traverse(root));
-      }
+      final SemanticsNode root = view.owner!.semanticsOwner!.rootSemanticsNode!;
+      violations.addAll(_traverse(root));
     }
     return AccessibilityEvaluationResult(violations);
   }

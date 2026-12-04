@@ -1116,18 +1116,6 @@ void main() {
       );
       handle.dispose();
     });
-
-    testWidgets('returns empty violations when rootSemanticsNode is null', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        const Directionality(textDirection: TextDirection.ltr, child: SizedBox()),
-      );
-      final SemanticsHandle handle = tester.ensureSemantics();
-      final AccessibilityEvaluationResult result = await evaluation.evaluate(tester.binding);
-      expect(result.violations, isEmpty);
-      handle.dispose();
-    }, semanticsEnabled: false);
   });
 
   testWidgets('built-in evaluations throw FlutterError when semantics is disabled', (
@@ -1155,6 +1143,39 @@ void main() {
           ),
         ),
       );
+    }
+  }, semanticsEnabled: false);
+
+  testWidgets('built-in evaluations throw FlutterError when rootSemanticsNode is null', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const Directionality(textDirection: TextDirection.ltr, child: SizedBox()),
+    );
+    final SemanticsHandle handle = tester.ensureSemantics();
+    try {
+      const evaluations = <AccessibilityEvaluation>[
+        MinimumTapTargetEvaluation(size: Size(48.0, 48.0)),
+        LabeledTapTargetEvaluation(),
+        MinimumTextContrastEvaluation(),
+        MinimumNonTextContrastEvaluation(),
+        UnlabeledLeafNodeEvaluation(),
+        TitleEvaluation(),
+      ];
+      for (final evaluation in evaluations) {
+        await expectLater(
+          evaluation.evaluate(tester.binding),
+          throwsA(
+            isA<FlutterError>().having(
+              (FlutterError error) => error.message,
+              'message',
+              contains('Accessibility evaluations require a semantics tree.'),
+            ),
+          ),
+        );
+      }
+    } finally {
+      handle.dispose();
     }
   }, semanticsEnabled: false);
 
