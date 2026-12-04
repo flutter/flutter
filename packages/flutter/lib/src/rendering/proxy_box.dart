@@ -16,8 +16,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../foundation/_features.dart';
 import 'binding.dart';
 import 'box.dart';
+import 'hit_test_regions.dart';
 import 'image_filter_config.dart';
 import 'layer.dart';
 import 'layout_helper.dart';
@@ -3709,6 +3711,18 @@ class RenderRepaintBoundary extends RenderProxyBox {
   }
 }
 
+// Changing whether a render object passes pointer events on to its children
+// changes the hit-test regions computed over platform views, but does not
+// otherwise need a new frame (without semantics). Requests one while the
+// hit-test region pass can run for [owner].
+void _requestHitTestRegionsUpdate(PipelineOwner? owner) {
+  if (isAutomaticPointerInterceptorsEnabled &&
+      hitTestRegionsSupportedOnPlatform &&
+      hasAttachedPlatformViews(owner)) {
+    owner!.requestVisualUpdate();
+  }
+}
+
 /// A render object that is invisible during hit testing.
 ///
 /// When [ignoring] is true, this render object (and its subtree) is invisible
@@ -3745,6 +3759,7 @@ class RenderIgnorePointer extends RenderProxyBox {
     }
     _ignoring = value;
     markNeedsSemanticsUpdate();
+    _requestHitTestRegionsUpdate(owner);
   }
 
   @override
@@ -3951,6 +3966,7 @@ class RenderAbsorbPointer extends RenderProxyBox {
     }
     _absorbing = value;
     markNeedsSemanticsUpdate();
+    _requestHitTestRegionsUpdate(owner);
   }
 
   @override

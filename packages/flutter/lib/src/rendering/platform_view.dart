@@ -15,6 +15,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import 'box.dart';
+import 'hit_test_regions.dart';
 import 'layer.dart';
 import 'object.dart';
 
@@ -808,9 +809,9 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
     // markNeedsPaint() / requestVisualUpdate().
     if (attached && wasTracked != shouldTrack) {
       if (shouldTrack) {
-        owner!.didAttachPlatformView(this);
+        registerAttachedPlatformView(owner!, this);
       } else {
-        owner!.didDetachPlatformView(this);
+        unregisterAttachedPlatformView(owner!, this);
       }
     }
     super.hitTestBehavior = value;
@@ -820,7 +821,7 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     if (_tracksHitTestRegions) {
-      owner.didAttachPlatformView(this);
+      registerAttachedPlatformView(owner, this);
     }
   }
 
@@ -828,7 +829,7 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
   void detach() {
     // Unregister before super.detach() clears owner.
     if (_tracksHitTestRegions) {
-      owner!.didDetachPlatformView(this);
+      unregisterAttachedPlatformView(owner!, this);
     }
     super.detach();
   }

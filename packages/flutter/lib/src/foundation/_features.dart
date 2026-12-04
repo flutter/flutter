@@ -22,6 +22,23 @@ import 'package:meta/meta.dart';
 @internal
 bool isWindowingEnabled = debugEnabledFeatureFlags.contains('windowing');
 
+/// Whether the framework computes the regions where Flutter content that
+/// accepts pointer events paints on top of platform views, so that pointer
+/// events over those regions can be routed to Flutter instead of the platform
+/// view.
+///
+/// Do not use this API. Flutter will make breaking changes
+/// to this API, even in patch versions.
+///
+/// This currently only has an effect on the web. Changing the value takes
+/// effect on the next frame that is composited.
+///
+/// See: packages/flutter/lib/src/rendering/hit_test_regions.dart.
+@internal
+bool isAutomaticPointerInterceptorsEnabled = debugEnabledFeatureFlags.contains(
+  'automatic-pointer-interceptors',
+);
+
 /// The feature flags this app was built with.
 ///
 /// Do not use this API. Flutter can and will make breaking changes to this API.

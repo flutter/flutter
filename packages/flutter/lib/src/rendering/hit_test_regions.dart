@@ -7,19 +7,194 @@
 // running a full hit test.
 // ignore_for_file: invalid_use_of_protected_member
 
+/// The internal hit-test region pass, which computes where Flutter content
+/// that accepts pointer events paints on top of platform views.
+///
+/// This library is not exported from `package:flutter/rendering.dart`. The
+/// pass only runs while the internal `isAutomaticPointerInterceptorsEnabled`
+/// feature flag (in `package:flutter/src/foundation/_features.dart`) is on,
+/// and only on the web (or in tests that enable
+/// [debugEnableHitTestRegionsOnAllPlatforms]).
+///
+/// [PlatformViewRenderBox]es register themselves with the [PipelineOwner] they
+/// are attached to through [registerAttachedPlatformView] and
+/// [unregisterAttachedPlatformView], and [RenderView.compositeFrame] calls
+/// [flushViewHitTestRegions] after building each view's scene. The render tree
+/// of a pipeline owner without interceptable platform views attached is never
+/// walked.
+///
 /// @docImport 'package:flutter/services.dart';
 ///
 /// @docImport 'stack.dart';
-/// @docImport 'view.dart';
 library;
+
+import 'dart:collection';
+import 'dart:ui' as ui show Scene;
 
 import 'package:flutter/foundation.dart';
 import 'package:vector_math/vector_math_64.dart';
 
+import '../foundation/_features.dart';
 import 'box.dart';
+import 'debug.dart';
 import 'object.dart';
 import 'platform_view.dart';
 import 'proxy_box.dart';
+import 'view.dart';
+
+/// Whether the hit-test region pass can run on the current platform.
+///
+/// True on the web, and on other platforms while
+/// [debugEnableHitTestRegionsOnAllPlatforms] is true in debug builds. The debug
+/// flag is only read inside an assert, so release builds do not depend on it.
+@internal
+bool get hitTestRegionsSupportedOnPlatform {
+  bool supported = kIsWeb;
+  assert(() {
+    supported = supported || debugEnableHitTestRegionsOnAllPlatforms;
+    return true;
+  }());
+  return supported;
+}
+
+// The interceptable (non-transparent) platform views attached to each
+// pipeline owner, not counting those attached to its child pipeline owners.
+final Expando<Set<PlatformViewRenderBox>> _attachedPlatformViews =
+    Expando<Set<PlatformViewRenderBox>>('attached platform views');
+
+// The payload computed by the most recent pass over each root render object
+// (the RenderView in production), or null if it was cleared.
+final Expando<Float64List> _lastHitTestRegions = Expando<Float64List>('hit-test regions');
+
+/// Records that [platformView], which is not
+/// [PlatformViewHitTestBehavior.transparent], is attached to [owner].
+///
+/// Called by [PlatformViewRenderBox] when it is attached, or when it stops
+/// being transparent while attached. It must not already be registered.
+@internal
+void registerAttachedPlatformView(PipelineOwner owner, PlatformViewRenderBox platformView) {
+  final Set<PlatformViewRenderBox> platformViews = _attachedPlatformViews[owner] ??=
+      HashSet<PlatformViewRenderBox>.identity();
+  final bool added = platformViews.add(platformView);
+  assert(added, '$platformView is already registered with $owner.');
+}
+
+/// Records that [platformView] is no longer an interceptable platform view
+/// attached to [owner].
+///
+/// Called by [PlatformViewRenderBox] before it is detached, or when it becomes
+/// [PlatformViewHitTestBehavior.transparent] while attached. It must have been
+/// registered with [registerAttachedPlatformView].
+@internal
+void unregisterAttachedPlatformView(PipelineOwner owner, PlatformViewRenderBox platformView) {
+  final Set<PlatformViewRenderBox>? platformViews = _attachedPlatformViews[owner];
+  final bool removed = platformViews?.remove(platformView) ?? false;
+  assert(removed, '$platformView is not registered with $owner.');
+  if (platformViews != null && platformViews.isEmpty) {
+    _attachedPlatformViews[owner] = null;
+  }
+}
+
+/// Whether any interceptable (non-transparent) platform view is attached to
+/// [owner] (not counting those attached to its child pipeline owners).
+@internal
+bool hasAttachedPlatformViews(PipelineOwner? owner) {
+  if (owner == null) {
+    return false;
+  }
+  return _attachedPlatformViews[owner]?.isNotEmpty ?? false;
+}
+
+/// The interceptable (non-transparent) platform views attached to [owner]
+/// (not counting those attached to its child pipeline owners).
+@internal
+Iterable<PlatformViewRenderBox> attachedPlatformViewsFor(PipelineOwner owner) {
+  final Set<PlatformViewRenderBox>? platformViews = _attachedPlatformViews[owner];
+  if (platformViews == null) {
+    return const <PlatformViewRenderBox>[];
+  }
+  return UnmodifiableSetView<PlatformViewRenderBox>(platformViews);
+}
+
+// Recomputes (or clears) the cached payload for [root], which belongs to
+// [owner].
+void _flushHitTestRegionsForRoot(PipelineOwner owner, RenderObject? root) {
+  if (root == null) {
+    return;
+  }
+  Float64List? regions;
+  if (isAutomaticPointerInterceptorsEnabled && hasAttachedPlatformViews(owner)) {
+    if (!kReleaseMode) {
+      FlutterTimeline.startSync('HIT TEST REGIONS');
+    }
+    try {
+      regions = computeHitTestRegions(root);
+    } finally {
+      if (!kReleaseMode) {
+        FlutterTimeline.finishSync();
+      }
+    }
+  }
+  _lastHitTestRegions[root] = regions;
+}
+
+/// Computes the hit-test regions that overlap the interceptable platform views
+/// attached to [owner] in [view], and caches the encoded payload for [view].
+///
+/// Called by [RenderView.compositeFrame] immediately after building [scene]
+/// and before rendering it, so that render objects whose paint depends on
+/// layers resolved while building the scene (such as followers of a
+/// `LayerLink`) are in their current-frame position. The [scene] is unused for
+/// now; a follow-up change attaches the computed regions to it.
+///
+/// Clears the cached payload instead if the internal
+/// `isAutomaticPointerInterceptorsEnabled` feature flag is off, if no
+/// interceptable platform view is attached to [owner], or if none of them has
+/// a non-empty size. Does nothing if [owner] is null, and does not recurse into
+/// child pipeline owners (each view flushes its own).
+@internal
+void flushViewHitTestRegions(PipelineOwner? owner, RenderView view, ui.Scene scene) {
+  if (owner == null) {
+    return;
+  }
+  assert(view.owner == owner);
+  _flushHitTestRegionsForRoot(owner, view);
+}
+
+/// Computes (or clears, as described in [flushViewHitTestRegions]) the cached
+/// hit-test regions for the root render object of [owner] and, recursively, of
+/// all of its child pipeline owners.
+///
+/// Child pipeline owners are always visited, since in a multi-view app the
+/// root pipeline owner has no render tree of its own. During frame
+/// production, [RenderView.compositeFrame] calls [flushViewHitTestRegions] for
+/// each view instead.
+@visibleForTesting
+void flushHitTestRegions(PipelineOwner owner) {
+  _flushHitTestRegionsForRoot(owner, owner.rootNode);
+  owner.visitChildren(flushHitTestRegions);
+}
+
+/// The payload cached by the most recent pass over the root render object of
+/// [owner], or null if there is none.
+///
+/// If no payload is cached for [owner]'s root render object (for example,
+/// because [owner] is the root pipeline owner of a multi-view app and has no
+/// render tree), this returns the first non-null payload of its child pipeline
+/// owners, searched recursively.
+///
+/// See [computeHitTestRegions] for the encoding of the payload.
+@visibleForTesting
+Float64List? debugLastHitTestRegionsFor(PipelineOwner owner) {
+  final RenderObject? root = owner.rootNode;
+  Float64List? regions = root == null ? null : _lastHitTestRegions[root];
+  if (regions == null) {
+    owner.visitChildren((PipelineOwner child) {
+      regions ??= debugLastHitTestRegionsFor(child);
+    });
+  }
+  return regions;
+}
 
 /// The hit-test regions collected for a single [PlatformViewRenderBox].
 ///
@@ -82,11 +257,13 @@ typedef _PlatformViewHitTestGroup = ({int viewId, Rect platformViewRect, List<Re
 ///   platform view in its subtree still starts a group, because the browser
 ///   still delivers pointer events to the platform view.
 /// * A render box claims its bounds if it is an absorbing
-///   [RenderAbsorbPointer] (its subtree is still visited, as described above,
-///   so that platform views inside it start their own groups), or if
-///   [RenderBox.hitTestSelf] returns true at its center. Boxes that only
-///   forward hits to their children do not claim a region themselves; their
-///   children are visited instead.
+///   [RenderAbsorbPointer], or if [RenderBox.hitTestSelf] returns true at its
+///   center. An absorbing [RenderAbsorbPointer] claims its bounds after its
+///   subtree has been visited (its subtree is still visited, as described
+///   above, so that platform views inside it start their own groups), so its
+///   claim covers any platform view inside it. Boxes that only forward hits to
+///   their children do not claim a region themselves; their children are
+///   visited instead.
 /// * A claimed rectangle is kept only if it is non-empty after clipping and
 ///   overlaps at least one platform view painted before it. It is attributed
 ///   to the most recently painted platform view (even if it only overlaps an
@@ -212,25 +389,21 @@ Float64List? computeHitTestRegions(RenderObject root) {
 
     // Nothing can cover a platform view until one has been painted, and
     // render objects that pointer events cannot reach never claim a region.
-    if (groups.isNotEmpty && canClaim && node is RenderBox && !node.size.isEmpty) {
-      if (node is RenderAbsorbPointer) {
-        // An absorbing AbsorbPointer claims its own bounds. Its subtree is
-        // still visited (with claiming suppressed, because its
-        // hitTestsChildren is false) so that platform views inside it start
-        // their own groups.
-        if (node.absorbing) {
-          addClaimedRect(node, transform, clip);
-        }
-      } else {
-        // Ask whether the box would accept a pointer event at its center
-        // without running a full hit test.
-        final bool hitsSelf = node.hitTestSelf(node.size.center(Offset.zero));
-        if (hitsSelf) {
-          // The box itself accepts pointer events (for example, it paints an
-          // opaque background or handles gestures), so its bounds are a
-          // region.
-          addClaimedRect(node, transform, clip);
-        }
+    // An absorbing AbsorbPointer claims its bounds after its subtree has been
+    // visited (see below), so it is skipped here.
+    if (groups.isNotEmpty &&
+        canClaim &&
+        node is RenderBox &&
+        node is! RenderAbsorbPointer &&
+        !node.size.isEmpty) {
+      // Ask whether the box would accept a pointer event at its center
+      // without running a full hit test.
+      final bool hitsSelf = node.hitTestSelf(node.size.center(Offset.zero));
+      if (hitsSelf) {
+        // The box itself accepts pointer events (for example, it paints an
+        // opaque background or handles gestures), so its bounds are a
+        // region.
+        addClaimedRect(node, transform, clip);
       }
     }
 
@@ -255,6 +428,21 @@ Float64List? computeHitTestRegions(RenderObject root) {
       node.applyPaintTransform(child, childTransform);
       visit(child, childTransform, childClip, canClaim: childrenCanClaim);
     });
+
+    // An absorbing AbsorbPointer absorbs pointer events over its whole bounds,
+    // including over any platform view inside it, so it claims its bounds
+    // after its subtree has been visited (its subtree claims nothing, because
+    // its hitTestsChildren is false). That way the claim lands in the group of
+    // the last platform view painted inside it, if any, and covers that
+    // platform view too. A general post-order hook may replace this check.
+    if (groups.isNotEmpty &&
+        canClaim &&
+        node is RenderAbsorbPointer &&
+        node.absorbing &&
+        node.hasSize &&
+        !node.size.isEmpty) {
+      addClaimedRect(node, transform, clip);
+    }
   }
 
   visit(root, Matrix4.identity(), null, canClaim: true);

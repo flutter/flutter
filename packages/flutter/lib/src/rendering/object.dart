@@ -11,11 +11,11 @@
 /// @docImport 'paragraph.dart';
 /// @docImport 'proxy_box.dart';
 /// @docImport 'sliver.dart';
+/// @docImport 'view.dart';
 /// @docImport 'viewport.dart';
 library;
 
-import 'dart:collection';
-import 'dart:ui' as ui show PictureRecorder, Scene;
+import 'dart:ui' as ui show PictureRecorder;
 
 import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
@@ -26,10 +26,7 @@ import 'package:flutter/semantics.dart';
 
 import 'binding.dart';
 import 'debug.dart';
-import 'hit_test_regions.dart';
 import 'layer.dart';
-import 'platform_view.dart';
-import 'view.dart';
 
 export 'package:flutter/foundation.dart'
     show
@@ -1032,7 +1029,6 @@ base class PipelineOwner with DiagnosticableTreeMixin {
     this.onSemanticsOwnerCreated,
     this.onSemanticsUpdate,
     this.onSemanticsOwnerDisposed,
-    @internal this.onHitTestRegionsUpdate,
   }) {
     assert(debugMaybeDispatchCreated('rendering', 'PipelineOwner', this));
   }
@@ -1066,27 +1062,6 @@ base class PipelineOwner with DiagnosticableTreeMixin {
   ///
   /// Typical implementations will tear down the semantics tree.
   final VoidCallback? onSemanticsOwnerDisposed;
-
-  /// Called with the hit-test regions computed by [flushViewHitTestRegions] or
-  /// [flushHitTestRegions] for the platform views attached to this pipeline
-  /// owner.
-  ///
-  /// While a non-transparent platform view with a non-empty size is attached,
-  /// this is called on every flush with the latest payload (even if it is
-  /// unchanged). The payload is a flat list of groups, one per platform view in
-  /// child order (approximating paint order), each encoded as the platform view
-  /// ID, the number of rectangles `n`, and then `n` rectangles as left, top,
-  /// right, bottom values in the root render object's coordinate space
-  /// (physical pixels for a [RenderView]).
-  ///
-  /// An empty list means that any previously reported regions should be
-  /// discarded. It is sent once when the last non-transparent platform view
-  /// goes away, and by [clearHitTestRegions].
-  ///
-  /// This callback is part of the experimental hit-test region pass (see
-  /// [RendererBinding.automaticPointerInterceptorsEnabled]).
-  @internal
-  final ValueSetter<Float64List>? onHitTestRegionsUpdate;
 
   /// Calls [onNeedVisualUpdate] if [onNeedVisualUpdate] is not null.
   ///
@@ -1702,169 +1677,6 @@ base class PipelineOwner with DiagnosticableTreeMixin {
     }
   }
 
-  /// The non-transparent [PlatformViewRenderBox]es currently attached to this
-  /// pipeline owner (not counting those attached to child pipeline owners).
-  ///
-  /// Maintained by [didAttachPlatformView] and [didDetachPlatformView].
-  /// [flushViewHitTestRegions] and [flushHitTestRegions] skip walking this
-  /// owner's render tree entirely while this set is empty, so apps without
-  /// interceptable platform views pay nothing for the hit-test region pass.
-  final Set<PlatformViewRenderBox> _attachedPlatformViews =
-      HashSet<PlatformViewRenderBox>.identity();
-
-  /// Whether the most recent payload sent to [onHitTestRegionsUpdate] was
-  /// non-empty.
-  ///
-  /// Used to send a single empty payload when the last non-transparent
-  /// platform view goes away (or stops being laid out), so that the engine can
-  /// discard the regions it received earlier, without sending an empty payload
-  /// on every frame afterwards.
-  bool _sentNonEmptyHitTestRegions = false;
-
-  /// The payload computed by the most recent [flushViewHitTestRegions] or
-  /// [flushHitTestRegions] call on this owner, or null if none was computed
-  /// (no non-transparent platform views attached, or none with a non-empty
-  /// size). Exposed to tests through [debugLastHitTestRegions].
-  Float64List? _lastHitTestRegions;
-
-  /// The payload sent to [onHitTestRegionsUpdate] to discard previously
-  /// reported regions.
-  static final Float64List _emptyHitTestRegions = Float64List(0);
-
-  /// The non-transparent [PlatformViewRenderBox]es currently attached to this
-  /// pipeline owner (not counting those attached to child pipeline owners).
-  ///
-  /// Maintained by [didAttachPlatformView] and [didDetachPlatformView].
-  @internal
-  Iterable<PlatformViewRenderBox> get attachedPlatformViews => _attachedPlatformViews;
-
-  /// Called when a non-transparent [PlatformViewRenderBox] is attached to this
-  /// pipeline owner, or becomes non-transparent while attached.
-  @internal
-  void didAttachPlatformView(PlatformViewRenderBox view) {
-    final bool added = _attachedPlatformViews.add(view);
-    assert(added);
-  }
-
-  /// Called when a non-transparent [PlatformViewRenderBox] is detached from
-  /// this pipeline owner, or becomes [PlatformViewHitTestBehavior.transparent]
-  /// while attached.
-  @internal
-  void didDetachPlatformView(PlatformViewRenderBox view) {
-    final bool removed = _attachedPlatformViews.remove(view);
-    assert(removed);
-  }
-
-  /// The hit-test region payload computed during the most recent
-  /// [flushViewHitTestRegions] or [flushHitTestRegions] pass, or null if no
-  /// non-transparent platform view with a non-empty size was found.
-  ///
-  /// If this pipeline owner has no [rootNode] (for example, the root pipeline
-  /// owner in a multi-view app), this returns the first non-null payload of
-  /// its child pipeline owners.
-  @visibleForTesting
-  Float64List? get debugLastHitTestRegions {
-    if (_lastHitTestRegions != null) {
-      return _lastHitTestRegions;
-    }
-    if (rootNode == null) {
-      for (final PipelineOwner child in _children) {
-        final Float64List? childRegions = child.debugLastHitTestRegions;
-        if (childRegions != null) {
-          return childRegions;
-        }
-      }
-    }
-    return null;
-  }
-
-  void _flushHitTestRegionsForRoot(RenderObject? root) {
-    Float64List? regions;
-    if (_attachedPlatformViews.isNotEmpty && root != null) {
-      if (!kReleaseMode) {
-        FlutterTimeline.startSync('HIT TEST REGIONS$_debugRootSuffixForTimelineEventNames');
-      }
-      try {
-        regions = computeHitTestRegions(root);
-      } finally {
-        if (!kReleaseMode) {
-          FlutterTimeline.finishSync();
-        }
-      }
-    }
-    _lastHitTestRegions = regions;
-    if (regions != null) {
-      _sentNonEmptyHitTestRegions = true;
-      onHitTestRegionsUpdate?.call(regions);
-    } else if (_sentNonEmptyHitTestRegions) {
-      // Tell the engine once to drop the regions it received earlier.
-      _sentNonEmptyHitTestRegions = false;
-      onHitTestRegionsUpdate?.call(_emptyHitTestRegions);
-    }
-  }
-
-  /// Computes the hit-test regions that overlap any attached non-transparent
-  /// platform views in [view] and dispatches the encoded payload to
-  /// [onHitTestRegionsUpdate].
-  ///
-  /// Called by [RenderView.compositeFrame] immediately after building [scene]
-  /// and before rendering it to the engine. The [scene] parameter is passed
-  /// here so a follow-up change can attach the computed regions directly to the
-  /// scene before submission.
-  ///
-  /// Only walks [view]'s render tree while this owner has non-transparent
-  /// platform views attached, and does not recurse into child pipeline owners
-  /// (each [RenderView.compositeFrame] flushes its own owner).
-  ///
-  /// This pass is experimental (see
-  /// [RendererBinding.automaticPointerInterceptorsEnabled]).
-  @internal
-  void flushViewHitTestRegions(RenderView view, ui.Scene scene) {
-    assert(view.owner == this);
-    _flushHitTestRegionsForRoot(view);
-  }
-
-  /// Computes the hit-test regions that overlap any attached non-transparent
-  /// platform views and dispatches the encoded payload to
-  /// [onHitTestRegionsUpdate].
-  ///
-  /// Each pipeline owner only walks its own render tree, and only while it has
-  /// non-transparent platform views attached; child pipeline owners are always
-  /// visited, since in a multi-view app the root pipeline owner has no render
-  /// tree of its own.
-  ///
-  /// During normal frame production, [RenderView.compositeFrame] calls
-  /// [flushViewHitTestRegions] per view instead of calling this method.
-  ///
-  /// This pass is experimental (see
-  /// [RendererBinding.automaticPointerInterceptorsEnabled]).
-  @internal
-  void flushHitTestRegions() {
-    _flushHitTestRegionsForRoot(rootNode);
-    for (final PipelineOwner child in _children) {
-      child.flushHitTestRegions();
-    }
-  }
-
-  /// Clears any cached hit-test regions and notifies [onHitTestRegionsUpdate]
-  /// with an empty list.
-  ///
-  /// Unlike [flushViewHitTestRegions] and [flushHitTestRegions], this always
-  /// sends the empty list, even if no regions were reported before, so that
-  /// turning the feature off is guaranteed to reset the engine's state.
-  ///
-  /// This method is part of the experimental hit-test region pass (see
-  /// [RendererBinding.automaticPointerInterceptorsEnabled]).
-  @internal
-  void clearHitTestRegions() {
-    _lastHitTestRegions = null;
-    _sentNonEmptyHitTestRegions = false;
-    onHitTestRegionsUpdate?.call(_emptyHitTestRegions);
-    for (final PipelineOwner child in _children) {
-      child.clearHitTestRegions();
-    }
-  }
-
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
     return <DiagnosticsNode>[
@@ -2008,9 +1820,6 @@ base class PipelineOwner with DiagnosticableTreeMixin {
     assert(debugMaybeDispatchDisposed(this));
     _semanticsOwner?.dispose();
     _semanticsOwner = null;
-    _attachedPlatformViews.clear();
-    _lastHitTestRegions = null;
-    _sentNonEmptyHitTestRegions = false;
     _nodesNeedingLayout.clear();
     _nodesNeedingCompositingBitsUpdate.clear();
     _nodesNeedingPaint.clear();
@@ -4197,18 +4006,19 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// while it is [RenderAbsorbPointer.absorbing]. The value must agree with
   /// the render object's hit testing behavior.
   ///
-  /// This getter is currently only read by the experimental pass that
-  /// computes the hit-test regions of Flutter content painted on top of
-  /// platform views on the web (see
-  /// [RendererBinding.automaticPointerInterceptorsEnabled]). When it is false,
-  /// no descendant of this render object claims a hit-test region, but the
-  /// pass still searches the subtree for platform views, because the browser
-  /// still delivers pointer events to them directly. Whether this render
-  /// object itself claims a region is unaffected.
+  /// This getter is currently only read by the internal pass that computes
+  /// the hit-test regions of Flutter content painted on top of platform views
+  /// on the web, which only runs while the internal
+  /// `isAutomaticPointerInterceptorsEnabled` feature flag is on. When it is
+  /// false, no descendant of this render object claims a hit-test region, but
+  /// the pass still searches the subtree for platform views, because the
+  /// browser still delivers pointer events to them directly. Whether this
+  /// render object itself claims a region is unaffected.
   ///
   /// Changing the value does not need to mark the render object as needing
-  /// layout or paint, because the hit-test regions are recomputed every frame
-  /// while the pass is enabled. The new value takes effect on the next frame.
+  /// layout or paint, because the hit-test regions are recomputed every
+  /// composited frame while the pass is enabled. The new value takes effect on
+  /// the next composited frame.
   ///
   /// Defaults to true.
   @internal

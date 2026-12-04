@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'binding.dart';
 import 'box.dart';
 import 'debug.dart';
+import 'hit_test_regions.dart';
 import 'layer.dart';
 import 'object.dart';
 
@@ -362,8 +363,8 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
       try {
         // Flush hit-test regions after buildScene (so follower layers have
         // resolved their current-frame transforms) and before _view.render.
-        if (RendererBinding.instance.shouldFlushHitTestRegions) {
-          owner?.flushViewHitTestRegions(this, scene);
+        if (hitTestRegionsSupportedOnPlatform) {
+          flushViewHitTestRegions(owner, this, scene);
         }
         if (automaticSystemUiAdjustment) {
           _updateSystemChrome();

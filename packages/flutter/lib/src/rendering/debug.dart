@@ -269,12 +269,12 @@ bool debugDisablePhysicalShapeLayers = false;
 /// when building the scene.
 bool debugDisableOpacityLayers = false;
 
-/// Whether hit-test regions should be computed on all platforms when
-/// [RendererBinding.automaticPointerInterceptorsEnabled] is true, even when not
-/// running on the web.
+/// Whether hit-test regions should be computed on all platforms, even when not
+/// running on the web, while the internal `isAutomaticPointerInterceptorsEnabled`
+/// feature flag is on.
 ///
-/// This is intended for testing the experimental hit-test region pass on
-/// non-web platforms.
+/// This is intended for testing the internal hit-test region pass on non-web
+/// platforms. It has no effect in release builds.
 bool debugEnableHitTestRegionsOnAllPlatforms = false;
 
 void _debugDrawDoubleRect(Canvas canvas, Rect outerRect, Rect innerRect, Color color) {
