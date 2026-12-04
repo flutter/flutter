@@ -393,8 +393,9 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
       // pixels computed with the old viewport fraction. Restart it from the
       // new pixels, scaling the velocity to the new page size, so that it
       // settles on a page.
-      if (activity is BallisticScrollActivity) {
-        goBallistic(activity!.velocity * value / oldViewportFraction);
+      final ScrollActivity? currentActivity = activity;
+      if (currentActivity is BallisticScrollActivity) {
+        goBallistic(currentActivity.velocity * value / oldViewportFraction);
       }
     }
   }
