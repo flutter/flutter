@@ -1434,7 +1434,12 @@ class WebReleaseBundle extends Target {
     manifestJson.add(<String, Object>{
       'family': _kBundledFallbackRobotoFamily,
       'fonts': <Map<String, String>>[
-        <String, String>{'asset': _kBundledFallbackRobotoAsset, 'weight': '100 900'},
+        <String, String>{
+          'asset': _kBundledFallbackRobotoAsset,
+          // Expose the variable weight range for browser FontFace descriptors
+          // (WebFontCollection); EngineFontCollection reads `fvar` directly.
+          'weight': '100 900',
+        },
       ],
     });
     fontManifestFile.parent.createSync(recursive: true);
