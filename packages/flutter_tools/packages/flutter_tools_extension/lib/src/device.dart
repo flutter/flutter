@@ -89,6 +89,10 @@ abstract base class DeviceService extends ToolExtensionService {
   /// RPC parameter key for the target device ID.
   static const String deviceIdParam = 'deviceId';
 
+  /// RPC parameter key for the application package identifier (used for
+  /// install/uninstall checks and optional log filtering).
+  static const String appIdParam = 'appId';
+
   /// RPC parameter key for the serialized [ExtensionFlutterProject].
   static const String projectParam = 'project';
 
@@ -103,9 +107,6 @@ abstract base class DeviceService extends ToolExtensionService {
 
   /// RPC parameter key for the application bundle URI.
   static const String bundleUriParam = 'bundleUri';
-
-  /// RPC parameter key for the application package identifier.
-  static const String appIdParam = 'appId';
 
   /// RPC parameter key indicating whether the bundle is a user-supplied prebuilt application.
   static const String prebuiltApplicationParam = 'prebuiltApplication';
@@ -259,11 +260,13 @@ abstract base class DeviceService extends ToolExtensionService {
   /// Starts streaming log output for the device identified by [deviceId].
   ///
   /// Invoked by the host tool when a log consumer (such as `flutter logs` or
-  /// `flutter run`) begins reading logs from [deviceId]. Implementations should
-  /// return once log streaming has been initiated rather than awaiting the
-  /// lifetime of the stream, and forward each log line (without a trailing
-  /// newline) to the host by calling [emitLogLine].
-  Future<void> startLogStream({required String deviceId}) async {}
+  /// `flutter run`) begins reading logs from [deviceId]. When [appId] is
+  /// provided, implementations may filter the log stream to logs associated
+  /// with that application. Implementations should return once log streaming
+  /// has been initiated rather than awaiting the lifetime of the stream, and
+  /// forward each log line (without a trailing newline) to the host by calling
+  /// [emitLogLine].
+  Future<void> startLogStream({required String deviceId, String? appId}) async {}
 
   /// Stops streaming log output for the device identified by [deviceId].
   ///
@@ -468,7 +471,17 @@ abstract base class DeviceService extends ToolExtensionService {
   }
 
   Future<Object?> _startLogStreamRpc(Map<String, Object?> params) async {
-    await startLogStream(deviceId: _parseNonEmptyString(params, deviceIdParam));
+    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
+    final String? appId;
+    try {
+      appId = params.nullableField<String>(appIdParam);
+    } on FormatException catch (e) {
+      throw RpcException.invalidParams(e.message);
+    }
+    if (appId != null && appId.isEmpty) {
+      throw RpcException.invalidParams('Parameter "$appIdParam" must not be empty.');
+    }
+    await startLogStream(deviceId: deviceId, appId: appId);
     return null;
   }
 
