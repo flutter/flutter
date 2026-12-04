@@ -22,6 +22,7 @@ import 'package:flutter_tools/src/isolated/resident_web_runner.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:test/fake.dart';
 
@@ -69,6 +70,49 @@ name: my_app
       ),
       flutterProject: project,
       debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+      buildTargets: const BuildTargetsImpl(),
+      featureFlags: TestFeatureFlags(),
+      toolContext: FakeToolContext(
+        fs: fileSystem,
+        systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
+      ),
+      analytics: getInitializedFakeAnalyticsInstance(
+        fs: fileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      ),
+    );
+
+    final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+    unawaited(residentWebRunner.run(connectionInfoCompleter: connectionInfoCompleter));
+    final DebugConnectionInfo debugConnectionInfo = await connectionInfoCompleter.future;
+
+    expect(debugConnectionInfo.wsUri, null);
+  });
+
+  test('Can run with enableExpressionEvaluation enabled when generator is null', () async {
+    final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
+    final residentWebRunner = ResidentWebRunner(
+      mockFlutterDevice,
+      applicationPackageFactory: FlutterApplicationPackageFactory(
+        androidSdkBuilder: () => null,
+        plistParserBuilder: FakePlistParser.new,
+        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        toolContext: FakeToolContext(fs: fileSystem),
+      ),
+      assetBundleFactory: AssetBundleFactory.defaultInstance(
+        fileSystem: fileSystem,
+        flutterRoot: getFlutterRoot(),
+        logger: BufferLogger.test(),
+        platform: FakePlatform(),
+      ),
+      flutterProject: project,
+      debuggingOptions: DebuggingOptions.enabled(
+        BuildInfo.profile,
+        platformOptions: const <PlatformDebuggingOptions>[
+          WebDebugConfig(enableExpressionEvaluation: true),
+        ],
+      ),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       buildTargets: const BuildTargetsImpl(),
       featureFlags: TestFeatureFlags(),

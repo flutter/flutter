@@ -16,7 +16,6 @@ import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/template.dart';
-import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
@@ -217,7 +216,10 @@ class _FakeFlutterDevice extends Fake implements FlutterDevice {
   final DevFS? devFS = _FakeDevFS();
 
   @override
-  final FlutterVmService? vmService = _FakeFlutterVmService();
+  Future<List<Future<vm_service.ReloadReport>>?> reloadDeviceSources(
+    String entryPath, {
+    bool? pause = false,
+  }) async => <Future<vm_service.ReloadReport>>[];
 }
 
 class _FakeHotCompatibleFlutterDevice extends Fake implements FlutterDevice {
@@ -233,6 +235,15 @@ class _FakeHotCompatibleFlutterDevice extends Fake implements FlutterDevice {
   ResidentCompiler? get generator => null;
 
   @override
+  bool get defersServiceProtocolConnection => false;
+
+  @override
+  bool get usesSharedDartPluginRegistry => true;
+
+  @override
+  Future<void> dispose() async {}
+
+  @override
   Future<int> runHot({required HotRunner hotRunner, String? route}) async {
     return 0;
   }
@@ -246,21 +257,4 @@ class _FakeHotCompatibleFlutterDevice extends Fake implements FlutterDevice {
   }
 
   bool wasExited = false;
-}
-
-class _FakeFlutterVmService extends Fake implements FlutterVmService {
-  @override
-  final vm_service.VmService service = _FakeVmService();
-}
-
-class _FakeVmService extends Fake implements vm_service.VmService {
-  @override
-  Future<_FakeVm> getVM() async => _FakeVm();
-}
-
-class _FakeVm extends Fake implements vm_service.VM {
-  final _isolates = <vm_service.IsolateRef>[];
-
-  @override
-  List<vm_service.IsolateRef>? get isolates => _isolates;
 }
