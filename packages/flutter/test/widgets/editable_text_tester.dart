@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// A minimal wrapper around [EditableText] for use in widget tests.
@@ -32,6 +33,7 @@ class TestTextField extends StatefulWidget {
     this.cursorOpacityAnimates = false,
     this.focusNode,
     this.groupId = EditableText,
+    this.inputFormatters,
     this.maxLines = 1,
     this.onChanged,
     this.readOnly = false,
@@ -42,6 +44,7 @@ class TestTextField extends StatefulWidget {
     this.onSubmitted,
     this.showSelectionHandles = false,
     this.selectAllOnFocus,
+    this.textInputAction,
   });
 
   final Iterable<String>? autofillHints;
@@ -51,6 +54,7 @@ class TestTextField extends StatefulWidget {
   final bool cursorOpacityAnimates;
   final FocusNode? focusNode;
   final Object groupId;
+  final List<TextInputFormatter>? inputFormatters;
   final int? maxLines;
   final ValueChanged<String>? onChanged;
   final bool readOnly;
@@ -65,6 +69,8 @@ class TestTextField extends StatefulWidget {
   ///
   /// When null, [EditableText] platform defaults apply.
   final bool? selectAllOnFocus;
+
+  final TextInputAction? textInputAction;
 
   @override
   State<TestTextField> createState() => _TestTextFieldState();
@@ -123,6 +129,7 @@ class _TestTextFieldState extends State<TestTextField>
           cursorOpacityAnimates: widget.cursorOpacityAnimates,
           focusNode: _effectiveFocusNode, // required by editable text.
           groupId: widget.groupId,
+          inputFormatters: widget.inputFormatters,
           maxLines: widget.maxLines,
           onChanged: widget.onChanged,
           onSubmitted: widget.onSubmitted,
@@ -134,6 +141,7 @@ class _TestTextFieldState extends State<TestTextField>
           controller: _effectiveController, // required by editable text.
           showSelectionHandles: widget.showSelectionHandles,
           selectAllOnFocus: widget.selectAllOnFocus,
+          textInputAction: widget.textInputAction,
         ),
       ),
     );
