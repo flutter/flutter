@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:collection/collection.dart';
 import 'package:process/process.dart';
 
 import '../application_package.dart';
@@ -18,6 +19,7 @@ import '../device_port_forwarder.dart';
 import '../features.dart';
 import '../project.dart';
 import 'chrome.dart';
+import 'web_debug_config.dart';
 
 class WebApplicationPackage extends ApplicationPackage {
   WebApplicationPackage(this.flutterProject) : super(id: flutterProject.manifest.appName);
@@ -126,12 +128,18 @@ abstract class ChromiumDevice extends WebDevice {
   }) async {
     // See [ResidentWebRunner.run] in flutter_tools/lib/src/resident_web_runner.dart
     // for the web initialization and server logic.
+    final WebDebugConfig(
+      :String? launchUrl,
+      :bool runHeadless,
+      :int? browserDebugPort,
+      :List<String> browserFlags,
+    ) = debuggingOptions.webConfig;
     String url;
-    if (debuggingOptions.webLaunchUrl != null) {
-      if (_isLaunchUrlValid(debuggingOptions.webLaunchUrl!)) {
-        url = debuggingOptions.webLaunchUrl!;
+    if (launchUrl != null) {
+      if (_isLaunchUrlValid(launchUrl)) {
+        url = launchUrl;
       } else {
-        throwToolExit('"${debuggingOptions.webLaunchUrl}" is not a valid HTTP URL.');
+        throwToolExit('"$launchUrl" is not a valid HTTP URL.');
       }
     } else {
       url = platformArgs['uri']! as String;
@@ -143,9 +151,9 @@ abstract class ChromiumDevice extends WebDevice {
         cacheDir: _fileSystem.currentDirectory
             .childDirectory('.dart_tool')
             .childDirectory('chrome-device'),
-        headless: debuggingOptions.webRunHeadless,
-        debugPort: debuggingOptions.webBrowserDebugPort,
-        webBrowserFlags: debuggingOptions.webBrowserFlags,
+        headless: runHeadless,
+        debugPort: browserDebugPort,
+        webBrowserFlags: browserFlags,
       );
     }
     _logger.sendEvent('app.webLaunchUrl', <String, Object>{'url': url, 'launched': launchChrome});
@@ -176,10 +184,73 @@ abstract class ChromiumDevice extends WebDevice {
     return flutterProject.web.existsSync();
   }
 
+  static const _kWindowsRegistryCommand = 'reg';
+  static final _kWindowsVersionPattern = RegExp(r'^\d+\.\d+\.\d+\.\d+$');
+
+  /// Resolves the browser version on Windows from the installation directory
+  /// next to [chromeLauncher]'s executable before falling back to querying the
+  /// Windows registry at [registryKey].
+  Future<String?> _getWindowsBrowserVersion({
+    required ProcessManager processManager,
+    required String registryKey,
+  }) async {
+    final String? installDirVersion = _findWindowsVersionFromInstallDir();
+    if (installDirVersion != null) {
+      return installDirVersion;
+    }
+    if (!processManager.canRun(_kWindowsRegistryCommand)) {
+      return null;
+    }
+    final ProcessResult result = await processManager.run(<String>[
+      _kWindowsRegistryCommand,
+      'query',
+      registryKey,
+      '/v',
+      'version',
+    ]);
+    if (result.exitCode == 0) {
+      final List<String> parts = (result.stdout as String).split(RegExp(r'\s+'));
+      if (parts.length > 2) {
+        return parts[parts.length - 2];
+      }
+    }
+    return null;
+  }
+
+  String? _findWindowsVersionFromInstallDir() {
+    final String executable = chromeLauncher.findExecutable();
+    if (executable.isEmpty) {
+      return null;
+    }
+    final File executableFile = _fileSystem.file(executable);
+    if (!executableFile.existsSync()) {
+      return null;
+    }
+    final List<FileSystemEntity> entries;
+    try {
+      entries = executableFile.parent.listSync(followLinks: false);
+    } on FileSystemException {
+      return null;
+    }
+    String? bestVersion;
+    for (final entity in entries) {
+      if (entity is! Directory) {
+        continue;
+      }
+      final String candidate = entity.basename;
+      if (!_kWindowsVersionPattern.hasMatch(candidate)) {
+        continue;
+      }
+      if (bestVersion == null || compareNatural(candidate, bestVersion) > 0) {
+        bestVersion = candidate;
+      }
+    }
+    return bestVersion;
+  }
+
   @override
   Future<void> dispose() async {
-    _logReader?.dispose();
-    await portForwarder?.dispose();
+    await Future.wait(<Future<void>>[?_logReader?.dispose(), ?portForwarder?.dispose()]);
   }
 }
 
@@ -212,20 +283,12 @@ class GoogleChromeDevice extends ChromiumDevice {
     // See https://bugs.chromium.org/p/chromium/issues/detail?id=158372
     var version = 'unknown';
     if (_platform.isWindows) {
-      if (_processManager.canRun('reg')) {
-        final ProcessResult result = await _processManager.run(<String>[
-          r'reg',
-          'query',
-          r'HKEY_CURRENT_USER\Software\Google\Chrome\BLBeacon',
-          '/v',
-          'version',
-        ]);
-        if (result.exitCode == 0) {
-          final List<String> parts = (result.stdout as String).split(RegExp(r'\s+'));
-          if (parts.length > 2) {
-            version = 'Google Chrome ${parts[parts.length - 2]}';
-          }
-        }
+      final String? windowsVersion = await _getWindowsBrowserVersion(
+        processManager: _processManager,
+        registryKey: r'HKEY_CURRENT_USER\Software\Google\Chrome\BLBeacon',
+      );
+      if (windowsVersion != null) {
+        version = 'Google Chrome $windowsVersion';
       }
     } else {
       final String chrome = chromeLauncher.findExecutable();
@@ -271,20 +334,12 @@ class MicrosoftEdgeDevice extends ChromiumDevice {
   late final Future<String> sdkNameAndVersion = _getSdkNameAndVersion();
 
   Future<String> _getSdkNameAndVersion() async {
-    if (_processManager.canRun('reg')) {
-      final ProcessResult result = await _processManager.run(<String>[
-        r'reg',
-        'query',
-        r'HKEY_CURRENT_USER\Software\Microsoft\Edge\BLBeacon',
-        '/v',
-        'version',
-      ]);
-      if (result.exitCode == 0) {
-        final List<String> parts = (result.stdout as String).split(RegExp(r'\s+'));
-        if (parts.length > 2) {
-          return 'Microsoft Edge ${parts[parts.length - 2]}';
-        }
-      }
+    final String? windowsVersion = await _getWindowsBrowserVersion(
+      processManager: _processManager,
+      registryKey: r'HKEY_CURRENT_USER\Software\Microsoft\Edge\BLBeacon',
+    );
+    if (windowsVersion != null) {
+      return 'Microsoft Edge $windowsVersion';
     }
     // Return a non-null string so that the tool can validate the version
     // does not meet the constraint above in _meetsVersionConstraint.
@@ -344,7 +399,7 @@ class WebDevices extends PollingDeviceDiscovery {
   final FeatureFlags _featureFlags;
 
   @override
-  bool get canListAnything => featureFlags.isWebEnabled;
+  bool get canListAnything => _featureFlags.isWebEnabled;
 
   @override
   Future<List<Device>> pollingGetDevices({
@@ -358,7 +413,10 @@ class WebDevices extends PollingDeviceDiscovery {
     return <Device>[
       if (WebServerDevice.showWebServerDevice) _webServerDevice,
       if (await _chromeDevice.isSupported()) _chromeDevice,
-      if (edgeDevice != null && await edgeDevice._meetsVersionConstraint()) edgeDevice,
+      if (edgeDevice != null &&
+          await edgeDevice.isSupported() &&
+          await edgeDevice._meetsVersionConstraint())
+        edgeDevice,
     ];
   }
 
@@ -468,7 +526,6 @@ class WebServerDevice extends WebDevice {
 
   @override
   Future<void> dispose() async {
-    _logReader?.dispose();
-    await portForwarder?.dispose();
+    await Future.wait(<Future<void>>[?_logReader?.dispose(), ?portForwarder?.dispose()]);
   }
 }

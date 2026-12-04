@@ -11,6 +11,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
+import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:meta/meta.dart';
 import 'package:test/fake.dart';
@@ -20,7 +21,7 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
 void main() {
-  testWithoutContext('No web devices listed if feature is disabled', () async {
+  test('No web devices listed if feature is disabled', () async {
     final webDevices = WebDevices(
       featureFlags: TestFeatureFlags(),
       fileSystem: MemoryFileSystem.test(),
@@ -42,23 +43,20 @@ void main() {
     );
   }
 
-  testWithoutContext(
-    'Successive calls of ChromiumDevice.stopApp() do not try to close chrome',
-    () async {
-      final _FakeChromiumDevice chromiumDevice = getFakeChromiumDevice();
+  test('Successive calls of ChromiumDevice.stopApp() do not try to close chrome', () async {
+    final _FakeChromiumDevice chromiumDevice = getFakeChromiumDevice();
 
-      await chromiumDevice.startApp(
-        null,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, Object?>{'uri': '/'},
-      );
+    await chromiumDevice.startApp(
+      null,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, Object?>{'uri': '/'},
+    );
 
-      await chromiumDevice.stopApp(null);
-      await chromiumDevice.stopApp(null);
-    },
-  );
+    await chromiumDevice.stopApp(null);
+    await chromiumDevice.stopApp(null);
+  });
 
-  testWithoutContext('GoogleChromeDevice defaults', () async {
+  test('GoogleChromeDevice defaults', () async {
     final launcher = TestChromiumLauncher();
 
     final chromeDevice = GoogleChromeDevice(
@@ -87,7 +85,7 @@ void main() {
     expect(chromeDevice.supportsRuntimeMode(BuildMode.jitRelease), false);
   });
 
-  testWithoutContext('MicrosoftEdge defaults', () async {
+  test('MicrosoftEdge defaults', () async {
     final launcher = TestChromiumLauncher();
 
     final chromeDevice = MicrosoftEdgeDevice(
@@ -115,7 +113,7 @@ void main() {
     expect(chromeDevice.supportsRuntimeMode(BuildMode.jitRelease), false);
   });
 
-  testWithoutContext('Server defaults', () async {
+  test('Server defaults', () async {
     final device = WebServerDevice(logger: BufferLogger.test());
 
     expect(device.name, 'Web Server');
@@ -136,7 +134,7 @@ void main() {
     expect(device.supportsRuntimeMode(BuildMode.jitRelease), false);
   });
 
-  testWithoutContext('ChromiumDevice accepts null package', () async {
+  test('ChromiumDevice accepts null package', () async {
     final fs = MemoryFileSystem.test();
     final platform = FakePlatform();
     final pm = FakeProcessManager.any();
@@ -167,7 +165,7 @@ void main() {
     );
   });
 
-  testWithoutContext('Chrome device is listed when Chrome can be run', () async {
+  test('Chrome device is listed when Chrome can be run', () async {
     final webDevices = WebDevices(
       featureFlags: TestFeatureFlags(isWebEnabled: true),
       fileSystem: MemoryFileSystem.test(),
@@ -179,7 +177,7 @@ void main() {
     expect(await webDevices.pollingGetDevices(), contains(isA<GoogleChromeDevice>()));
   });
 
-  testWithoutContext('Has well known device ids chrome, edge, and web-server', () async {
+  test('Has well known device ids chrome, edge, and web-server', () async {
     final webDevices = WebDevices(
       featureFlags: TestFeatureFlags(isWebEnabled: true),
       fileSystem: MemoryFileSystem.test(),
@@ -191,9 +189,9 @@ void main() {
     expect(webDevices.wellKnownIds, <String>['chrome', 'web-server', 'edge']);
   });
 
-  testWithoutContext('Chrome device is not listed when Chrome cannot be run', () async {
+  test('Chrome device is not listed when Chrome cannot be run', () async {
     final processManager = FakeProcessManager.empty();
-    processManager.excludedExecutables = <String>{kLinuxExecutable};
+    processManager.excludedExecutables = <String>{kLinuxExecutable, ...kLinuxChromiumExecutables};
     final webDevices = WebDevices(
       featureFlags: TestFeatureFlags(isWebEnabled: true),
       fileSystem: MemoryFileSystem.test(),
@@ -205,7 +203,7 @@ void main() {
     expect(await webDevices.pollingGetDevices(), isNot(contains(isA<GoogleChromeDevice>())));
   });
 
-  testWithoutContext('Web Server device is listed if enabled via showWebServerDevice', () async {
+  test('Web Server device is listed if enabled via showWebServerDevice', () async {
     WebServerDevice.showWebServerDevice = true;
     final webDevices = WebDevices(
       featureFlags: TestFeatureFlags(isWebEnabled: true),
@@ -218,23 +216,20 @@ void main() {
     expect(await webDevices.pollingGetDevices(), contains(isA<WebServerDevice>()));
   });
 
-  testWithoutContext(
-    'Web Server device is not listed if disabled via showWebServerDevice',
-    () async {
-      WebServerDevice.showWebServerDevice = false;
-      final webDevices = WebDevices(
-        featureFlags: TestFeatureFlags(isWebEnabled: true),
-        fileSystem: MemoryFileSystem.test(),
-        logger: BufferLogger.test(),
-        platform: FakePlatform(environment: <String, String>{}),
-        processManager: FakeProcessManager.any(),
-      );
+  test('Web Server device is not listed if disabled via showWebServerDevice', () async {
+    WebServerDevice.showWebServerDevice = false;
+    final webDevices = WebDevices(
+      featureFlags: TestFeatureFlags(isWebEnabled: true),
+      fileSystem: MemoryFileSystem.test(),
+      logger: BufferLogger.test(),
+      platform: FakePlatform(environment: <String, String>{}),
+      processManager: FakeProcessManager.any(),
+    );
 
-      expect(await webDevices.pollingGetDevices(), isNot(contains(isA<WebServerDevice>())));
-    },
-  );
+    expect(await webDevices.pollingGetDevices(), isNot(contains(isA<WebServerDevice>())));
+  });
 
-  testWithoutContext('Chrome invokes version command on non-Windows platforms', () async {
+  test('Chrome invokes version command on non-Windows platforms', () async {
     final processManager = FakeProcessManager.list(<FakeCommand>[
       const FakeCommand(command: <String>[kLinuxExecutable, '--version'], stdout: 'ABC'),
     ]);
@@ -258,7 +253,32 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Chrome and Edge version check invokes registry query on windows.', () async {
+  test('Chrome uses chromium on linux when google-chrome cannot be run', () async {
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>['chromium', '--version'],
+        stdout: 'Chromium 120.0.6099.224',
+      ),
+    ]);
+    processManager.excludedExecutables = <String>{kLinuxExecutable};
+    final webDevices = WebDevices(
+      featureFlags: TestFeatureFlags(isWebEnabled: true),
+      fileSystem: MemoryFileSystem.test(),
+      logger: BufferLogger.test(),
+      platform: FakePlatform(environment: <String, String>{}),
+      processManager: processManager,
+    );
+
+    final GoogleChromeDevice chromeDevice = (await webDevices.pollingGetDevices())
+        .whereType<GoogleChromeDevice>()
+        .first;
+
+    expect(await chromeDevice.isSupported(), true);
+    expect(await chromeDevice.sdkNameAndVersion, 'Chromium 120.0.6099.224');
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Chrome and Edge version check invokes registry query on windows.', () async {
     final processManager = FakeProcessManager.list(<FakeCommand>[
       const FakeCommand(
         command: <String>[
@@ -301,7 +321,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Chrome and Edge version check handles missing registry on Windows', () async {
+  test('Chrome and Edge version check handles missing registry on Windows', () async {
     final processManager = FakeProcessManager.empty();
     processManager.excludedExecutables.add('reg');
 
@@ -339,7 +359,70 @@ void main() {
     expect(await chromeDevice.sdkNameAndVersion, 'unknown');
   });
 
-  testWithoutContext('Edge is not supported on versions less than 73', () async {
+  test(
+    'Chrome and Edge resolve Windows version from install directory without invoking reg',
+    () async {
+      final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final Directory chromeDir = fs.directory(r'C:\Program Files\Google\Chrome\Application')
+        ..createSync(recursive: true);
+      chromeDir.childFile('chrome.exe').createSync();
+      chromeDir.childDirectory('99.0.4844.51').createSync();
+      chromeDir.childDirectory('131.0.6778.109').createSync();
+      chromeDir.childDirectory('131.0.6778.99').createSync();
+      chromeDir.childDirectory('200.0.6778').createSync();
+      chromeDir.childDirectory('SetupMetrics').createSync();
+
+      final Directory edgeDir = fs.directory(r'C:\Program Files (x86)\Microsoft\Edge\Application')
+        ..createSync(recursive: true);
+      edgeDir.childFile('msedge.exe').createSync();
+      edgeDir.childDirectory('131.0.2903.70').createSync();
+
+      final platform = FakePlatform(
+        operatingSystem: 'windows',
+        environment: <String, String>{
+          'PROGRAMFILES': r'C:\Program Files',
+          'PROGRAMFILES(X86)': r'C:\Program Files (x86)',
+        },
+      );
+      final processManager = FakeProcessManager.empty();
+
+      final webDevices = WebDevices(
+        featureFlags: TestFeatureFlags(isWebEnabled: true),
+        fileSystem: fs,
+        logger: BufferLogger.test(),
+        platform: platform,
+        processManager: processManager,
+      );
+
+      final List<Device> devices = await webDevices.pollingGetDevices();
+      final GoogleChromeDevice chromeDevice = devices.whereType<GoogleChromeDevice>().single;
+      final MicrosoftEdgeDevice edgeDevice = devices.whereType<MicrosoftEdgeDevice>().single;
+
+      expect(await chromeDevice.sdkNameAndVersion, 'Google Chrome 131.0.6778.109');
+      expect(await edgeDevice.sdkNameAndVersion, 'Microsoft Edge 131.0.2903.70');
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+
+  test('Edge does not invoke reg when Edge executable is unsupported on Windows', () async {
+    final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+    final platform = FakePlatform(operatingSystem: 'windows', environment: <String, String>{});
+    final processManager = FakeProcessManager.empty()
+      ..excludedExecutables.add(r'.\Microsoft\Edge\Application\msedge.exe');
+
+    final webDevices = WebDevices(
+      featureFlags: TestFeatureFlags(isWebEnabled: true),
+      fileSystem: fs,
+      logger: BufferLogger.test(),
+      platform: platform,
+      processManager: processManager,
+    );
+
+    expect((await webDevices.pollingGetDevices()).whereType<MicrosoftEdgeDevice>(), isEmpty);
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Edge is not supported on versions less than 73', () async {
     final processManager = FakeProcessManager.list(<FakeCommand>[
       const FakeCommand(
         command: <String>[
@@ -363,7 +446,7 @@ void main() {
     expect((await webDevices.pollingGetDevices()).whereType<MicrosoftEdgeDevice>(), isEmpty);
   });
 
-  testWithoutContext('Edge is not support on non-windows platform', () async {
+  test('Edge is not support on non-windows platform', () async {
     final webDevices = WebDevices(
       featureFlags: TestFeatureFlags(isWebEnabled: true),
       fileSystem: MemoryFileSystem.test(),
@@ -388,13 +471,16 @@ void main() {
   @isTest
   void testWebLaunchUrl(String description, {required String url, required Matcher matcher}) {
     // ignore: unnecessary_parenthesis – Prevent IDEs from showing a run button.
-    (testWithoutContext)(description, () async {
+    (test)(description, () async {
       final _FakeChromiumDevice chromiumDevice = getFakeChromiumDevice();
 
       await expectLater(
         () => chromiumDevice.startApp(
           null,
-          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, webLaunchUrl: url),
+          debuggingOptions: DebuggingOptions.enabled(
+            BuildInfo.debug,
+            platformOptions: <PlatformDebuggingOptions>[WebDebugConfig(launchUrl: url)],
+          ),
           platformArgs: <String, Object?>{'uri': url},
         ),
         matcher,
