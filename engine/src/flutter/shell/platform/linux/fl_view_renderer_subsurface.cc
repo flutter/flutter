@@ -79,6 +79,11 @@ struct _FlViewRendererSubsurface {
   // the handler connected to it. NULL and zero when not synchronized.
   GdkFrameClock* frame_clock;
   gulong after_paint_handler;
+
+  // Toplevel widget whose Wayland surface is the parent of the subsurface,
+  // and the handler connected to its map-event signal.
+  GtkWidget* toplevel;
+  gulong map_event_handler;
 };
 
 G_DEFINE_TYPE(FlViewRendererSubsurface,
@@ -329,6 +334,13 @@ static gboolean frame_presented_cb(gpointer user_data) {
   return G_SOURCE_REMOVE;
 }
 
+// Update the parent surface whenever the toplevel widget is mapped.
+static gboolean toplevel_map_event_cb(FlViewRendererSubsurface* self,
+                                      GdkEvent* event) {
+  update_parent_surface(self);
+  return GDK_EVENT_PROPAGATE;
+}
+
 // Implements GtkWidget::realize.
 static void fl_view_renderer_subsurface_realize(GtkWidget* widget) {
   FlViewRendererSubsurface* self = FL_VIEW_RENDERER_SUBSURFACE(widget);
@@ -347,6 +359,15 @@ static void fl_view_renderer_subsurface_realize(GtkWidget* widget) {
       FL_TASK_RUNNER(g_object_ref(fl_engine_get_task_runner(self->engine)));
   self->compositor =
       fl_compositor_opengl_new(fl_engine_get_opengl_manager(self->engine));
+
+  // Capture the top level widget, and listen to its map-event.
+  GtkWidget* toplevel = gtk_widget_get_toplevel(widget);
+  if (toplevel != nullptr) {
+    self->toplevel = toplevel;
+    self->map_event_handler = g_signal_connect_object(
+        toplevel, "map-event", G_CALLBACK(toplevel_map_event_cb), self,
+        G_CONNECT_SWAPPED);
+  }
 
   // Create a subsurface on the toplevel's surface. This asks for a frame, as
   // any rendered before this point were dropped.
@@ -368,6 +389,12 @@ static void fl_view_renderer_subsurface_unrealize(GtkWidget* widget) {
   self->parent_surface = nullptr;
   self->parent_surface_id = 0;
   g_mutex_unlock(&self->frame_mutex);
+
+  if (self->toplevel != nullptr && self->map_event_handler != 0) {
+    g_signal_handler_disconnect(self->toplevel, self->map_event_handler);
+    self->map_event_handler = 0;
+    self->toplevel = nullptr;
+  }
 
   GTK_WIDGET_CLASS(fl_view_renderer_subsurface_parent_class)->unrealize(widget);
 }
