@@ -200,6 +200,15 @@ class SkwasmRenderer extends Renderer {
   }
 
   @override
+  ({Future<void> rendered, Future<void> settled}) renderSceneTracked(
+    ui.Scene scene,
+    EngineFlutterView view, {
+    required ui.Size size,
+  }) {
+    throw UnimplementedError('Skwasm not implemented on this platform.');
+  }
+
+  @override
   String get rendererTag => throw UnimplementedError('Skwasm not implemented on this platform.');
 
   @override

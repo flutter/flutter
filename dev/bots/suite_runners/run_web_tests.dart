@@ -571,13 +571,17 @@ class WebTestsSuite {
 
     await _runFlutterWebTest(flutterPackageDirectory.path, testsToRun, useWasm);
 
-    // The last shard also runs the flutter_web_plugins and flutter_driver tests.
+    // The last shard also runs the flutter_web_plugins, flutter_driver, and
+    // flutter_test web tests.
     if (isLastShard) {
       await _runFlutterWebTest(path.join(flutterRoot, 'packages', 'flutter_web_plugins'), <String>[
         'test',
       ], useWasm);
       await _runFlutterWebTest(path.join(flutterRoot, 'packages', 'flutter_driver'), <String>[
         path.join('test', 'src', 'web_tests', 'web_extension_test.dart'),
+      ], useWasm);
+      await _runFlutterWebTest(path.join(flutterRoot, 'packages', 'flutter_test'), <String>[
+        path.join('test', 'live_binding_web_test.dart'),
       ], useWasm);
     }
   }
