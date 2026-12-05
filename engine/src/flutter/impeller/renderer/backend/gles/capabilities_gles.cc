@@ -382,6 +382,14 @@ bool CapabilitiesGLES::SupportsTextureArrays() const {
   return supports_texture_array_;
 }
 
+bool CapabilitiesGLES::SupportsTexture3D() const {
+  return false;
+}
+
+uint32_t CapabilitiesGLES::GetMaximumTexture3DSize() const {
+  return 0u;
+}
+
 const VertexFormatSupportGLES& CapabilitiesGLES::GetVertexFormatSupport()
     const {
   return vertex_format_support_;
