@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 
 import 'finders.dart';
 import 'widget_tester.dart';
+import 'window.dart';
 
 /// The result of evaluating a semantics node by a [AccessibilityGuideline].
 class Evaluation {
@@ -87,6 +88,8 @@ class Evaluation {
 ///    requirements specified by [WCAG](https://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html#contrast-ratiodef).
 ///  * [labeledTapTargetGuideline], which enforces that all nodes with a tap or
 ///    long press action also have a label.
+///  * [textSpacingGuideline], which checks that text still fits when the line
+///    height is 1.5 times the font size.
 abstract class AccessibilityGuideline {
   /// A const constructor allows subclasses to be const.
   const AccessibilityGuideline();
@@ -266,6 +269,86 @@ class LabeledTapTargetGuideline extends AccessibilityGuideline {
       );
     }
     return result;
+  }
+}
+
+/// A guideline which enforces that text still fits when the line height is
+/// 1.5 times the font size.
+///
+/// This follows the line height part of
+/// [WCAG 1.4.12 Text Spacing](https://www.w3.org/WAI/WCAG22/Understanding/text-spacing.html).
+///
+/// Text that is already cut off before the change, for instance a label with
+/// [TextOverflow.ellipsis], is not reported. Text with [TextOverflow.visible]
+/// is only reported when it has more lines than its [Text.maxLines]. A
+/// paragraph that contains a [WidgetSpan] or a subclass of [TextSpan] is
+/// skipped, because the override does not reach those spans.
+///
+/// See also:
+///  * [AccessibilityGuideline], which provides a general overview of
+///    accessibility guidelines and how to use them.
+@visibleForTesting
+class TextSpacingGuideline extends AccessibilityGuideline {
+  const TextSpacingGuideline._();
+
+  static const double _lineHeight = 1.5;
+
+  @override
+  String get description =>
+      'Text should still fit when the line height is $_lineHeight times the font size';
+
+  @override
+  Future<Evaluation> evaluate(WidgetTester tester) async {
+    final Set<RenderParagraph> cutOffBefore = _paragraphs(tester).where(_isCutOff).toSet();
+
+    final TestPlatformDispatcher dispatcher = tester.platformDispatcher;
+    final double? previous = dispatcher.lineHeightScaleFactorOverride;
+    var result = const Evaluation.pass();
+    try {
+      dispatcher.lineHeightScaleFactorOverrideTestValue = _lineHeight;
+      await tester.pump();
+      for (final RenderParagraph paragraph in _paragraphs(tester)) {
+        if (cutOffBefore.contains(paragraph) || !_isCutOff(paragraph)) {
+          continue;
+        }
+        result += Evaluation.fail(
+          '$paragraph: expected "${paragraph.text.toPlainText()}" to fit when the line '
+          'height is $_lineHeight times the font size, but it was cut off. The box is '
+          '${paragraph.size} and the text needs ${paragraph.textSize}.',
+        );
+      }
+    } finally {
+      if (previous == null) {
+        dispatcher.clearLineHeightScaleFactorOverrideTestValue();
+      } else {
+        dispatcher.lineHeightScaleFactorOverrideTestValue = previous;
+      }
+      await tester.pump();
+    }
+    return result;
+  }
+
+  static Iterable<RenderParagraph> _paragraphs(WidgetTester tester) {
+    return tester.allRenderObjects.whereType<RenderParagraph>().where(
+      (RenderParagraph paragraph) => paragraph.hasSize && _onlyTextSpans(paragraph.text),
+    );
+  }
+
+  static bool _onlyTextSpans(InlineSpan span) {
+    return span.visitChildren((InlineSpan child) => child.runtimeType == TextSpan);
+  }
+
+  // Lines past maxLines are always dropped. Text outside its box is only lost
+  // when the paragraph clips it.
+  static bool _isCutOff(RenderParagraph paragraph) {
+    if (paragraph.didExceedMaxLines) {
+      return true;
+    }
+    if (paragraph.overflow == TextOverflow.visible) {
+      return false;
+    }
+    final Size textSize = paragraph.textSize;
+    return paragraph.size.height < textSize.height || paragraph.size.width < textSize.width;
   }
 }
 
@@ -820,3 +903,12 @@ const AccessibilityGuideline textContrastGuideline = MinimumTextContrastGuidelin
 ///  * [AccessibilityGuideline], which provides a general overview of
 ///    accessibility guidelines and how to use them.
 const AccessibilityGuideline labeledTapTargetGuideline = LabeledTapTargetGuideline._();
+
+/// A guideline which enforces that text still fits when the line height is
+/// 1.5 times the font size.
+///
+/// See also:
+///  * [TextSpacingGuideline], for what is reported and what is skipped.
+///  * [AccessibilityGuideline], which provides a general overview of
+///    accessibility guidelines and how to use them.
+const AccessibilityGuideline textSpacingGuideline = TextSpacingGuideline._();
