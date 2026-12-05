@@ -287,7 +287,13 @@ class CapabilitiesVK final : public Capabilities,
       CompressedTextureFamily family) const override;
 
   // |Capabilities|
+  bool SupportsFloat16Formats() const override;
+
+  // |Capabilities|
   bool SupportsFramebufferRenderMipmap() const override;
+
+  // |Capabilities|
+  bool SupportsVertexFormat(VertexAttributeFormat format) const override;
 
   // |Capabilities|
   PixelFormat GetDefaultColorFormat() const override;

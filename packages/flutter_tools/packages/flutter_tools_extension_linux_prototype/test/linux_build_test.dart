@@ -28,6 +28,34 @@ void main() {
       );
     });
 
+    test('customLinuxBundleExecutableUri normalizes outputDir and encodes URI metacharacters', () {
+      final Uri withoutTrailingSlash = customLinuxBundleExecutableUri(
+        binaryName: 'my_app',
+        outputDir: Uri.parse('file:///project/build/out'),
+      );
+      final Uri withTrailingSlash = customLinuxBundleExecutableUri(
+        binaryName: 'my_app',
+        outputDir: Uri.parse('file:///project/build/out/'),
+      );
+      expect(withoutTrailingSlash, Uri.parse('file:///project/build/out/bundle/my_app'));
+      expect(withTrailingSlash, withoutTrailingSlash);
+
+      const specialBinaryName = 'my#app?v=1%20';
+      final Uri specialUri = customLinuxBundleExecutableUri(
+        binaryName: specialBinaryName,
+        outputDir: Uri.parse('file:///project/build/out'),
+      );
+      expect(specialUri.hasQuery, isFalse);
+      expect(specialUri.hasFragment, isFalse);
+      expect(specialUri.pathSegments, <String>[
+        'project',
+        'build',
+        'out',
+        'bundle',
+        specialBinaryName,
+      ]);
+    });
+
     test(
       'initialize registers getBuildTargets, getAssembleTargets, build, and assemble RPC handlers',
       () async {

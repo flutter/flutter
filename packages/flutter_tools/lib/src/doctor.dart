@@ -28,12 +28,14 @@ import 'cache.dart';
 import 'context/android_context.dart';
 import 'context/apple_context.dart';
 import 'context/tool_context.dart';
+import 'context/web_context.dart';
 import 'custom_devices/custom_device_workflow.dart';
 import 'device.dart';
 import 'doctor_validator.dart';
 import 'experimental/diagnostics.dart';
 import 'experimental/extension_manager.dart';
 import 'features.dart';
+import 'flutter_features.dart';
 import 'http_host_validator.dart';
 import 'ios/ios_workflow.dart';
 import 'ios/simulators.dart';
@@ -46,7 +48,6 @@ import 'macos/xcode_validator.dart';
 import 'proxy_validator.dart';
 import 'tester/flutter_tester.dart';
 import 'version.dart';
-import 'web/chrome.dart';
 import 'web/web_validator.dart';
 import 'web/workflow.dart';
 import 'windows/visual_studio.dart';
@@ -67,6 +68,7 @@ abstract class DoctorValidatorsProvider {
     required AppleContext appleContext,
     required FeatureFlags featureFlags,
     required ToolContext toolContext,
+    required WebContext webContext,
     required WindowsWorkflow windowsWorkflow,
     DeviceManager? deviceManager,
     ExtensionManager? extensionManager,
@@ -81,6 +83,7 @@ abstract class DoctorValidatorsProvider {
       featureFlags: featureFlags,
       httpClientFactory: httpClientFactory,
       toolContext: toolContext,
+      webContext: webContext,
       windowsWorkflow: windowsWorkflow,
     );
   }
@@ -96,6 +99,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
     required this._appleContext,
     required this.featureFlags,
     required this._toolContext,
+    required this._webContext,
     required this.windowsWorkflow,
     this._deviceManager,
     this.extensionManager,
@@ -112,13 +116,12 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
   final ExtensionManager? extensionManager;
   final HttpClientFactory? _httpClientFactory;
   final ToolContext _toolContext;
+  final WebContext _webContext;
   final WindowsWorkflow windowsWorkflow;
 
   Platform get _platform => _toolContext.platform;
 
   late final linuxWorkflow = LinuxWorkflow(platform: _platform, featureFlags: featureFlags);
-
-  late final webWorkflow = WebWorkflow(platform: _platform, featureFlags: featureFlags);
 
   late final macOSWorkflow = MacOSWorkflow(platform: _platform, featureFlags: featureFlags);
 
@@ -179,6 +182,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
       :IOSWorkflow iosWorkflow,
       :Xcode xcode,
     ) = _appleContext;
+    final WebWorkflow webWorkflow = _webContext.webWorkflow;
     final proxyValidator = ProxyValidator(platform: platform);
     return _validators = <DoctorValidator>[
       FlutterValidator(
@@ -217,17 +221,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
           cocoapodsValidator,
         ]),
       if (webWorkflow.appliesToHostPlatform)
-        ChromeValidator(
-          chromiumLauncher: ChromiumLauncher(
-            browserFinder: findChromeExecutable,
-            fileSystem: fs,
-            operatingSystemUtils: os,
-            platform: platform,
-            processManager: processManager,
-            logger: logger,
-          ),
-          platform: platform,
-        ),
+        ChromeValidator(chromiumLauncher: _webContext.chromiumLauncher, platform: platform),
       if (linuxWorkflow.appliesToHostPlatform)
         LinuxDoctorValidator(processManager: processManager, userMessages: userMessages),
       if (extensionManager case final ExtensionManager manager)
@@ -252,6 +246,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
   @override
   List<Workflow> get workflows {
     final IOSWorkflow iosWorkflow = _appleContext.iosWorkflow;
+    final WebWorkflow webWorkflow = _webContext.webWorkflow;
     return _workflows ??= <Workflow>[
       if (iosWorkflow.appliesToHostPlatform) iosWorkflow,
       if (androidWorkflow.appliesToHostPlatform) androidWorkflow,
@@ -593,7 +588,7 @@ class FlutterValidator extends DoctorValidator {
       _validateRequiredBinaries(flutterRoot).forEach(messages.add);
       messages.add(_getFlutterUpstreamMessage(version));
       if (gitUrl != null) {
-        messages.add(ValidationMessage(flutterGitUrl(gitUrl)));
+        messages.add(ValidationMessage(flutterGitUrl(sanitizeGitUrl(gitUrl))));
       }
       messages.add(
         ValidationMessage(
@@ -615,18 +610,24 @@ class FlutterValidator extends DoctorValidator {
       if (storageBaseUrl != null) {
         messages.add(ValidationMessage(flutterMirrorURL(storageBaseUrl)));
       }
+      // Evaluate feature flags against the version resolved above, which may
+      // have refreshed the channel from git (e.g. via fetchTagsAndGetVersion).
+      final FeatureFlags resolvedFeatureFlags = switch (_featureFlags) {
+        final FlutterFeatureFlags flags => flags.withFlutterVersion(version),
+        _ => _featureFlags,
+      };
       // Add feature flags that are either enabled, or disabled compared to the default setting.
       final featureFlags = <String>[
-        ..._featureFlags.allConfigurableFeatures
+        ...resolvedFeatureFlags.allConfigurableFeatures
             .where((Feature f) {
-              final bool enabled = _featureFlags.isEnabled(f);
+              final bool enabled = resolvedFeatureFlags.isEnabled(f);
               final bool defaults = f.getSettingForChannel(version.channel).enabledByDefault;
               return enabled || enabled != defaults;
             })
             .map((Feature f) {
               // SAFETY: allConfigurableFeatures only returns features with a non-null configSetting
               String setting = f.configSetting!;
-              if (!_featureFlags.isEnabled(f)) {
+              if (!resolvedFeatureFlags.isEnabled(f)) {
                 setting = 'no-$setting';
               }
               return setting;
@@ -646,12 +647,6 @@ class FlutterValidator extends DoctorValidator {
       buffer.writeln(flutterBinariesDoNotRun);
       if (_platform.isLinux) {
         buffer.writeln(flutterBinariesLinuxRepairCommands);
-      } else if (_platform.isMacOS &&
-          _operatingSystemUtils.hostPlatform == HostPlatform.darwin_arm64) {
-        buffer.writeln(
-          'Flutter requires the Rosetta translation environment on ARM Macs. Try running:',
-        );
-        buffer.writeln('  sudo softwareupdate --install-rosetta --agree-to-license');
       }
       messages.add(ValidationMessage.error(buffer.toString()));
     }
