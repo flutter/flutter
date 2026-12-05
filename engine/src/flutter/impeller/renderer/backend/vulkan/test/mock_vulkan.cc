@@ -31,6 +31,7 @@ struct MockCommandBuffer {
   MockDevice& device_;
   std::shared_ptr<std::vector<std::string>> called_functions_;
   std::vector<VkImageMemoryBarrier> image_memory_barriers_;
+  std::vector<PipelineBarrierStages> pipeline_barrier_stages_;
   std::vector<VkViewport> recorded_viewports_;
   std::vector<VkPipelineStageFlagBits> recorded_timestamps_;
 };
@@ -185,6 +186,17 @@ class MockDevice final {
     return query_pool_result_counts_;
   }
 
+  void SetLastRenderPassDependencies(
+      std::vector<VkSubpassDependency> dependencies) {
+    Lock lock(called_functions_mutex_);
+    last_render_pass_dependencies_ = std::move(dependencies);
+  }
+
+  std::vector<VkSubpassDependency> GetLastRenderPassDependencies() {
+    Lock lock(called_functions_mutex_);
+    return last_render_pass_dependencies_;
+  }
+
   uint64_t NextMockTimestamp() {
     return next_mock_timestamp_.fetch_add(1000000u);
   }
@@ -202,6 +214,8 @@ class MockDevice final {
   std::shared_ptr<std::vector<std::string>> called_functions_
       IPLR_GUARDED_BY(called_functions_mutex_);
   std::vector<uint32_t> query_pool_result_counts_
+      IPLR_GUARDED_BY(called_functions_mutex_);
+  std::vector<VkSubpassDependency> last_render_pass_dependencies_
       IPLR_GUARDED_BY(called_functions_mutex_);
 
   Mutex command_buffers_mutex_;
@@ -673,6 +687,9 @@ VkResult vkCreateRenderPass(VkDevice device,
   *pRenderPass = reinterpret_cast<VkRenderPass>(0x12341234);
   MockDevice* mock_device = MockDevice::Unwrap(device);
   mock_device->AddCalledFunction("vkCreateRenderPass");
+  mock_device->SetLastRenderPassDependencies(std::vector<VkSubpassDependency>(
+      pCreateInfo->pDependencies,
+      pCreateInfo->pDependencies + pCreateInfo->dependencyCount));
   return VK_SUCCESS;
 }
 
@@ -795,6 +812,8 @@ void vkCmdPipelineBarrier(VkCommandBuffer commandBuffer,
   MockCommandBuffer* mock_command_buffer =
       reinterpret_cast<MockCommandBuffer*>(commandBuffer);
   mock_command_buffer->device_.AddCalledFunction("vkCmdPipelineBarrier");
+  mock_command_buffer->pipeline_barrier_stages_.push_back(
+      {.src_stage_mask = srcStageMask, .dst_stage_mask = dstStageMask});
   if (pImageMemoryBarriers) {
     for (uint32_t i = 0; i < imageMemoryBarrierCount; ++i) {
       mock_command_buffer->image_memory_barriers_.push_back(
@@ -1526,6 +1545,19 @@ std::vector<VkImageMemoryBarrier>& GetImageMemoryBarriers(
   MockCommandBuffer* mock_command_buffer =
       reinterpret_cast<MockCommandBuffer*>(buffer);
   return mock_command_buffer->image_memory_barriers_;
+}
+
+const std::vector<PipelineBarrierStages>& GetPipelineBarrierStages(
+    VkCommandBuffer buffer) {
+  MockCommandBuffer* mock_command_buffer =
+      reinterpret_cast<MockCommandBuffer*>(buffer);
+  return mock_command_buffer->pipeline_barrier_stages_;
+}
+
+std::vector<VkSubpassDependency> GetLastRenderPassDependencies(
+    VkDevice device) {
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  return mock_device->GetLastRenderPassDependencies();
 }
 
 const std::vector<VkViewport>& GetRecordedViewports(VkCommandBuffer buffer) {

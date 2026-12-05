@@ -142,7 +142,7 @@ bool BlitPassVK::OnCopyTextureToTextureCommand(
   barrier.src_access = vk::AccessFlagBits::eTransferWrite;
   barrier.src_stage = vk::PipelineStageFlagBits::eTransfer;
   barrier.dst_access = vk::AccessFlagBits::eShaderRead;
-  barrier.dst_stage = vk::PipelineStageFlagBits::eFragmentShader;
+  barrier.dst_stage = kShaderReadStages;
 
   return dst.SetLayout(barrier);
 }
@@ -225,7 +225,7 @@ bool BlitPassVK::ConvertTextureToShaderRead(
   barrier.src_access = vk::AccessFlagBits::eTransferWrite;
   barrier.src_stage = vk::PipelineStageFlagBits::eTransfer;
   barrier.dst_access = vk::AccessFlagBits::eShaderRead;
-  barrier.dst_stage = vk::PipelineStageFlagBits::eFragmentShader;
+  barrier.dst_stage = kShaderReadStages;
 
   barrier.new_layout = vk::ImageLayout::eShaderReadOnlyOptimal;
 
@@ -303,7 +303,7 @@ bool BlitPassVK::OnCopyBufferToTextureCommand(
     barrier.src_access = vk::AccessFlagBits::eTransferWrite;
     barrier.src_stage = vk::PipelineStageFlagBits::eTransfer;
     barrier.dst_access = vk::AccessFlagBits::eShaderRead;
-    barrier.dst_stage = vk::PipelineStageFlagBits::eFragmentShader;
+    barrier.dst_stage = kShaderReadStages;
 
     barrier.new_layout = vk::ImageLayout::eShaderReadOnlyOptimal;
 
@@ -394,7 +394,7 @@ bool BlitPassVK::ResizeTexture(const std::shared_ptr<Texture>& source,
   barrier.src_access = vk::AccessFlagBits::eTransferWrite;
   barrier.src_stage = vk::PipelineStageFlagBits::eTransfer;
   barrier.dst_access = vk::AccessFlagBits::eShaderRead;
-  barrier.dst_stage = vk::PipelineStageFlagBits::eFragmentShader;
+  barrier.dst_stage = kShaderReadStages;
 
   return dst.SetLayout(barrier);
 }
@@ -526,9 +526,8 @@ bool BlitPassVK::OnGenerateMipmapCommand(std::shared_ptr<Texture> texture,
   barrier.srcAccessMask = vk::AccessFlagBits::eTransferRead;
   barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
 
-  cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
-                      vk::PipelineStageFlagBits::eFragmentShader, {}, {}, {},
-                      {barrier});
+  cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, kShaderReadStages,
+                      {}, {}, {}, {barrier});
 
   // We modified the layouts of this image from underneath it. Tell it its new
   // state so it doesn't try to perform redundant transitions under the hood.

@@ -5,6 +5,7 @@
 #include "impeller/renderer/backend/vulkan/render_pass_builder_vk.h"
 
 #include "impeller/core/formats.h"
+#include "impeller/renderer/backend/vulkan/barrier_vk.h"
 #include "impeller/renderer/backend/vulkan/formats_vk.h"
 
 namespace impeller {
@@ -242,7 +243,7 @@ vk::UniqueRenderPass RenderPassBuilderVK::Build(
   deps[2].dstSubpass = VK_SUBPASS_EXTERNAL;
   deps[2].srcStageMask = vk::PipelineStageFlagBits::eColorAttachmentOutput;
   deps[2].srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
-  deps[2].dstStageMask = vk::PipelineStageFlagBits::eFragmentShader;
+  deps[2].dstStageMask = kShaderReadStages;
   deps[2].dstAccessMask = vk::AccessFlagBits::eShaderRead;
   deps[2].dependencyFlags = kSelfDependencyFlags;
 

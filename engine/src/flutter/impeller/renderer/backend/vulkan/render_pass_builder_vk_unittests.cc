@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
+
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "gtest/gtest.h"
 #include "impeller/core/formats.h"
@@ -168,6 +170,33 @@ TEST(RenderPassBuilder, CreatesMSAAResolveWithCorrectStore) {
   EXPECT_EQ(resolve.finalLayout, vk::ImageLayout::eShaderReadOnlyOptimal);
   EXPECT_EQ(resolve.loadOp, vk::AttachmentLoadOp::eClear);
   EXPECT_EQ(resolve.storeOp, vk::AttachmentStoreOp::eStore);
+}
+
+// A render target can be sampled by a vertex shader in a later pass, so the
+// outgoing dependency must make the color writes visible to the vertex stage
+// and not only the fragment stage.
+TEST(RenderPassBuilder, OutgoingDependencyIncludesVertexStage) {
+  RenderPassBuilderVK builder = RenderPassBuilderVK();
+  auto const context = MockVulkanContextBuilder().Build();
+
+  builder.SetColorAttachment(0, PixelFormat::kR8G8B8A8UNormInt,
+                             SampleCount::kCount1, LoadAction::kClear,
+                             StoreAction::kStore);
+
+  auto render_pass = builder.Build(context->GetDevice());
+  ASSERT_TRUE(!!render_pass);
+
+  auto dependencies = GetLastRenderPassDependencies(context->GetDevice());
+  auto outgoing =
+      std::find_if(dependencies.begin(), dependencies.end(),
+                   [](const VkSubpassDependency& dependency) {
+                     return dependency.dstSubpass == VK_SUBPASS_EXTERNAL;
+                   });
+  ASSERT_NE(outgoing, dependencies.end());
+
+  EXPECT_TRUE(outgoing->dstAccessMask & VK_ACCESS_SHADER_READ_BIT);
+  EXPECT_TRUE(outgoing->dstStageMask & VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
+  EXPECT_TRUE(outgoing->dstStageMask & VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 }
 
 }  // namespace testing
