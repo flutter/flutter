@@ -2,12 +2,16 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:html';
+library;
+
 import 'dart:async';
 import 'dart:convert' show json;
 import 'dart:js_interop';
 import 'dart:math' as math;
 
 import 'package:args/args.dart';
+import 'package:flutter/foundation.dart' show kIsWasm;
 import 'package:web/web.dart' as web;
 
 import 'src/web/bench_build_image.dart';
@@ -33,6 +37,7 @@ import 'src/web/bench_platform_view_infinite_scroll.dart';
 import 'src/web/bench_simple_lazy_text_scroll.dart';
 import 'src/web/bench_text_layout.dart';
 import 'src/web/bench_text_out_of_picture_bounds.dart';
+import 'src/web/bench_web_paragraph.dart';
 import 'src/web/bench_wrapbox_scroll.dart';
 import 'src/web/recorder.dart';
 
@@ -83,10 +88,61 @@ final Map<String, RecorderFactory> benchmarks = <String, RecorderFactory>{
   BenchBuildColorsGrid.benchmarkName: () => BenchBuildColorsGrid(),
   BenchTextCachedLayout.benchmarkName: () => BenchTextCachedLayout(),
 
+  BenchTextParagraphTiny.skParagraphName: () => BenchTextParagraphTiny.skParagraph(),
+  BenchTextParagraphSmall.skParagraphName: () => BenchTextParagraphSmall.skParagraph(),
+  BenchTextParagraphMedium.skParagraphName: () => BenchTextParagraphMedium.skParagraph(),
+  BenchTextParagraphLarge.skParagraphName: () => BenchTextParagraphLarge.skParagraph(),
+  BenchTextParagraphRich.skParagraphName: () => BenchTextParagraphRich.skParagraph(),
+  BenchTextParagraphBidi.skParagraphName: () => BenchTextParagraphBidi.skParagraph(),
+
+  if (!kIsWasm) ...<String, RecorderFactory>{
+    BenchTextParagraphTiny.webParagraphName: () => BenchTextParagraphTiny.webParagraph(),
+    BenchTextParagraphSmall.webParagraphName: () => BenchTextParagraphSmall.webParagraph(),
+    BenchTextParagraphMedium.webParagraphName: () => BenchTextParagraphMedium.webParagraph(),
+    BenchTextParagraphLarge.webParagraphName: () => BenchTextParagraphLarge.webParagraph(),
+    BenchTextParagraphRich.webParagraphName: () => BenchTextParagraphRich.webParagraph(),
+    BenchTextParagraphBidi.webParagraphName: () => BenchTextParagraphBidi.webParagraph(),
+  },
+
   BenchImageDecoding.benchmarkName: () => BenchImageDecoding(),
 };
 
+const String _kPendingBenchmarkKey = 'pending_benchmark';
+const String _kPendingManualModeKey = 'pending_manual_mode';
+
+bool _requiresWebParagraph(String benchmarkName) {
+  return benchmarkName.startsWith('web_paragraph_');
+}
+
+bool _redirectForWebParagraphIfNeeded(String benchmarkName, {required bool isManualMode}) {
+  final bool needsWebParagraph = _requiresWebParagraph(benchmarkName);
+  final hasWebParagraph = Uri.base.queryParameters['web_paragraph'] == 'true';
+  if (needsWebParagraph == hasWebParagraph) {
+    return false;
+  }
+
+  web.window.sessionStorage.setItem(_kPendingBenchmarkKey, benchmarkName);
+  web.window.sessionStorage.setItem(_kPendingManualModeKey, isManualMode ? 'true' : 'false');
+
+  final url = web.URL(web.window.location.href);
+  if (needsWebParagraph) {
+    url.searchParams.set('web_paragraph', 'true');
+  } else {
+    url.searchParams.delete('web_paragraph');
+  }
+  web.window.location.replace(url.href);
+  return true;
+}
+
 late final LocalBenchmarkServerClient _client;
+
+/// Whether to notify the benchmark server when a benchmark switches from
+/// warm-up to measurement.
+///
+/// Opt-in via `--dart-define=BENCHMARK_REPORT_PHASES=true`. When enabled, a
+/// fire-and-forget `POST benchmark-phase` request (resolved against the
+/// benchmark server origin) is sent at the switch.
+const bool _kReportPhases = bool.fromEnvironment('BENCHMARK_REPORT_PHASES');
 
 Future<void> main(List<String> args) async {
   final parser = ArgParser()
@@ -106,16 +162,43 @@ Future<void> main(List<String> args) async {
 
   _client = LocalBenchmarkServerClient(serverOrigin);
 
+  final String? pendingBenchmark = web.window.sessionStorage.getItem(_kPendingBenchmarkKey);
+  final String? pendingManualMode = web.window.sessionStorage.getItem(_kPendingManualModeKey);
+  if (pendingBenchmark != null) {
+    web.window.sessionStorage.removeItem(_kPendingBenchmarkKey);
+    web.window.sessionStorage.removeItem(_kPendingManualModeKey);
+  }
+
   // Check if the benchmark server wants us to run a specific benchmark.
-  final String nextBenchmark = await _client.requestNextBenchmark();
+  final String nextBenchmark;
+  if (pendingBenchmark != null) {
+    nextBenchmark = pendingBenchmark;
+    _client.isInManualMode = pendingManualMode == 'true';
+  } else {
+    nextBenchmark = await _client.requestNextBenchmark();
+  }
 
   if (nextBenchmark == LocalBenchmarkServerClient.kManualFallback) {
     _fallbackToManual('The server did not tell us which benchmark to run next.');
     return;
   }
 
+  if (_kReportPhases) {
+    // The listener is called synchronously from `Profile.stopWarmingUp`, which
+    // may run in the middle of a timed frame. Defer the request to a new task
+    // so that its setup cost is not attributed to the first measured frame.
+    Profile.phaseListener = (String name, BenchmarkPhase phase) =>
+        Timer.run(() => unawaited(_client.reportPhase(name, phase)));
+  }
+
+  if (_redirectForWebParagraphIfNeeded(nextBenchmark, isManualMode: _client.isInManualMode)) {
+    return;
+  }
+
   await _runBenchmark(nextBenchmark);
-  web.window.location.reload();
+  if (!_client.isInManualMode) {
+    web.window.location.reload();
+  }
 }
 
 Future<void> _runBenchmark(String benchmarkName) async {
@@ -198,6 +281,9 @@ void _fallbackToManual(String error) {
       (JSObject _) {
         final web.Element? manualPanel = web.document.querySelector('#manual-panel');
         manualPanel?.remove();
+        if (_redirectForWebParagraphIfNeeded(benchmarkName, isManualMode: true)) {
+          return;
+        }
         _runBenchmark(benchmarkName);
       }.toJS,
     );
@@ -405,6 +491,30 @@ class LocalBenchmarkServerClient {
     );
   }
 
+  /// Tells the local benchmark server that the benchmark [name] entered
+  /// [phase] (currently only [BenchmarkPhase.measure], sent when warm-up
+  /// ends). The phase is sent as its `name`.
+  ///
+  /// Only used when `--dart-define=BENCHMARK_REPORT_PHASES=true` is set. The
+  /// response status is not checked, so a 404 from servers that do not handle
+  /// this request is ignored, and network errors are caught and ignored too.
+  /// Unlike the other requests this does not check for manual mode: the phase
+  /// listener is only installed when a benchmark server is driving the run.
+  Future<void> reportPhase(String name, BenchmarkPhase phase) async {
+    try {
+      await _requestXhr(
+        serverOrigin.resolve('benchmark-phase'),
+        requestHeaders: headers,
+        method: 'POST',
+        mimeType: 'application/json',
+        sendData: json.encode(<String, String>{'name': name, 'phase': phase.name}),
+      );
+    } catch (_) {
+      // `_requestXhr` completes normally on non-200 responses, so this only
+      // catches network errors, which are ignored.
+    }
+  }
+
   /// Sends the profile data collected by the benchmark to the local benchmark
   /// server.
   Future<void> sendProfileData(Profile profile) async {
@@ -450,7 +560,7 @@ class LocalBenchmarkServerClient {
     );
   }
 
-  /// This is the same as calling [html.HttpRequest.request] but it doesn't
+  /// This is the same as calling [HttpRequest.request] but it doesn't
   /// crash on 404, which we use to detect `flutter run`.
   Future<web.XMLHttpRequest> _requestXhr(
     Uri url, {

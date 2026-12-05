@@ -1,0 +1,353 @@
+// Copyright 2013 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#import <Foundation/Foundation.h>
+#import <XCTest/XCTest.h>
+
+#include "flutter/fml/logging.h"
+#include "flutter/fml/message_loop.h"
+#include "flutter/fml/synchronization/sync_switch.h"
+#include "flutter/fml/synchronization/waitable_event.h"
+#include "flutter/runtime/dart_vm_lifecycle.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterDartProject_Internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell_Internal.h"
+
+FLUTTER_ASSERT_ARC
+
+namespace {
+
+// Builds the same task runner configuration as FlutterEngine: the current (platform) thread is also
+// the UI thread, and the raster and IO threads come from the thread host.
+flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
+  fml::RefPtr<fml::TaskRunner> platform_runner = fml::MessageLoop::GetCurrent().GetTaskRunner();
+  return flutter::TaskRunners(shell.threadLabel.UTF8String,                      // label
+                              platform_runner,                                   // platform
+                              shell.threadHost->raster_thread->GetTaskRunner(),  // raster
+                              platform_runner,                                   // ui
+                              shell.threadHost->io_thread->GetTaskRunner()       // io
+  );
+}
+
+}  // namespace
+
+/// Stands in for FlutterEngine so the backend can be tested without one.
+@interface FakeBackendDelegate : NSObject <FlutterEngineBackendDelegate>
+@property(nonatomic, copy) NSString* labelPrefix;
+@property(nonatomic) BOOL isGpuDisabled;
+@property(nonatomic, strong) FlutterPlatformViewsController* platformViewsController;
+@property(nonatomic) NSUInteger recreateCount;
+@end
+
+@implementation FakeBackendDelegate
+
+- (instancetype)init {
+  self = [super init];
+  if (self) {
+    _labelPrefix = @"foo";
+  }
+  return self;
+}
+
+- (void)recreatePlatformViewsController {
+  _platformViewsController = [[FlutterPlatformViewsController alloc] init];
+  _recreateCount++;
+}
+
+@end
+
+@interface FlutterShellTest : XCTestCase
+@end
+
+@implementation FlutterShellTest
+
+- (void)testInitialState {
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  XCTAssertEqual(shell.threadHost, nullptr);
+  XCTAssertNil(shell.threadLabel);
+  XCTAssertNil(shell.platformTaskRunner);
+  XCTAssertNil(shell.uiTaskRunner);
+  XCTAssertNil(shell.rasterTaskRunner);
+  XCTAssertFalse(shell.isShellRunning);
+  XCTAssertEqual(shell.platformView, nullptr);
+  XCTAssertNil(shell.delegate);
+}
+
+- (void)testCreateThreadHost {
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  [shell createThreadHostWithLabelPrefix:@"foo"];
+
+  const flutter::ThreadHost* threadHost = shell.threadHost;
+  XCTAssertNotEqual(threadHost, nullptr);
+  XCTAssertNotNil(shell.threadLabel);
+  XCTAssertTrue([shell.threadLabel hasPrefix:@"foo."]);
+  XCTAssertEqualObjects(@(threadHost->name_prefix.c_str()), shell.threadLabel);
+  XCTAssertNotEqual(threadHost->raster_thread.get(), nullptr);
+  XCTAssertNotEqual(threadHost->io_thread.get(), nullptr);
+  XCTAssertEqual(threadHost->ui_thread.get(), nullptr);
+
+  [shell destroyThreadHost];
+}
+
+- (void)testProfilerThreadMatchesRuntimeMode {
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  [shell createThreadHostWithLabelPrefix:@"foo"];
+
+#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG) || \
+    (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
+  XCTAssertNotEqual(shell.threadHost->profiler_thread.get(), nullptr);
+#else
+  XCTAssertEqual(shell.threadHost->profiler_thread.get(), nullptr);
+#endif
+
+  [shell destroyThreadHost];
+}
+
+- (void)testBackendsGetDistinctLabels {
+  FlutterShell* shell1 = [[FlutterShell alloc] init];
+  FlutterShell* shell2 = [[FlutterShell alloc] init];
+  [shell1 createThreadHostWithLabelPrefix:@"foo"];
+  [shell2 createThreadHostWithLabelPrefix:@"foo"];
+
+  XCTAssertNotEqualObjects(shell1.threadLabel, shell2.threadLabel);
+
+  [shell1 destroyThreadHost];
+  [shell2 destroyThreadHost];
+}
+
+- (void)testDestroyThreadHostIsIdempotent {
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  [shell createThreadHostWithLabelPrefix:@"foo"];
+  XCTAssertNotEqual(shell.threadHost, nullptr);
+  XCTAssertNotNil(shell.threadLabel);
+
+  [shell destroyThreadHost];
+  XCTAssertEqual(shell.threadHost, nullptr);
+  XCTAssertNil(shell.threadLabel);
+
+  [shell destroyThreadHost];
+  XCTAssertEqual(shell.threadHost, nullptr);
+  XCTAssertNil(shell.threadLabel);
+}
+
+- (void)testInheritThreadHostSharesLifetime {
+  FlutterShell* parent = [[FlutterShell alloc] init];
+  [parent createThreadHostWithLabelPrefix:@"foo"];
+
+  FlutterShell* child = [[FlutterShell alloc] init];
+  [child inheritThreadHostFromShell:parent];
+
+  XCTAssertEqual(child.threadHost, parent.threadHost);
+  XCTAssertEqualObjects(child.threadLabel, parent.threadLabel);
+
+  [parent destroyThreadHost];
+  XCTAssertEqual(parent.threadHost, nullptr);
+  XCTAssertNotEqual(child.threadHost, nullptr);
+
+  fml::AutoResetWaitableEvent latch;
+  child.threadHost->raster_thread->GetTaskRunner()->PostTask([&latch]() { latch.Signal(); });
+  latch.Wait();
+
+  [child destroyThreadHost];
+}
+
+- (void)testDestroyStopsProfilerBeforeJoiningThread {
+  // Ensure a VM has been created since the profiler names its thread via the VM.
+  flutter::DartVMRef vm = flutter::DartVMRef::Create(FLTDefaultSettingsForBundle());
+  XCTAssertTrue(vm);
+
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  [shell createThreadHostWithLabelPrefix:@"foo"];
+  [shell startProfilerIfEnabled];
+  [shell destroyThreadHost];
+  XCTAssertEqual(shell.threadHost, nullptr);
+}
+
+- (void)testAdoptTaskRunners {
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  [shell createThreadHostWithLabelPrefix:@"foo"];
+  flutter::TaskRunners taskRunners = MakeTaskRunners(shell);
+  [shell adoptTaskRunners:taskRunners];
+
+  // The wrappers wrap the runners that were passed in.
+  XCTAssertNotNil(shell.platformTaskRunner);
+  XCTAssertNotNil(shell.rasterTaskRunner);
+  XCTAssertEqual(shell.platformTaskRunner.taskRunner, taskRunners.GetPlatformTaskRunner());
+  XCTAssertEqual(shell.rasterTaskRunner.taskRunner, taskRunners.GetRasterTaskRunner());
+
+  // The platform and UI threads are always merged on iOS.
+  XCTAssertEqual(shell.uiTaskRunner, shell.platformTaskRunner);
+
+  // The platform and raster threads are not merged on iOS.
+  XCTAssertNotEqual(shell.rasterTaskRunner, shell.platformTaskRunner);
+
+  [shell resetTaskRunners];
+  [shell destroyThreadHost];
+}
+
+- (void)testResetTaskRunners {
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  [shell createThreadHostWithLabelPrefix:@"foo"];
+  [shell adoptTaskRunners:MakeTaskRunners(shell)];
+  XCTAssertNotNil(shell.platformTaskRunner);
+  XCTAssertNotNil(shell.uiTaskRunner);
+  XCTAssertNotNil(shell.rasterTaskRunner);
+
+  [shell resetTaskRunners];
+  XCTAssertNil(shell.platformTaskRunner);
+  XCTAssertNil(shell.uiTaskRunner);
+  XCTAssertNil(shell.rasterTaskRunner);
+
+  // Resetting again is a no-op.
+  [shell resetTaskRunners];
+  XCTAssertNil(shell.platformTaskRunner);
+  XCTAssertNil(shell.uiTaskRunner);
+  XCTAssertNil(shell.rasterTaskRunner);
+
+  [shell destroyThreadHost];
+}
+
+#pragma mark - Shell
+
+- (void)testCreateAndAdoptShell {
+  FakeBackendDelegate* delegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  shell.delegate = delegate;
+
+  std::unique_ptr<flutter::Shell> created =
+      [shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                        platformData:flutter::PlatformData()
+                          entrypoint:nil
+                          libraryURI:nil];
+  XCTAssertNotEqual(created.get(), nullptr);
+
+  // Creation sets up the thread host and the platform views controller, but the backend does not
+  // own the shell until it is adopted.
+  XCTAssertNotEqual(shell.threadHost, nullptr);
+  XCTAssertTrue([shell.threadLabel hasPrefix:@"foo."]);
+  XCTAssertEqual(delegate.recreateCount, 1u);
+  XCTAssertNotNil(delegate.platformViewsController.taskRunner);
+  XCTAssertFalse(shell.isShellRunning);
+  XCTAssertEqual(shell.platformView, nullptr);
+  XCTAssertNil(shell.platformTaskRunner);
+
+  flutter::Shell* raw = created.get();
+  [shell adoptShell:std::move(created)];
+  XCTAssertTrue(shell.isShellRunning);
+  XCTAssertEqual(&shell.shell, raw);
+  XCTAssertNotEqual(shell.platformView, nullptr);
+  XCTAssertNotNil(shell.platformTaskRunner);
+  XCTAssertNotNil(shell.rasterTaskRunner);
+
+  [shell destroyShell];
+  XCTAssertFalse(shell.isShellRunning);
+  XCTAssertEqual(shell.platformView, nullptr);
+  XCTAssertEqual(shell.threadHost, nullptr);
+  XCTAssertNil(shell.threadLabel);
+  XCTAssertNil(shell.platformTaskRunner);
+  XCTAssertNil(shell.uiTaskRunner);
+  XCTAssertNil(shell.rasterTaskRunner);
+}
+
+- (void)testCreateShellSetsEntrypoint {
+  FakeBackendDelegate* delegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  shell.delegate = delegate;
+
+  // No entrypoint: defaults to main in main.dart.
+  [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                      platformData:flutter::PlatformData()
+                                        entrypoint:nil
+                                        libraryURI:nil]];
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_entrypoint, "main");
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_uri, "main.dart");
+  [shell destroyShell];
+
+  // Entrypoint only: defaults the library to main.dart.
+  [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                      platformData:flutter::PlatformData()
+                                        entrypoint:@"foo"
+                                        libraryURI:nil]];
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_entrypoint, "foo");
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_uri, "main.dart");
+  [shell destroyShell];
+
+  // Entrypoint and library.
+  [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                      platformData:flutter::PlatformData()
+                                        entrypoint:@"foo"
+                                        libraryURI:@"bar.dart"]];
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_entrypoint, "foo");
+  XCTAssertEqual(shell.shell.GetSettings().advisory_script_uri, "bar.dart");
+  [shell destroyShell];
+}
+
+- (void)testCreateShellReadsGpuStateFromDelegate {
+  FakeBackendDelegate* delegate = [[FakeBackendDelegate alloc] init];
+  delegate.isGpuDisabled = YES;
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  shell.delegate = delegate;
+
+  [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                      platformData:flutter::PlatformData()
+                                        entrypoint:nil
+                                        libraryURI:nil]];
+  XCTAssertTrue(shell.isShellRunning);
+
+  BOOL gpuDisabled = NO;
+  shell.shell.GetIsGpuDisabledSyncSwitch()->Execute(
+      fml::SyncSwitch::Handlers().SetIfTrue([&] { gpuDisabled = YES; }).SetIfFalse([&] {
+        gpuDisabled = NO;
+      }));
+  XCTAssertTrue(gpuDisabled);
+
+  [shell destroyShell];
+}
+
+- (void)testDestroyShellWithoutShell {
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  [shell destroyShell];
+  XCTAssertFalse(shell.isShellRunning);
+  XCTAssertEqual(shell.threadHost, nullptr);
+
+  [shell createThreadHostWithLabelPrefix:@"foo"];
+  XCTAssertNotEqual(shell.threadHost, nullptr);
+  // A thread host without a shell (e.g. after a failed shell creation) is still torn down.
+  [shell destroyShell];
+  XCTAssertEqual(shell.threadHost, nullptr);
+}
+
+// Checks releasing a backend that owns a running shell without calling -destroyShell doesn't
+// deadlock. ~Shell waits for tasks it posts to the raster and IO threads, so the shell must be
+// destroyed before the thread host.
+- (void)testDeallocatedWithRunningShell {
+  dispatch_block_t watchdog = dispatch_block_create(static_cast<dispatch_block_flags_t>(0), ^{
+    FML_LOG(FATAL) << "Releasing a FlutterShell with a running shell deadlocked. Check that "
+                      "FlutterShell destroys _shell before _threadHost.";
+  });
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(30 * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), watchdog);
+
+  __weak FlutterShell* weakShell = nil;
+  FakeBackendDelegate* delegate = [[FakeBackendDelegate alloc] init];
+  @autoreleasepool {
+    FlutterShell* shell = [[FlutterShell alloc] init];
+    shell.delegate = delegate;
+    [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                        platformData:flutter::PlatformData()
+                                          entrypoint:nil
+                                          libraryURI:nil]];
+    XCTAssertTrue(shell.isShellRunning);
+    weakShell = shell;
+  }
+  dispatch_block_cancel(watchdog);
+
+  XCTAssertNil(weakShell);
+}
+
+@end

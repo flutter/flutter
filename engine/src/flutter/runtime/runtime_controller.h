@@ -165,7 +165,7 @@ class RuntimeController : public PlatformConfigurationClient,
   /// @return     If the isolate could be launched and guided to the
   ///             `DartIsolate::Phase::Running` phase.
   ///
-  [[nodiscard]] bool LaunchRootIsolate(
+  [[nodiscard]] virtual bool LaunchRootIsolate(
       const Settings& settings,
       const fml::closure& root_isolate_create_callback,
       std::optional<std::string> dart_entrypoint,
@@ -374,33 +374,6 @@ class RuntimeController : public PlatformConfigurationClient,
   ///                      measured in microseconds.
   ///
   bool ReportTimings(std::vector<int64_t> timings);
-
-  //----------------------------------------------------------------------------
-  /// @brief      Notifies the framework that a texture has a new frame
-  ///             available.
-  ///
-  ///             This is called by the shell when the platform marks a texture
-  ///             as having new content. The framework uses this to mark the
-  ///             corresponding texture render object as needing paint.
-  ///
-  /// @param[in]  texture_id  The ID of the texture that has a new frame.
-  ///
-  /// @return     Returns if the notification to the running isolate was
-  ///             successful. Returns false if the root isolate is not running.
-  ///
-  bool NotifyTextureFrameAvailable(int64_t texture_id);
-
-  //----------------------------------------------------------------------------
-  /// @brief      Notifies the framework that all views should be marked dirty.
-  ///
-  ///             This is called when the engine needs to force full re-render
-  ///             of all views on the next frame, for example during lifecycle
-  ///             events.
-  ///
-  /// @return     Returns if the notification to the running isolate was
-  ///             successful. Returns false if the root isolate is not running.
-  ///
-  bool MarkAllViewsNeedRender();
 
   //----------------------------------------------------------------------------
   /// @brief      Notify the Dart VM that no frame workloads are expected on the
@@ -824,6 +797,9 @@ class RuntimeController : public PlatformConfigurationClient,
 
   // |PlatformConfigurationClient|
   void SetNeedsReportTimings(bool value) override;
+
+  // |PlatformConfigurationClient|
+  void ResetInternalState() override;
 
   // |PlatformConfigurationClient|
   std::unique_ptr<std::vector<std::string>> ComputePlatformResolvedLocale(

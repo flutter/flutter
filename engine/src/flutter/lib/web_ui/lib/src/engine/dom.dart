@@ -514,6 +514,31 @@ extension type DomNode._(JSObject _) implements DomEventTarget {
   external DomNode? get parentNode;
   external DomNode? get nextSibling;
   external DomNode insertBefore(DomNode newNode, DomNode? referenceNode);
+  external void moveBefore(DomNode movedNode, DomNode? referenceNode);
+
+  /// Inserts [node] before [referenceNode], or last when it is null.
+  ///
+  /// If [node] is already in the document, it is moved with `moveBefore` when
+  /// the browser supports it. Unlike a remove-and-insert, `moveBefore` keeps the
+  /// focus inside [node], so a focused descendant is not blurred.
+  ///
+  /// Without `moveBefore`, the browser drops the focus of a moved descendant
+  /// (Safari does so without firing `blur`), so the focus is restored after the
+  /// move.
+  void insertOrMoveBefore(DomNode node, DomNode? referenceNode) {
+    final bool isMove = node.isConnected == true && isConnected == true;
+    if (isMove && (this as JSObject).has('moveBefore')) {
+      moveBefore(node, referenceNode);
+      return;
+    }
+    final DomElement? focused = isMove ? domDocument.activeElement : null;
+    final bool restoreFocus = focused != null && node.contains(focused);
+    insertBefore(node, referenceNode);
+    if (restoreFocus && domDocument.activeElement != focused) {
+      focused.focusWithoutScroll();
+    }
+  }
+
   void remove() {
     if (parentNode != null) {
       final DomNode parent = parentNode!;
@@ -1009,11 +1034,17 @@ DomHTMLCanvasElement createDomCanvasElement({int? width, int? height}) {
 extension type WebGLContext._(JSObject _) implements JSObject {
   external int getParameter(int value);
 
+  external int get drawingBufferWidth;
+  external int get drawingBufferHeight;
+
   @JS('SAMPLES')
   external int get samples;
 
   @JS('STENCIL_BITS')
   external int get stencilBits;
+
+  @JS('MAX_TEXTURE_SIZE')
+  external int get maxTextureSize;
 
   external JSAny? getExtension(String name);
 
@@ -1072,9 +1103,9 @@ extension type DomCanvasRenderingContext2D._(JSObject _) implements JSObject {
   external DomCanvasGradient createLinearGradient(num x0, num y0, num x1, num y1);
 
   @JS('createPattern')
-  external DomCanvasPattern? _createPattern(JSAny image, String reptitionType);
-  DomCanvasPattern? createPattern(Object image, String reptitionType) =>
-      _createPattern(image.toJSAnyShallow, reptitionType);
+  external DomCanvasPattern? _createPattern(JSAny image, String repetitionType);
+  DomCanvasPattern? createPattern(Object image, String repetitionType) =>
+      _createPattern(image.toJSAnyShallow, repetitionType);
 
   external DomCanvasGradient createRadialGradient(num x0, num y0, num r0, num x1, num y1, num r1);
 

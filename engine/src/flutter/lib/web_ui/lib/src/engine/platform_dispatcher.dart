@@ -396,36 +396,6 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
     invoke1<List<ui.FrameTiming>>(_onReportTimings, _onReportTimingsZone, timings);
   }
 
-  /// A callback invoked when a new frame is available for a texture.
-  @override
-  ui.TextureFrameAvailableCallback? get onTextureFrameAvailable => _onTextureFrameAvailable;
-  ui.TextureFrameAvailableCallback? _onTextureFrameAvailable;
-  Zone _onTextureFrameAvailableZone = Zone.root;
-  @override
-  set onTextureFrameAvailable(ui.TextureFrameAvailableCallback? callback) {
-    _onTextureFrameAvailable = callback;
-    _onTextureFrameAvailableZone = Zone.current;
-  }
-
-  void invokeOnTextureFrameAvailable(int textureId) {
-    invoke1<int>(_onTextureFrameAvailable, _onTextureFrameAvailableZone, textureId);
-  }
-
-  /// A callback that is invoked when the application should re-render.
-  @override
-  ui.MarkAllViewsNeedRenderCallback? get onMarkAllViewsNeedRender => _onMarkAllViewsNeedRender;
-  ui.MarkAllViewsNeedRenderCallback? _onMarkAllViewsNeedRender;
-  Zone _onMarkAllViewsNeedRenderZone = Zone.root;
-  @override
-  set onMarkAllViewsNeedRender(ui.MarkAllViewsNeedRenderCallback? callback) {
-    _onMarkAllViewsNeedRender = callback;
-    _onMarkAllViewsNeedRenderZone = Zone.current;
-  }
-
-  void markAllViewsNeedRender() {
-    invoke(_onMarkAllViewsNeedRender, _onMarkAllViewsNeedRenderZone);
-  }
-
   @override
   void sendPlatformMessage(
     String name,
@@ -506,16 +476,21 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
     ByteData? data,
     ui.PlatformMessageResponseCallback? callback,
   ) {
-    // In widget tests we want to bypass processing of platform messages.
-    var returnImmediately = false;
+    var ignorePlatformMessages = false;
     assert(() {
-      if (ui_web.TestEnvironment.instance.ignorePlatformMessages) {
-        returnImmediately = true;
-      }
+      ignorePlatformMessages = ui_web.TestEnvironment.instance.ignorePlatformMessages;
       return true;
     }());
 
-    if (returnImmediately) {
+    if (ignorePlatformMessages) {
+      // Emulate flutter_tester: platform messages get an empty (null) reply,
+      // as unhandled channels do on native. Schedule it on the root zone so the
+      // real event loop delivers it and it never becomes a FakeAsync timer;
+      // `callback` is already wrapped (_zonedPlatformMessageResponseCallback)
+      // to run in its registration zone.
+      if (callback != null) {
+        Zone.root.createTimer(Duration.zero, () => callback(null));
+      }
       return;
     }
 
@@ -669,7 +644,6 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
         return;
 
       case 'flutter/accessibility':
-        // In widget tests we want to bypass processing of platform messages.
         const codec = StandardMessageCodec();
         final EngineSemantics semantics = EngineSemantics.instance;
         if (semantics.semanticsEnabled) {
@@ -801,7 +775,7 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
   ///    scheduling of frames.
   ///  * [RendererBinding], the Flutter framework class which manages layout and
   ///    painting.
-  Future<void> render(ui.Scene scene, [ui.FlutterView? view]) async {
+  Future<void> render(ui.Scene scene, [ui.FlutterView? view, ui.Size? size]) async {
     final target = (view ?? implicitView) as EngineFlutterView?;
     assert(target != null, 'Calling render without a FlutterView');
     if (target == null) {
@@ -814,7 +788,8 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
     // view hasn't been rendered already in this scope.
     final bool shouldRender = _viewsRenderedInCurrentFrame?.add(target) ?? false;
     if (shouldRender) {
-      final Future<void> sceneRender = renderer.renderScene(scene, target);
+      final ui.Size frameSize = size ?? target.physicalSize;
+      final Future<void> sceneRender = renderer.renderScene(scene, target, size: frameSize);
       // The first frame ends while this render is still in flight, so remember
       // whether it belongs to it instead of asking again below.
       final bool isFirstFrameRender = _isBuildingFirstFrame;
@@ -1091,6 +1066,9 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
 
   /// The setting indicating whether time should always be shown in the 24-hour
   /// format.
+  ///
+  /// The [onAlwaysUse24HourFormatChanged] callback is called whenever this
+  /// value changes.
   ///
   /// This option is used by [showTimePicker].
   @override
@@ -1457,6 +1435,31 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
   /// Otherwise zones won't work properly.
   void invokeOnSystemFontFamilyChanged() {
     invoke(_onSystemFontFamilyChanged, _onSystemFontFamilyChangedZone);
+  }
+
+  /// A callback that is invoked whenever [alwaysUse24HourFormat] changes value.
+  ///
+  /// The framework invokes this callback in the same zone in which the
+  /// callback was set.
+  ///
+  /// See also:
+  ///
+  ///  * [WidgetsBindingObserver], for a mechanism at the widgets layer to
+  ///    observe when this callback is invoked.
+  @override
+  ui.VoidCallback? get onAlwaysUse24HourFormatChanged => _onAlwaysUse24HourFormatChanged;
+  ui.VoidCallback? _onAlwaysUse24HourFormatChanged;
+  Zone? _onAlwaysUse24HourFormatChangedZone;
+  @override
+  set onAlwaysUse24HourFormatChanged(ui.VoidCallback? callback) {
+    _onAlwaysUse24HourFormatChanged = callback;
+    _onAlwaysUse24HourFormatChangedZone = Zone.current;
+  }
+
+  /// Engine code should use this method instead of the callback directly.
+  /// Otherwise zones won't work properly.
+  void invokeOnAlwaysUse24HourFormatChanged() {
+    invoke(_onAlwaysUse24HourFormatChanged, _onAlwaysUse24HourFormatChangedZone);
   }
 
   /// Whether the user has requested that [updateSemantics] be called when

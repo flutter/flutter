@@ -18,6 +18,7 @@ import logging
 import logging.handlers
 import multiprocessing
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -203,6 +204,40 @@ def vulkan_validation_env(build_dir: str) -> typing.Dict[str, str]:
       'VK_INSTANCE_LAYERS': 'VK_LAYER_KHRONOS_validation',
   }
   return extra_env
+
+
+# A small, hand picked set of Vulkan `impeller_unittests` that are run with the
+# synchronization validation feature of the Vulkan validation layers enabled.
+# Synchronization validation is too expensive to run against the entire suite,
+# so these are selected to cover the broadest set of synchronization scenarios
+# (blits, readbacks, mipmap generation, MSAA resolves, depth/stencil
+# attachments, subpasses, compute, offscreen layers, backdrop filters, advanced
+# blends, and glyph atlas uploads).
+#
+# See https://github.com/flutter/flutter/issues/195502.
+VULKAN_SYNC_VALIDATION_TESTS = [
+    # Blits, readbacks and mipmap generation.
+    'Play/BlitPassTest.CanBlitSmallRegionToUninitializedTexture/Vulkan',
+    'Play/BlitPassTest.CanResizeTextures/Vulkan',
+    'Play/RendererTest.CanBlitTextureToBuffer/Vulkan',
+    'Play/RendererTest.CanGenerateMipmaps/Vulkan',
+    'Play/TypographerTest.GlyphAtlasTextureWillGrowTilMaxTextureSize/Vulkan',
+    # Render passes, offscreen targets, MSAA, depth/stencil and subpasses.
+    'Play/RendererTest.CanRenderToTexture/Vulkan',
+    'Play/RendererTest.CachesRenderPassAndFramebufferMixed/Vulkan',
+    'Play/RendererTest.CanSepiaToneWithSubpasses/Vulkan',
+    'Play/EntityPassTargetTest.SwapWithMSAAImplicitResolve/Vulkan',
+    # Compute.
+    'Compute/ComputeTest.MultiStageInputAndOutput/Vulkan',
+    # End-to-end rendering through Aiks/DisplayList.
+    'Play/AiksTest.CanRenderImage/Vulkan',
+    'Play/AiksTest.CanRenderClips/Vulkan',
+    'Play/AiksTest.CanRenderTextFrame/Vulkan',
+    'Play/AiksTest.CanRenderBackdropBlur/Vulkan',
+    'Play/AiksTest.CanRenderAdvancedBlendColorFilterWithSaveLayer/Vulkan',
+    'Play/AiksTest.CanRenderNestedBackdropBlur/Vulkan',
+    'Play/AiksTest.GaussianBlurBackdropTinyMipMap/Vulkan',
+]
 
 
 def metal_validation_env() -> typing.Dict[str, str]:
@@ -469,6 +504,7 @@ def run_cc_tests(
       make_test('fml_unittests'),
       make_test('geometry_unittests'),
       make_test('gpu_surface_unittests'),
+      make_test('gpu_unittests'),
       make_test('no_dart_plugin_registrant_unittests'),
       make_test('runtime_unittests'),
       make_test('testing_unittests'),
@@ -569,11 +605,10 @@ def run_cc_tests(
     extra_env = metal_validation_env()
     extra_env.update(vulkan_validation_env(build_dir))
     mac_impeller_unittests_flags = repeat_flags + [
-        '--gtest_filter=-*OpenGLES:*OpenGLESSDF',  # These are covered in the golden tests.
-        '--',
-        '--enable_vulkan_validation',
+        # OpenGLES is covered by the golden tests. Vulkan is SwiftShader here
+        # and already runs on Linux.
+        '--gtest_filter=-*OpenGLES:*OpenGLESSDF:*Vulkan*',
     ]
-    # Impeller tests are only supported on macOS for now.
     run_engine_executable(
         build_dir,
         'impeller_unittests',
@@ -625,6 +660,35 @@ def run_cc_tests(
     )
 
 
+def run_impeller_vulkan_sync_validation_tests(
+    build_dir: str, build_name: str, executable_filter: typing.Optional[typing.List[str]],
+    coverage: bool
+) -> None:
+  """
+  Runs `VULKAN_SYNC_VALIDATION_TESTS` with Vulkan synchronization validation.
+  """
+  flags = [
+      '--gtest_filter=' + ':'.join(VULKAN_SYNC_VALIDATION_TESTS),
+      '--',
+      '--enable_vulkan_sync_validation',
+  ]
+  try:
+    if is_linux():
+      xvfb.start_virtual_x(build_name, build_dir)
+    run_engine_executable(
+        build_dir,
+        'impeller_unittests',
+        executable_filter,
+        flags,
+        coverage=coverage,
+        gtest=True,
+        extra_env=vulkan_validation_env(build_dir),
+    )
+  finally:
+    if is_linux():
+      xvfb.stop_virtual_x(build_name)
+
+
 def run_engine_benchmarks(
     build_dir: str, executable_filter: typing.Optional[typing.List[str]]
 ) -> None:
@@ -667,6 +731,10 @@ class FlutterTesterOptions():
   def apply_args(self, command_args: typing.List[str]) -> None:
     if not self.enable_vm_service:
       command_args.append('--disable-vm-service')
+    else:
+      # Port 0 instructs the OS to bind an available ephemeral port so parallel
+      # test runs do not collide on the default port (8181).
+      command_args.append('--vm-service-port=0')
 
     if self.impeller_backend != '':
       command_args += ['--enable-impeller', f'--impeller-backend={self.impeller_backend}']
@@ -847,6 +915,7 @@ def run_objc_tests(
     ios_variant: str = 'ios_debug_sim_unopt',
     test_filter: typing.Optional[str] = None,
     ios_runtime: typing.Optional[str] = None,
+    enable_embedder_api: bool = False,
 ) -> None:
   """Runs Objective-C XCTest unit tests for the iOS embedding"""
   assert_expected_xcode_version()
@@ -880,19 +949,57 @@ def run_objc_tests(
       # - Make sure all relevant failure output is printed on a failure.
       # - Make sure that a failing exit code is set for CI.
       # See https://github.com/flutter/flutter/issues/63742
-      test_command = [
-          'xcodebuild '
-          '-sdk iphonesimulator '
-          '-scheme IosUnitTests '
-          '-resultBundlePath ' + result_bundle_path + ' '
-          f'-destination id={simulator_id} '
-          'test '
-          'FLUTTER_ENGINE=' + ios_variant
-      ]
-      if test_filter is not None:
-        test_command[0] = test_command[0] + f' -only-testing:{test_filter}'
+      only_testing = [f'-only-testing:{test_filter}'] if test_filter is not None else []
       try:
-        run_cmd(test_command, cwd=ios_unit_test_dir, shell=True)
+        if enable_embedder_api:
+          # The engine reads --enable-embedder-api from the test host app's
+          # launch arguments. xcodebuild has no flag to set these, so build the
+          # tests, add the argument to the generated .xctestrun file, and run
+          # the tests from that.
+          derived_data_path = os.path.join(result_bundle_temp, 'DerivedData')
+          build_command = [
+              'xcodebuild',
+              '-sdk',
+              'iphonesimulator',
+              '-scheme',
+              'IosUnitTests',
+              '-destination',
+              f'id={simulator_id}',
+              '-derivedDataPath',
+              derived_data_path,
+              'build-for-testing',
+              f'FLUTTER_ENGINE={ios_variant}',
+          ]
+          run_cmd(build_command, cwd=ios_unit_test_dir)
+          xctestrun_path = find_xctestrun(derived_data_path)
+          add_xctestrun_command_line_arguments(xctestrun_path, ['--enable-embedder-api'])
+          test_command = [
+              'xcodebuild',
+              '-resultBundlePath',
+              result_bundle_path,
+              '-destination',
+              f'id={simulator_id}',
+              'test-without-building',
+              '-xctestrun',
+              xctestrun_path,
+              *only_testing,
+          ]
+        else:
+          test_command = [
+              'xcodebuild',
+              '-sdk',
+              'iphonesimulator',
+              '-scheme',
+              'IosUnitTests',
+              '-resultBundlePath',
+              result_bundle_path,
+              '-destination',
+              f'id={simulator_id}',
+              'test',
+              f'FLUTTER_ENGINE={ios_variant}',
+              *only_testing,
+          ]
+        run_cmd(test_command, cwd=ios_unit_test_dir)
 
       except:
         # The LUCI environment may provide a variable containing a directory path
@@ -908,6 +1015,42 @@ def run_objc_tests(
 
   finally:
     delete_simulator(new_simulator_name)
+
+
+def find_xctestrun(derived_data_path: str) -> str:
+  """Returns the path of the .xctestrun file generated by build-for-testing."""
+  xctestrun_files = glob.glob(os.path.join(derived_data_path, 'Build', 'Products', '*.xctestrun'))
+  if len(xctestrun_files) != 1:
+    raise RuntimeError(
+        f'Expected one .xctestrun file in {derived_data_path}, found: {xctestrun_files}'
+    )
+  return xctestrun_files[0]
+
+
+def add_xctestrun_command_line_arguments(xctestrun_path: str, arguments: typing.List[str]) -> None:
+  """Adds launch arguments to every test target in an .xctestrun file.
+
+  For hosted unit tests, xcodebuild passes these to the test host app.
+  """
+  with open(xctestrun_path, 'rb') as file:
+    xctestrun = plistlib.load(file)
+  if 'TestConfigurations' in xctestrun:
+    # Format version 2.
+    test_targets = [
+        target for config in xctestrun['TestConfigurations'] for target in config['TestTargets']
+    ]
+  else:
+    # Format version 1.
+    test_targets = [
+        value for key, value in xctestrun.items()
+        if key != '__xctestrun_metadata__' and isinstance(value, dict)
+    ]
+  if not test_targets:
+    raise RuntimeError(f'Found no test targets in {xctestrun_path}')
+  for target in test_targets:
+    target.setdefault('CommandLineArguments', []).extend(arguments)
+  with open(xctestrun_path, 'wb') as file:
+    plistlib.dump(xctestrun, file)
 
 
 def delete_simulator(simulator_name: str) -> None:
@@ -1325,6 +1468,13 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
       '(example: "com.apple.CoreSimulator.SimRuntime.iOS-26-5")'
   )
   parser.add_argument(
+      '--enable-embedder-api',
+      dest='enable_embedder_api',
+      action='store_true',
+      default=False,
+      help='Run the iOS Objective-C tests with the iOS embedder API enabled.'
+  )
+  parser.add_argument(
       '--verbose-dart-snapshot',
       dest='verbose_dart_snapshot',
       action='store_true',
@@ -1452,6 +1602,9 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
     finally:
       xvfb.stop_virtual_x(build_name)
 
+  if 'impeller-vulkan-sync-validation' in types:
+    run_impeller_vulkan_sync_validation_tests(build_dir, args.variant, engine_filter, args.coverage)
+
   if 'dart' in types:
     dart_filter = args.dart_filter.split(',') if args.dart_filter else None
     tasks = list(gather_dart_smoke_test(build_dir, dart_filter))
@@ -1490,7 +1643,7 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
 
   if 'objc' in types:
     assert is_mac(), 'iOS embedding tests can only be run on macOS.'
-    run_objc_tests(args.ios_variant, args.objc_filter, args.ios_runtime)
+    run_objc_tests(args.ios_variant, args.objc_filter, args.ios_runtime, args.enable_embedder_api)
 
   # https://github.com/flutter/flutter/issues/36300
   if 'benchmarks' in types and not is_windows():

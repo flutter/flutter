@@ -52,7 +52,7 @@ class CherryPickHelper {
       'view',
       pr.toString(),
       '--json',
-      'title,body,mergeCommit,state,url',
+      'title,body,mergeCommit,state,url,author,reviews',
     ]);
 
     final Object? decoded = jsonDecode(result.stdout as String);
@@ -86,6 +86,56 @@ class CherryPickHelper {
       '-F',
       'labels[]=$label',
     ]);
+  }
+
+  /// Whether the original PR's merge commit contains the `cp-trigger.yml`
+  /// workflow.
+  ///
+  /// Adding a `cp:` label runs `cp-trigger.yml` from the PR's merge commit, so
+  /// for PRs merged before that workflow existed, adding the label does nothing.
+  Future<bool> hasCpTrigger() async {
+    final String sha = switch (originalPrData) {
+      {'mergeCommit': {'oid': final String oid}} => oid,
+      _ => throw StateError('Could not find merge commit SHA in PR data'),
+    };
+    final ProcessResult result = await runCmd([
+      'gh',
+      'api',
+      'repos/flutter/flutter/contents/.github/workflows/cp-trigger.yml?ref=$sha',
+      '--silent',
+    ], allowFailure: true);
+    return result.exitCode == 0;
+  }
+
+  /// Runs the `easy-cp.yml` workflow directly via `workflow_dispatch`.
+  ///
+  /// This is the fallback for PRs merged before `cp-trigger.yml` existed.
+  /// Requires write access to flutter/flutter.
+  Future<void> dispatchWorkflow() async {
+    _info('Running easy-cp.yml for PR #$pr to $channel via workflow_dispatch...');
+    await runCmd([
+      'gh',
+      'workflow',
+      'run',
+      'easy-cp.yml',
+      '-R',
+      'flutter/flutter',
+      '-f',
+      'pr_number=$pr',
+      '-f',
+      'channel=$channel',
+    ]);
+  }
+
+  /// Starts the automated cherry-pick, by adding the `cp:` label or, for PRs
+  /// merged before `cp-trigger.yml` existed, by dispatching `easy-cp.yml`.
+  Future<void> triggerAutomatedCp() async {
+    if (await hasCpTrigger()) {
+      await addLabel();
+    } else {
+      _info('PR #$pr was merged before cp-trigger.yml existed; adding a label would do nothing.');
+      await dispatchWorkflow();
+    }
   }
 
   /// Dynamically retrieves the release candidate branch name for the target channel.
@@ -172,7 +222,9 @@ class CherryPickHelper {
   /// the original PR number or title in its title.
   Future<int?> pollForPr(String candidateBranch) async {
     _info('Polling for automated cherry-pick PR targeting $candidateBranch...');
-    const attempts = 8;
+    // The automated cherry-pick runs as two chained workflows (cp-trigger.yml,
+    // then easy-cp.yml), which usually takes 1-2 minutes.
+    const attempts = 12;
     for (var i = 0; i < attempts; i++) {
       await Future<void>.delayed(const Duration(seconds: 15));
       _info('Polling attempt ${i + 1}/$attempts...');
@@ -287,6 +339,145 @@ class CherryPickHelper {
     return pushAndCreatePr(candidateBranch);
   }
 
+  static const Set<String> _knownBotLogins = <String>{
+    'auto-submit',
+    'flutteractionsbot',
+    'fluttergithubbot',
+  };
+
+  static bool _isBotLogin(String login, {Object? isBotFlag}) {
+    if (isBotFlag == true) {
+      return true;
+    }
+    final String lower = login.toLowerCase();
+    return lower.isEmpty ||
+        lower.endsWith('[bot]') ||
+        lower.endsWith('-autoroll') ||
+        lower.endsWith('-bot') ||
+        lower.endsWith('-agent') ||
+        _knownBotLogins.contains(lower);
+  }
+
+  /// Requests reviews on [cpPr] from the original PR's author and approvers.
+  ///
+  /// Skips the current `gh` user, the [cpPr] author, and bot accounts. Sends
+  /// one request per reviewer so failures (for example because an external PR
+  /// author is not a repository collaborator) stay isolated and log their own
+  /// warning.
+  Future<void> requestReviewers(int cpPr) async {
+    final ProcessResult userResult = await runCmd([
+      'gh',
+      'api',
+      'user',
+      '--jq',
+      '.login',
+    ], allowFailure: true);
+    final ProcessResult cpAuthorResult = await runCmd([
+      'gh',
+      'pr',
+      'view',
+      cpPr.toString(),
+      '-R',
+      'flutter/flutter',
+      '--json',
+      'author',
+      '--jq',
+      '.author.login',
+    ], allowFailure: true);
+    final excludedLower = <String>{
+      if (userResult.exitCode == 0) (userResult.stdout as String).trim().toLowerCase(),
+      if (cpAuthorResult.exitCode == 0) (cpAuthorResult.stdout as String).trim().toLowerCase(),
+    }..remove('');
+
+    final reviewersByLower = <String, String>{};
+    void addCandidate(String login, {Object? isBotFlag}) {
+      if (_isBotLogin(login, isBotFlag: isBotFlag)) {
+        return;
+      }
+      final String lower = login.toLowerCase();
+      if (excludedLower.contains(lower)) {
+        return;
+      }
+      reviewersByLower.putIfAbsent(lower, () => login);
+    }
+
+    if (originalPrData case {'author': final Map<Object?, Object?> authorMap}) {
+      if (authorMap['login'] case final String author) {
+        addCandidate(author, isBotFlag: authorMap['is_bot']);
+      }
+    }
+    if (originalPrData case {'reviews': final List<Object?> reviews}) {
+      for (final review in reviews) {
+        if (review case {'state': 'APPROVED', 'author': final Map<Object?, Object?> authorMap}) {
+          if (authorMap['login'] case final String reviewer) {
+            addCandidate(reviewer, isBotFlag: authorMap['is_bot']);
+          }
+        }
+      }
+    }
+
+    final List<String> reviewers = reviewersByLower.values.toList();
+    if (reviewers.isEmpty) {
+      _info('No reviewers to request on PR #$cpPr.');
+      return;
+    }
+    _info('Requesting reviews on PR #$cpPr from ${reviewers.join(', ')}...');
+    // One request each so failures stay isolated.
+    for (final reviewer in reviewers) {
+      final ProcessResult result = await _postReviewers(cpPr, <String>[reviewer]);
+      if (result.exitCode != 0) {
+        _warnFailedReviewers(cpPr, <String>[reviewer], result.stderr);
+      }
+    }
+  }
+
+  Future<ProcessResult> _postReviewers(int cpPr, List<String> reviewers) {
+    return runCmd([
+      'gh',
+      'api',
+      '-X',
+      'POST',
+      'repos/flutter/flutter/pulls/$cpPr/requested_reviewers',
+      for (final String reviewer in reviewers) ...['-f', 'reviewers[]=$reviewer'],
+    ], allowFailure: true);
+  }
+
+  void _warnFailedReviewers(int cpPr, List<String> failed, Object? stderrText) {
+    _error(
+      'WARNING: Could not request reviews from ${failed.join(', ')} on PR #$cpPr: '
+      '${stderrText.toString().trim()}. Mention them on the PR instead.',
+    );
+  }
+
+  /// Initial pull request body for a manual cherry-pick of [pr] to [channel].
+  ///
+  /// Pre-fills `.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md` from `master`
+  /// so automation does not close the PR for an empty description before
+  /// Phase 4 fills it in.
+  Future<String> initialPrBody() async {
+    // Release branches can have an outdated template.
+    final ProcessResult result = await runCmd([
+      'gh',
+      'api',
+      'repos/flutter/flutter/contents/.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md',
+      '-H',
+      'Accept: application/vnd.github.raw',
+    ], allowFailure: true);
+    if (result.exitCode != 0) {
+      _error(
+        'Warning: Could not fetch the cherry-pick template: ${result.stderr.toString().trim()}',
+      );
+      return 'Cherry-pick of #$pr to $channel.';
+    }
+    // The template's "created by automatic cherry pick workflow" line is false
+    // for a manual cherry-pick.
+    return const LineSplitter()
+        .convert(result.stdout as String)
+        .where((String line) => !line.contains('automatic cherry pick workflow'))
+        .join('\n')
+        .replaceAll('<ORIGINAL_PR_NUMBER>', '$pr');
+  }
+
   /// Pushes the local cherry-pick branch and creates a pull request targeting [candidateBranch].
   Future<int> pushAndCreatePr(String candidateBranch) async {
     final Map<String, String> remotes = await detectRemotes();
@@ -300,7 +491,7 @@ class CherryPickHelper {
 
     final String originalTitle = originalPrData?['title'] as String? ?? '';
     final title = '[$channel] $originalTitle';
-    final body = 'Cherry-pick of #$pr to $channel';
+    final String body = await initialPrBody();
     _info('Creating pull request: $title...');
 
     final createCmd = <String>[
@@ -379,21 +570,24 @@ void main(List<String> arguments) async {
   final String candidateBranch = await helper.getCandidateBranch();
 
   if (action == 'start') {
-    await helper.addLabel();
+    await helper.triggerAutomatedCp();
     // Wait a bit before polling to let GitHub Actions trigger
     await Future<void>.delayed(const Duration(seconds: 5));
     final int? cpPr = await helper.pollForPr(candidateBranch);
     if (cpPr != null) {
+      await helper.requestReviewers(cpPr);
       _info('SUCCESS:AUTOMATED:$cpPr');
       exit(0);
     } else {
       _info('Automated cherry-pick did not create a PR. Falling back to manual...');
       final int manualPr = await helper.startManualCp(candidateBranch);
+      await helper.requestReviewers(manualPr);
       _info('SUCCESS:MANUAL:$manualPr');
       exit(0);
     }
   } else if (action == 'continue') {
     final int manualPr = await helper.continueManualCp(candidateBranch);
+    await helper.requestReviewers(manualPr);
     _info('SUCCESS:MANUAL:$manualPr');
     exit(0);
   }
