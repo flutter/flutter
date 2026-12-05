@@ -5362,6 +5362,44 @@ class _TestWidgetInspectorService extends TestWidgetInspectorService {
       skip: impellerEnabled,
     );
 
+    for (final restoreToInitial in <bool>[false, true]) {
+      testWidgets('Inspector screenshot supports Canvas.restoreToCount '
+          '(${restoreToInitial ? 'initial state' : 'different save depths'})', (
+        WidgetTester tester,
+      ) async {
+        final target = _RestoreToCountWidget(restoreToInitial: restoreToInitial);
+        await tester.pumpWidget(
+          Center(
+            child: RepaintBoundary(
+              child: SizedBox(
+                width: 12,
+                height: 4,
+                // The clip saves the main canvas before screenshot recording starts.
+                child: restoreToInitial ? target : ClipRect(child: target),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+
+        final ui.Image? image = await service.screenshot(
+          tester.renderObject(find.byWidget(target)),
+          width: 12,
+          height: 4,
+        );
+        expect(image, isNotNull);
+        addTearDown(image!.dispose);
+        expect(image.width, 12);
+        expect(image.height, 4);
+        final ByteData? pixels = await tester.runAsync<ByteData?>(image.toByteData);
+        expect(pixels, isNotNull);
+        // A count above the current depth preserves the translation.
+        expect(pixels!.getUint32((image.width + 9) * 4), 0xFF0000FF);
+        // Restoring the saved state removes the translation.
+        expect(pixels.getUint32((image.width + 1) * 4), 0x00FF00FF);
+      });
+    }
+
     group('layout explorer', () {
       const group = 'test-group';
 
@@ -6406,6 +6444,41 @@ void _addToKnownLocationsMap({
       );
     }
   });
+}
+
+class _RestoreToCountWidget extends LeafRenderObjectWidget {
+  const _RestoreToCountWidget({required this.restoreToInitial});
+
+  final bool restoreToInitial;
+
+  @override
+  _RenderRestoreToCount createRenderObject(BuildContext context) =>
+      _RenderRestoreToCount(restoreToInitial: restoreToInitial);
+}
+
+class _RenderRestoreToCount extends RenderBox {
+  _RenderRestoreToCount({required this.restoreToInitial});
+
+  final bool restoreToInitial;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.smallest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final Canvas canvas = context.canvas;
+    final int saveCount = canvas.getSaveCount();
+    final Rect rect = offset & const Size(4, 4);
+    canvas.save();
+    canvas.translate(8, 0);
+    canvas.restoreToCount(saveCount + 2);
+    canvas.drawRect(rect, Paint()..color = const Color(0xFFFF0000));
+    canvas.restoreToCount(restoreToInitial ? 0 : saveCount);
+    canvas.drawRect(rect, Paint()..color = const Color(0xFF00FF00));
+  }
 }
 
 extension WidgetInspectorServiceExtension on WidgetInspectorService {
