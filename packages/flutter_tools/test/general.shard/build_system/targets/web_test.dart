@@ -2356,8 +2356,10 @@ _flutter.loader.load();
     );
     expect(target.buildKey, jsonEncode(<String>[jsTarget.buildKey]));
     expect(target.dependencies, <Object>[jsTarget]);
-    // Three static inputs plus one {BUILD_DIR} pattern per build stem.
-    expect(target.inputs.length, 3 + jsTarget.buildPatternStems.length);
+    // The templated web files are resolved at build time from a single
+    // [Source.fromEnvironment], so two inputs plus one {BUILD_DIR} pattern per
+    // build stem.
+    expect(target.inputs.length, 2 + jsTarget.buildPatternStems.length);
     expect(jsTarget.buildPatternStems, contains('main.dart.*.js'));
 
     final noHashTarget = WebTemplatedFiles(
@@ -3474,7 +3476,7 @@ _flutter.loader.load({
   group('FlutterBuildSystem webContentHash transitions', () {
     late FlutterBuildSystem buildSystem;
 
-    void setUpWebProject({Directory? projectDir, Directory? outputDir}) {
+    void setUpWebProject({Directory? projectDir, Directory? outputDir, String? flavor}) {
       final Directory resolvedProjectDir = projectDir ?? fs.currentDirectory.childDirectory('foo');
       final Directory resolvedOutputDir = outputDir ?? fs.currentDirectory.childDirectory('bar');
       fs.file('bin/cache/engine.stamp').createSync(recursive: true);
@@ -3500,6 +3502,7 @@ _flutter.loader.load({
         defines: <String, String>{
           kTargetFile: mainDart.path,
           kBuildMode: BuildMode.release.cliName,
+          kFlavorBuildKey: ?flavor,
         },
         engineVersion: _kEngineRevision,
         artifacts: environment.artifacts,
@@ -3600,6 +3603,53 @@ flutter:
       expect(result.exceptions, isEmpty, reason: (environment.logger as BufferLogger).traceText);
       return result;
     }
+
+    test('uses flavor resources and templates the flavor index.html', () async {
+      setUpWebProject(flavor: 'staging');
+      environment.projectDir.childFile('web/manifest.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"name":"shared"}');
+      environment.projectDir.childFile('web/flavors/staging/manifest.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"name":"staging"}');
+      environment.projectDir.childFile('web/flavors/staging/robots.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('Disallow: /staging');
+      environment.projectDir.childFile('web/flavors/staging/index.html')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$kBaseHrefPlaceholder">
+  <title>Staging Title</title>
+</head>
+<body>
+  {{flutter_bootstrap_js}}
+</body>
+</html>
+''');
+
+      queueDart2JsCompile(sourceMaps: false);
+      final BuildResult result = await runWebBuild(const <WebCompilerConfig>[
+        JsCompilerConfig(sourceMaps: false),
+      ]);
+
+      expect(result.success, isTrue);
+      expect(
+        environment.outputDir.childFile('manifest.json').readAsStringSync(),
+        contains('staging'),
+      );
+      expect(environment.outputDir.childFile('robots.txt'), exists);
+      expect(environment.outputDir.childDirectory('flavors'), isNot(exists));
+
+      final String indexHtml = environment.outputDir.childFile('index.html').readAsStringSync();
+      expect(indexHtml, contains('Staging Title'));
+      expect(indexHtml, contains('<base href="/"'));
+      // The flavor copy goes through the template pass rather than being copied.
+      expect(indexHtml, isNot(contains('{{flutter_bootstrap_js}}')));
+      expect(indexHtml, contains('_flutter.buildConfig'));
+    });
 
     test('preserves index.html and flutter_bootstrap.js and cleans hashed outputs when switching from webContentHash to plain build', () async {
       setUpWebProject();
