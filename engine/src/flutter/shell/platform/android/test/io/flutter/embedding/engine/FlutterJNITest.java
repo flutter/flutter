@@ -9,6 +9,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -219,6 +220,69 @@ public class FlutterJNITest {
             /*viewWidth=*/ 100,
             /*viewHeight=*/ 200,
             /*mutatorsStack=*/ stack);
+  }
+
+  @Test
+  public void onDisplayHybridPlatformView_callsPlatformViewsController() {
+    PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
+
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController(platformViewsController);
+    FlutterMutatorsStack stack = new FlutterMutatorsStack();
+
+    flutterJNI.onDisplayHybridPlatformView(
+        /*viewId=*/ 1,
+        /*x=*/ 10,
+        /*y=*/ 20,
+        /*width=*/ 100,
+        /*height=*/ 200,
+        /*viewWidth=*/ 100,
+        /*viewHeight=*/ 200,
+        /*mutatorsStack=*/ stack);
+
+    verify(platformViewsController, times(1))
+        .onDisplayHybridPlatformView(
+            /*viewId=*/ 1,
+            /*x=*/ 10,
+            /*y=*/ 20,
+            /*width=*/ 100,
+            /*height=*/ 200,
+            /*viewWidth=*/ 100,
+            /*viewHeight=*/ 200,
+            /*mutatorsStack=*/ stack);
+  }
+
+  @Test
+  public void onBeginAndEndHybridFrame_callsPlatformViewsController() {
+    PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
+
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController(platformViewsController);
+
+    // Zero imageId indicates no background image (e.g., synchronizeToNativeViewHierarchy=false).
+    flutterJNI.onBeginHybridFrame(/*backgroundImageId=*/ 0L);
+    flutterJNI.onEndHybridFrame(/*isExitFrame=*/ false, /*removeBackgroundAfterTraversal=*/ true);
+    flutterJNI.teardownHybridComposition();
+
+    verify(platformViewsController, times(1)).onBeginHybridFrame(null, null);
+    verify(platformViewsController, times(1)).onEndHybridFrame(false, true);
+    verify(platformViewsController, times(1)).teardownHybridCompositionViews(false);
+  }
+
+  @Test
+  public void onDisplayHybridOverlaySurface_ignoresUnknownImageId() {
+    PlatformViewsController platformViewsController = mock(PlatformViewsController.class);
+
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController(platformViewsController);
+
+    // An invalid/already-released imageId is dropped before invoking PlatformViewsController.
+    flutterJNI.onDisplayHybridOverlaySurface(
+        /*id=*/ 1, /*x=*/ 10, /*y=*/ 20, /*width=*/ 100, /*height=*/ 200, /*imageId=*/ 999L);
+
+    verify(platformViewsController, never())
+        .onDisplayHybridOverlaySurface(
+            anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), any(), any());
   }
 
   @Test

@@ -22,9 +22,12 @@
 #include "flutter/shell/platform/android/platform_view_android_delegate/platform_view_android_delegate.h"
 #include "flutter/shell/platform/android/surface/android_native_window.h"
 #include "flutter/shell/platform/android/surface/android_surface.h"
+#include "flutter/shell/platform/android/surface/deferred_root_surface.h"
 #include "shell/platform/android/image_external_texture.h"
 
 namespace flutter {
+
+class AndroidExternalViewEmbedderWrapper;
 
 class AndroidSurfaceFactoryImpl : public AndroidSurfaceFactory {
  public:
@@ -132,6 +135,12 @@ class PlatformViewAndroid final : public PlatformView {
   /// @brief Whether the SurfaceControl based swapchain is enabled and active.
   bool IsSurfaceControlEnabled() const;
 
+  /// @brief Receives the Hybrid Composition state of the Java
+  ///        PlatformViewsController for the Frame Packet embedder.
+  void UpdateHybridCompositionState(bool hc_views_alive,
+                                    bool synchronize_to_native_view_hierarchy,
+                                    bool root_surface_transparent);
+
   // |PlatformView|
   void SetupImpellerContext() override;
 
@@ -144,6 +153,12 @@ class PlatformViewAndroid final : public PlatformView {
 
   std::unique_ptr<AndroidSurface> android_surface_;
   std::shared_ptr<PlatformMessageHandlerAndroid> platform_message_handler_;
+  const std::shared_ptr<HybridCompositionState> hc_state_ =
+      std::make_shared<HybridCompositionState>();
+  const std::shared_ptr<DeferredRootSurfaceSlot> deferred_root_surface_slot_ =
+      std::make_shared<DeferredRootSurfaceSlot>();
+  std::weak_ptr<AndroidExternalViewEmbedderWrapper>
+      external_view_embedder_wrapper_;
   // Incremented on the platform thread in NotifyCreated, NotifyDestroyed, and
   // the destructor so deferred raster tasks from a superseded or destroyed
   // surface are skipped. Shared with those tasks because a resize task can
@@ -151,6 +166,9 @@ class PlatformViewAndroid final : public PlatformView {
   const std::shared_ptr<std::atomic<uint64_t>> surface_generation_ =
       std::make_shared<std::atomic<uint64_t>>(0);
   bool android_meets_hcpp_criteria_ = false;
+  // Whether Hybrid Composition merges the raster thread into the platform
+  // thread instead of using Frame Packets.
+  bool hybrid_composition_thread_merging_ = false;
 
   // |PlatformView|
   void UpdateSemantics(

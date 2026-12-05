@@ -24,6 +24,7 @@ import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
+import io.flutter.plugin.platform.HybridLayerView;
 import io.flutter.plugins.GeneratedPluginRegistrant;
 
 public class MainActivity extends FlutterActivity implements MethodChannel.MethodCallHandler {
@@ -42,6 +43,9 @@ public class MainActivity extends FlutterActivity implements MethodChannel.Metho
     private String getViewName(View view) {
         if (view instanceof FlutterImageView) {
             return "FlutterImageView";
+        }
+        if (view instanceof HybridLayerView) {
+            return "HybridLayerView";
         }
         if (view instanceof FlutterSurfaceView) {
             return "FlutterSurfaceView";
