@@ -21,8 +21,14 @@ if (impeller_enable_compute) {
 
     shaders = [
       "compute_3d_test.comp",
+      "computed_vertices_test.frag",
+      "computed_vertices_test.vert",
+      "increment_test.comp",
+      "oversized_workgroup_test.comp",
       "prefix_sum_test.comp",
+      "texture_reader_test.comp",
       "threadgroup_sizing_test.comp",
+      "vertex_writer_test.comp",
     ]
   }
 }
@@ -59,6 +65,8 @@ impeller_component("renderer") {
     "pipeline_descriptor.h",
     "pipeline_library.cc",
     "pipeline_library.h",
+    "pipeline_use_counter.cc",
+    "pipeline_use_counter.h",
     "pool.h",
     "render_pass.cc",
     "render_pass.h",
@@ -90,6 +98,8 @@ impeller_component("renderer") {
     "../geometry",
     "../runtime_stage",
     "../tessellator",
+    "//third_party/abseil-cpp/absl/container:flat_hash_map",
+    "//third_party/abseil-cpp/absl/status",
   ]
 
   if (impeller_enable_compute) {
