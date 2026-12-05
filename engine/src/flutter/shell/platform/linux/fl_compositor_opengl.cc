@@ -60,6 +60,12 @@ FlCompositorOpenGL* fl_compositor_opengl_new(FlOpenGLManager* opengl_manager) {
   self->can_blit = fl_opengl_manager_can_blit(opengl_manager);
   self->can_fence = fl_opengl_manager_can_fence(opengl_manager);
 
+  // This runs on the platform thread, where GDK does its own OpenGL. Leaving an
+  // EGL context current there makes GDK's next glXMakeContextCurrent() fail on
+  // X11: libglvnd rejects it with BadAccess while another API has a context
+  // current on the thread.
+  fl_opengl_manager_clear_current(opengl_manager);
+
   return self;
 }
 

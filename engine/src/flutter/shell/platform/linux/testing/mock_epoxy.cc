@@ -372,6 +372,8 @@ EGLBoolean _eglMakeCurrent(EGLDisplay dpy,
 
   if (mock != nullptr) {
     mock->egl_current_context = ctx;
+    std::lock_guard<std::mutex> lock(mock->egl_made_current_mutex);
+    mock->egl_made_current.push_back(ctx);
   }
 
   return bool_success();
