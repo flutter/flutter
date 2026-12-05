@@ -22,7 +22,10 @@ void debugOverrideDevicePixelRatio(double? value) {
 /// Returns a [Future] that completes once all currently in-flight scene renders
 /// have settled.
 ///
-/// Renders started after this call are not waited on.
+/// If a queued render is superseded by a newer scene before it begins
+/// rasterizing, the wait follows the replacement until a queued scene finishes
+/// rasterizing. New renders queued independently after this call are not waited
+/// on.
 Future<void> debugWaitForPendingRenders() {
   return EnginePlatformDispatcher.instance.waitForPendingRenders();
 }

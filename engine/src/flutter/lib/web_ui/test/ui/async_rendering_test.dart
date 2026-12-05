@@ -405,4 +405,159 @@ void testMain() {
     await expectLater(renderFuture, throwsStateError);
     await expectLater(waitFuture, completes);
   });
+
+  test('waitForPendingRenders follows dropped renderQueue.next replacement without starving on later renders', () async {
+    final ownDispatcher = EnginePlatformDispatcher();
+    addTearDown(ownDispatcher.dispose);
+
+    final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+    final displayFactory = DisplayCanvasFactory<DisplayCanvas>(
+      createCanvas: () => FakeDisplayCanvas(),
+    );
+    final firstPrepare = Completer<void>();
+    final testRasterizer = TestRasterizer(view, displayFactory)..prepareCompleter = firstPrepare;
+    final ViewRasterizer originalRasterizer = renderer.rasterizers[view.viewId]!;
+    renderer.rasterizers[view.viewId] = testRasterizer;
+    addTearDown(() => renderer.rasterizers[view.viewId] = originalRasterizer);
+
+    Future<void> startRender() {
+      final ui.Scene scene = ui.SceneBuilder().build();
+      addTearDown(scene.dispose);
+      late final Future<void> rendered;
+      ownDispatcher.onDrawFrame = () {
+        rendered = ownDispatcher.render(scene, view);
+      };
+      ownDispatcher.invokeOnDrawFrame();
+      return rendered;
+    }
+
+    // First render is in flight (renderQueue.current); second is queued (renderQueue.next).
+    final Future<void> firstRender = startRender();
+    final Future<void> secondRender = startRender();
+
+    var waitSettled = false;
+    final Future<void> waitFuture = ownDispatcher.waitForPendingRenders().then((_) {
+      waitSettled = true;
+    });
+
+    // Third and fourth renders drop the queued render while the first is still rasterizing.
+    final Future<void> thirdRender = startRender();
+    await expectLater(secondRender, completes);
+    final Future<void> fourthRender = startRender();
+    await expectLater(thirdRender, completes);
+    expect(waitSettled, isFalse);
+
+    // Once the first render finishes, the replacement (fourth) moves to current and is awaited.
+    final replacementPrepare = Completer<void>();
+    testRasterizer.prepareCompleter = replacementPrepare;
+    firstPrepare.complete();
+    await firstRender;
+    await Future<void>.delayed(Duration.zero);
+    expect(waitSettled, isFalse);
+
+    // A fifth render queued behind the replacement does not drop it and must not starve the wait.
+    final fifthPrepare = Completer<void>();
+    final Future<void> fifthRender = startRender();
+
+    testRasterizer.prepareCompleter = fifthPrepare;
+    replacementPrepare.complete();
+    await fourthRender;
+    await waitFuture;
+    expect(waitSettled, isTrue);
+
+    fifthPrepare.complete();
+    await fifthRender;
+  });
+
+  test('waitForPendingRenders settles normally when a dropped render replacement fails', () async {
+    final ownDispatcher = EnginePlatformDispatcher();
+    addTearDown(ownDispatcher.dispose);
+
+    final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+    final displayFactory = DisplayCanvasFactory<DisplayCanvas>(
+      createCanvas: () => FakeDisplayCanvas(),
+    );
+    final firstPrepare = Completer<void>();
+    final testRasterizer = TestRasterizer(view, displayFactory)..prepareCompleter = firstPrepare;
+    final ViewRasterizer originalRasterizer = renderer.rasterizers[view.viewId]!;
+    renderer.rasterizers[view.viewId] = testRasterizer;
+    addTearDown(() => renderer.rasterizers[view.viewId] = originalRasterizer);
+
+    Future<void> startRender() {
+      final ui.Scene scene = ui.SceneBuilder().build();
+      addTearDown(scene.dispose);
+      late final Future<void> rendered;
+      ownDispatcher.onDrawFrame = () {
+        rendered = ownDispatcher.render(scene, view);
+      };
+      ownDispatcher.invokeOnDrawFrame();
+      return rendered;
+    }
+
+    final Future<void> firstRender = startRender();
+    final Future<void> secondRender = startRender();
+    final Future<void> waitFuture = ownDispatcher.waitForPendingRenders();
+
+    final Future<void> thirdRender = startRender();
+    await expectLater(secondRender, completes);
+
+    final replacementPrepare = Completer<void>();
+    testRasterizer.prepareCompleter = replacementPrepare;
+    firstPrepare.complete();
+    await firstRender;
+
+    replacementPrepare.completeError(StateError('replacement failed'));
+    await expectLater(thirdRender, throwsStateError);
+    await expectLater(waitFuture, completes);
+  });
+
+  test('waitForPendingRenders settles when a view with a queued render is disposed', () async {
+    final ownDispatcher = EnginePlatformDispatcher();
+    addTearDown(ownDispatcher.dispose);
+
+    final view = EngineFlutterView(EnginePlatformDispatcher.instance, createDomHTMLDivElement());
+    EnginePlatformDispatcher.instance.viewManager.registerView(view);
+    addTearDown(
+      () => EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId),
+    );
+
+    final firstPrepare = Completer<void>();
+    addTearDown(() {
+      if (!firstPrepare.isCompleted) {
+        firstPrepare.complete();
+      }
+    });
+    renderer.rasterizers[view.viewId]?.dispose();
+    renderer.rasterizers[view.viewId] = TestRasterizer(
+      view,
+      DisplayCanvasFactory<DisplayCanvas>(createCanvas: () => FakeDisplayCanvas()),
+    )..prepareCompleter = firstPrepare;
+
+    Future<void> startRender() {
+      final ui.Scene scene = ui.SceneBuilder().build();
+      addTearDown(scene.dispose);
+      late final Future<void> rendered;
+      ownDispatcher.onDrawFrame = () {
+        rendered = ownDispatcher.render(scene, view);
+      };
+      ownDispatcher.invokeOnDrawFrame();
+      return rendered;
+    }
+
+    final Future<void> firstRender = startRender();
+    final Future<void> queuedRender = startRender();
+    var waitSettled = false;
+    final Future<void> waitFuture = ownDispatcher.waitForPendingRenders().then((_) {
+      waitSettled = true;
+    });
+
+    EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId);
+    await expectLater(queuedRender, completes);
+    expect(waitSettled, isFalse);
+
+    firstPrepare.complete();
+    await firstRender;
+    await expectLater(waitFuture, completes);
+    expect(waitSettled, isTrue);
+  });
 }
