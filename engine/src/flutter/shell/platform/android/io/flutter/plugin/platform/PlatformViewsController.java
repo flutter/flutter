@@ -1621,7 +1621,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     }
     overlayView.setVisibility(View.VISIBLE);
     overlayView.bringToFront();
-    overlayView.setImage(overlayImage, releaseCallback);
+    overlayView.setImage(overlayImage, releaseCallback, x, y);
     currentFrameUsedHybridOverlayIds.add(id);
   }
 

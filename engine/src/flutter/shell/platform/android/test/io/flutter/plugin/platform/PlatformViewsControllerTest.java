@@ -13,8 +13,11 @@ import android.app.Presentation;
 import android.content.Context;
 import android.content.MutableContextWrapper;
 import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.SurfaceTexture;
 import android.media.Image;
+import android.os.Build;
 import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -1890,6 +1893,53 @@ public class PlatformViewsControllerTest {
         View.GONE, platformViewsController.getPlatformViewParent(platformViewId).getVisibility());
     verify(bgRelease, times(1)).run();
     verify(overlayRelease, times(1)).run();
+  }
+
+  @Test
+  @Config(
+      sdk = Build.VERSION_CODES.P,
+      shadows = {
+        ShadowFlutterSurfaceView.class,
+        ShadowFlutterJNI.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void onDisplayHybridOverlaySurface_drawsFullScreenImageAtNegativeOrigin() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    final Image overlayImage = mock(Image.class);
+    final Image.Plane plane = mock(Image.Plane.class);
+    when(plane.getRowStride()).thenReturn(16);
+    when(plane.getPixelStride()).thenReturn(4);
+    when(plane.getBuffer()).thenReturn(ByteBuffer.allocate(64));
+    when(overlayImage.getHeight()).thenReturn(4);
+    when(overlayImage.getPlanes()).thenReturn(new Image.Plane[] {plane});
+    final Runnable overlayRelease = mock(Runnable.class);
+
+    platformViewsController.onBeginHybridFrame(null, null);
+    platformViewsController.onDisplayHybridOverlaySurface(
+        /* id=*/ 7,
+        /* x=*/ 10,
+        /* y=*/ 25,
+        /* width=*/ 30,
+        /* height=*/ 40,
+        overlayImage,
+        overlayRelease);
+
+    final HybridLayerView overlayView = platformViewsController.getHybridOverlayViews().get(7);
+    assertNotNull(overlayView);
+    final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) overlayView.getLayoutParams();
+    assertEquals(10, lp.leftMargin);
+    assertEquals(25, lp.topMargin);
+    assertEquals(30, lp.width);
+    assertEquals(40, lp.height);
+
+    final Canvas canvas = mock(Canvas.class);
+    overlayView.onDraw(canvas);
+    verify(canvas, times(1)).drawBitmap(any(Bitmap.class), eq(-10f), eq(-25f), isNull());
   }
 
   @Test
