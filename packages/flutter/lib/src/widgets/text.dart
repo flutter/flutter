@@ -1291,6 +1291,22 @@ class _SelectableTextContainerDelegate extends StaticSelectionContainerDelegate 
     return a.right > b.right ? 1 : -1;
   }
 
+  /// Returns the offset in [paragraph] where the run of text that contains
+  /// `offset` starts.
+  ///
+  /// A [RenderParagraph] splits its text into one [Selectable] for each run of
+  /// text between placeholders, and the selection offsets of those selectables
+  /// are offsets in the whole paragraph, where each placeholder counts as one
+  /// character.
+  int _paragraphRunStart(int offset) {
+    if (offset == 0) {
+      return 0;
+    }
+    final String text = paragraph.text.toPlainText(includeSemanticsLabels: false);
+    final placeholder = String.fromCharCode(PlaceholderSpan.placeholderCodeUnit);
+    return text.lastIndexOf(placeholder, offset - 1) + 1;
+  }
+
   /// This method calculates a local [SelectedContentRange] based on the list
   /// of [selections] that are accumulated from the [Selectable] children under this
   /// delegate. This calculation takes into account the accumulated content
@@ -1334,21 +1350,10 @@ class _SelectableTextContainerDelegate extends StaticSelectionContainerDelegate 
         selection.range!.endOffset,
       );
       if (!foundStart) {
-        // Because a RenderParagraph may split its content into multiple selectables
-        // we have to consider at what offset a selectable starts at relative
-        // to the RenderParagraph, when the selectable is not the start of the content.
-        final bool shouldConsiderContentStart =
-            index > 0 && paragraph.selectableBelongsToParagraph(selectables[index]);
-        startOffset +=
-            (selectionStartNormalized -
-                    (shouldConsiderContentStart
-                        ? paragraph
-                              .getPositionForOffset(
-                                selectables[index].boundingBoxes.first.centerLeft,
-                              )
-                              .offset
-                        : 0))
-                .abs();
+        final int contentStart = paragraph.selectableBelongsToParagraph(selectables[index])
+            ? _paragraphRunStart(selectionStartNormalized)
+            : 0;
+        startOffset += selectionStartNormalized - contentStart;
         endOffset = startOffset + (selectionEndNormalized - selectionStartNormalized).abs();
         foundStart = true;
       } else {
