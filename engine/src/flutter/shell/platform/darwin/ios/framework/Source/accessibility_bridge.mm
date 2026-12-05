@@ -4,6 +4,8 @@
 
 #import "flutter/shell/platform/darwin/ios/framework/Source/accessibility_bridge.h"
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "flutter/fml/logging.h"
@@ -105,11 +107,92 @@ void AccessibilityBridge::AccessibilityObjectDidLoseFocus(int32_t id) {
   }
 }
 
+namespace {
+
+// Computes the numbers to announce for `object`'s scroll position.
+AccessibilityScrollStatus ComputeScrollStatus(SemanticsObject* object) {
+  const flutter::SemanticsNode& node = object.node;
+
+  AccessibilityScrollStatus status;
+  status.uid = object.uid;
+
+  if (node.scrollChildren > 0) {
+    // Skip off-screen cache extent rows, which the framework marks hidden.
+    int64_t visible = 0;
+    for (SemanticsObject* child in object.children) {
+      if (!child.node.flags.isHidden) {
+        ++visible;
+      }
+    }
+    int64_t total = node.scrollChildren;
+    int64_t first = std::clamp<int64_t>(node.scrollIndex + 1, 1, total);
+    status.form = AccessibilityScrollStatus::Form::kRows;
+    status.range_start = first;
+    status.range_end = std::min(total, first + std::max<int64_t>(visible, 1) - 1);
+    status.total_count = total;
+    return status;
+  }
+
+  // Otherwise "page x of y", from the scroll extents.
+  double position = node.scrollPosition;
+  double extent_min = node.scrollExtentMin;
+  double extent_max = node.scrollExtentMax;
+  if (std::isnan(position) || !std::isfinite(extent_max)) {
+    // No page count exists for an infinite or unknown extent.
+    return status;
+  }
+  if (std::isnan(extent_min)) {
+    extent_min = 0.0;
+  }
+
+  const bool horizontal = node.HasAction(flutter::SemanticsAction::kScrollLeft) ||
+                          node.HasAction(flutter::SemanticsAction::kScrollRight);
+  const double viewport_extent = horizontal ? node.rect.width() : node.rect.height();
+  if (viewport_extent <= 0.0) {
+    return status;
+  }
+
+  // A partial last screen counts as a page. The tolerance stops floating point
+  // error in the extents from adding a page.
+  constexpr double kPageTolerance = 1e-6;
+  const double scroll_range = std::max(extent_max - extent_min, 0.0);
+  int64_t total_pages = std::max<int64_t>(
+      static_cast<int64_t>(
+          std::ceil(((scroll_range + viewport_extent) / viewport_extent) - kPageTolerance)),
+      1);
+
+  // Map scroll progress onto the pages so the end is always the last page.
+  int64_t current_page = 1;
+  if (scroll_range > 0.0 && total_pages > 1) {
+    const double progress = std::clamp((position - extent_min) / scroll_range, 0.0, 1.0);
+    current_page = 1 + static_cast<int64_t>(std::round(progress * (total_pages - 1)));
+  }
+  status.form = AccessibilityScrollStatus::Form::kPage;
+  status.range_start = std::clamp<int64_t>(current_page, 1, total_pages);
+  status.total_count = total_pages;
+  return status;
+}
+
+}  // namespace
+
+NSString* AccessibilityScrollStatus::Format() const {
+  switch (form) {
+    case Form::kNone:
+      return nil;
+    case Form::kRows:
+      return [NSString
+          stringWithFormat:@"rows %lld to %lld of %lld", range_start, range_end, total_count];
+    case Form::kPage:
+      return [NSString stringWithFormat:@"page %lld of %lld", range_start, total_count];
+  }
+}
+
 void AccessibilityBridge::UpdateSemantics(
     flutter::SemanticsNodeUpdates nodes,
     const flutter::CustomAccessibilityActionUpdates& actions) {
   BOOL layoutChanged = NO;
-  BOOL scrollOccured = NO;
+  // The object whose scroll position changed in this update, if any.
+  SemanticsObject* scrolledObject = nil;
   BOOL needsAnnouncement = NO;
   for (const auto& entry : actions) {
     const flutter::CustomAccessibilityAction& action = entry.second;
@@ -125,7 +208,9 @@ void AccessibilityBridge::UpdateSemantics(
     const flutter::SemanticsNode& node = entry.second;
     SemanticsObject* object = GetOrCreateObject(node.id, nodes);
     layoutChanged = layoutChanged || [object nodeWillCauseLayoutChange:&node];
-    scrollOccured = scrollOccured || [object nodeWillCauseScroll:&node];
+    if ([object nodeWillCauseScroll:&node]) {
+      scrolledObject = object;
+    }
     needsAnnouncement = [object nodeShouldTriggerAnnouncement:&node];
     [object setSemanticsNode:&node];
     NSUInteger newChildCountInTraversalOrder = node.childrenInTraversalOrder.size();
@@ -246,6 +331,16 @@ void AccessibilityBridge::UpdateSemantics(
                                                  routeName);
   }
 
+  if (scrolledObject) {
+    // A scroll spans many frames, so only announce when the status changes.
+    AccessibilityScrollStatus status = ComputeScrollStatus(scrolledObject);
+    if (status != last_scroll_status_) {
+      last_scroll_status_ = status;
+      ios_delegate_->PostAccessibilityNotification(UIAccessibilityPageScrolledNotification,
+                                                   status.Format());
+    }
+  }
+
   if (layoutChanged) {
     SemanticsObject* next = FindNextFocusableIfNecessary();
     SemanticsObject* lastFocused = [objects_ objectForKey:@(last_focused_semantics_object_id_)];
@@ -255,18 +350,19 @@ void AccessibilityBridge::UpdateSemantics(
     ios_delegate_->PostAccessibilityNotification(
         UIAccessibilityLayoutChangedNotification,
         (routeChanged || next != lastFocused) ? next.nativeAccessibility : NULL);
-  } else if (scrollOccured) {
-    // TODO(chunhtai): figure out what string to use for notification. At this
-    // point, it is guarantee the previous focused object is still in the tree
-    // so that we don't need to worry about focus lost. (e.g. "Screen 0 of 3")
-    ios_delegate_->PostAccessibilityNotification(
-        UIAccessibilityPageScrolledNotification,
-        FindNextFocusableIfNecessary().nativeAccessibility);
   }
 }
 
 void AccessibilityBridge::DispatchSemanticsAction(int32_t node_uid,
                                                   flutter::SemanticsAction action) {
+  // Announce the result of every VoiceOver scroll, even if it's unchanged, as
+  // native scroll views do.
+  if (action == flutter::SemanticsAction::kScrollUp ||
+      action == flutter::SemanticsAction::kScrollDown ||
+      action == flutter::SemanticsAction::kScrollLeft ||
+      action == flutter::SemanticsAction::kScrollRight) {
+    last_scroll_status_ = {};
+  }
   // TODO(team-ios): Remove implicit view assumption.
   // https://github.com/flutter/flutter/issues/142845
   platform_view_->DispatchSemanticsAction(kFlutterImplicitViewId, node_uid, action, {});
@@ -458,6 +554,7 @@ void AccessibilityBridge::clearState() {
   [objects_ removeAllObjects];
   previous_route_id_ = 0;
   previous_routes_.clear();
+  last_scroll_status_ = {};
   view_controller_.viewIfLoaded.accessibilityElements = nil;
 }
 
