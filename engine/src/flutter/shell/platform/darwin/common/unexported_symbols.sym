@@ -1,0 +1,23 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Symbols to **NOT** be exported in the Flutter.framework's dynamic symbol table.
+
+# These Swift symbols are globally visible because they are public for use by
+# other Swift modules within the framework.
+
+# Logger
+_$s26InternalFlutterSwiftCommon6LoggerC10logWarningyySSyXKFZ
+_$s26InternalFlutterSwiftCommon6LoggerC12logImportantyySSyXKFZ
+_$s26InternalFlutterSwiftCommon6LoggerC4lock33_D7B6657355C547CF890E2009C59CC13FLLSo6NSLockCvpfi
+_$s26InternalFlutterSwiftCommon6LoggerC7logInfoyySSyXKFZ
+_$s26InternalFlutterSwiftCommon6LoggerC8logErroryySSyXKFZ
+_$s26InternalFlutterSwiftCommon6LoggerC8logFatalyySSyXKFZ
+_$s26InternalFlutterSwiftCommon6LoggerCMa
+_$s26InternalFlutterSwiftCommon6LoggerCMn
+_$s26InternalFlutterSwiftCommon6LoggerCN
+_$s26InternalFlutterSwiftCommon6LoggerCfD
+
+# Tracing.withTrace
+_$sSo14FlutterTracingC08InternalA11SwiftCommonE9withTraceyxSS_xyKXEtKlFZ
