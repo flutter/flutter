@@ -9,6 +9,7 @@
 
 #include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
+#include "impeller/renderer/backend/vulkan/formats_vk.h"
 #include "impeller/renderer/backend/vulkan/vertex_descriptor_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 #include "impeller/renderer/backend/vulkan/workarounds_vk.h"
@@ -966,6 +967,23 @@ bool CapabilitiesVK::SupportsFloat16Formats() const {
   // mandatory in Vulkan (and transfer with them, since Vulkan 1.1). See
   // https://docs.vulkan.org/spec/latest/chapters/formats.html#formats-mandatory-features-16bit
   return true;
+}
+
+bool CapabilitiesVK::SupportsNorm16Sampling() const {
+  // Vulkan requires sampling and transfers for these five formats.
+  // https://docs.vulkan.org/spec/latest/chapters/formats.html#formats-mandatory-features-16bit
+  return true;
+}
+
+bool CapabilitiesVK::SupportsNorm16LinearFiltering(PixelFormat format) const {
+  if (!IsNorm16(format) || !physical_device_) {
+    return false;
+  }
+  const auto properties =
+      physical_device_.getFormatProperties(ToVKImageFormat(format));
+  return static_cast<bool>(
+      properties.optimalTilingFeatures &
+      vk::FormatFeatureFlagBits::eSampledImageFilterLinear);
 }
 
 }  // namespace impeller

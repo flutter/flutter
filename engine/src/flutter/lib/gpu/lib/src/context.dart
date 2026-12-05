@@ -138,10 +138,15 @@ base class GpuContext extends NativeFieldWrapperClass1 {
   /// Whether this device can allocate a texture of the given [format] with
   /// the requested usage flags.
   ///
-  /// For block-compressed formats this returns false if either [renderTarget]
-  /// or [shaderWrite] is true, since compressed formats are sample-only.
-  /// For uncompressed formats this currently returns true: today the
-  /// underlying capability surface does not vary by per-format usage.
+  /// For sample-only formats (see [PixelFormatProperties.isSampleOnly]) this
+  /// returns false if either [renderTarget] or [shaderWrite] is true. For the
+  /// block-compressed formats it then reports whether the format's family is
+  /// supported (see [supportsTextureCompression]). For the sample-only 16-bit
+  /// formats it reports whether the format can be sampled with nearest-neighbor
+  /// filtering. See [supports16BitTextureLinearFiltering] for linear filtering.
+  ///
+  /// For other formats this currently returns true: today the underlying
+  /// capability surface does not vary by per-format usage.
   bool supportsTextureFormat(
     PixelFormat format, {
     bool renderTarget = false,
@@ -154,6 +159,15 @@ base class GpuContext extends NativeFieldWrapperClass1 {
       shaderRead,
       shaderWrite,
     );
+  }
+
+  /// Whether this device can linearly filter a sample-only 16-bit texture in
+  /// the given [format]. Returns false for formats outside this group.
+  ///
+  /// On Vulkan, normalized 16-bit textures support nearest-neighbor sampling.
+  /// Support for linear filtering depends on the device and the format.
+  bool supports16BitTextureLinearFiltering(PixelFormat format) {
+    return _supports16BitTextureLinearFiltering(format.index);
   }
 
   /// Allocates a new region of GPU-resident memory.
@@ -263,18 +277,20 @@ base class GpuContext extends NativeFieldWrapperClass1 {
         'GpuContext.doesSupportTextureArrays before creating one.',
       );
     }
-    if (format.isCompressed) {
+    if (format.isSampleOnly) {
       if (enableRenderTargetUsage ||
           enableShaderWriteUsage ||
           !enableShaderReadUsage ||
           sampleCount != 1 ||
           storageMode == StorageMode.deviceTransient) {
         throw ArgumentError(
-          'Compressed pixel format $format can only be used as a sample-only '
-          'texture (sampleCount=1, enableShaderReadUsage=true, no render '
-          'target, no shader write, and storageMode != deviceTransient)',
+          'Pixel format $format can only be used as a sample-only texture '
+          '(sampleCount=1, enableShaderReadUsage=true, no render target, no '
+          'shader write, and storageMode != deviceTransient)',
         );
       }
+    }
+    if (format.isCompressed) {
       final int bw = format.blockWidth;
       final int bh = format.blockHeight;
       if (width % bw != 0 || height % bh != 0) {
@@ -547,6 +563,11 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     bool shaderRead,
     bool shaderWrite,
   );
+
+  @Native<Bool Function(Pointer<Void>, Int)>(
+    symbol: 'InternalFlutterGpu_Context_Supports16BitTextureLinearFiltering',
+  )
+  external bool _supports16BitTextureLinearFiltering(int format);
 }
 
 /// The default graphics context.

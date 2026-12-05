@@ -217,6 +217,28 @@ TEST(CapabilitiesGLES, DoesNotSupportFloat16FormatsOnES2) {
   EXPECT_FALSE(capabilities->SupportsFloat16Formats());
 }
 
+TEST(CapabilitiesGLES, DoesNotSupportNorm16FormatsOnES3WithoutExtension) {
+  auto mock_gles = MockGLES::Init(std::nullopt, "OpenGL ES 3.2");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_FALSE(capabilities->SupportsNorm16Sampling());
+  EXPECT_FALSE(
+      capabilities->SupportsNorm16LinearFiltering(PixelFormat::kR16UNormInt));
+}
+
+TEST(CapabilitiesGLES, SupportsNorm16SamplingWithExtension) {
+  auto const extensions = std::vector<const char*>{
+      "GL_KHR_debug",           //
+      "GL_EXT_texture_norm16",  //
+  };
+  auto mock_gles = MockGLES::Init(extensions, "OpenGL ES 3.0");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_TRUE(capabilities->SupportsNorm16Sampling());
+  EXPECT_TRUE(
+      capabilities->SupportsNorm16LinearFiltering(PixelFormat::kR16UNormInt));
+  EXPECT_TRUE(
+      capabilities->SupportsNorm16LinearFiltering(PixelFormat::kR16SNormInt));
+}
+
 TEST(CapabilitiesGLES, MaxShaderCompilerThreadsIsZeroWithoutExtension) {
   auto mock_gles = MockGLES::Init();
   auto capabilities = mock_gles->GetProcTable().GetCapabilities();
