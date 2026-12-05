@@ -158,4 +158,16 @@ extension ExtensionJsonParsing on Map<String, Object?> {
     }
     throw FormatException('Invalid "$key": expected trailing-slash-terminated absolute file: URI.');
   }
+
+  /// Extracts a non-directory absolute `file:` [Uri] from this JSON map,
+  /// throwing a [FormatException] if the key is missing, not a [String], or not
+  /// a valid file URI.
+  Uri fileUri(String key) {
+    final String rawUri = requiredField<String>(key);
+    final Uri? uri = Uri.tryParse(rawUri);
+    if (uri != null && uri.isValidFileUri) {
+      return uri;
+    }
+    throw FormatException('Invalid "$key": expected absolute file: URI.');
+  }
 }
