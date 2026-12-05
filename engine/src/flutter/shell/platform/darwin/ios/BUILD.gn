@@ -127,6 +127,8 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterMetalLayer.mm",
     "framework/Source/FlutterPlatformPlugin.h",
     "framework/Source/FlutterPlatformPlugin.mm",
+    "framework/Source/FlutterPlatformViewCompositor.h",
+    "framework/Source/FlutterPlatformViewCompositor.mm",
     "framework/Source/FlutterPlatformViewFrame.h",
     "framework/Source/FlutterPlatformViewFrame.m",
     "framework/Source/FlutterPlatformViewLayer.h",
