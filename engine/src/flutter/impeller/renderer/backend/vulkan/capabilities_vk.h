@@ -323,6 +323,9 @@ class CapabilitiesVK final : public Capabilities,
   bool NeedsPartitionedHostBuffer() const override;
 
   // |Capabilities|
+  bool NeedsTextureGradients() const override;
+
+  // |Capabilities|
   ComputeLimits GetComputeLimits() const override;
 
   //----------------------------------------------------------------------------
