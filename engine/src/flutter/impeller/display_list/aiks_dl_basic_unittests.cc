@@ -2375,6 +2375,7 @@ TEST_P(AiksTest, MassiveScalingMatrixImageFilter) {
     case PlaygroundBackend::kOpenGLES:
     case PlaygroundBackend::kOpenGLESSDF:
     case PlaygroundBackend::kVulkan:
+    case PlaygroundBackend::kD3D11:
       GTEST_SKIP() << "Platform is running out of memory on this example "
                    << "(see https://github.com/flutter/flutter/issues/189286).";
   }

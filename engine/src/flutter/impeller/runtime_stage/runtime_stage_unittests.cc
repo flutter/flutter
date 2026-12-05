@@ -352,6 +352,8 @@ TEST_P(RuntimeStageTest, CanReadUniforms) {
       }
       break;
     }
+    case PlaygroundBackend::kD3D11:
+      GTEST_SKIP() << "Runtime stages are not supported on D3D11.";
   }
 }
 
