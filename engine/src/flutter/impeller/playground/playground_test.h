@@ -76,6 +76,15 @@ class PlaygroundTestWithGoldens : public PlaygroundTest {
   bool IsGoldenTestSuite() const override { return true; }
 };
 
+// Backends that are only instantiated on platforms that can support them.
+// Tests on these backends are skipped at runtime unless explicitly enabled
+// (see |PlaygroundSwitches::enable_d3d11_playground|).
+#if IMPELLER_ENABLE_D3D11
+#define IMPELLER_PLAYGROUND_PLATFORM_BACKENDS , PlaygroundBackend::kD3D11
+#else  // IMPELLER_ENABLE_D3D11
+#define IMPELLER_PLAYGROUND_PLATFORM_BACKENDS
+#endif  // IMPELLER_ENABLE_D3D11
+
 #define INSTANTIATE_PLAYGROUND_SUITE(playground)                             \
   [[maybe_unused]] const char* kYouInstantiated##playground##MultipleTimes = \
       "";                                                                    \
@@ -84,7 +93,7 @@ class PlaygroundTestWithGoldens : public PlaygroundTest {
       ::testing::Values(                                                     \
           PlaygroundBackend::kMetal, PlaygroundBackend::kMetalSDF,           \
           PlaygroundBackend::kOpenGLES, PlaygroundBackend::kOpenGLESSDF,     \
-          PlaygroundBackend::kVulkan),                                       \
+          PlaygroundBackend::kVulkan IMPELLER_PLAYGROUND_PLATFORM_BACKENDS), \
       [](const ::testing::TestParamInfo<PlaygroundTest::ParamType>& info) {  \
         return PlaygroundBackendToString(info.param);                        \
       });
