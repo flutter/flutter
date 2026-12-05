@@ -904,6 +904,21 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// The delegates collectively define all of the localized resources
   /// for this application's [Localizations] widget.
+  ///
+  /// Each delegate's [LocalizationsDelegate.load] method returns a [Future].
+  /// If any of these futures does not complete synchronously (for example,
+  /// because it is not a [SynchronousFuture]), the [Localizations] widget
+  /// waits until all of them have completed before it builds its descendants
+  /// with the new resources.
+  ///
+  /// In widget tests, this means that a single call to
+  /// [WidgetTester.pumpWidget] may not be enough for localized content to
+  /// appear. Once the delegates have finished loading, pump another frame
+  /// to display the localized content. If loading completes while frames
+  /// are being pumped, [WidgetTester.pumpAndSettle] may be sufficient.
+  /// If loading a delegate requires real asynchronous work that cannot
+  /// complete in the test's fake async zone, use [WidgetTester.runAsync]
+  /// to initiate and await that work before pumping another frame.
   /// {@endtemplate}
   final Iterable<LocalizationsDelegate<dynamic>>? localizationsDelegates;
 
