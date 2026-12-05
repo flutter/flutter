@@ -3,17 +3,22 @@
 // found in the LICENSE file.
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "flutter/fml/logging.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
+#include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/fml/time/time_point.h"
 #include "impeller/base/validation.h"
+#include "impeller/core/device_buffer.h"
 #include "impeller/core/device_buffer_descriptor.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/host_buffer.h"
 #include "impeller/core/sampler_descriptor.h"
+#include "impeller/core/texture_descriptor.h"
 #include "impeller/fixtures/array.frag.h"
 #include "impeller/fixtures/array.vert.h"
 #include "impeller/fixtures/box_fade.frag.h"
@@ -35,8 +40,12 @@
 #include "impeller/fixtures/swizzle.frag.h"
 #include "impeller/fixtures/texture.frag.h"
 #include "impeller/fixtures/texture.vert.h"
+#if defined(IMPELLER_ENABLE_METAL) || defined(IMPELLER_ENABLE_VULKAN)
+#include "impeller/fixtures/texture3d.frag.h"
+#endif
 #include "impeller/playground/playground.h"
 #include "impeller/playground/playground_test.h"
+#include "impeller/renderer/blit_pass.h"
 #include "impeller/renderer/command_buffer.h"
 #include "impeller/renderer/pipeline_builder.h"
 #include "impeller/renderer/pipeline_library.h"
@@ -1704,6 +1713,119 @@ TEST_P(RendererTest, CanCreateAndUpload2DArrayTexture) {
     EXPECT_TRUE(texture->SetContents(layer.data(), layer.size(), slice));
   }
 }
+
+#if defined(IMPELLER_ENABLE_METAL) || defined(IMPELLER_ENABLE_VULKAN)
+TEST_P(RendererTest, SamplesAndInterpolatesTexture3DDepthSlices) {
+  auto context = GetContext();
+  ASSERT_TRUE(context);
+  if (GetBackend() == PlaygroundBackend::kOpenGLES ||
+      GetBackend() == PlaygroundBackend::kOpenGLESSDF) {
+    GTEST_SKIP() << "3D textures are not supported on OpenGL ES.";
+  }
+  ASSERT_TRUE(context->GetCapabilities()->SupportsTexture3D());
+
+  const auto& allocator = context->GetResourceAllocator();
+  auto volume = allocator->CreateTexture(TextureDescriptor{
+      .storage_mode = StorageMode::kHostVisible,
+      .type = TextureType::kTexture3D,
+      .format = PixelFormat::kR8G8B8A8UNormInt,
+      .size = {2, 2},
+      .depth = 2,
+  });
+  ASSERT_TRUE(volume);
+  const size_t slice_bytes =
+      volume->GetTextureDescriptor().GetByteSizeOfBaseMipLevel();
+  const std::vector<uint8_t> black(slice_bytes, 0u);
+  const std::vector<uint8_t> white(slice_bytes, 255u);
+  ASSERT_TRUE(volume->SetContents(black.data(), black.size(), 0));
+  ASSERT_TRUE(volume->SetContents(white.data(), white.size(), 1));
+
+  using VS = TextureVertexShader;
+  using FS = Texture3dFragmentShader;
+  auto pipeline_desc =
+      PipelineBuilder<VS, FS>::MakeDefaultPipelineDescriptor(*context);
+  ASSERT_TRUE(pipeline_desc.has_value());
+  pipeline_desc->SetSampleCount(SampleCount::kCount1);
+  pipeline_desc->ClearDepthAttachment();
+  pipeline_desc->ClearStencilAttachments();
+  auto pipeline =
+      context->GetPipelineLibrary()->GetPipeline(pipeline_desc).Get();
+  ASSERT_TRUE(pipeline);
+
+  constexpr ISize kSize = {3, 1};
+  RenderTargetAllocator target_allocator(allocator);
+  RenderTarget target = target_allocator.CreateOffscreen(
+      *context, kSize, 1, "Sample 3D texture",
+      RenderTarget::kDefaultColorAttachmentConfig, std::nullopt);
+  auto output = target.GetRenderTargetTexture();
+  ASSERT_TRUE(output);
+
+  auto command_buffer = context->CreateCommandBuffer();
+  ASSERT_TRUE(command_buffer);
+  auto pass = command_buffer->CreateRenderPass(target);
+  ASSERT_TRUE(pass && pass->IsValid());
+  pass->SetPipeline(pipeline);
+
+  VertexBufferBuilder<VS::PerVertexData> vertices;
+  vertices.AddVertices({
+      {{0, 0, 0}, {0, 0}},
+      {{3, 0, 0}, {1, 0}},
+      {{3, 1, 0}, {1, 1}},
+      {{0, 0, 0}, {0, 0}},
+      {{3, 1, 0}, {1, 1}},
+      {{0, 1, 0}, {0, 1}},
+  });
+  ASSERT_TRUE(pass->SetVertexBuffer(vertices.CreateVertexBuffer(*allocator)));
+  auto data_host_buffer = HostBuffer::Create(
+      allocator, context->GetIdleWaiter(),
+      context->GetCapabilities()->GetMinimumUniformAlignment());
+  VS::UniformBuffer uniforms;
+  uniforms.mvp = pass->GetOrthographicTransform();
+  ASSERT_TRUE(data_host_buffer);
+  ASSERT_TRUE(
+      VS::BindUniformBuffer(*pass, data_host_buffer->EmplaceUniform(uniforms)));
+
+  SamplerDescriptor sampler_desc;
+  sampler_desc.min_filter = MinMagFilter::kLinear;
+  sampler_desc.mag_filter = MinMagFilter::kLinear;
+  auto sampler = context->GetSamplerLibrary()->GetSampler(sampler_desc);
+  ASSERT_TRUE(sampler);
+  ASSERT_TRUE(FS::BindVolume(*pass, volume, sampler));
+  ASSERT_TRUE(pass->Draw().ok());
+  ASSERT_TRUE(pass->EncodeCommands());
+
+  auto readback = allocator->CreateBuffer(DeviceBufferDescriptor{
+      .storage_mode = StorageMode::kHostVisible,
+      .size = output->GetTextureDescriptor().GetByteSizeOfBaseMipLevel(),
+      .readback = true,
+  });
+  ASSERT_TRUE(readback);
+  auto blit = command_buffer->CreateBlitPass();
+  ASSERT_TRUE(blit);
+  ASSERT_TRUE(blit->AddCopy(output, readback));
+  ASSERT_TRUE(blit->EncodeCommands());
+
+  fml::AutoResetWaitableEvent complete;
+  auto status = CommandBuffer::Status::kError;
+  ASSERT_TRUE(context->GetCommandQueue()
+                  ->Submit({command_buffer},
+                           [&complete, &status](CommandBuffer::Status result) {
+                             status = result;
+                             complete.Signal();
+                           })
+                  .ok());
+  complete.Wait();
+  ASSERT_EQ(status, CommandBuffer::Status::kCompleted);
+  readback->Invalidate();
+  const uint8_t* pixels = readback->OnGetContents();
+  ASSERT_NE(pixels, nullptr);
+  // The left and right pixels clamp to the black and white slices. The center
+  // samples halfway through the volume and must blend the two slices.
+  EXPECT_EQ(pixels[0], 0u);
+  EXPECT_NEAR(pixels[4], 128u, 1u);
+  EXPECT_EQ(pixels[8], 255u);
+}
+#endif  // defined(IMPELLER_ENABLE_METAL) || defined(IMPELLER_ENABLE_VULKAN)
 
 // Clears a single cube map face by attaching it as a render target slice.
 // Rendering to cube faces is portable down to OpenGL ES 2.0, so this runs on
