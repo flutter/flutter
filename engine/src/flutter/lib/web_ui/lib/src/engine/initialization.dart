@@ -159,7 +159,7 @@ Future<void> initializeEngineServices({
     Profiler.ensureInitialized();
   }
 
-  assetManager ??= ui_web.AssetManager(assetBase: configuration.assetBase);
+  assetManager ??= _assetManager ?? ui_web.AssetManager(assetBase: configuration.assetBase);
   _setAssetManager(assetManager);
 
   Future<void> initializeRendererCallback() async => renderer.initialize();
@@ -205,11 +205,8 @@ Future<void> initializeEngineUi() async {
   _initializationState = DebugEngineInitializationState.initialized;
 }
 
-ui_web.AssetManager get engineAssetManager => _debugAssetManager ?? _assetManager!;
+ui_web.AssetManager get engineAssetManager => _assetManager!;
 ui_web.AssetManager? _assetManager;
-ui_web.AssetManager? _debugAssetManager;
-
-set debugOnlyAssetManager(ui_web.AssetManager? manager) => _debugAssetManager = manager;
 
 void _setAssetManager(ui_web.AssetManager assetManager) {
   if (assetManager == _assetManager) {
@@ -217,6 +214,11 @@ void _setAssetManager(ui_web.AssetManager assetManager) {
   }
 
   _assetManager = assetManager;
+}
+
+/// Sets the [ui_web.AssetManager] used by the Flutter Engine.
+void setAssetManager(ui_web.AssetManager assetManager) {
+  _setAssetManager(assetManager);
 }
 
 final RegExp _hashedExtensionSuffixPattern = RegExp(
@@ -373,7 +375,7 @@ Future<void> _downloadAssetFonts() async {
     );
   }
 
-  if (_debugAssetManager != null || _assetManager != null) {
+  if (_assetManager != null) {
     await renderer.fontCollection.loadAssetFonts(await fetchFontManifest(ui_web.assetManager));
   }
 }
