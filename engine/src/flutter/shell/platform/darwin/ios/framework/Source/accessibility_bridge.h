@@ -35,15 +35,18 @@ struct AccessibilityScrollStatus {
 
   Form form = Form::kNone;
   int32_t uid = -1;
-  int64_t first = 0;
-  int64_t last = 0;
-  int64_t total = 0;
+  // 1-based first visible row (for kRows) or current page (for kPage).
+  int64_t range_start = 0;
+  // 1-based last visible row (for kRows); unused for kPage.
+  int64_t range_end = 0;
+  // Total rows (for kRows) or total pages (for kPage).
+  int64_t total_count = 0;
 
-  bool operator==(const AccessibilityScrollStatus& other) const {
-    return form == other.form && uid == other.uid && first == other.first && last == other.last &&
-           total == other.total;
-  }
-  bool operator!=(const AccessibilityScrollStatus& other) const { return !(*this == other); }
+  // Renders this status as the string UIAccessibilityPageScrolledNotification
+  // expects, or nil if there is nothing accurate to say.
+  NSString* Format() const;
+
+  bool operator==(const AccessibilityScrollStatus& other) const = default;
 };
 
 /**

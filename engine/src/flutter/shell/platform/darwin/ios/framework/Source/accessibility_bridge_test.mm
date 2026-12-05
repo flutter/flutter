@@ -2534,9 +2534,9 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
   bridge->UpdateSemantics(/*nodes=*/first_update, /*actions=*/actions);
   [accessibility_notifications removeAllObjects];
 
-  // One VoiceOver three-finger scroll moves 0.8 of the viewport.
+  // One VoiceOver three-finger scroll moves one viewport.
   flutter::SemanticsNodeUpdates second_update;
-  second_update[1] = make_scrollable(80.0);
+  second_update[1] = make_scrollable(100.0);
   bridge->UpdateSemantics(/*nodes=*/second_update, /*actions=*/actions);
 
   // The next one hits the end of the content.

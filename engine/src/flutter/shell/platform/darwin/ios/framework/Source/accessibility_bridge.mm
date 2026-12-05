@@ -109,45 +109,6 @@ void AccessibilityBridge::AccessibilityObjectDidLoseFocus(int32_t id) {
 
 namespace {
 
-// Uses UIKit's accessibility strings, so scroll announcements match native
-// scroll views in every language iOS supports. The keys are undocumented, so
-// if they change, each has an English fallback.
-constexpr char kUIKitAccessibilityBundleId[] = "com.apple.UIKit.axbundle";
-constexpr char kUIKitAccessibilityTable[] = "Accessibility";
-constexpr char kScrollPageStatusKey[] = "scroll.page.summary";
-constexpr char kScrollRowStatusKey[] = "table.scrollbypage.status";
-
-// UIKit's accessibility strings bundle, or nil if not loaded yet. iOS loads it
-// when VoiceOver starts, so only a successful lookup is cached.
-NSBundle* UIKitAccessibilityBundle() {
-  static NSBundle* bundle = nil;
-  if (!bundle) {
-    bundle = [NSBundle bundleWithIdentifier:@(kUIKitAccessibilityBundleId)];
-  }
-  return bundle;
-}
-
-// Formats `value` with the current locale's digits.
-NSString* LocalizedCount(int64_t value) {
-  return [NSNumberFormatter localizedStringFromNumber:@(value)
-                                          numberStyle:NSNumberFormatterDecimalStyle];
-}
-
-// Looks up `key` in UIKit's table, or returns nil if the bundle isn't loaded or
-// the key is missing.
-NSString* UIKitLocalizedFormat(const char* key) {
-  NSBundle* bundle = UIKitAccessibilityBundle();
-  if (!bundle) {
-    return nil;
-  }
-  NSString* key_string = @(key);
-  NSString* format = [bundle localizedStringForKey:key_string
-                                             value:nil
-                                             table:@(kUIKitAccessibilityTable)];
-  // A missing key returns the key itself.
-  return [format isEqualToString:key_string] ? nil : format;
-}
-
 // Computes the numbers to announce for `object`'s scroll position.
 AccessibilityScrollStatus ComputeScrollStatus(SemanticsObject* object) {
   const flutter::SemanticsNode& node = object.node;
@@ -166,9 +127,9 @@ AccessibilityScrollStatus ComputeScrollStatus(SemanticsObject* object) {
     int64_t total = node.scrollChildren;
     int64_t first = std::clamp<int64_t>(node.scrollIndex + 1, 1, total);
     status.form = AccessibilityScrollStatus::Form::kRows;
-    status.first = first;
-    status.last = std::min(total, first + std::max<int64_t>(visible, 1) - 1);
-    status.total = total;
+    status.range_start = first;
+    status.range_end = std::min(total, first + std::max<int64_t>(visible, 1) - 1);
+    status.total_count = total;
     return status;
   }
 
@@ -176,7 +137,7 @@ AccessibilityScrollStatus ComputeScrollStatus(SemanticsObject* object) {
   double position = node.scrollPosition;
   double extent_min = node.scrollExtentMin;
   double extent_max = node.scrollExtentMax;
-  if (std::isnan(position) || std::isnan(extent_max) || !std::isfinite(extent_max)) {
+  if (std::isnan(position) || !std::isfinite(extent_max)) {
     // No page count exists for an infinite or unknown extent.
     return status;
   }
@@ -186,62 +147,45 @@ AccessibilityScrollStatus ComputeScrollStatus(SemanticsObject* object) {
 
   const bool horizontal = node.HasAction(flutter::SemanticsAction::kScrollLeft) ||
                           node.HasAction(flutter::SemanticsAction::kScrollRight);
-  const double viewport = horizontal ? node.rect.width() : node.rect.height();
-  if (viewport <= 0.0) {
+  const double viewport_extent = horizontal ? node.rect.width() : node.rect.height();
+  if (viewport_extent <= 0.0) {
     return status;
   }
 
   // A partial last screen counts as a page. The tolerance stops floating point
   // error in the extents from adding a page.
   constexpr double kPageTolerance = 1e-6;
-  const double range = std::max(extent_max - extent_min, 0.0);
+  const double scroll_range = std::max(extent_max - extent_min, 0.0);
   int64_t total_pages = std::max<int64_t>(
-      static_cast<int64_t>(std::ceil((range + viewport) / viewport - kPageTolerance)), 1);
+      static_cast<int64_t>(
+          std::ceil(((scroll_range + viewport_extent) / viewport_extent) - kPageTolerance)),
+      1);
 
-  // Map scroll progress onto the pages so the end is always the last page;
+  // Map scroll progress onto the pages so the end is always the last page.
   int64_t current_page = 1;
-  if (range > 0.0 && total_pages > 1) {
-    const double progress = std::clamp((position - extent_min) / range, 0.0, 1.0);
+  if (scroll_range > 0.0 && total_pages > 1) {
+    const double progress = std::clamp((position - extent_min) / scroll_range, 0.0, 1.0);
     current_page = 1 + static_cast<int64_t>(std::round(progress * (total_pages - 1)));
   }
   status.form = AccessibilityScrollStatus::Form::kPage;
-  status.first = std::clamp<int64_t>(current_page, 1, total_pages);
-  status.total = total_pages;
+  status.range_start = std::clamp<int64_t>(current_page, 1, total_pages);
+  status.total_count = total_pages;
   return status;
 }
 
-// Renders `status` as the string UIAccessibilityPageScrolledNotification
-// expects, or nil if there is nothing accurate to say, like if the list is infinite
-// or the viewport is 0.
-NSString* FormatScrollStatus(const AccessibilityScrollStatus& status) {
-  switch (status.form) {
-    case AccessibilityScrollStatus::Form::kNone:
+}  // namespace
+
+NSString* AccessibilityScrollStatus::Format() const {
+  switch (form) {
+    case Form::kNone:
       return nil;
-    case AccessibilityScrollStatus::Form::kRows: {
-      NSString* first = LocalizedCount(status.first);
-      NSString* last = LocalizedCount(status.last);
-      NSString* total = LocalizedCount(status.total);
-      NSString* format = UIKitLocalizedFormat(kScrollRowStatusKey);
-      NSString* result = format ? [NSString stringWithValidatedFormat:format
-                                                validFormatSpecifiers:@"%@ %@ %@"
-                                                                error:nil, first, last, total]
-                                : nil;
-      return result ?: [NSString stringWithFormat:@"rows %1$@ to %2$@ of %3$@", first, last, total];
-    }
-    case AccessibilityScrollStatus::Form::kPage: {
-      NSString* current = LocalizedCount(status.first);
-      NSString* total = LocalizedCount(status.total);
-      NSString* format = UIKitLocalizedFormat(kScrollPageStatusKey);
-      NSString* result = format ? [NSString stringWithValidatedFormat:format
-                                                validFormatSpecifiers:@"%@ %@"
-                                                                error:nil, current, total]
-                                : nil;
-      return result ?: [NSString stringWithFormat:@"page %1$@ of %2$@", current, total];
-    }
+    case Form::kRows:
+      return [NSString
+          stringWithFormat:@"rows %lld to %lld of %lld", range_start, range_end, total_count];
+    case Form::kPage:
+      return [NSString stringWithFormat:@"page %lld of %lld", range_start, total_count];
   }
 }
-
-}  // namespace
 
 void AccessibilityBridge::UpdateSemantics(
     flutter::SemanticsNodeUpdates nodes,
@@ -393,7 +337,7 @@ void AccessibilityBridge::UpdateSemantics(
     if (status != last_scroll_status_) {
       last_scroll_status_ = status;
       ios_delegate_->PostAccessibilityNotification(UIAccessibilityPageScrolledNotification,
-                                                   FormatScrollStatus(status));
+                                                   status.Format());
     }
   }
 
