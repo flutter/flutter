@@ -762,9 +762,14 @@ android.newDsl  :  false
           project: project,
           androidStudio: FakeAndroidStudio(version: androidStudioFlamingo),
         );
-        gradleWrapperPropertiesFile.writeAsStringSync(gradleWrapperToMigrate + optOutFlag);
+        gradleWrapperPropertiesFile.writeAsStringSync(
+          gradleWrapperToMigrate + gradleWrapperUpgradeOptOutFlag,
+        );
         await migration.migrate();
-        expect(gradleWrapperPropertiesFile.readAsStringSync(), gradleWrapperToMigrate + optOutFlag);
+        expect(
+          gradleWrapperPropertiesFile.readAsStringSync(),
+          gradleWrapperToMigrate + gradleWrapperUpgradeOptOutFlag,
+        );
         expect(bufferLogger.traceText, contains(optOutFlagEnabled));
       });
     });

@@ -19,10 +19,6 @@ final androidStudioFlamingo = Version(2022, 2, 0);
 @visibleForTesting
 const gradleVersion7_6_1 = r'7.6.1';
 
-// String that can be placed in the gradle-wrapper.properties to opt out of this
-// migrator.
-@visibleForTesting
-const optOutFlag = 'NoFlutterGradleWrapperUpgrade';
 // Only the major version matters.
 final flamingoBundledJava = Version(17, 0, 0);
 
@@ -55,7 +51,8 @@ const gradleVersionNotFound =
 @visibleForTesting
 const optOutFlagEnabled =
     'Skipping Android Studio Java-Gradle compatibility '
-    "because opt out flag: '$optOutFlag' is enabled in gradle-wrapper.properties file.";
+    "because opt out flag: '$gradleWrapperUpgradeOptOutFlag' is enabled in "
+    'gradle-wrapper.properties file.';
 @visibleForTesting
 const errorWhileMigrating =
     'Encountered an error while attempting Gradle-Java '
@@ -114,7 +111,7 @@ class AndroidStudioJavaGradleConflictMigration extends ProjectMigrator {
 
   @override
   String migrateFileContents(String fileContents) {
-    if (fileContents.contains(optOutFlag)) {
+    if (fileContents.contains(gradleWrapperUpgradeOptOutFlag)) {
       logger.printTrace(optOutFlagEnabled);
       return fileContents;
     }
