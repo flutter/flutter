@@ -269,14 +269,15 @@ class ContentContext {
   /// RuntimeEffect pipelines must be obtained via this method to avoid
   /// re-creating them every frame.
   ///
-  /// The unique_entrypoint_name comes from RuntimeEffect::GetEntrypoint.
-  /// Impellerc generates a unique entrypoint name for runtime effect shaders
-  /// based on the input file name and shader stage.
+  /// Cached variants for an entrypoint are invalidated and evicted when its
+  /// shader function changes, for example when another ContentContext reloads
+  /// the shader in the shared ShaderLibrary.
   ///
   /// The create_callback is synchronously invoked exactly once if a cached
   /// pipeline is not found.
   PipelineRef GetCachedRuntimeEffectPipeline(
       const std::string& unique_entrypoint_name,
+      const std::shared_ptr<const ShaderFunction>& shader_function,
       const ContentContextOptions& options,
       const std::function<std::shared_ptr<Pipeline<PipelineDescriptor>>()>&
           create_callback) const;
@@ -353,30 +354,13 @@ class ContentContext {
   /// shader variants, as well as forcing driver initialization.
   void InitializeCommonlyUsedShadersIfNeeded() const;
 
-  struct RuntimeEffectPipelineKey {
-    std::string unique_entrypoint_name;
-    ContentContextOptions options;
-
-    struct Hash {
-      std::size_t operator()(const RuntimeEffectPipelineKey& key) const {
-        return fml::HashCombine(key.unique_entrypoint_name,
-                                key.options.ToKey());
-      }
-    };
-
-    struct Equal {
-      inline bool operator()(const RuntimeEffectPipelineKey& lhs,
-                             const RuntimeEffectPipelineKey& rhs) const {
-        return lhs.unique_entrypoint_name == rhs.unique_entrypoint_name &&
-               lhs.options.ToKey() == rhs.options.ToKey();
-      }
-    };
+  struct RuntimeEffectPipelineVariants {
+    std::shared_ptr<const ShaderFunction> shader_function;
+    std::unordered_map<uint64_t, std::shared_ptr<Pipeline<PipelineDescriptor>>>
+        pipelines;
   };
 
-  mutable std::unordered_map<RuntimeEffectPipelineKey,
-                             std::shared_ptr<Pipeline<PipelineDescriptor>>,
-                             RuntimeEffectPipelineKey::Hash,
-                             RuntimeEffectPipelineKey::Equal>
+  mutable std::unordered_map<std::string, RuntimeEffectPipelineVariants>
       runtime_effect_pipelines_;
 
   struct Pipelines;
