@@ -19,8 +19,6 @@ class Context;
 
 namespace flutter {
 
-class AndroidExternalViewEmbedder;
-
 class AndroidSurface {
  public:
   virtual ~AndroidSurface();

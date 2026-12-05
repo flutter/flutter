@@ -5,11 +5,13 @@
 #ifndef FLUTTER_SHELL_PLATFORM_ANDROID_EXTERNAL_VIEW_EMBEDDER_EXTERNAL_VIEW_EMBEDDER_WRAPPER_H_
 #define FLUTTER_SHELL_PLATFORM_ANDROID_EXTERNAL_VIEW_EMBEDDER_EXTERNAL_VIEW_EMBEDDER_WRAPPER_H_
 
+#include <mutex>
+
 #include "flutter/common/task_runners.h"
 #include "flutter/flow/embedded_views.h"
 #include "flutter/shell/platform/android/context/android_context.h"
-#include "flutter/shell/platform/android/external_view_embedder/external_view_embedder.h"
 #include "flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.h"
+#include "flutter/shell/platform/android/external_view_embedder/frame_packet_view_embedder.h"
 #include "flutter/shell/platform/android/jni/platform_view_android_jni.h"
 #include "flutter/shell/platform/android/surface/android_surface.h"
 
@@ -28,7 +30,11 @@ class AndroidExternalViewEmbedderWrapper final : public ExternalViewEmbedder {
       const AndroidContext& android_context,
       std::shared_ptr<PlatformViewAndroidJNI> jni_facade,
       std::shared_ptr<AndroidSurfaceFactory> surface_factory,
-      const TaskRunners& task_runners);
+      const TaskRunners& task_runners,
+      std::shared_ptr<HybridCompositionState> hc_state,
+      std::shared_ptr<DeferredRootSurfaceSlot> deferred_root_surface_slot,
+      AndroidFramePacketViewEmbedder::ScheduleFrameCallback
+          schedule_frame_callback);
 
   // |ExternalViewEmbedder|
   void PrerollCompositeEmbeddedView(
@@ -46,17 +52,10 @@ class AndroidExternalViewEmbedderWrapper final : public ExternalViewEmbedder {
       std::unique_ptr<SurfaceFrame> frame) override;
 
   // |ExternalViewEmbedder|
-  PostPrerollResult PostPrerollAction(
-      const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger)
-      override;
-
-  // |ExternalViewEmbedder|
   DlCanvas* GetRootCanvas() override;
 
   // |ExternalViewEmbedder|
-  void BeginFrame(GrDirectContext* context,
-                  const fml::RefPtr<fml::RasterThreadMerger>&
-                      raster_thread_merger) override;
+  void BeginFrame(GrDirectContext* context) override;
 
   // |ExternalViewEmbedder|
   void PrepareFlutterView(DlISize frame_size,
@@ -66,15 +65,14 @@ class AndroidExternalViewEmbedderWrapper final : public ExternalViewEmbedder {
   void CancelFrame() override;
 
   // |ExternalViewEmbedder|
-  void EndFrame(bool should_resubmit_frame,
-                const fml::RefPtr<fml::RasterThreadMerger>&
-                    raster_thread_merger) override;
-
-  // |ExternalViewEmbedder|
-  bool SupportsDynamicThreadMerging() override;
+  void EndFrame() override;
 
   // |ExternalViewEmbedder|
   void Teardown() override;
+
+  // Ends the Hybrid Composition session, unless HCPP is in use. For an engine
+  // restart, on the platform thread.
+  void EndHybridCompositionSession();
 
  private:
   void EnsureInitialized();
@@ -85,7 +83,15 @@ class AndroidExternalViewEmbedderWrapper final : public ExternalViewEmbedder {
   const TaskRunners& task_runners_;
   std::shared_ptr<PlatformViewAndroidJNI> jni_facade_;
   std::shared_ptr<AndroidSurfaceFactory> surface_factory_;
-  std::unique_ptr<AndroidExternalViewEmbedder> non_hcpp_view_embedder_;
+  const std::shared_ptr<HybridCompositionState> hc_state_;
+  const std::shared_ptr<DeferredRootSurfaceSlot> deferred_root_surface_slot_;
+  const AndroidFramePacketViewEmbedder::ScheduleFrameCallback
+      schedule_frame_callback_;
+  // Guards the creation of the embedders below: a frame creates them on the
+  // raster thread, `Teardown` can on the platform thread, and
+  // `EndHybridCompositionSession` looks for one on the platform thread.
+  std::mutex init_mutex_;
+  std::unique_ptr<AndroidFramePacketViewEmbedder> non_hcpp_view_embedder_;
   std::unique_ptr<AndroidExternalViewEmbedder2> hcpp_view_embedder_;
 };
 

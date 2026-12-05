@@ -450,7 +450,7 @@ struct LocalRefTracker {
 }  // namespace
 
 TEST_F(PlatformViewAndroidJNIImplTest,
-       FlutterViewOnDisplayPlatformViewDeletesLocalRefs) {
+       FlutterViewOnDisplayHybridPlatformViewDeletesLocalRefs) {
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
   LocalRefTracker tracker;
@@ -485,12 +485,55 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   stack.PushClipRSE(DlRoundSuperellipse::MakeRectRadius(
       DlRect::MakeLTRB(0, 0, 20, 20), 3.0f));
 
-  android_jni.FlutterViewOnDisplayPlatformView(1, 0, 0, 100, 100, 100, 100,
-                                               stack);
+  android_jni.FlutterViewOnDisplayHybridPlatformView(1, 0, 0, 100, 100, 100,
+                                                     100, stack);
 
-  // 4 mutator pushes + 1 final onDisplayPlatformView call.
+  // 4 mutator pushes + 1 final onDisplayHybridPlatformView call.
   EXPECT_EQ(void_calls, 5);
   EXPECT_EQ(tracker.frames.size(), 1u);
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
+TEST_F(PlatformViewAndroidJNIImplTest,
+       FlutterViewOnDisplayHybridPlatformViewDoesNotForwardOpacity) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+        return tracker.AllocateNew<jobject>();
+      });
+  EXPECT_CALL(mock_env, NewFloatArray(_))
+      .WillRepeatedly([&](jsize) -> jfloatArray {
+        return tracker.AllocateNew<jfloatArray>();
+      });
+  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
+      .WillRepeatedly(Return());
+
+  int void_calls = 0;
+  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+      .WillRepeatedly([&](jobject, jmethodID, va_list) { ++void_calls; });
+
+  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
+  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+  // Hybrid Composition platform views have never received opacity, and Frame
+  // Packets do not change which mutators are forwarded.
+  MutatorsStack stack;
+  stack.PushTransform(DlMatrix::MakeTranslation({4.0f, 8.0f}));
+  stack.PushClipRect(DlRect::MakeLTRB(0.0f, 0.0f, 50.0f, 50.0f));
+  stack.PushOpacity(128);
+
+  android_jni.FlutterViewOnDisplayHybridPlatformView(1, 0, 0, 100, 100, 100,
+                                                     100, stack);
+
+  // 2 mutator pushes + 1 final onDisplayHybridPlatformView call.
+  EXPECT_EQ(void_calls, 3);
   EXPECT_EQ(tracker.ActiveCount(), 0u);
 }
 
@@ -577,7 +620,8 @@ TEST_F(PlatformViewAndroidJNIImplTest,
         return nullptr;
       });
 
-  for (int variant = 0; variant < 2; ++variant) {
+  // Two calls in a row, each of which must leave no local reference behind.
+  for (int pass = 0; pass < 2; ++pass) {
     from_surface_calls = 0;
     last_surface_arg = nullptr;
     jobject overlay_obj = nullptr;
@@ -598,14 +642,12 @@ TEST_F(PlatformViewAndroidJNIImplTest,
     EXPECT_CALL(mock_env, CallIntMethodV(_, _, _))
         .WillOnce([&](jobject obj, jmethodID, va_list) -> jint {
           EXPECT_EQ(obj, overlay_obj);
-          return 42 + variant;
+          return 42 + pass;
         });
 
-    auto metadata = (variant == 0)
-                        ? android_jni.FlutterViewCreateOverlaySurface()
-                        : android_jni.createOverlaySurface2();
+    auto metadata = android_jni.createOverlaySurface2();
     ASSERT_NE(metadata, nullptr);
-    EXPECT_EQ(metadata->id, 42 + variant);
+    EXPECT_EQ(metadata->id, 42 + pass);
     EXPECT_EQ(from_surface_calls, 1);
     EXPECT_EQ(last_surface_arg, surface_obj);
     EXPECT_EQ(tracker.frames.size(), 1u);
