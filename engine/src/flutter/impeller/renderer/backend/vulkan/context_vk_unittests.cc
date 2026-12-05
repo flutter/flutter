@@ -2,11 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
@@ -14,6 +17,7 @@
 #include "impeller/core/formats.h"
 #include "impeller/renderer/backend/vulkan/command_pool_vk.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
+#include "impeller/renderer/backend/vulkan/formats_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
 #include "vulkan/vulkan_core.h"
 
@@ -265,6 +269,59 @@ TEST(CapabilitiesVKTest, ReportsVertexFormatSupport) {
       VertexAttributeFormat::kUNorm8x4BGRA));
   EXPECT_FALSE(
       capabilities_vk->SupportsVertexFormat(VertexAttributeFormat::kInvalid));
+}
+
+namespace {
+
+// Every norm16 format can be sampled. Only formats in `filterable` support
+// linear filtering.
+std::function<void(VkPhysicalDevice, VkFormat, VkFormatProperties*)>
+FormatPropertiesWithFilterableNorm16(std::vector<VkFormat> filterable) {
+  return [filterable = std::move(filterable)](
+             VkPhysicalDevice physicalDevice, VkFormat format,
+             VkFormatProperties* pFormatProperties) {
+    if (format == VK_FORMAT_R8G8B8A8_UNORM) {
+      pFormatProperties->optimalTilingFeatures =
+          VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+    } else if (format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+      pFormatProperties->optimalTilingFeatures =
+          VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    } else if (IsNorm16(ToPixelFormat(static_cast<vk::Format>(format)))) {
+      pFormatProperties->optimalTilingFeatures =
+          VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+          VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
+          VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+      if (std::find(filterable.begin(), filterable.end(), format) !=
+          filterable.end()) {
+        pFormatProperties->optimalTilingFeatures |=
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+      }
+    }
+  };
+}
+
+}  // namespace
+
+TEST(CapabilitiesVKTest, ReportsNorm16LinearFilteringPerFormat) {
+  const auto context =
+      MockVulkanContextBuilder()
+          .SetPhysicalDeviceFormatPropertiesCallback(
+              FormatPropertiesWithFilterableNorm16(
+                  {VK_FORMAT_R16_UNORM, VK_FORMAT_R16G16_SNORM}))
+          .Build();
+  ASSERT_NE(context, nullptr);
+  const auto& capabilities = context->GetCapabilities();
+  EXPECT_TRUE(capabilities->SupportsNorm16Sampling());
+  EXPECT_TRUE(
+      capabilities->SupportsNorm16LinearFiltering(PixelFormat::kR16UNormInt));
+  EXPECT_FALSE(
+      capabilities->SupportsNorm16LinearFiltering(PixelFormat::kR16SNormInt));
+  EXPECT_FALSE(capabilities->SupportsNorm16LinearFiltering(
+      PixelFormat::kR16G16UNormInt));
+  EXPECT_TRUE(capabilities->SupportsNorm16LinearFiltering(
+      PixelFormat::kR16G16SNormInt));
+  EXPECT_FALSE(capabilities->SupportsNorm16LinearFiltering(
+      PixelFormat::kR16G16B16A16UNormInt));
 }
 
 // Impeller's 2D renderer relies on hardware support for a combined
