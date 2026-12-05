@@ -98,7 +98,7 @@ name: foo
     fs.file('bin/cache/flutter_web_sdk/flutter_js/flutter.js').createSync(recursive: true);
     fs.file('bin/cache/flutter_web_sdk/flutter_js/flutter.js.map').createSync(recursive: true);
     fs
-        .file('engine/src/flutter/txt/third_party/fonts/Roboto-Regular.ttf')
+        .file('engine/src/flutter/txt/third_party/fonts/Roboto-VariableFont_wdth,wght.ttf')
         .createSync(recursive: true);
 
     environment = Environment.test(
@@ -404,35 +404,24 @@ _flutter.loader.load();
       engineRevision: _kEngineRevision,
     ).build(environment);
 
-    final fontManifest = jsonDecode(
-      environment.outputDir
-          .childDirectory('assets')
-          .childFile('FontManifest.json')
-          .readAsStringSync(),
-    ) as List<dynamic>;
+    final Directory assetsDir = environment.outputDir.childDirectory('assets');
+    final fontManifest =
+        jsonDecode(assetsDir.childFile('FontManifest.json').readAsStringSync()) as List<dynamic>;
     expect(
       fontManifest,
       contains(
-        predicate<dynamic>((dynamic entry) {
-          if (entry is! Map<dynamic, dynamic>) {
-            return false;
-          }
-          if (entry['family'] != 'Roboto') {
-            return false;
-          }
-          final dynamic fonts = entry['fonts'];
-          return fonts is List<dynamic> &&
-              fonts.length == 1 &&
-              fonts.single is Map<dynamic, dynamic> &&
-              (fonts.single as Map<dynamic, dynamic>)['asset'] ==
-                  'fonts/fallback/Roboto-Regular.ttf';
+        equals(<String, Object>{
+          'family': 'Roboto',
+          'fonts': <Map<String, String>>[
+            <String, String>{
+              'asset': 'fonts/fallback/Roboto-VariableFont_wdth,wght.ttf',
+              'weight': '100 900',
+            },
+          ],
         }),
       ),
     );
-    expect(
-      environment.outputDir.childDirectory('assets').childFile('fonts/fallback/Roboto-Regular.ttf'),
-      exists,
-    );
+    expect(assetsDir.childFile('fonts/fallback/Roboto-VariableFont_wdth,wght.ttf'), exists);
   });
 
   test('WebReleaseBundle copies dart2js output and resource files to output directory', () async {
