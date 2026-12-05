@@ -925,7 +925,7 @@ void main() {
       useSseForInjectedClient: true,
       buildInfo: const BuildInfo(
         BuildMode.debug,
-        '',
+        null,
         treeShakeIcons: false,
         packageConfigPath: '.dart_tool/package_config.json',
       ),
@@ -1341,7 +1341,7 @@ void main() {
       useSseForInjectedClient: true,
       buildInfo: const BuildInfo(
         BuildMode.debug,
-        '',
+        null,
         treeShakeIcons: false,
         packageConfigPath: '.dart_tool/package_config.json',
       ),
@@ -1431,7 +1431,7 @@ void main() {
         useSseForInjectedClient: true,
         buildInfo: const BuildInfo(
           BuildMode.debug,
-          '',
+          null,
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),
@@ -1532,7 +1532,7 @@ void main() {
       useSseForInjectedClient: true,
       buildInfo: const BuildInfo(
         BuildMode.debug,
-        '',
+        null,
         treeShakeIcons: false,
         dartDefines: <String>['FLUTTER_WEB_USE_SKIA=true'],
         packageConfigPath: '.dart_tool/package_config.json',
@@ -1587,7 +1587,7 @@ void main() {
       null,
       const BuildInfo(
         BuildMode.debug,
-        '',
+        null,
         treeShakeIcons: false,
         packageConfigPath: '.dart_tool/package_config.json',
       ),
@@ -1624,7 +1624,7 @@ void main() {
       null,
       const BuildInfo(
         BuildMode.debug,
-        '',
+        null,
         treeShakeIcons: false,
         packageConfigPath: '.dart_tool/package_config.json',
       ),
@@ -2162,7 +2162,7 @@ const config = {
         useSseForInjectedClient: true,
         buildInfo: const BuildInfo(
           BuildMode.debug,
-          '',
+          null,
           treeShakeIcons: false,
           packageConfigPath: '.dart_tool/package_config.json',
         ),

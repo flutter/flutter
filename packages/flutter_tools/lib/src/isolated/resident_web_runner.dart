@@ -738,6 +738,7 @@ class ResidentWebRunner extends ResidentRunner {
         ),
         manifestPath: flutterProject.pubspecFile.path,
         packageConfigPath: debuggingOptions.buildInfo.packageConfigPath,
+        flavor: debuggingOptions.buildInfo.flavor,
         targetPlatform: TargetPlatform.web_javascript,
       );
       if (result != 0) {

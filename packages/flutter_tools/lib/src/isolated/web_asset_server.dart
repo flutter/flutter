@@ -541,15 +541,9 @@ class WebAssetServer implements AssetReader {
       }
     }
 
-    // `web/flavors/` is reserved for flavor-specific resources and is not part
-    // of the resources served to the application.
-    if (isWebFlavorsPath(requestPath)) {
-      return shelf.Response.notFound('');
-    }
-
     if (!file.existsSync()) {
       final Directory webDirectory = fs.currentDirectory.childDirectory('web');
-      for (final Directory root in webResourceSearchRoots(
+      for (final Directory root in getWebResourceSearchRoots(
         webDirectory: webDirectory,
         flavor: _flavor,
       )) {
@@ -563,6 +557,18 @@ class WebAssetServer implements AssetReader {
           continue;
         }
         final File candidateFile = fs.file(candidate);
+        if (fs.path.equals(root.path, webDirectory.path)) {
+          // Compare resolved paths so encoded segments, dot segments, and the
+          // filesystem's casing cannot expose the reserved source directory.
+          final String flavorsPath = webDirectory.childDirectory(kWebFlavorsDirectoryName).path;
+          final String candidatePath = fs.path.normalize(candidateFile.path);
+          final bool caseInsensitive = platform.isWindows || platform.isMacOS;
+          final String reserved = caseInsensitive ? flavorsPath.toLowerCase() : flavorsPath;
+          final String resolved = caseInsensitive ? candidatePath.toLowerCase() : candidatePath;
+          if (fs.path.equals(reserved, resolved) || fs.path.isWithin(reserved, resolved)) {
+            continue;
+          }
+        }
         if (candidateFile.existsSync()) {
           file = candidateFile;
           break;

@@ -11,6 +11,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../artifacts.dart';
 import '../../base/common.dart';
+import '../../base/error_handling_io.dart';
 import '../../base/file_system.dart';
 import '../../base/logger.dart';
 import '../../base/process.dart';
@@ -1179,10 +1180,10 @@ class Dart2WasmTarget extends Dart2WebTarget {
 
 /// Files under `web/` that are processed by [WebTemplatedFiles] instead of
 /// being copied verbatim.
-const Set<String> _kTemplatedWebResources = <String>{'index.html', 'flutter_bootstrap.js'};
+const _kTemplatedWebResources = <String>{'index.html', 'flutter_bootstrap.js'};
 
-/// A [Source] for [file], which is expected to be inside the project.
-Source _webResourceSource(Environment environment, File file) {
+/// Creates a [Source] for [file], which is expected to be inside the project.
+Source _createWebResourceSource(Environment environment, File file) {
   final FileSystem fileSystem = environment.fileSystem;
   final String relativePath = fileSystem.path
       .relative(file.path, from: environment.resolvedProjectDir.path)
@@ -1190,11 +1191,11 @@ Source _webResourceSource(Environment environment, File file) {
   return Source.pattern('{PROJECT_DIR}/$relativePath', optional: true);
 }
 
-/// The web resources that are copied verbatim for the selected flavor.
-List<WebResource> _copiedWebResources(Environment environment) {
+/// Resolves the web resources to copy verbatim for the selected flavor.
+List<WebResource> _resolveWebResourcesToCopy(Environment environment) {
   final List<WebResource> resources = resolveWebResources(
     webDirectory: environment.resolvedProjectDir.childDirectory('web'),
-    flavor: environment.defines[kFlavorBuildKey],
+    flavor: environment.defines[kFlavor],
   );
   return <WebResource>[
     for (final resource in resources)
@@ -1273,8 +1274,8 @@ class WebReleaseBundle extends Target {
           for (final String filename in _recordedUsesFileNames)
             Source.pattern('{BUILD_DIR}/$filename'),
         // Copied resources are inputs, so edits to them rebuild the bundle.
-        for (final resource in _copiedWebResources(environment))
-          _webResourceSource(environment, resource.file),
+        for (final resource in _resolveWebResourcesToCopy(environment))
+          _createWebResourceSource(environment, resource.file),
       ],
     ),
     if (_hasWebContentHash) ...<Source>[
@@ -1307,6 +1308,34 @@ class WebReleaseBundle extends Target {
     final FileSystem fileSystem = environment.fileSystem;
     environment.outputDir.createSync(recursive: true);
     final Directory outputDir = environment.resolvedOutputDir;
+    // Shared-output cleanup runs after the final target, too late for the
+    // precache manifest. Remove obsolete copied resources before generating it.
+    final File lastBuildIdFile = outputDir.childFile('.last_build_id');
+    final Directory previousBuildDir = lastBuildIdFile.existsSync()
+        ? environment.buildDir.parent.childDirectory(lastBuildIdFile.readAsStringSync().trim())
+        : environment.buildDir;
+    final File previousResources = previousBuildDir.childFile('web_resources.d');
+    if (previousResources.existsSync()) {
+      final currentResourcePaths = <String>{
+        for (final WebResource resource in _resolveWebResourcesToCopy(environment))
+          fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
+      };
+      for (final File previousOutput
+          in environment.depFileService.parse(previousResources).outputs) {
+        if (fileSystem.path.isWithin(outputDir.path, previousOutput.path) &&
+            !currentResourcePaths.contains(previousOutput.path) &&
+            previousOutput.existsSync()) {
+          ErrorHandlingFileSystem.deleteIfExists(previousOutput);
+          Directory parent = previousOutput.parent;
+          while (fileSystem.path.isWithin(outputDir.path, parent.path) &&
+              parent.existsSync() &&
+              parent.listSync().isEmpty) {
+            ErrorHandlingFileSystem.deleteIfExists(parent);
+            parent = parent.parent;
+          }
+        }
+      }
+    }
     final compiledFiles = <File>[
       for (final Dart2WebTarget target in compileTargets) ...target.buildFiles(environment),
     ];
@@ -1347,6 +1376,7 @@ class WebReleaseBundle extends Target {
       outputDirectory,
       dartHookResult: dartHookResult,
       targetPlatform: TargetPlatform.web_javascript,
+      flavor: environment.defines[kFlavor],
       buildMode: buildMode,
       recordedUsesFileNames: _recordedUsesFileNames,
     );
@@ -1378,7 +1408,7 @@ class WebReleaseBundle extends Target {
     // Copy the resolved web resources to the output directory.
     final copiedInputResourceFiles = <File>[];
     final outputResourcesFiles = <File>[];
-    for (final WebResource resource in _copiedWebResources(environment)) {
+    for (final WebResource resource in _resolveWebResourcesToCopy(environment)) {
       final File outputFile = fileSystem.file(
         fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
       );
@@ -1584,7 +1614,7 @@ $supportsDart2WasmLine''';
   @override
   Future<void> build(Environment environment) async {
     final Directory webResources = environment.resolvedProjectDir.childDirectory('web');
-    final String? flavor = environment.defines[kFlavorBuildKey];
+    final String? flavor = environment.defines[kFlavor];
     final File? inputFlutterBootstrapJs = resolveWebResourceFile(
       webDirectory: webResources,
       relativePath: 'flutter_bootstrap.js',
@@ -1698,10 +1728,10 @@ $supportsDart2WasmLine''';
           if (resolveWebResourceFile(
                 webDirectory: webDirectory,
                 relativePath: name,
-                flavor: environment.defines[kFlavorBuildKey],
+                flavor: environment.defines[kFlavor],
               )
               case final File file)
-            _webResourceSource(environment, file),
+            _createWebResourceSource(environment, file),
       ];
     }),
   ];
@@ -1856,11 +1886,13 @@ class WebServiceWorker extends Target {
       enabled: webContentHash,
       useLocalCanvasKit: environment.defines[kUseLocalCanvasKitFlag] == 'true',
     );
-    final File userServiceWorker = environment.resolvedProjectDir
-        .childDirectory('web')
-        .childFile('flutter_service_worker.js');
+    final File? userServiceWorker = resolveWebResourceFile(
+      webDirectory: environment.resolvedProjectDir.childDirectory('web'),
+      relativePath: 'flutter_service_worker.js',
+      flavor: environment.defines[kFlavor],
+    );
     File? serviceWorkerFile;
-    if (!userServiceWorker.existsSync()) {
+    if (userServiceWorker == null) {
       serviceWorkerFile = outputDir.childFile('flutter_service_worker.js');
       final String fileGeneratorsPath = environment.artifacts.getArtifactPath(
         Artifact.flutterToolsFileGenerators,
@@ -1871,7 +1903,10 @@ class WebServiceWorker extends Target {
       );
       serviceWorkerFile.writeAsStringSync(serviceWorker);
     }
-    final depfile = Depfile(contents, <File>[?serviceWorkerFile, ?precacheManifestFile]);
+    final depfile = Depfile(
+      <File>[...contents, ?userServiceWorker],
+      <File>[?serviceWorkerFile, ?precacheManifestFile],
+    );
     environment.depFileService.writeToFile(
       depfile,
       environment.buildDir.childFile('service_worker.d'),

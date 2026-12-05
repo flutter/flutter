@@ -722,6 +722,25 @@ void main() {
     expect(environment.outputDir.childFile('stale'), isNot(exists));
   });
 
+  test('trackSharedBuildDirectory preserves a former file path containing current outputs', () {
+    environment.outputDir.childFile('.last_build_id').writeAsStringSync('previous');
+    final Directory previousBuildDir = environment.buildDir.parent.childDirectory('previous')
+      ..createSync(recursive: true);
+    final File currentFile = environment.outputDir.childFile('config/data.json')
+      ..createSync(recursive: true);
+    previousBuildDir
+        .childFile('outputs.json')
+        .writeAsStringSync(json.encode(<String>[currentFile.parent.path]));
+    FlutterBuildSystem(
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{
+      currentFile.path: currentFile,
+    }, {});
+    expect(currentFile, exists);
+  });
+
   test('trackSharedBuildDirectory does not delete preserved outputs', () {
     environment.outputDir.childFile('.last_build_id').writeAsStringSync('foo');
     final Directory otherBuildDir = environment.buildDir.parent.childDirectory('foo')

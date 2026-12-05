@@ -40,6 +40,9 @@ abstract class WebDevice extends Device {
   Uri? get devToolsUri => _devToolsUri;
   Uri? _devToolsUri;
 
+  @override
+  bool get supportsFlavors => true;
+
   set devToolsUri(Uri? uri) => _devToolsUri = uri;
 
   @override
@@ -111,9 +114,6 @@ abstract class ChromiumDevice extends WebDevice {
 
   @override
   Future<bool> isSupported() async => chromeLauncher.canFindExecutable();
-
-  @override
-  bool get supportsFlavors => true;
 
   @override
   DevicePortForwarder? get portForwarder => const NoOpDevicePortForwarder();

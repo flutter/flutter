@@ -122,6 +122,7 @@ class WebBuilder {
           defines: <String, String>{
             kTargetFile: target,
             kHasWebPlugins: hasWebPlugins.toString(),
+            kFlavor: ?buildInfo.flavor,
             kBaseHref: ?baseHref,
             kStaticAssetsUrl: ?staticAssetsUrl,
             ...buildInfo.toBuildSystemEnvironment(),

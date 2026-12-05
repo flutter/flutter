@@ -339,6 +339,7 @@ class WebCoreOptionsBundle extends OptionBundle {
 
   @override
   List<OptionDescriptor<Object?>> get descriptors => [
+    BuildInfoOptions.flavor,
     WebOptions.baseHref,
     WebOptions.staticAssetsUrl,
     WebOptions.pwaStrategy,
@@ -397,16 +398,6 @@ class WebOptionsBundle extends OptionBundle {
     WebCoreOptionsBundle(),
     WebJsOptionsBundle(),
     WebWasmOptionsBundle(),
-  ];
-}
-
-/// A bundle exposing the app flavor, which selects `web/flavors/<flavor>/`.
-class WebFlavorOptionsBundle extends OptionBundle {
-  const WebFlavorOptionsBundle();
-
-  @override
-  List<OptionDescriptor<Object?>> get descriptors => const <OptionDescriptor<Object?>>[
-    BuildInfoOptions.flavor,
   ];
 }
 

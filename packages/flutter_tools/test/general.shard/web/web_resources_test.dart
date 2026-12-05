@@ -29,7 +29,7 @@ void main() {
     return file;
   }
 
-  List<String> paths(List<WebResource> resources) => <String>[
+  List<String> getResourcePaths(List<WebResource> resources) => <String>[
     for (final WebResource resource in resources) resource.relativePath,
   ];
 
@@ -40,7 +40,7 @@ void main() {
 
     final List<WebResource> resources = resolveWebResources(webDirectory: webDirectory);
 
-    expect(paths(resources), <String>['icons/icon.png', 'index.html', 'manifest.json']);
+    expect(getResourcePaths(resources), <String>['icons/icon.png', 'index.html', 'manifest.json']);
   });
 
   test('does not expose the flavors directory as a resource path', () {
@@ -52,8 +52,11 @@ void main() {
       flavor: 'staging',
     );
 
-    expect(paths(resources), <String>['index.html', 'manifest.json']);
-    expect(paths(resources).where((String path) => path.startsWith('flavors/')), isEmpty);
+    expect(getResourcePaths(resources), <String>['index.html', 'manifest.json']);
+    expect(
+      getResourcePaths(resources).where((String path) => path.startsWith('flavors/')),
+      isEmpty,
+    );
   });
 
   test('a flavor file replaces the shared file', () {
@@ -66,11 +69,23 @@ void main() {
       flavor: 'staging',
     );
 
-    expect(paths(resources), <String>['index.html', 'manifest.json']);
+    expect(getResourcePaths(resources), <String>['index.html', 'manifest.json']);
     final WebResource manifest = resources.firstWhere(
       (WebResource resource) => resource.relativePath == 'manifest.json',
     );
     expect(manifest.file.path, flavorManifest.path);
+  });
+
+  test('keeps differently cased resources distinct on a case-sensitive filesystem', () {
+    final File shared = writeFile('robots.txt');
+    final File override = writeFile('flavors/staging/ROBOTS.txt');
+    final List<WebResource> resources = resolveWebResources(
+      webDirectory: webDirectory,
+      flavor: 'staging',
+    );
+    expect(getResourcePaths(resources), <String>['ROBOTS.txt', 'robots.txt']);
+    expect(resources.first.file.path, override.path);
+    expect(resources.last.file.path, shared.path);
   });
 
   test('files that only exist in the flavor directory are added', () {
@@ -82,7 +97,7 @@ void main() {
       flavor: 'staging',
     );
 
-    expect(paths(resources), <String>['index.html', 'robots.txt']);
+    expect(getResourcePaths(resources), <String>['index.html', 'robots.txt']);
   });
 
   test('nested directories are merged rather than replaced', () {
@@ -94,7 +109,7 @@ void main() {
       flavor: 'staging',
     );
 
-    expect(paths(resources), <String>[
+    expect(getResourcePaths(resources), <String>[
       '.well-known/apple-app-site-association',
       '.well-known/assetlinks.json',
     ]);
@@ -110,7 +125,7 @@ void main() {
       flavor: 'development',
     );
 
-    expect(paths(resources), <String>['index.html']);
+    expect(getResourcePaths(resources), <String>['index.html']);
   });
 
   test('a missing flavor directory falls back to shared resources', () {
@@ -122,21 +137,65 @@ void main() {
       flavor: 'production',
     );
 
-    expect(paths(resources), <String>['index.html', 'manifest.json']);
+    expect(getResourcePaths(resources), <String>['index.html', 'manifest.json']);
   });
 
-  test('a flavor name that is not a single path segment is ignored', () {
-    writeFile('index.html');
-    writeFile('secret.json', inDirectory: '/app');
+  for (final style in <FileSystemStyle>[FileSystemStyle.posix, FileSystemStyle.windows]) {
+    group('$style', () {
+      setUp(() {
+        fileSystem = MemoryFileSystem.test(style: style);
+        webDirectory = fileSystem.directory(
+          style == FileSystemStyle.windows ? r'C:\app\web' : '/app/web',
+        )..createSync(recursive: true);
+      });
 
-    for (final flavor in <String>['..', '.', '../app', 'a/b', r'a\b', '']) {
-      final List<WebResource> resources = resolveWebResources(
-        webDirectory: webDirectory,
-        flavor: flavor,
-      );
+      for (final flavor in <String>[
+        '..',
+        '.',
+        '../app',
+        'a/b',
+        r'a\b',
+        '',
+        'C:foo',
+        'bad\nname',
+        'bad\u007fname',
+      ]) {
+        test('rejects invalid flavor ${flavor.codeUnits}', () {
+          expect(
+            () => resolveWebResources(webDirectory: webDirectory, flavor: flavor),
+            throwsToolExit(message: 'Invalid web flavor'),
+          );
+          expect(
+            () => resolveWebResourceFile(
+              webDirectory: webDirectory,
+              relativePath: 'index.html',
+              flavor: flavor,
+            ),
+            throwsToolExit(message: 'Invalid web flavor'),
+          );
+        });
+      }
 
-      expect(paths(resources), <String>['index.html'], reason: 'flavor "$flavor"');
-    }
+      test('resolves overrides with portable resource paths', () {
+        writeFile('icons/shared.png');
+        final File override = writeFile('flavors/staging/icons/shared.png');
+        writeFile('flavors/staging/icons/extra.png');
+        final List<WebResource> resources = resolveWebResources(
+          webDirectory: webDirectory,
+          flavor: 'staging',
+        );
+        expect(getResourcePaths(resources), <String>['icons/extra.png', 'icons/shared.png']);
+        expect(resources.last.file.path, override.path);
+      });
+    });
+  }
+
+  test('follows working top-level symlinks', () {
+    final File target = writeFile('target.txt', inDirectory: '/app');
+    fileSystem.link('/app/web/linked.txt').createSync(target.path);
+    expect(getResourcePaths(resolveWebResources(webDirectory: webDirectory)), <String>[
+      'linked.txt',
+    ]);
   });
 
   test('a missing web directory resolves to no resources', () {

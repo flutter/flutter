@@ -649,7 +649,7 @@ class RunCommand extends RunCommandBase {
     );
     if (flavor != null && !flavorsSupportedOnEveryDevice) {
       logger.printWarning(
-        '--flavor is only supported for Android, Linux, macOS, iOS, and Windows devices. '
+        '--flavor is only supported for Android, Linux, macOS, iOS, Windows, and Web devices. '
         'Flavor-related features may not function properly and could '
         'behave differently in a future release.',
       );
