@@ -1260,6 +1260,90 @@ void main() {
         );
       });
 
+      test('Deduplicates import when one plugin implements multiple built-in platforms', () async {
+        flutterProject.isModule = false;
+        flutterManifest.dependencies.add('shared_darwin_plugin');
+        createFakeDartPlugins(flutterProject, flutterManifest, fs, <String, String>{
+          'shared_darwin_plugin': '''
+  flutter:
+    plugin:
+      implements: shared_darwin
+      platforms:
+        ios:
+          dartPluginClass: SharedDarwinPlugin
+        macos:
+          dartPluginClass: SharedDarwinPlugin
+''',
+        });
+
+        final Directory libDir = flutterProject.directory.childDirectory('lib');
+        libDir.createSync(recursive: true);
+
+        final File mainFile = libDir.childFile('main.dart')
+          ..writeAsStringSync('''
+// @dart = 2.8
+void main() {
+}
+''');
+        final PackageConfig packageConfig = await loadPackageConfigWithLogging(
+          flutterProject.directory.childDirectory('.dart_tool').childFile('package_config.json'),
+          logger: logger,
+          throwOnError: false,
+        );
+        await generateMainDartWithPluginRegistrant(
+          flutterProject,
+          packageConfig,
+          mainFile,
+          flutterRoot: '',
+          logger: logger,
+          templateRenderer: const MustacheTemplateRenderer(),
+        );
+        expect(
+          flutterProject.dartPluginRegistrant.readAsStringSync(),
+          '//\n'
+          '// Generated file. Do not edit.\n'
+          '// This file is generated from template in file `flutter_tools/lib/src/flutter_plugins.dart`.\n'
+          '//\n'
+          '\n'
+          '// @dart = 2.8\n'
+          '\n'
+          "import 'dart:io'; // flutter_ignore: dart_io_import.\n"
+          "import 'package:shared_darwin_plugin/shared_darwin_plugin.dart' as shared_darwin_plugin;\n"
+          '\n'
+          "@pragma('vm:entry-point')\n"
+          'class _PluginRegistrant {\n'
+          '\n'
+          "  @pragma('vm:entry-point')\n"
+          '  static void register() {\n'
+          '    if (Platform.isAndroid) {\n'
+          '    } else if (Platform.isIOS) {\n'
+          '      try {\n'
+          '        shared_darwin_plugin.SharedDarwinPlugin.registerWith();\n'
+          '      } catch (err) {\n'
+          '        print(\n'
+          "          '`shared_darwin_plugin` threw an error: \$err. '\n"
+          "          'The app may not function as expected until you remove this plugin from pubspec.yaml'\n"
+          '        );\n'
+          '      }\n'
+          '\n'
+          '    } else if (Platform.isLinux) {\n'
+          '    } else if (Platform.isMacOS) {\n'
+          '      try {\n'
+          '        shared_darwin_plugin.SharedDarwinPlugin.registerWith();\n'
+          '      } catch (err) {\n'
+          '        print(\n'
+          "          '`shared_darwin_plugin` threw an error: \$err. '\n"
+          "          'The app may not function as expected until you remove this plugin from pubspec.yaml'\n"
+          '        );\n'
+          '      }\n'
+          '\n'
+          '    } else if (Platform.isWindows) {\n'
+          '    }\n'
+          '  }\n'
+          '}\n',
+        );
+      });
+
       test('Plugin without platform support throws tool exit', () async {
         flutterProject.isModule = false;
         flutterManifest.dependencies.add('url_launcher_macos');

@@ -8,7 +8,11 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
+import '../base/common.dart';
 import '../base/logger.dart';
+import '../build_info.dart' show kTargetPlatform;
+import '../build_system/targets/extension.dart'
+    show kExtensionBuildTarget, kExtensionPluginPlatformKey;
 import '../features.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
@@ -52,6 +56,35 @@ base class ExtensionBuildManager {
   String extensionNameForAssembleTarget(String targetName) =>
       _assembleTargetToConnection[targetName]?.extensionName ??
       ExtensionConnection.defaultExtensionName;
+
+  /// Resolves extension `flutter assemble` environment defines for an explicit
+  /// [kExtensionBuildTarget] without overwriting explicit CLI [defines].
+  Future<Map<String, String>> resolveAssembleEnvironmentDefines(Map<String, String> defines) async {
+    final String? buildTargetName = defines[kExtensionBuildTarget]?.trim();
+    if (buildTargetName == null || buildTargetName.isEmpty) {
+      return const <String, String>{};
+    }
+
+    final List<ExtensionBuildTarget> buildTargets = await getBuildTargets();
+    final ExtensionBuildTarget? matchedTarget = buildTargets
+        .where((ExtensionBuildTarget target) => target.name == buildTargetName)
+        .firstOrNull;
+    if (matchedTarget == null) {
+      throwToolExit(
+        'Unknown extension build target "$buildTargetName" specified in "$kExtensionBuildTarget".',
+      );
+    }
+
+    final ExtensionBuildTarget(:String? pluginPlatformKey, :String? targetPlatform) = matchedTarget;
+    return <String, String>{
+      if (targetPlatform != null && !defines.containsKey(kTargetPlatform))
+        kTargetPlatform: targetPlatform,
+      if (pluginPlatformKey != null &&
+          pluginPlatformKey.isNotEmpty &&
+          !defines.containsKey(kExtensionPluginPlatformKey))
+        kExtensionPluginPlatformKey: pluginPlatformKey,
+    };
+  }
 
   /// Retrieve `flutter build` targets by routing `build.getBuildTargets` to active tool extensions.
   Future<List<ExtensionBuildTarget>> getBuildTargets() async {
@@ -167,6 +200,7 @@ base class ExtensionBuildManager {
     required Uri projectRoot,
     required Map<String, String> resolvedArtifacts,
     required String targetName,
+    List<ExtensionPlugin> plugins = const <ExtensionPlugin>[],
   }) {
     return _executeBuildRpc(
       buildMode: buildMode,
@@ -179,6 +213,7 @@ base class ExtensionBuildManager {
       flutterRoot: flutterRoot,
       mainPath: mainPath,
       outputDir: outputDir,
+      plugins: plugins,
       projectRoot: projectRoot,
       resolvedArtifacts: resolvedArtifacts,
       rpcMethod: BuildService.buildMethod,
@@ -231,6 +266,7 @@ base class ExtensionBuildManager {
     required String targetKind,
     required String targetName,
     Uri? buildDir,
+    List<ExtensionPlugin> plugins = const <ExtensionPlugin>[],
   }) async {
     if (!projectRoot.hasAbsolutePath) {
       throw ArgumentError.value(projectRoot, 'projectRoot', 'Must be an absolute path.');
@@ -280,6 +316,10 @@ base class ExtensionBuildManager {
           BuildService.flutterRootParam: flutterRoot.toString(),
           BuildService.mainPathParam: mainPath,
           BuildService.outputDirParam: outputDir.toString(),
+          if (plugins.isNotEmpty)
+            BuildService.pluginsParam: <Map<String, Object?>>[
+              for (final ExtensionPlugin plugin in plugins) plugin.toMap(),
+            ],
           BuildService.projectRootParam: projectRoot.toString(),
           BuildService.resolvedArtifactsParam: resolvedArtifacts,
           BuildService.targetNameParam: targetName,

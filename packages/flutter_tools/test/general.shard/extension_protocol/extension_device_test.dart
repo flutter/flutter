@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Category;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
@@ -351,6 +352,7 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
     required Uri projectRoot,
     required Map<String, String> resolvedArtifacts,
     required String targetName,
+    List<ExtensionPlugin> plugins = const <ExtensionPlugin>[],
   }) async => const ExtensionBuildResult(success: true);
 }
 
@@ -419,12 +421,14 @@ void main() {
       final List<TargetDevice> targetDevices = await client.getDevices();
       expect(targetDevices, hasLength(2));
 
+      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: client,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
         targetDevice: targetDevices.first,
       );
 
@@ -484,12 +488,18 @@ void main() {
 
         final client = ExtensionDeviceClient(conn, logger: logger);
         final List<TargetDevice> targetDevices = await client.getDevices();
+        final fs = MemoryFileSystem.test();
         final device = ExtensionBackedDevice(
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
-          fileSystem: MemoryFileSystem.test(),
+          fileSystem: fs,
           logger: logger,
+          projectFactory: FlutterProjectFactory(
+            config: FakeConfig(),
+            fileSystem: fs,
+            logger: logger,
+          ),
           targetDevice: targetDevices.firstWhere((TargetDevice d) => d.id == _primaryDeviceId),
         );
         addTearDown(device.dispose);
@@ -815,12 +825,14 @@ void main() {
 
       final client = ExtensionDeviceClient(conn, logger: logger);
       final List<TargetDevice> targetDevices = await client.getDevices();
+      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: client,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
         targetDevice: targetDevices.first,
       );
       addTearDown(device.dispose);
@@ -872,11 +884,13 @@ void main() {
       );
       addTearDown(manager.dispose);
 
+      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
         extensionBuildManager: _createBuildManager(extensionManager: manager, logger: logger),
         extensionManager: manager,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
       );
       addTearDown(discovery.dispose);
 
@@ -932,12 +946,14 @@ void main() {
       addTearDown(conn.dispose);
 
       final client = ExtensionDeviceClient(conn, logger: logger);
+      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         buildManager: _createBuildManager(logger: logger, targets: const <ExtensionBuildTarget>[]),
         connection: conn,
         deviceService: client,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
         targetDevice: const TargetDevice(
           buildTarget: 'custom-linux-build',
           category: Category.desktop,
@@ -1014,11 +1030,13 @@ void main() {
       );
       addTearDown(manager.dispose);
 
+      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
         extensionBuildManager: _createBuildManager(extensionManager: manager, logger: logger),
         extensionManager: manager,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger),
       );
       addTearDown(discovery.dispose);
 

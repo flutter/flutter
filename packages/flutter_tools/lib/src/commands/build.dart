@@ -23,6 +23,7 @@ import '../context/tool_context.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../macos/xcode.dart';
+import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
 import '../windows/visual_studio.dart';
@@ -294,8 +295,13 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:Artifacts artifacts, :Cache cache, :Config config, :FileSystem fs) =
-        toolContext;
+    final ToolContext(
+      :Artifacts artifacts,
+      :Cache cache,
+      :Config config,
+      :FileSystem fs,
+      :FlutterProjectFactory projectFactory,
+    ) = toolContext;
     final Directory projectDir = fs.currentDirectory;
     final BuildInfo buildInfo = await getBuildInfo();
     final Directory outputDir = resolveExtensionOutputDir(
@@ -310,12 +316,19 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
       buildMode: buildInfo.mode,
       target: target,
     );
+    final List<ExtensionPlugin> plugins = await resolveExtensionBuildTargetPlugins(
+      logger: logger,
+      project: projectFactory.fromDirectory(projectDir),
+      releaseMode: buildInfo.mode.isRelease,
+      target: target,
+    );
 
     final ExtensionBuildResult result = await _buildManager.build(
       buildMode: buildInfo.mode,
       flutterRoot: fs.directory(cache.flutterRoot).uri,
       mainPath: targetFile,
       outputDir: outputDir.uri,
+      plugins: plugins,
       projectRoot: projectDir.uri,
       resolvedArtifacts: resolvedArtifacts,
       targetName: target.name,

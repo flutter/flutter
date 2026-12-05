@@ -357,6 +357,31 @@ void main() {
         });
       }
 
+      test('throws RpcException on invalid plugins for build', () async {
+        final service = LinuxBuildService();
+        final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
+        final ExtensionRpcHandler buildHandler = handlers['build']!;
+
+        await expectLater(
+          () => buildHandler(<String, Object?>{
+            ...validParams,
+            BuildService.pluginsParam: 'invalid_plugins',
+          }),
+          throwsA(
+            isA<Exception>().having(
+              (Exception e) => e.toString(),
+              'toString',
+              allOf(
+                contains('-32602'),
+                contains(
+                  'Invalid "${BuildService.pluginsParam}": expected List<Object?>?, got String.',
+                ),
+              ),
+            ),
+          ),
+        );
+      });
+
       final assembleOnlyInvalidCases =
           <(String description, Map<String, Object?> overrides, String expectedMessage)>[
             (
@@ -368,6 +393,11 @@ void main() {
               'relative buildDir',
               <String, Object?>{BuildService.buildDirParam: 'relative/build'},
               'Missing or invalid "${BuildService.buildDirParam}" parameter.',
+            ),
+            (
+              'unsupported plugins parameter',
+              <String, Object?>{BuildService.pluginsParam: const <Object?>[]},
+              'Parameter "${BuildService.pluginsParam}" is not supported by "${BuildService.assembleMethod}".',
             ),
           ];
 

@@ -11,6 +11,16 @@ import 'package:meta/meta.dart';
 
 import 'protocol_base/service.dart';
 
+typedef _CommonBuildParams = ({
+  BuildMode buildMode,
+  Uri flutterRoot,
+  String mainPath,
+  Uri outputDir,
+  Uri projectRoot,
+  Map<String, String> resolvedArtifacts,
+  String targetName,
+});
+
 /// Context passed to an extension target's [BuildTarget.build] method.
 @immutable
 class ExtensionBuildContext {
@@ -21,7 +31,49 @@ class ExtensionBuildContext {
     required this.outputDir,
     required this.projectRoot,
     required this.resolvedArtifacts,
+    this.plugins = const <ExtensionPlugin>[],
   });
+
+  /// The compilation mode for the build.
+  final BuildMode buildMode;
+
+  /// The absolute directory URI (ending with `/`) to the Flutter SDK root directory.
+  final Uri flutterRoot;
+
+  /// The path to the main entrypoint file (typically `lib/main.dart`).
+  final String mainPath;
+
+  /// The absolute directory URI (ending with `/`) where final build outputs should be placed.
+  final Uri outputDir;
+
+  /// Resolved platform plugins for this target when [BuildTarget.pluginPlatformKey] is set.
+  final List<ExtensionPlugin> plugins;
+
+  /// The absolute directory URI (ending with `/`) to the root directory of the Flutter project being built.
+  final Uri projectRoot;
+
+  /// A map of resolved engine artifact names to their absolute paths on the host.
+  ///
+  /// Keys correspond to [ExtensionArtifact.name] or [ExtensionHostArtifact.name] values.
+  final Map<String, String> resolvedArtifacts;
+}
+
+/// Context passed to an extension target's [AssembleTarget.build] method.
+@immutable
+class ExtensionAssembleContext {
+  const ExtensionAssembleContext({
+    required this.buildDir,
+    required this.buildMode,
+    required this.flutterRoot,
+    required this.mainPath,
+    required this.outputDir,
+    required this.projectRoot,
+    required this.resolvedArtifacts,
+  });
+
+  /// The absolute directory URI (ending with `/`) used for intermediate build
+  /// artifacts (matching [BuiltInPlaceholders.buildDir]).
+  final Uri buildDir;
 
   /// The compilation mode for the build.
   final BuildMode buildMode;
@@ -42,24 +94,6 @@ class ExtensionBuildContext {
   ///
   /// Keys correspond to [ExtensionArtifact.name] or [ExtensionHostArtifact.name] values.
   final Map<String, String> resolvedArtifacts;
-}
-
-/// Context passed to an extension target's [AssembleTarget.build] method.
-@immutable
-class ExtensionAssembleContext extends ExtensionBuildContext {
-  const ExtensionAssembleContext({
-    required this.buildDir,
-    required super.buildMode,
-    required super.flutterRoot,
-    required super.mainPath,
-    required super.outputDir,
-    required super.projectRoot,
-    required super.resolvedArtifacts,
-  });
-
-  /// The absolute directory URI (ending with `/`) used for intermediate build
-  /// artifacts (matching [BuiltInPlaceholders.buildDir]).
-  final Uri buildDir;
 }
 
 /// Abstract target for a custom `flutter build <subcommand>` target.
@@ -111,6 +145,10 @@ abstract base class BuildTarget {
 
   /// Host-side build tool or library artifacts required by this build target.
   Set<ExtensionHostArtifact> get hostArtifacts => const <ExtensionHostArtifact>{};
+
+  /// Optional platform key under `flutter.plugin.platforms.<key>` in `pubspec.yaml`
+  /// used to resolve plugins for this target (e.g. `'linux'`, `'custom_platform'`).
+  String? get pluginPlatformKey => null;
 
   /// Performs the actual compilation/build steps in the extension process/isolate.
   ///
@@ -219,6 +257,9 @@ abstract base class BuildService extends ToolExtensionService {
   /// RPC parameter key for the output directory.
   static const String outputDirParam = 'outputDir';
 
+  /// RPC parameter key for the resolved platform plugins list.
+  static const String pluginsParam = 'plugins';
+
   /// RPC parameter key for the project root path.
   static const String projectRootParam = 'projectRoot';
 
@@ -264,6 +305,7 @@ abstract base class BuildService extends ToolExtensionService {
             hostArtifacts: target.hostArtifacts,
             name: target.name,
             outputDir: target.outputDir,
+            pluginPlatformKey: target.pluginPlatformKey,
             targetPlatform: target.targetPlatform,
           ).toMap(),
         )
@@ -295,9 +337,7 @@ abstract base class BuildService extends ToolExtensionService {
     return uri.path.endsWith('/') ? uri : uri.replace(path: '${uri.path}/');
   }
 
-  static (String targetName, ExtensionBuildContext context) _parseBuildRequest(
-    Map<String, Object?> params,
-  ) {
+  static _CommonBuildParams _parseCommonBuildParams(Map<String, Object?> params) {
     final String targetName;
     final Uri projectRootUri;
     final String mainPath;
@@ -333,21 +373,51 @@ abstract base class BuildService extends ToolExtensionService {
       throw RpcException.invalidParams('Invalid "$resolvedArtifactsParam" parameter: ${e.message}');
     }
 
-    final context = ExtensionBuildContext(
+    return (
       buildMode: mode,
       flutterRoot: flutterRootUri,
       mainPath: mainPath,
       outputDir: outputDirUri,
       projectRoot: projectRootUri,
       resolvedArtifacts: resolvedArtifacts,
+      targetName: targetName,
     );
-    return (targetName, context);
+  }
+
+  static (String targetName, ExtensionBuildContext context) _parseBuildRequest(
+    Map<String, Object?> params,
+  ) {
+    final _CommonBuildParams common = _parseCommonBuildParams(params);
+    final List<ExtensionPlugin> plugins;
+    try {
+      final List<Object?>? rawPlugins = params.nullableField<List<Object?>>(pluginsParam);
+      plugins = rawPlugins != null
+          ? ExtensionPlugin.listFromJson(rawPlugins)
+          : const <ExtensionPlugin>[];
+    } on FormatException catch (e) {
+      throw RpcException.invalidParams(e.message);
+    }
+    final context = ExtensionBuildContext(
+      buildMode: common.buildMode,
+      flutterRoot: common.flutterRoot,
+      mainPath: common.mainPath,
+      outputDir: common.outputDir,
+      plugins: plugins,
+      projectRoot: common.projectRoot,
+      resolvedArtifacts: common.resolvedArtifacts,
+    );
+    return (common.targetName, context);
   }
 
   static (String targetName, ExtensionAssembleContext context) _parseAssembleRequest(
     Map<String, Object?> params,
   ) {
-    final (String targetName, ExtensionBuildContext buildContext) = _parseBuildRequest(params);
+    if (params.containsKey(pluginsParam)) {
+      throw RpcException.invalidParams(
+        'Parameter "$pluginsParam" is not supported by "$assembleMethod".',
+      );
+    }
+    final _CommonBuildParams common = _parseCommonBuildParams(params);
     final Uri buildDirUri;
     try {
       buildDirUri = _requireAbsoluteDirectoryUri(params, buildDirParam);
@@ -356,14 +426,14 @@ abstract base class BuildService extends ToolExtensionService {
     }
     final context = ExtensionAssembleContext(
       buildDir: buildDirUri,
-      buildMode: buildContext.buildMode,
-      flutterRoot: buildContext.flutterRoot,
-      mainPath: buildContext.mainPath,
-      outputDir: buildContext.outputDir,
-      projectRoot: buildContext.projectRoot,
-      resolvedArtifacts: buildContext.resolvedArtifacts,
+      buildMode: common.buildMode,
+      flutterRoot: common.flutterRoot,
+      mainPath: common.mainPath,
+      outputDir: common.outputDir,
+      projectRoot: common.projectRoot,
+      resolvedArtifacts: common.resolvedArtifacts,
     );
-    return (targetName, context);
+    return (common.targetName, context);
   }
 
   Future<Map<String, Object?>> _buildRpc(Map<String, Object?> params) async {
