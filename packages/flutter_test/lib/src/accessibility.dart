@@ -103,6 +103,10 @@ abstract class AccessibilityGuideline {
 ///
 /// Each platform defines its own guidelines for minimum tap areas.
 ///
+/// A target at a scrollable boundary may be partially scrolled out of view. Its
+/// width or height is not checked when scrolling can reveal more of the target
+/// along that axis.
+///
 /// See also:
 ///  * [AccessibilityGuideline], which provides a general overview of
 ///    accessibility guidelines and how to use them.
@@ -153,16 +157,30 @@ class MinimumTapTargetGuideline extends AccessibilityGuideline {
     Rect paintBounds = node.rect;
     SemanticsNode? current = node;
 
+    // Whether scrolling can reveal more of the target's width and height, in
+    // the coordinate space of paintBounds.
+    var canRevealWidth = false;
+    var canRevealHeight = false;
+
     while (current != null) {
+      // A target can only be scrolled out of view by its ancestors. Compare
+      // bounds before moving into the parent's coordinate space.
+      if (current != node && current.flagsCollection.hasImplicitScrolling) {
+        final (bool width, bool height) = _revealableAxes(paintBounds, current);
+        canRevealWidth = canRevealWidth || width;
+        canRevealHeight = canRevealHeight || height;
+        if (canRevealWidth && canRevealHeight) {
+          return result;
+        }
+      }
       final Matrix4? transform = current.transform;
       if (transform != null) {
+        (canRevealWidth, canRevealHeight) = _transformAxes(
+          transform,
+          canRevealWidth,
+          canRevealHeight,
+        );
         paintBounds = MatrixUtils.transformRect(transform, paintBounds);
-      }
-      // skip node if it is touching the edge scrollable, since it might
-      // be partially scrolled offscreen.
-      if (current.flagsCollection.hasImplicitScrolling &&
-          _isAtBoundary(paintBounds, current.rect)) {
-        return result;
       }
       current = current.parent;
     }
@@ -174,8 +192,8 @@ class MinimumTapTargetGuideline extends AccessibilityGuideline {
 
     // shrink by device pixel ratio.
     final Size candidateSize = paintBounds.size / view.devicePixelRatio;
-    if (candidateSize.width < size.width - precisionErrorTolerance ||
-        candidateSize.height < size.height - precisionErrorTolerance) {
+    if ((!canRevealWidth && candidateSize.width < size.width - precisionErrorTolerance) ||
+        (!canRevealHeight && candidateSize.height < size.height - precisionErrorTolerance)) {
       result += Evaluation.fail(
         '$node: expected tap target size of at least $size, '
         'but found $candidateSize\n'
@@ -183,6 +201,55 @@ class MinimumTapTargetGuideline extends AccessibilityGuideline {
       );
     }
     return result;
+  }
+
+  /// Returns whether scrolling `scrollable` can reveal more of the width and
+  /// the height of `child`, whose bounds are in the scrollable's coordinate
+  /// space.
+  static (bool, bool) _revealableAxes(Rect child, SemanticsNode scrollable) {
+    final Rect bounds = scrollable.rect;
+    final bool atLeft = child.left - bounds.left <= _kMinimumGapToBoundary;
+    final bool atRight = bounds.right - child.right <= _kMinimumGapToBoundary;
+    final bool atTop = child.top - bounds.top <= _kMinimumGapToBoundary;
+    final bool atBottom = bounds.bottom - child.bottom <= _kMinimumGapToBoundary;
+    if (!atLeft && !atRight && !atTop && !atBottom) {
+      return (false, false);
+    }
+    final SemanticsData data = scrollable.getSemanticsData();
+    final bool scrollLeft = data.hasAction(ui.SemanticsAction.scrollLeft);
+    final bool scrollRight = data.hasAction(ui.SemanticsAction.scrollRight);
+    final bool scrollUp = data.hasAction(ui.SemanticsAction.scrollUp);
+    final bool scrollDown = data.hasAction(ui.SemanticsAction.scrollDown);
+    if (!scrollLeft && !scrollRight && !scrollUp && !scrollDown) {
+      // A scrollable that is not dragged directly, such as the body of a
+      // NestedScrollView, has no directional scroll actions. Its scroll
+      // direction is unknown, so any edge may hide part of the target when
+      // there is content to scroll to.
+      final bool canScroll = (data.scrollExtentMax ?? 0.0) > (data.scrollExtentMin ?? 0.0);
+      return (canScroll && (atLeft || atRight), canScroll && (atTop || atBottom));
+    }
+    // Scroll actions describe finger movement, not viewport movement. For
+    // example, scrollRight reveals content clipped at the left edge.
+    return (
+      (atLeft && scrollRight) || (atRight && scrollLeft),
+      (atTop && scrollDown) || (atBottom && scrollUp),
+    );
+  }
+
+  /// Maps the axes along which scrolling can reveal more of a target through
+  /// `transform`.
+  ///
+  /// For example, a quarter turn swaps the two axes.
+  static (bool, bool) _transformAxes(Matrix4 transform, bool width, bool height) {
+    bool affects(int row, int column) {
+      return transform.entry(row, column).abs() > precisionErrorTolerance ||
+          transform.entry(3, column).abs() > precisionErrorTolerance;
+    }
+
+    return (
+      (width && affects(0, 0)) || (height && affects(0, 1)),
+      (width && affects(1, 0)) || (height && affects(1, 1)),
+    );
   }
 
   static bool _isAtBoundary(Rect child, Rect parent) {
