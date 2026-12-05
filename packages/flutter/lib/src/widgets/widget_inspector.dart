@@ -586,7 +586,7 @@ class _ScreenshotPaintingContext extends PaintingContext {
   ///  * [RenderRepaintBoundary.toImage] for a similar API for [RenderObject]s
   ///    that are repaint boundaries that can be used outside of the inspector.
   ///  * [OffsetLayer.toImage] for a similar API at the layer level.
-  ///  * [dart:ui.Scene.toImage] for more information about the image returned.
+  ///  * [Scene.toImage] for more information about the image returned.
   static Future<ui.Image> toImage(
     RenderObject renderObject,
     Rect renderBounds, {

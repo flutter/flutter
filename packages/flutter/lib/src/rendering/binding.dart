@@ -399,7 +399,7 @@ mixin RendererBinding
 
   /// Called when the system metrics change.
   ///
-  /// See [dart:ui.PlatformDispatcher.onMetricsChanged].
+  /// See [PlatformDispatcher.onMetricsChanged].
   @protected
   @visibleForTesting
   void handleMetricsChanged() {
@@ -415,7 +415,7 @@ mixin RendererBinding
 
   /// Called when the platform text scale factor changes.
   ///
-  /// See [dart:ui.PlatformDispatcher.onTextScaleFactorChanged].
+  /// See [PlatformDispatcher.onTextScaleFactorChanged].
   @protected
   void handleTextScaleFactorChanged() {}
 
@@ -442,13 +442,13 @@ mixin RendererBinding
   /// ```
   /// {@end-tool}
   ///
-  /// See [dart:ui.PlatformDispatcher.onPlatformBrightnessChanged].
+  /// See [PlatformDispatcher.onPlatformBrightnessChanged].
   @protected
   void handlePlatformBrightnessChanged() {}
 
   /// Called when the [PlatformDispatcher.alwaysUse24HourFormat] setting changes.
   ///
-  /// See [dart:ui.PlatformDispatcher.onAlwaysUse24HourFormatChanged].
+  /// See [PlatformDispatcher.onAlwaysUse24HourFormatChanged].
   @protected
   void handleAlwaysUse24HourFormatChanged() {}
 
@@ -663,7 +663,7 @@ mixin RendererBinding
   /// completed this frame.
   ///
   /// After [handleBeginFrame], [handleDrawFrame], which is registered with
-  /// [dart:ui.PlatformDispatcher.onDrawFrame], is called, which invokes all the
+  /// [PlatformDispatcher.onDrawFrame], is called, which invokes all the
   /// persistent frame callbacks, of which the most notable is this method,
   /// [drawFrame], which proceeds as follows:
   ///

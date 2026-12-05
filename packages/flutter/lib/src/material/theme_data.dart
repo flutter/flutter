@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:io' as io;
+///
 /// @docImport 'package:flutter/material.dart';
 library;
 
@@ -1030,7 +1032,7 @@ class ThemeData with Diagnosticable {
   /// objects at lower layers that try to emulate the underlying platform
   /// can depend on [defaultTargetPlatform] directly, or may require
   /// that the target platform be provided as an argument. The
-  /// [dart:io.Platform] object should only be used directly when it's critical
+  /// [io.Platform] object should only be used directly when it's critical
   /// to actually know the current platform, without any overrides possible (for
   /// example, when a system API is about to be called).
   ///
