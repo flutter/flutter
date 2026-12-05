@@ -373,6 +373,233 @@ void main() {
       handle.dispose();
     },
   );
+
+  testWidgets('showSemanticsDebugger service extension shows and hides the semantics debugger', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const TestWidgetsApp(home: Text('Home')));
+    expect(find.byType(SemanticsDebugger), findsNothing);
+
+    expect(await _showSemanticsDebugger(tester, true), <String, Object?>{'enabled': 'true'});
+    expect(find.byType(SemanticsDebugger), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+
+    expect(await _showSemanticsDebugger(tester, false), <String, Object?>{'enabled': 'false'});
+    expect(find.byType(SemanticsDebugger), findsNothing);
+    expect(find.text('Home'), findsOneWidget);
+  });
+
+  testWidgets(
+    'showSemanticsDebugger service extension does not add a second SemanticsDebugger when WidgetsApp.showSemanticsDebugger is true',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xFFFFFFFF),
+          showSemanticsDebugger: true,
+          builder: (BuildContext context, Widget? child) => const Text('Home'),
+        ),
+      );
+      expect(find.byType(SemanticsDebugger), findsOneWidget);
+
+      expect(await _showSemanticsDebugger(tester, true), <String, Object?>{'enabled': 'true'});
+      expect(find.byType(SemanticsDebugger), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'showSemanticsDebugger service extension asks for a frame only when the value changes',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(const TestWidgetsApp(home: Text('Home')));
+      // The first frame of the app asks for one more.
+      await tester.pumpAndSettle();
+
+      final binding = tester.binding as AccessibilityEvaluationTestBinding;
+      expect(binding.hasScheduledFrame, isFalse);
+
+      // A read, an unknown parameter, and a write of the value it already has
+      // leave the app alone.
+      expect(
+        await binding.testExtension(
+          WidgetsServiceExtensions.showSemanticsDebugger.name,
+          <String, String>{},
+        ),
+        <String, Object?>{'enabled': 'false'},
+      );
+      expect(binding.hasScheduledFrame, isFalse);
+
+      expect(
+        await binding.testExtension(
+          WidgetsServiceExtensions.showSemanticsDebugger.name,
+          <String, String>{'other': 'true'},
+        ),
+        <String, Object?>{'enabled': 'false'},
+      );
+      expect(binding.hasScheduledFrame, isFalse);
+
+      expect(
+        await binding.testExtension(
+          WidgetsServiceExtensions.showSemanticsDebugger.name,
+          <String, String>{'enabled': 'false'},
+        ),
+        <String, Object?>{'enabled': 'false'},
+      );
+      expect(binding.hasScheduledFrame, isFalse);
+
+      expect(
+        await binding.testExtension(
+          WidgetsServiceExtensions.showSemanticsDebugger.name,
+          <String, String>{'enabled': 'not-a-bool'},
+        ),
+        <String, Object?>{'enabled': 'false'},
+      );
+      expect(binding.hasScheduledFrame, isFalse);
+
+      // A new value answers without waiting for a frame, and asks for one.
+      expect(
+        await binding.testExtension(
+          WidgetsServiceExtensions.showSemanticsDebugger.name,
+          <String, String>{'enabled': 'true'},
+        ),
+        <String, Object?>{'enabled': 'true'},
+      );
+      expect(binding.hasScheduledFrame, isTrue);
+      await tester.pumpAndSettle();
+      expect(find.byType(SemanticsDebugger), findsOneWidget);
+      expect(binding.hasScheduledFrame, isFalse);
+
+      // Writing the same true value does not ask for a frame.
+      expect(
+        await binding.testExtension(
+          WidgetsServiceExtensions.showSemanticsDebugger.name,
+          <String, String>{'enabled': 'true'},
+        ),
+        <String, Object?>{'enabled': 'true'},
+      );
+      expect(binding.hasScheduledFrame, isFalse);
+
+      // Turning it back off asks for a frame.
+      expect(
+        await binding.testExtension(
+          WidgetsServiceExtensions.showSemanticsDebugger.name,
+          <String, String>{'enabled': 'false'},
+        ),
+        <String, Object?>{'enabled': 'false'},
+      );
+      expect(binding.hasScheduledFrame, isTrue);
+      await tester.pump();
+      expect(find.byType(SemanticsDebugger), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'showSemanticsDebugger service extension keeps app state without rebuilding or reassembling',
+    (WidgetTester tester) async {
+      final shellLog = _LifecycleLog();
+      final detailsLog = _LifecycleLog();
+
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: const Text('Home'),
+          builder: (BuildContext context, Widget? child) {
+            return _StateTracker(log: shellLog, child: child!);
+          },
+          routes: <String, WidgetBuilder>{
+            '/details': (BuildContext context) => _Details(log: detailsLog),
+          },
+        ),
+      );
+      tester.state<NavigatorState>(find.byType(Navigator)).pushNamed('/details');
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), 'Some text');
+      _listPosition(tester).jumpTo(500.0);
+      await tester.pump();
+
+      final int shellBuildsBefore = shellLog.builds;
+      final int detailsBuildsBefore = detailsLog.builds;
+      expect(shellLog.inits, 1);
+      expect(shellLog.disposes, 0);
+      expect(shellLog.reassembles, 0);
+      expect(detailsLog.inits, 1);
+      expect(detailsLog.disposes, 0);
+      expect(detailsLog.reassembles, 0);
+
+      for (final enabled in <bool>[true, false]) {
+        await _showSemanticsDebugger(tester, enabled);
+        expect(find.byType(SemanticsDebugger), enabled ? findsOneWidget : findsNothing);
+        expect(find.text('Some text'), findsOneWidget);
+        expect(_listPosition(tester).pixels, 500.0);
+        // The text field keeps the focus and its connection to the keyboard.
+        expect(
+          tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasPrimaryFocus,
+          isTrue,
+        );
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+
+        // State above the Navigator and inside the route is neither recreated,
+        // rebuilt, nor reassembled.
+        expect(shellLog.inits, 1);
+        expect(shellLog.disposes, 0);
+        expect(shellLog.reassembles, 0);
+        expect(shellLog.builds, shellBuildsBefore);
+        expect(detailsLog.inits, 1);
+        expect(detailsLog.disposes, 0);
+        expect(detailsLog.reassembles, 0);
+        expect(detailsLog.builds, detailsBuildsBefore);
+      }
+
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(_Details), findsNothing);
+      expect(find.text('Home'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'showSemanticsDebugger service extension delivers semantics actions instead of pointer events',
+    (WidgetTester tester) async {
+      var pointerDowns = 0;
+      var semanticsTaps = 0;
+      const targetKey = Key('target');
+
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (PointerDownEvent event) => pointerDowns += 1,
+              child: Semantics(
+                label: 'Target',
+                onTap: () => semanticsTaps += 1,
+                child: const SizedBox.square(key: targetKey, dimension: 100.0),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Offset center = tester.getCenter(find.byKey(targetKey));
+      await tester.tapAt(center);
+      await tester.pump();
+      expect(pointerDowns, 1);
+      expect(semanticsTaps, 0);
+
+      await _showSemanticsDebugger(tester, true);
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(center);
+      await tester.pump();
+      expect(pointerDowns, 1);
+      expect(semanticsTaps, 1);
+
+      await _showSemanticsDebugger(tester, false);
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(center);
+      await tester.pump();
+      expect(pointerDowns, 2);
+      expect(semanticsTaps, 1);
+    },
+  );
 }
 
 Future<void> _pumpTestWidget(WidgetTester tester) async {
@@ -403,4 +630,125 @@ Future<Map<String, Object?>> _runEvaluation(WidgetTester tester, Map<String, Str
     throw error!;
   }
   return result ?? <String, Object?>{};
+}
+
+/// Calls the `showSemanticsDebugger` service extension to show or hide the
+/// semantics debugger, pumps a frame, and returns what the extension returns.
+Future<Map<String, Object?>> _showSemanticsDebugger(WidgetTester tester, bool enabled) async {
+  final binding = tester.binding as AccessibilityEvaluationTestBinding;
+  final Map<String, Object?> result = await binding.testExtension(
+    WidgetsServiceExtensions.showSemanticsDebugger.name,
+    <String, String>{'enabled': '$enabled'},
+  );
+  await tester.pump();
+  return result;
+}
+
+ScrollPosition _listPosition(WidgetTester tester) {
+  return tester
+      .state<ScrollableState>(
+        find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)),
+      )
+      .position;
+}
+
+class _LifecycleLog {
+  int inits = 0;
+  int disposes = 0;
+  int reassembles = 0;
+  int builds = 0;
+}
+
+class _StateTracker extends StatefulWidget {
+  const _StateTracker({required this.log, required this.child});
+
+  final _LifecycleLog log;
+  final Widget child;
+
+  @override
+  State<_StateTracker> createState() => _StateTrackerState();
+}
+
+class _StateTrackerState extends State<_StateTracker> {
+  @override
+  void initState() {
+    super.initState();
+    widget.log.inits += 1;
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    widget.log.reassembles += 1;
+  }
+
+  @override
+  void dispose() {
+    widget.log.disposes += 1;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    widget.log.builds += 1;
+    return widget.child;
+  }
+}
+
+/// A page whose text, focus and scroll position are lost if its state is.
+class _Details extends StatefulWidget {
+  const _Details({required this.log});
+
+  final _LifecycleLog log;
+
+  @override
+  State<_Details> createState() => _DetailsState();
+}
+
+class _DetailsState extends State<_Details> {
+  final TextEditingController _controller = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.log.inits += 1;
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    widget.log.reassembles += 1;
+  }
+
+  @override
+  void dispose() {
+    widget.log.disposes += 1;
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    widget.log.builds += 1;
+    return Column(
+      children: <Widget>[
+        EditableText(
+          controller: _controller,
+          focusNode: _focusNode,
+          style: const TextStyle(),
+          cursorColor: const Color(0xFF000000),
+          backgroundCursorColor: const Color(0xFF000000),
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemExtent: 50.0,
+            itemCount: 100,
+            itemBuilder: (BuildContext context, int index) => Text('Item $index'),
+          ),
+        ),
+      ],
+    );
+  }
 }

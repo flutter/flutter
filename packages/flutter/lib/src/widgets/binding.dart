@@ -531,6 +531,32 @@ mixin WidgetsBinding
       _debugShowWidgetInspectorOverrideNotifierObject ??= ValueNotifier<bool>(false);
   ValueNotifier<bool>? _debugShowWidgetInspectorOverrideNotifierObject;
 
+  /// If true, forces the semantics debugger to be visible.
+  ///
+  /// Overrides [WidgetsApp.showSemanticsDebugger]. Only has an effect in debug
+  /// mode.
+  ///
+  /// Used by the `showSemanticsDebugger` VM service extension.
+  ///
+  /// See also:
+  ///
+  ///  * [WidgetsApp.showSemanticsDebugger], which turns on the semantics
+  ///    debugger for one [WidgetsApp].
+  ///  * [debugShowSemanticsDebuggerOverrideNotifier], which notifies listeners
+  ///    when this value changes.
+  bool get debugShowSemanticsDebuggerOverride {
+    return debugShowSemanticsDebuggerOverrideNotifier.value;
+  }
+
+  set debugShowSemanticsDebuggerOverride(bool value) {
+    debugShowSemanticsDebuggerOverrideNotifier.value = value;
+  }
+
+  /// Notifier for [debugShowSemanticsDebuggerOverride].
+  ValueNotifier<bool> get debugShowSemanticsDebuggerOverrideNotifier =>
+      _debugShowSemanticsDebuggerOverrideNotifierObject ??= ValueNotifier<bool>(false);
+  ValueNotifier<bool>? _debugShowSemanticsDebuggerOverrideNotifierObject;
+
   /// The notifier for whether or not taps on the device are treated as widget
   /// selections when the widget inspector is enabled.
   ///
@@ -568,6 +594,8 @@ mixin WidgetsBinding
     _debugShowWidgetInspectorOverrideNotifierObject = null;
     _debugWidgetInspectorSelectionOnTapEnabledNotifierObject?.dispose();
     _debugWidgetInspectorSelectionOnTapEnabledNotifierObject = null;
+    _debugShowSemanticsDebuggerOverrideNotifierObject?.dispose();
+    _debugShowSemanticsDebuggerOverrideNotifierObject = null;
   }
 
   void _debugAddStackFilters() {
@@ -825,6 +853,13 @@ mixin WidgetsBinding
           }
           WidgetsApp.debugAllowBannerOverride = value;
           return _forceRebuild();
+        },
+      );
+      registerBoolServiceExtension(
+        name: WidgetsServiceExtensions.showSemanticsDebugger.name,
+        getter: () async => debugShowSemanticsDebuggerOverride,
+        setter: (bool value) async {
+          debugShowSemanticsDebuggerOverride = value;
         },
       );
       AccessibilityInspector.instance.initServiceExtensions(registerServiceExtension);
