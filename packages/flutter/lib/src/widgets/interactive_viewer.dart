@@ -458,6 +458,10 @@ class InteractiveViewer extends StatefulWidget {
   /// given Vector3.
   @visibleForTesting
   static Vector3 getNearestPointInside(Vector3 point, Quad quad) {
+    if (!point.x.isFinite || !point.y.isFinite) {
+      return quad.point0;
+    }
+
     // If the point is inside the axis aligned bounding box, then it's ok where
     // it is.
     if (pointIsInside(point, quad)) {
@@ -472,12 +476,12 @@ class InteractiveViewer extends StatefulWidget {
       InteractiveViewer.getNearestPointOnLine(point, quad.point3, quad.point0),
     ];
     double minDistance = double.infinity;
-    late Vector3 closestOverall;
+    Vector3 closestOverall = closestPoints.first;
     for (final closePoint in closestPoints) {
       final double distance = math.sqrt(
         math.pow(point.x - closePoint.x, 2) + math.pow(point.y - closePoint.y, 2),
       );
-      if (distance < minDistance) {
+      if (distance.isFinite && distance < minDistance) {
         minDistance = distance;
         closestOverall = closePoint;
       }
@@ -648,6 +652,9 @@ class _InteractiveViewerState extends State<InteractiveViewer> with TickerProvid
     // Don't allow a scale that results in an overall scale beyond min/max
     // scale.
     final double currentScale = _transformer.value.getMaxScaleOnAxis();
+    if (!scale.isFinite || scale < 0 || !currentScale.isFinite || currentScale <= 0) {
+      return matrix.clone();
+    }
     final double totalScale = math.max(
       currentScale * scale,
       // Ensure that the scale cannot make the child so big that it can't fit
