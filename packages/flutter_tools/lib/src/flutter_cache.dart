@@ -17,6 +17,7 @@ import 'base/logger.dart';
 import 'base/os.dart' show OperatingSystemUtils;
 import 'base/platform.dart';
 import 'base/process.dart';
+import 'build_info.dart';
 import 'cache.dart';
 import 'dart/package_map.dart';
 import 'dart/pub.dart';
@@ -47,6 +48,7 @@ class FlutterCache extends Cache {
     registerArtifact(WindowsEngineArtifacts(this, platform: platform));
     registerArtifact(MacOSEngineArtifacts(this, platform: platform));
     registerArtifact(LinuxEngineArtifacts(this, platform: platform));
+    registerArtifact(DesktopCrossArchEngineArtifacts(this));
     registerArtifact(LinuxFuchsiaSDKArtifacts(this, platform: platform));
     registerArtifact(MacOSFuchsiaSDKArtifacts(this, platform: platform));
     registerArtifact(FlutterRunnerSDKArtifacts(this, platform: platform));
@@ -336,6 +338,68 @@ class WindowsEngineArtifacts extends EngineCachedArtifact {
   List<String> getLicenseDirs() => const <String>[];
 }
 
+/// Artifacts required to build desktop apps for an architecture other than
+/// the host's.
+///
+/// Downloads the engine artifacts of every target in
+/// [getDesktopCrossBuildTargets] for the host. These are the same artifacts
+/// that a host of the target architecture downloads with
+/// [DevelopmentArtifact.windows] or [DevelopmentArtifact.linux].
+class DesktopCrossArchEngineArtifacts extends EngineCachedArtifact {
+  DesktopCrossArchEngineArtifacts(Cache cache)
+    : super('desktop-cross-arch-sdk', cache, DevelopmentArtifact.desktopCrossArch);
+
+  @override
+  String get displayName => 'Desktop SDK (cross-architecture)';
+
+  @override
+  List<String> getPackageDirs() => const <String>[];
+
+  @override
+  List<List<String>> getBinaryDirs() {
+    return <List<String>>[
+      for (final TargetPlatform target in getDesktopCrossBuildTargets(cache.osUtils.hostPlatform))
+        ..._getDesktopCrossBuildBinaryDirs(target),
+    ];
+  }
+
+  List<List<String>> _getDesktopCrossBuildBinaryDirs(TargetPlatform target) {
+    final String arch = target.cpuArch.name;
+    switch (target) {
+      case TargetPlatform.windows_x64:
+      case TargetPlatform.windows_arm64:
+        return <List<String>>[
+          // Contains the icudtl.dat for the target.
+          <String>['windows-$arch', 'windows-$arch/artifacts.zip'],
+          ..._getWindowsDesktopBinaryDirs(arch),
+        ];
+      case TargetPlatform.linux_x64:
+      case TargetPlatform.linux_arm64:
+      case TargetPlatform.linux_riscv64:
+        return <List<String>>[
+          // Contains the icudtl.dat for the target.
+          <String>['linux-$arch', 'linux-$arch/artifacts.zip'],
+          ..._getLinuxDesktopBinaryDirs(arch),
+        ];
+      case TargetPlatform.android:
+      case TargetPlatform.android_arm:
+      case TargetPlatform.android_arm64:
+      case TargetPlatform.android_x64:
+      case TargetPlatform.darwin:
+      case TargetPlatform.fuchsia_arm64:
+      case TargetPlatform.fuchsia_x64:
+      case TargetPlatform.ios:
+      case TargetPlatform.tester:
+      case TargetPlatform.web_javascript:
+      case TargetPlatform.unsupported:
+        throw StateError('$target is not a desktop cross-build target.');
+    }
+  }
+
+  @override
+  List<String> getLicenseDirs() => const <String>[];
+}
+
 /// Artifacts required for desktop Linux builds.
 class LinuxEngineArtifacts extends EngineCachedArtifact {
   LinuxEngineArtifacts(Cache cache, {required this._platform})
@@ -352,12 +416,7 @@ class LinuxEngineArtifacts extends EngineCachedArtifact {
   @override
   List<List<String>> getBinaryDirs() {
     if (_platform.isLinux || ignorePlatformFiltering) {
-      final String arch = cache.getHostPlatformArchName();
-      return <List<String>>[
-        <String>['linux-$arch', 'linux-$arch-debug/linux-$arch-flutter-gtk.zip'],
-        <String>['linux-$arch-profile', 'linux-$arch-profile/linux-$arch-flutter-gtk.zip'],
-        <String>['linux-$arch-release', 'linux-$arch-release/linux-$arch-flutter-gtk.zip'],
-      ];
+      return _getLinuxDesktopBinaryDirs(cache.getHostPlatformArchName());
     }
     return const <List<String>>[];
   }
@@ -870,6 +929,14 @@ class IosUsbArtifacts extends CachedArtifact {
 // TODO(zanderso): upload debug desktop artifacts to host-debug and
 // remove from existing host folder.
 // https://github.com/flutter/flutter/issues/38935
+
+List<List<String>> _getLinuxDesktopBinaryDirs(String arch) {
+  return <List<String>>[
+    <String>['linux-$arch', 'linux-$arch-debug/linux-$arch-flutter-gtk.zip'],
+    <String>['linux-$arch-profile', 'linux-$arch-profile/linux-$arch-flutter-gtk.zip'],
+    <String>['linux-$arch-release', 'linux-$arch-release/linux-$arch-flutter-gtk.zip'],
+  ];
+}
 
 List<List<String>> _getWindowsDesktopBinaryDirs(String arch) {
   return <List<String>>[

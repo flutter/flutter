@@ -408,6 +408,53 @@ void main() {
     );
   });
 
+  for (final windowsCrossBuildEnabled in <bool>[true, false]) {
+    test('precache --all-platforms on Windows ${windowsCrossBuildEnabled ? 'gets' : 'skips'} '
+        'desktop cross-arch artifacts when the Windows cross-build feature is '
+        '${windowsCrossBuildEnabled ? 'enabled' : 'disabled'}', () async {
+      final command = PrecacheCommand(
+        cache: cache,
+        toolContext: FakeToolContext(),
+        logger: BufferLogger.test(),
+        featureFlags: TestFeatureFlags(
+          isWindowsEnabled: true,
+          isWindowsCrossBuildEnabled: windowsCrossBuildEnabled,
+        ),
+        platform: FakePlatform(
+          operatingSystem: 'windows',
+          environment: <String, String>{
+            'FLUTTER_ROOT': 'flutter',
+            'FLUTTER_ALREADY_LOCKED': 'true',
+          },
+        ),
+      );
+
+      await createTestCommandRunner(command).run(const <String>['precache', '--all-platforms']);
+
+      expect(
+        cache.artifacts!.contains(DevelopmentArtifact.desktopCrossArch),
+        windowsCrossBuildEnabled,
+      );
+    });
+  }
+
+  test('precache does not get desktop cross-arch artifacts by default', () async {
+    final command = PrecacheCommand(
+      cache: cache,
+      toolContext: FakeToolContext(),
+      logger: BufferLogger.test(),
+      featureFlags: TestFeatureFlags(isWindowsEnabled: true, isWindowsCrossBuildEnabled: true),
+      platform: FakePlatform(
+        operatingSystem: 'windows',
+        environment: <String, String>{'FLUTTER_ROOT': 'flutter', 'FLUTTER_ALREADY_LOCKED': 'true'},
+      ),
+    );
+
+    await createTestCommandRunner(command).run(const <String>['precache']);
+
+    expect(cache.artifacts, isNot(contains(DevelopmentArtifact.desktopCrossArch)));
+  });
+
   test('precache with default artifacts does not override platform filtering', () async {
     final command = PrecacheCommand(
       cache: cache,

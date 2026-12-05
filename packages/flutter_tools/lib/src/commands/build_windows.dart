@@ -28,8 +28,29 @@ class BuildWindowsCommand extends BuildSubCommand {
     required this._featureFlags,
     required this._visualStudio,
   }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+    final OperatingSystemUtils os = toolContext.os;
+    final TargetPlatform defaultTargetPlatform = switch (os.hostPlatform) {
+      HostPlatform.windows_arm64 => TargetPlatform.windows_arm64,
+      _ => TargetPlatform.windows_x64,
+    };
+    _targetPlatformOption = DefaultedEnumOptionDescriptor<TargetPlatform>(
+      name: 'target-platform',
+      defaultsTo: defaultTargetPlatform,
+      values: const <TargetPlatform>[
+        TargetPlatform.windows_arm64,
+        TargetPlatform.windows_x64,
+      ],
+      nameMapper: (TargetPlatform platform) => platform.getName(),
+      valueParser: TargetPlatform.fromName,
+      help: 'The target platform for which the app is compiled.',
+    );
     registerOptionBundles(const <OptionBundle>[DesktopBuildOptionsBundle()]);
+    argParser.addDescriptors(<OptionDescriptor<Object?>>[
+      _targetPlatformOption,
+    ], verboseHelp: verboseHelp);
   }
+
+  late final DefaultedEnumOptionDescriptor<TargetPlatform> _targetPlatformOption;
 
   final BuildSystem buildSystem;
   final FeatureFlags _featureFlags;
@@ -46,6 +67,9 @@ class BuildWindowsCommand extends BuildSubCommand {
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => <DevelopmentArtifact>{
     DevelopmentArtifact.windows,
+    // The engine artifacts for the other architecture are only downloaded
+    // when they are needed.
+    if (_needCrossBuild) DevelopmentArtifact.desktopCrossArch,
   };
 
   @override
@@ -54,6 +78,13 @@ class BuildWindowsCommand extends BuildSubCommand {
   final VisualStudio _visualStudio;
 
   bool get configOnly => getValue(DesktopBuildOptionsBundle.configOnly);
+
+  /// Whether the target architecture differs from the host architecture.
+  ///
+  /// Unlike `build linux`, this is also needed by [requiredArtifacts], which
+  /// downloads the engine artifacts for the other architecture.
+  bool get _needCrossBuild =>
+      toolContext.os.hostPlatform.cpuArch != getValue(_targetPlatformOption).cpuArch;
 
   @override
   Future<FlutterCommandResult> runCommand() async {
@@ -65,6 +96,9 @@ class BuildWindowsCommand extends BuildSubCommand {
     ) = toolContext;
 
     final BuildInfo buildInfo = await getBuildInfo();
+    final TargetPlatform targetPlatform = getValue(_targetPlatformOption);
+    final bool needCrossBuild = _needCrossBuild;
+
     if (!_featureFlags.isWindowsEnabled) {
       throwToolExit(
         '"build windows" is not currently supported. To enable, run "flutter config --enable-windows-desktop".',
@@ -74,10 +108,21 @@ class BuildWindowsCommand extends BuildSubCommand {
       throwToolExit('"build windows" only supported on Windows hosts.');
     }
 
-    final defaultTargetPlatform = (os.hostPlatform == HostPlatform.windows_arm64)
-        ? 'windows-arm64'
-        : 'windows-x64';
-    final targetPlatform = TargetPlatform.fromName(defaultTargetPlatform);
+    if (needCrossBuild && !getDesktopCrossBuildTargets(os.hostPlatform).contains(targetPlatform)) {
+      throwToolExit(
+        'Building for ${targetPlatform.getName()} is not supported on '
+        'windows-${os.hostPlatform.cpuArchName} hosts. '
+        'Only Windows Arm64 hosts can build for another architecture (windows-x64).',
+      );
+    }
+    if (needCrossBuild && !_featureFlags.isWindowsCrossBuildEnabled) {
+      throwToolExit(
+        'Building for ${targetPlatform.getName()} on a '
+        'windows-${os.hostPlatform.cpuArchName} host is an experimental feature '
+        'that is only available on the master channel. To enable it there, run '
+        '"flutter config --enable-windows-cross-build".',
+      );
+    }
 
     await buildWindows(
       project.windows,

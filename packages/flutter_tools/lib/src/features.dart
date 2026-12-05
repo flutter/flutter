@@ -27,6 +27,7 @@ const allFlutterFeatures = <Feature>[
   lldbDebugging,
   uiSceneMigration,
   riscv64,
+  windowsCrossBuild,
   macOSArm64Only,
   hcpp,
   toolExtensionsFeature,
@@ -101,6 +102,10 @@ abstract class FeatureFlags {
 
   /// Whether riscv64 support is enabled.
   bool get isRiscv64SupportEnabled;
+
+  /// Whether Windows desktop apps can be built for an architecture other than
+  /// the host's.
+  bool get isWindowsCrossBuildEnabled;
 
   /// Whether to only build for arm64 when targeting macOS.
   bool get isMacOSArm64OnlyEnabled;
@@ -318,6 +323,17 @@ const riscv64 = Feature(
   master: FeatureChannelSetting(available: true, enabledByDefault: true),
   beta: FeatureChannelSetting(available: true),
   stable: FeatureChannelSetting(available: true),
+);
+
+/// The [Feature] for building Windows desktop apps for an architecture other
+/// than the host's (windows-x64 on a Windows Arm64 host).
+///
+/// Only available on the master channel.
+const windowsCrossBuild = Feature(
+  name: 'building Windows desktop apps for another architecture',
+  configSetting: 'enable-windows-cross-build',
+  environmentOverride: 'FLUTTER_WINDOWS_CROSS_BUILD',
+  master: FeatureChannelSetting(available: true, enabledByDefault: true),
 );
 
 /// Whether to only build for arm64 when targeting macOS.

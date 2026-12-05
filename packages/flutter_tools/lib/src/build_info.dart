@@ -830,6 +830,22 @@ List<CpuArch> getCpuArchsFromEnv(Map<String, String> defines) {
       defaultDarwinArchitectures;
 }
 
+/// Returns the desktop target platforms, other than its own, that
+/// [hostPlatform] can build for with the prebuilt engine artifacts.
+///
+/// A cross-build runs the target's engine tools, like gen_snapshot, on the
+/// host. Windows on Arm runs the x64 tools through its built-in x64
+/// emulation. Other hosts would need gen_snapshot binaries built for the host
+/// that compile for the target, as Android has them
+/// (https://github.com/flutter/flutter/issues/74929). macOS builds universal
+/// binaries instead.
+List<TargetPlatform> getDesktopCrossBuildTargets(HostPlatform hostPlatform) {
+  return switch (hostPlatform) {
+    HostPlatform.windows_arm64 => const <TargetPlatform>[TargetPlatform.windows_x64],
+    _ => const <TargetPlatform>[],
+  };
+}
+
 /// Returns the current [HostPlatform] for the given [platform] and
 /// [operatingSystemUtils].
 ///
