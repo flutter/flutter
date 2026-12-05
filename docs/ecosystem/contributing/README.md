@@ -142,12 +142,24 @@ Packages that receive a large number of PRs use a batched release model, both to
 
 ### Breaking changes
 
-Because we prefer to minimize breaking changes to packages after 1.0, breaking changes do not always follow the normal one-version-change-per-PR approach. Instead, when making a breaking change consider whether there are other breaking changes that should be made at the same time, and discuss with other regular contributors. If there are multiple changes to make, they can be batched as follows:
+Because we prefer to minimize breaking changes to packages after 1.0, breaking changes do not always follow the normal one-version-change-per-PR approach. Instead, when making a breaking change consider whether there are other breaking changes that should be made at the same time, and discuss with other regular contributors.
+
+#### Continuous release packages
+
+If there are multiple changes to make in a continuous-release package, they can be batched as follows:
 1. File an issue tracking all of the breaking changes to include.
 1. Prepare PRs for all of the changes, without version changes. Ensure that they have all been reviewed, but do not land them yet. (They should fail CI due to the lack of version change, preventing accidental landing.)
 1. Land a PR that temporarily adds `publish_to: none` to the package, with a comment referencing the issue from step 1.
 1. Land all of the breaking change PRs. This step should be done in a relatively short window of time (thus the advance preparation above) to avoid having the plugin be unpublishable for longer than necessary. The PRs will pass CI once rebased, since the version check is disabled for unpublishable packages.
 1. Once all breaking changes have landed, land a final PR to update the version and remove `publish_to: none`.
+
+#### Batched release packages
+
+Because batched-release packages do not publish on every commit, they do not need `publish_to: none` to batch breaking changes. Instead, CI fails by default whenever a PR adds or modifies a pending changelog with `version: major` so breaking changes can be reviewed without landing accidentally:
+1. File an issue tracking all of the breaking changes to include in the next major release.
+1. Prepare PRs for all of the changes, including their `pending_changelogs/*.yaml` files with `version: major`. Ensure that they have all been reviewed, but do not land them yet. (CI will fail on the breaking change check, preventing accidental landing.)
+1. Once the major release is scheduled and all breaking change PRs are ready to land, add (or ask a reviewer to add) the `override: allow breaking change` label to each PR, re-run the failing check, and land them in the same batch release window.
+1. The next scheduled batch release PR will automatically aggregate all pending changelogs into a single major version bump.
 
 ## Dependencies
 
