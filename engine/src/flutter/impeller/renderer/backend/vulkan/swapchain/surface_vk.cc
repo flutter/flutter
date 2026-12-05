@@ -4,11 +4,31 @@
 
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"
 
+#include "flutter/fml/logging.h"
 #include "impeller/core/formats.h"
 #include "impeller/renderer/backend/vulkan/texture_vk.h"
 #include "impeller/renderer/surface.h"
 
 namespace impeller {
+
+std::unique_ptr<SurfaceVK> SurfaceVK::WrapSwapchainImage(
+    const ContextVK& context,
+    const std::shared_ptr<TextureSourceVK>& swapchain_image,
+    SwapCallback swap_callback,
+    bool enable_msaa) {
+  if (!swapchain_image) {
+    return nullptr;
+  }
+  auto transients = context.GetSwapchainTransients(
+      swapchain_image->GetTextureDescriptor(), enable_msaa);
+  if (!transients) {
+    FML_LOG(ERROR) << "Could not get transient attachments for the swapchain "
+                      "image.";
+    return nullptr;
+  }
+  return WrapSwapchainImage(transients, swapchain_image,
+                            std::move(swap_callback));
+}
 
 std::unique_ptr<SurfaceVK> SurfaceVK::WrapSwapchainImage(
     const std::shared_ptr<SwapchainTransientsVK>& transients,
