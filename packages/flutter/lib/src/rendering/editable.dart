@@ -25,6 +25,17 @@ import 'viewport_offset.dart';
 const double _kCaretGap = 1.0; // pixels
 const double _kCaretHeightOffset = 2.0; // pixels
 
+// How far the clip of the text and of the caret extends past the bounds on the
+// sides where nothing is clipped, see RenderEditable._contentClipRect and
+// RenderEditable._caretClipRect.
+//
+// It is much wider than anything that can be painted past the sides of
+// unscrolled text (glyph overhang, shadows) and than any display, but finite:
+// the corners of a rect that is Rect.largest wide (1e9) are inexact in 32 bit
+// floating point, which moves the edges of the clip by pixels when the canvas
+// is rotated or skewed.
+const double _kUnclippedExtent = 10000.0; // pixels
+
 // The additional size on the x and y axis with which to expand the prototype
 // cursor to render the floating cursor in pixels.
 const EdgeInsets _kFloatingCursorSizeIncrease = EdgeInsets.symmetric(
@@ -403,7 +414,7 @@ class RenderEditable extends RenderBox
     _foregroundRenderObject = null;
     _backgroundRenderObject?.dispose();
     _backgroundRenderObject = null;
-    _clipRectLayer.layer = null;
+    _textClipRectLayer.layer = null;
     _cachedBuiltInForegroundPainters?.dispose();
     _cachedBuiltInPainters?.dispose();
     _selectionStartInViewport.dispose();
@@ -1712,6 +1723,106 @@ class RenderEditable extends RenderBox
   // the text may position outside the visible region even when the text fits.
   bool get _hasVisualOverflow => _maxScrollExtent > 0 || _paintOffset != Offset.zero;
 
+  // The region that the text and the inline children are clipped to.
+  //
+  // This is the bounds of this render object when the content is scrolled or
+  // doesn't fit along the scroll axis, like all the content always was.
+  // Otherwise they are only clipped vertically: glyphs can extend slightly past
+  // the horizontal edges of their layout box (for example when the letter
+  // spacing is negative), and that isn't overflow.
+  //
+  // What the painters draw is clipped separately, see _paintClipped: the
+  // selection is clipped to the bounds, the caret to _caretClipRect, and the
+  // floating cursor isn't clipped by the field. Where the floating cursor can
+  // be moved to is limited by floatingCursorAddedMargin, see
+  // calculateBoundedFloatingCursorOffset, but that limits its offset and not
+  // what is painted: it is painted as a rounded rectangle at that offset, so it
+  // can extend past the bounds, as it always did when the content doesn't have
+  // visual overflow. The custom painters are only clipped, to the bounds, when
+  // the content has visual overflow, as before.
+  Rect get _contentClipRect {
+    final Rect bounds = Offset.zero & size;
+    if (_hasVisualOverflow) {
+      return bounds;
+    }
+    return Rect.fromLTRB(
+      bounds.left - _kUnclippedExtent,
+      bounds.top,
+      bounds.right + _kUnclippedExtent,
+      bounds.bottom,
+    );
+  }
+
+  // Whether painting the inline children needs compositing, for example because
+  // one of them has a repaint boundary.
+  bool get _inlineChildrenNeedCompositing {
+    RenderBox? child = firstChild;
+    while (child != null) {
+      if (child.needsCompositing) {
+        return true;
+      }
+      child = childAfter(child);
+    }
+    return false;
+  }
+
+  // Calls [painter], with [canvas] clipped to [clipRect] unless [clipBehavior]
+  // is Clip.none, like ClipContext.clipRectAndPaint.
+  void _paintClipped(Canvas canvas, Rect clipRect, VoidCallback painter) {
+    if (clipBehavior == Clip.none) {
+      painter();
+      return;
+    }
+    canvas
+      ..save()
+      ..clipRect(clipRect, doAntiAlias: clipBehavior != Clip.hardEdge);
+    if (clipBehavior == Clip.antiAliasWithSaveLayer) {
+      canvas.saveLayer(clipRect, Paint());
+    }
+    painter();
+    if (clipBehavior == Clip.antiAliasWithSaveLayer) {
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  // The region that the normal caret is clipped to.
+  //
+  // The caret can be taller than the line it is on: on iOS and macOS, and when
+  // the cursorHeight is set. That is why this is the bounds, extended by how far
+  // the caret extends past its line (and by a pixel, because the caret is snapped
+  // to physical pixels).
+  //
+  // Along the scroll axis that only applies to a caret whose line is entirely in
+  // view, so that a caret that scrolled out of view is not painted. When the
+  // content is not scrolled the caret is within the bounds, see
+  // getLocalRectForCaret, and it is not clipped along that axis at all: the clip
+  // extends _kUnclippedExtent past the bounds.
+  Rect _caretClipRect(TextPosition caretPosition, Rect caretRect) {
+    final double lineHeight = _textPainter.getFullHeightForCaret(caretPosition, _caretPrototype);
+    final double overhang = math.max(0.0, (caretRect.height - lineHeight) / 2) + 1.0;
+    final bool scrolled = _hasVisualOverflow;
+    switch (_viewportAxis) {
+      case Axis.horizontal:
+        return Rect.fromLTRB(
+          scrolled ? 0.0 : -_kUnclippedExtent,
+          -overhang,
+          scrolled ? size.width : size.width + _kUnclippedExtent,
+          size.height + overhang,
+        );
+      case Axis.vertical:
+        final double lineTop = caretRect.center.dy - lineHeight / 2;
+        final bool lineInView = lineTop >= -0.5 && lineTop + lineHeight <= size.height + 0.5;
+        final alongOverhang = lineInView ? overhang : 0.0;
+        return Rect.fromLTRB(
+          -1.0,
+          scrolled ? -alongOverhang : -_kUnclippedExtent,
+          size.width + 1.0,
+          scrolled ? size.height + alongOverhang : size.height + _kUnclippedExtent,
+        );
+    }
+  }
+
   /// Returns the local coordinates of the endpoints of the given selection.
   ///
   /// If the selection is collapsed (and therefore occupies a single point), the
@@ -2618,12 +2729,32 @@ class RenderEditable extends RenderBox
       context.paintChild(backgroundChild, offset);
     }
 
-    _textPainter.paint(context.canvas, effectiveOffset);
-    paintInlineChildren(context, effectiveOffset);
+    if (clipBehavior == Clip.none) {
+      _textClipRectLayer.layer = null;
+      _paintText(context, effectiveOffset);
+    } else {
+      // The text and the inline children can extend past the bounds even when
+      // the content isn't scrolled (a line can be taller than its box), so they
+      // are always clipped. What the painters draw is clipped by the painters
+      // themselves: see _contentClipRect.
+      _textClipRectLayer.layer = context.pushClipRect(
+        _inlineChildrenNeedCompositing,
+        offset,
+        _contentClipRect,
+        (PaintingContext context, Offset offset) => _paintText(context, effectiveOffset),
+        clipBehavior: clipBehavior,
+        oldLayer: _textClipRectLayer.layer,
+      );
+    }
 
     if (foregroundChild != null) {
       context.paintChild(foregroundChild, offset);
     }
+  }
+
+  void _paintText(PaintingContext context, Offset effectiveOffset) {
+    _textPainter.paint(context.canvas, effectiveOffset);
+    paintInlineChildren(context, effectiveOffset);
   }
 
   final LayerHandle<LeaderLayer> _leaderLayerHandler = LayerHandle<LeaderLayer>();
@@ -2674,26 +2805,14 @@ class RenderEditable extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) {
     _computeTextMetricsIfNeeded();
-    if (_hasVisualOverflow && clipBehavior != Clip.none) {
-      _clipRectLayer.layer = context.pushClipRect(
-        needsCompositing,
-        offset,
-        Offset.zero & size,
-        _paintContents,
-        clipBehavior: clipBehavior,
-        oldLayer: _clipRectLayer.layer,
-      );
-    } else {
-      _clipRectLayer.layer = null;
-      _paintContents(context, offset);
-    }
+    _paintContents(context, offset);
     final TextSelection? selection = this.selection;
     if (selection != null && selection.isValid) {
       _paintHandleLayers(context, getEndpointsForSelection(selection), offset);
     }
   }
 
-  final LayerHandle<ClipRectLayer> _clipRectLayer = LayerHandle<ClipRectLayer>();
+  final LayerHandle<ClipRectLayer> _textClipRectLayer = LayerHandle<ClipRectLayer>();
 
   @override
   Rect? describeApproximatePaintClip(RenderObject child) {
@@ -2703,6 +2822,10 @@ class RenderEditable extends RenderBox
       case Clip.hardEdge:
       case Clip.antiAlias:
       case Clip.antiAliasWithSaveLayer:
+        if (child != _foregroundRenderObject && child != _backgroundRenderObject) {
+          // An inline child, which is clipped like the text.
+          return _contentClipRect;
+        }
         return _hasVisualOverflow ? Offset.zero & size : null;
     }
   }
@@ -2912,15 +3035,17 @@ class _TextHighlightPainter extends RenderEditablePainter {
         )
         .toSet();
 
-    for (final box in boxes) {
-      canvas.drawRect(
-        box
-            .toRect()
-            .shift(renderEditable._paintOffset)
-            .intersect(Rect.fromLTWH(0, 0, textPainter.width, textPainter.height)),
-        highlightPaint,
-      );
-    }
+    renderEditable._paintClipped(canvas, Offset.zero & renderEditable.size, () {
+      for (final box in boxes) {
+        canvas.drawRect(
+          box
+              .toRect()
+              .shift(renderEditable._paintOffset)
+              .intersect(Rect.fromLTWH(0, 0, textPainter.width, textPainter.height)),
+          highlightPaint,
+        );
+      }
+    });
   }
 
   @override
@@ -3033,12 +3158,18 @@ class _CaretPainter extends RenderEditablePainter {
       }
       final Radius? radius = cursorRadius;
       caretPaint.color = caretColor;
-      if (radius == null) {
-        canvas.drawRect(integralRect, caretPaint);
-      } else {
-        final caretRRect = RRect.fromRectAndRadius(integralRect, radius);
-        canvas.drawRRect(caretRRect, caretPaint);
-      }
+      renderEditable._paintClipped(
+        canvas,
+        renderEditable._caretClipRect(textPosition, integralRect),
+        () {
+          if (radius == null) {
+            canvas.drawRect(integralRect, caretPaint);
+          } else {
+            final caretRRect = RRect.fromRectAndRadius(integralRect, radius);
+            canvas.drawRRect(caretRRect, caretPaint);
+          }
+        },
+      );
     }
   }
 
@@ -3121,7 +3252,20 @@ class _CompositeRenderEditablePainter extends RenderEditablePainter {
   @override
   void paint(Canvas canvas, Size size, RenderEditable renderEditable) {
     for (final RenderEditablePainter painter in painters) {
-      painter.paint(canvas, size, renderEditable);
+      if (painter is _CompositeRenderEditablePainter ||
+          painter is _TextHighlightPainter ||
+          painter is _CaretPainter) {
+        // These clip what they draw themselves.
+        painter.paint(canvas, size, renderEditable);
+      } else if (renderEditable._hasVisualOverflow) {
+        // A custom painter is clipped to the bounds when the content has visual
+        // overflow, like all the content was.
+        renderEditable._paintClipped(canvas, Offset.zero & renderEditable.size, () {
+          painter.paint(canvas, size, renderEditable);
+        });
+      } else {
+        painter.paint(canvas, size, renderEditable);
+      }
     }
   }
 
