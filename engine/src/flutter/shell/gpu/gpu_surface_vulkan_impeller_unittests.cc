@@ -147,31 +147,50 @@ TEST(GPUSurfaceVulkanImpeller, PresentsWhenRenderingToSurface) {
   EXPECT_GT(delegate.acquire_count(), 0);
 }
 
-TEST(GPUSurfaceVulkanImpeller, RecreatesTransientsWhenFrameSizeChanges) {
+TEST(GPUSurfaceVulkanImpeller, TakesTransientsFromTheContext) {
   impeller::ContextVK::Settings context_settings;
   context_settings.proc_address_callback = vkGetInstanceProcAddr;
   context_settings.shader_libraries_data = ShaderLibraryMappings();
   auto context = impeller::ContextVK::Create(std::move(context_settings));
+  ASSERT_TRUE(context && context->IsValid());
 
   TestGPUSurfaceVulkanDelegate delegate;
+  std::unique_ptr<Surface> surface =
+      std::make_unique<GPUSurfaceVulkanImpeller>(&delegate, context);
 
-  auto surface = std::make_unique<GPUSurfaceVulkanImpeller>(&delegate, context);
+  // The MSAA texture of the set the context's cache holds for `size`,
+  // populated here before any frame asks for it.
+  auto CachedMSAATexture = [&context](impeller::ISize size) {
+    impeller::TextureDescriptor desc;
+    desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+    desc.size = size;
+    auto transients =
+        context->GetSwapchainTransients(desc, /*enable_msaa=*/true);
+    return transients ? transients->GetMSAATexture() : nullptr;
+  };
 
+  auto small = CachedMSAATexture(impeller::ISize(100, 100));
+  auto wide = CachedMSAATexture(impeller::ISize(200, 100));
+  ASSERT_NE(small, nullptr);
+  ASSERT_NE(wide, nullptr);
+  const auto small_idle = small.use_count();
+  const auto wide_idle = wide.use_count();
+
+  // A frame holds the cached set for its size, and only that one: a frame
+  // that allocated its own attachments would leave both counts alone.
   auto frame = surface->AcquireFrame(DlISize(100, 100));
   ASSERT_NE(frame, nullptr);
-  auto transients = surface->transients_;
-  ASSERT_NE(transients, nullptr);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(100, 100));
-
-  frame = surface->AcquireFrame(DlISize(100, 100));
-  ASSERT_NE(frame, nullptr);
-  EXPECT_EQ(surface->transients_, transients);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(100, 100));
+  EXPECT_GT(small.use_count(), small_idle);
+  EXPECT_EQ(wide.use_count(), wide_idle);
+  frame.reset();
+  EXPECT_EQ(small.use_count(), small_idle);
 
   frame = surface->AcquireFrame(DlISize(200, 100));
   ASSERT_NE(frame, nullptr);
-  EXPECT_NE(surface->transients_, transients);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(200, 100));
+  EXPECT_GT(wide.use_count(), wide_idle);
+  EXPECT_EQ(small.use_count(), small_idle);
+  frame.reset();
+  EXPECT_EQ(wide.use_count(), wide_idle);
 }
 
 class MockSwapchainVK : public impeller::SwapchainVK {

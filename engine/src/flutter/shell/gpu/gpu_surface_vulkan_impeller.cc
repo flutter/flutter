@@ -164,22 +164,18 @@ std::unique_ptr<SurfaceFrame> GPUSurfaceVulkanImpeller::AcquireFrame(
     desc.compression_type = impeller::CompressionType::kLossless;
     desc.usage = impeller::TextureUsage::kRenderTarget;
 
-    auto wrapped_onscreen = impeller::WrapTextureSourceVK(
-        impeller::ContextVK::Cast(*impeller_context_), desc, vk_image);
+    auto& context_vk = impeller::ContextVK::Cast(*impeller_context_);
+    auto wrapped_onscreen =
+        impeller::WrapTextureSourceVK(context_vk, desc, vk_image);
     if (!wrapped_onscreen) {
       return nullptr;
     }
 
-    impeller::ISize frame_size{size.width, size.height};
-    if (transients_ == nullptr || transients_size_ != frame_size) {
-      transients_ = std::make_shared<impeller::SwapchainTransientsVK>(
-          impeller_context_, desc,
-          /*enable_msaa=*/true);
-      transients_size_ = frame_size;
-    }
-
     auto surface = impeller::SurfaceVK::WrapSwapchainImage(
-        transients_, wrapped_onscreen, [&]() -> bool { return true; });
+        context_vk, wrapped_onscreen, [&]() -> bool { return true; });
+    if (!surface) {
+      return nullptr;
+    }
     impeller::RenderTarget render_target = surface->GetRenderTarget();
     auto cull_rect =
         impeller::Rect::MakeSize(render_target.GetRenderTargetSize());
