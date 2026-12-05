@@ -215,8 +215,10 @@ class TickerMode extends StatefulWidget {
 class _TickerModeState extends State<TickerMode> {
   bool _ancestorTickerMode = TickerModeData.fallback.enabled;
   bool _ancestorForceFrames = TickerModeData.fallback.forceFrames;
-  final ValueNotifier<bool> _effectiveMode = ValueNotifier<bool>(TickerModeData.fallback.enabled);
-  final ValueNotifier<TickerModeData> _effectiveValues = ValueNotifier<TickerModeData>(
+  final _TickerModeNotifier<bool> _effectiveMode = _TickerModeNotifier<bool>(
+    TickerModeData.fallback.enabled,
+  );
+  final _TickerModeNotifier<TickerModeData> _effectiveValues = _TickerModeNotifier<TickerModeData>(
     TickerModeData.fallback,
   );
 
@@ -287,8 +289,8 @@ class _EffectiveTickerMode extends InheritedWidget {
 
   final bool enabled;
   final bool forceFrames;
-  final ValueNotifier<bool> notifier;
-  final ValueNotifier<TickerModeData> valuesNotifier;
+  final _TickerModeNotifier<bool> notifier;
+  final _TickerModeNotifier<TickerModeData> valuesNotifier;
 
   TickerModeData get values => valuesNotifier.value;
 
@@ -587,6 +589,92 @@ class _ConstantValueListenable<T> implements ValueListenable<T> {
 
   @override
   final T value;
+}
+
+/// The listenable behind [TickerMode.getValuesNotifier] and
+/// [TickerMode.getNotifier].
+///
+/// Every ticker in the subtree of a [TickerMode] registers a listener here, and
+/// unmounting that subtree removes all of them. [ChangeNotifier.removeListener]
+/// is linear in the number of listeners, which makes that quadratic: disposing
+/// tens of thousands of tickers under one [TickerMode] blocks the frame for
+/// seconds. Listeners are kept in an insertion-ordered map instead, so adding
+/// and removing one is constant time.
+class _TickerModeNotifier<T> implements ValueListenable<T> {
+  _TickerModeNotifier(this._value) {
+    assert(debugMaybeDispatchCreated('widgets', '_TickerModeNotifier', this));
+  }
+
+  // Each listener maps to the number of times it is registered.
+  final Map<VoidCallback, int> _listeners = <VoidCallback, int>{};
+  bool _debugDisposed = false;
+
+  @override
+  T get value => _value;
+  T _value;
+  set value(T newValue) {
+    if (_value == newValue) {
+      return;
+    }
+    _value = newValue;
+    _notifyListeners();
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    assert(!_debugDisposed, 'A $runtimeType was used after being disposed.');
+    _listeners.update(listener, (int count) => count + 1, ifAbsent: () => 1);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    final int? count = _listeners[listener];
+    if (count == null) {
+      return;
+    }
+    if (count == 1) {
+      _listeners.remove(listener);
+    } else {
+      _listeners[listener] = count - 1;
+    }
+  }
+
+  void dispose() {
+    assert(!_debugDisposed, 'A $runtimeType was disposed more than once.');
+    assert(debugMaybeDispatchDisposed(this));
+    assert(() {
+      _debugDisposed = true;
+      return true;
+    }());
+    _listeners.clear();
+  }
+
+  @pragma('vm:notify-debugger-on-exception')
+  void _notifyListeners() {
+    if (_listeners.isEmpty) {
+      return;
+    }
+    // Like ChangeNotifier: listeners added during this pass are not called,
+    // and a listener removed by an earlier one is skipped.
+    final List<VoidCallback> listeners = _listeners.keys.toList(growable: false);
+    for (final listener in listeners) {
+      final int registrations = _listeners[listener] ?? 0;
+      for (var i = 0; i < registrations; i++) {
+        try {
+          listener();
+        } catch (exception, stack) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: exception,
+              stack: stack,
+              library: 'widgets library',
+              context: ErrorDescription('while dispatching notifications for $runtimeType'),
+            ),
+          );
+        }
+      }
+    }
+  }
 }
 
 /// Immutable compound values that describe the effective ticker behavior
