@@ -1021,6 +1021,7 @@ void main() {
     expectVisible('wasm');
     expectVisible('strip-wasm');
     expectVisible('base-href');
+    expectVisible('flavor');
   });
 
   test('flutter build web option visibility with verboseHelp', () async {

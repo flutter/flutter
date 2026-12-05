@@ -326,6 +326,7 @@ void main() {
       'FileSystemScheme': 'scheme',
       'BuildName': '122',
       'BuildNumber': '22',
+      'FLAVOR': '',
     });
   });
 

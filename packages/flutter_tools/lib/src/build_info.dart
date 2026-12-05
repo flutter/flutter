@@ -320,6 +320,7 @@ class BuildInfo {
       kFileSystemScheme: ?fileSystemScheme,
       kBuildName: ?buildName,
       kBuildNumber: ?buildNumber,
+      kFlavorBuildKey: ?flavor,
       if (useLocalCanvasKit) kUseLocalCanvasKitFlag: useLocalCanvasKit.toString(),
     };
   }
@@ -345,7 +346,7 @@ class BuildInfo {
       'PERFORMANCE_MEASUREMENT_FILE': ?performanceMeasurementFile,
       'PACKAGE_CONFIG': packageConfigPath,
       'CODE_SIZE_DIRECTORY': ?codeSizeDirectory,
-      'FLAVOR': ?flavor,
+      kFlavorBuildKey: ?flavor,
     };
   }
 }
@@ -1072,6 +1073,13 @@ const kBuildName = 'BuildName';
 
 /// The app flavor to build.
 const kFlavor = 'Flavor';
+
+/// The key under which [BuildInfo.toBuildSystemEnvironment] passes the app
+/// flavor to the build system.
+///
+/// This is distinct from [kFlavor], which is the define name read by the asset
+/// targets and is not written by [BuildInfo.toBuildSystemEnvironment].
+const kFlavorBuildKey = 'FLAVOR';
 
 /// Environment variable of the flavor to be set in dartDefines to be accessed
 /// by the `appFlavor` service.
