@@ -46,10 +46,24 @@ const _kSharedConfig = <String>[
   'path/to/iPhoneOS.sdk',
 ];
 
-FakeCommand createPlutilFakeCommand(File infoPlist) {
-  return FakeCommand(
-    command: <String>['plutil', '-replace', 'MinimumOSVersion', '-string', '15.0', infoPlist.path],
-  );
+List<FakeCommand> updateMinimumOSVersionCommands(File infoPlist) {
+  return <FakeCommand>[
+    makePlistWritableCommand(infoPlist),
+    FakeCommand(
+      command: <String>[
+        'plutil',
+        '-replace',
+        'MinimumOSVersion',
+        '-string',
+        '15.0',
+        infoPlist.path,
+      ],
+    ),
+  ];
+}
+
+FakeCommand makePlistWritableCommand(File infoPlist) {
+  return FakeCommand(command: <String>['chmod', 'u+w', infoPlist.path]);
 }
 
 void main() {
@@ -236,6 +250,7 @@ void main() {
         .childFile('App');
 
     processManager.addCommands(<FakeCommand>[
+      makePlistWritableCommand(infoPlist),
       FakeCommand(
         command: <String>[
           'plutil',
@@ -272,7 +287,9 @@ void main() {
     expect(
       logger.errorText,
       contains(
-        'warning: Failed to update MinimumOSVersion in ${infoPlist.path}. This may cause AppStore validation failures.',
+        'warning: Failed to update MinimumOSVersion in ${infoPlist.path}. '
+        'This may cause App Store validation failures. '
+        'plutil exited with code 1: plutil: error: invalid argument',
       ),
     );
     expect(processManager, hasNoRemainingExpectations);
@@ -311,7 +328,7 @@ void main() {
     final File frameworkDirectoryBinary = frameworkDirectory.childFile('App');
     final File infoPlist = frameworkDirectory.childFile('Info.plist');
     processManager.addCommands(<FakeCommand>[
-      createPlutilFakeCommand(infoPlist),
+      ...updateMinimumOSVersionCommands(infoPlist),
       FakeCommand(
         command: <String>[
           'xattr',
@@ -408,7 +425,7 @@ void main() {
     final File frameworkDirectoryBinary = frameworkDirectory.childFile('App');
     final File infoPlist = frameworkDirectory.childFile('Info.plist');
     processManager.addCommands(<FakeCommand>[
-      createPlutilFakeCommand(infoPlist),
+      ...updateMinimumOSVersionCommands(infoPlist),
       FakeCommand(
         command: <String>[
           'xattr',
@@ -508,7 +525,7 @@ void main() {
           '--include=/./shader_lib',
         ],
       ),
-      createPlutilFakeCommand(infoPlist),
+      ...updateMinimumOSVersionCommands(infoPlist),
       FakeCommand(
         command: <String>[
           'xattr',
@@ -585,7 +602,7 @@ void main() {
     final File frameworkDirectoryBinary = frameworkDirectory.childFile('App');
     final File infoPlist = frameworkDirectory.childFile('Info.plist');
     processManager.addCommands(<FakeCommand>[
-      createPlutilFakeCommand(infoPlist),
+      ...updateMinimumOSVersionCommands(infoPlist),
       FakeCommand(
         command: <String>[
           'xattr',
@@ -658,7 +675,7 @@ void main() {
     final File frameworkDirectoryBinary = frameworkDirectory.childFile('App');
     final File infoPlist = frameworkDirectory.childFile('Info.plist');
     processManager.addCommands(<FakeCommand>[
-      createPlutilFakeCommand(infoPlist),
+      ...updateMinimumOSVersionCommands(infoPlist),
       FakeCommand(
         command: <String>[
           'xattr',

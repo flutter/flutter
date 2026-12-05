@@ -921,6 +921,17 @@ class ReleaseIosApplicationBundle extends _IosAssetBundleWithDSYM {
 
 /// Update the MinimumOSVersion key in the given Info.plist file.
 Future<void> _updateMinimumOSVersion(File infoPlist, Environment environment) async {
+  // File.copySync preserves permissions from the project's plist. Only the
+  // generated copy needs to be writable for plutil.
+  final ProcessResult chmodResult = await environment.processManager.run(<String>[
+    'chmod',
+    'u+w',
+    infoPlist.path,
+  ]);
+  if (chmodResult.exitCode != 0) {
+    throwToolExit('Failed to make ${infoPlist.path} writable: ${chmodResult.stderr}');
+  }
+
   final minimumOSVersion = FlutterDarwinPlatform.ios.deploymentTarget().toString();
   final plutilArgs = <String>[
     'plutil',
@@ -933,7 +944,10 @@ Future<void> _updateMinimumOSVersion(File infoPlist, Environment environment) as
   final ProcessResult result = await environment.processManager.run(plutilArgs);
   if (result.exitCode != 0) {
     printXcodeWarning(
-      'Failed to update MinimumOSVersion in ${infoPlist.path}. This may cause AppStore validation failures. Please file an issue at https://github.com/flutter/flutter/issues/new/choose',
+      'Failed to update MinimumOSVersion in ${infoPlist.path}. '
+      'This may cause App Store validation failures. '
+      'plutil exited with code ${result.exitCode}: ${result.stderr.toString().trim()} '
+      'Please file an issue at https://github.com/flutter/flutter/issues/new/choose',
       logger: environment.logger,
     );
   }
