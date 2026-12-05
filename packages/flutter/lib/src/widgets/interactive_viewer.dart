@@ -458,6 +458,8 @@ class InteractiveViewer extends StatefulWidget {
   /// given Vector3.
   @visibleForTesting
   static Vector3 getNearestPointInside(Vector3 point, Quad quad) {
+    // Guard against non-finite coordinates (NaN/Infinity), which would otherwise
+    // make every distance comparison false and leave no valid nearest point.
     if (!point.x.isFinite || !point.y.isFinite) {
       return quad.point0;
     }
@@ -481,6 +483,8 @@ class InteractiveViewer extends StatefulWidget {
       final double distance = math.sqrt(
         math.pow(point.x - closePoint.x, 2) + math.pow(point.y - closePoint.y, 2),
       );
+      // Skip non-finite distances (e.g. from degenerate quad vertices) so they
+      // do not prevent selecting a valid closest point.
       if (distance.isFinite && distance < minDistance) {
         minDistance = distance;
         closestOverall = closePoint;
@@ -652,6 +656,9 @@ class _InteractiveViewerState extends State<InteractiveViewer> with TickerProvid
     // Don't allow a scale that results in an overall scale beyond min/max
     // scale.
     final double currentScale = _transformer.value.getMaxScaleOnAxis();
+    // Ignore negative or non-finite scales, and avoid dividing by a zero or
+    // non-finite currentScale below. A scale of 0.0 is allowed and clamped to
+    // widget.minScale.
     if (!scale.isFinite || scale < 0 || !currentScale.isFinite || currentScale <= 0) {
       return matrix.clone();
     }
