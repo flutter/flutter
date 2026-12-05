@@ -23,6 +23,7 @@ ui.Paragraph layoutParagraph(
   String text,
   double width, {
   ui.Hyphens? hyphens,
+  String? hyphenCharacter,
   ui.TextDirection textDirection = ui.TextDirection.ltr,
   ui.TextAlign? textAlign,
   int? maxLines,
@@ -33,6 +34,7 @@ ui.Paragraph layoutParagraph(
       fontFamily: 'FlutterTest',
       fontSize: 10,
       hyphens: hyphens,
+      hyphenCharacter: hyphenCharacter,
       textDirection: textDirection,
       textAlign: textAlign,
       maxLines: maxLines,
@@ -131,6 +133,20 @@ Future<void> testMain() async {
       expect(metrics[0].width, closeTo(40, tolerance));
       expect(metrics[1].width, closeTo(10, tolerance));
     });
+
+    test('draws a multi-character hyphenCharacter', () {
+      const text = 'abcd\u00ADefgh';
+      final ui.Paragraph paragraph = layoutParagraph(text, 65, hyphenCharacter: '--');
+      expect(lineBreaks(paragraph, text), 'abcd|efgh');
+      expect(paragraph.longestLine, closeTo(60, tolerance));
+    });
+
+    test('draws nothing for an empty hyphenCharacter', () {
+      const text = 'abcd\u00ADefgh';
+      final ui.Paragraph paragraph = layoutParagraph(text, 45, hyphenCharacter: '');
+      expect(lineBreaks(paragraph, text), 'abcd|efgh');
+      expect(paragraph.longestLine, closeTo(40, tolerance));
+    });
   });
 
   // These follow SkParagraph's layoutWithSoftHyphens tests.
@@ -210,6 +226,7 @@ Future<void> testMain() async {
       expect(paragraph.didExceedMaxLines, isTrue);
       expect(paragraph.getLineNumberAt(0), 0);
       expect(paragraph.getLineNumberAt(2), 1);
+      expect(paragraph.computeLineMetrics().first.width, closeTo(10, tolerance));
     });
 
     test('lays out the same again after a different width', () {
