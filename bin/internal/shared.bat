@@ -176,12 +176,13 @@ GOTO :after_subroutine
         IF EXIST "%pub_cache_path%" SET PUB_CACHE=%pub_cache_path%
       )
 
+      IF "%FLUTTER_TOOL_PUB_OFFLINE%" == "true" GOTO :pub_get_offline
       SET /A total_tries=10
       SET /A remaining_tries=%total_tries%-1
       :retry_pub_upgrade
         ECHO Running pub upgrade... 1>&2
         "%dart%" pub upgrade --suppress-analytics
-        IF "%ERRORLEVEL%" EQU "0" goto :upgrade_succeeded
+        IF "%ERRORLEVEL%" EQU "0" GOTO :pub_resolution_succeeded
         ECHO Error (%ERRORLEVEL%): Unable to 'pub upgrade' flutter tool. Retrying in five seconds... (%remaining_tries% tries left) 1>&2
         timeout /t 5 /nobreak 2>NUL
         SET /A remaining_tries-=1
@@ -191,7 +192,13 @@ GOTO :after_subroutine
         SET exit_code=%ERRORLEVEL%
         ECHO Error: 'pub upgrade' still failing after %total_tries% tries. 1>&2
         GOTO final_exit
-      :upgrade_succeeded
+      :pub_get_offline
+        ECHO Running pub get --offline... 1>&2
+        "%dart%" pub get --offline --suppress-analytics
+        IF "%ERRORLEVEL%" EQU "0" GOTO :pub_resolution_succeeded
+        SET exit_code=%ERRORLEVEL%
+        GOTO final_exit
+      :pub_resolution_succeeded
         REM Ensure that pubspec.lock has a >= MTIME to pubspec.yaml at this point
         REM https://github.com/flutter/flutter/issues/171024
         SET "PUBSPEC_LOCK_FILE=%FLUTTER_TOOLS_DIR%\pubspec.lock"
