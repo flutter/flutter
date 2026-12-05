@@ -46,6 +46,13 @@ void PlaygroundTest::SetUp() {
     return;
   }
 
+  if (GetParam() == PlaygroundBackend::kD3D11 &&
+      !GetSwitches().enable_d3d11_playground) {
+    GTEST_SKIP() << "The D3D11 backend is experimental. Pass "
+                    "--enable_d3d11_playground to run its playground tests.";
+    return;
+  }
+
   if (!Playground::ShouldOpenNewPlaygrounds()) {
     GTEST_SKIP() << "Skipping due to user action.";
     return;
@@ -216,6 +223,8 @@ std::string PlaygroundTest::GetWindowTitle() const {
       if (GetSwitches().use_swiftshader) {
         stream << " (SwiftShader) ";
       }
+      break;
+    case PlaygroundBackend::kD3D11:
       break;
   }
   stream << " (Press ESC to quit)";
