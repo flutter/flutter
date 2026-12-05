@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'actions.dart';
@@ -250,14 +251,39 @@ class UndoHistoryState<T> extends State<UndoHistory<T>> with UndoManagerClient {
   void didUpdateWidget(UndoHistory<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.value != oldWidget.value) {
+      // 1. Cancel any active throttle timer from the old controller
+      // so pending keystrokes from the old controller don't leak.
+      _throttleTimer?.cancel();
+      _throttleTimer = null;
+
+      // 2. Clear old state and undo stack.
+      _lastValue = null;
       _stack.clear();
+
+      // 3. Move listeners from old value notifier to new one.
       oldWidget.value.removeListener(_push);
       widget.value.addListener(_push);
+
+      // 4. Record the initial baseline value of the new controller.
+      final T value = widget.value.value;
+      if (widget.shouldChangeUndoStack?.call(null, value) ?? true) {
+        _lastValue = widget.undoStackModifier?.call(value) ?? value;
+        _stack.push(_lastValue as T);
+      }
+
+      // 5. Update controller and platform UndoManager state.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _updateState();
+        }
+      });
     }
+
     if (widget.focusNode != oldWidget.focusNode) {
       oldWidget.focusNode.removeListener(_handleFocus);
       widget.focusNode.addListener(_handleFocus);
     }
+
     if (widget.controller != oldWidget.controller) {
       _effectiveController.onUndo.removeListener(undo);
       _effectiveController.onRedo.removeListener(redo);
@@ -265,6 +291,11 @@ class UndoHistoryState<T> extends State<UndoHistory<T>> with UndoManagerClient {
       _controller = null;
       _effectiveController.onUndo.addListener(undo);
       _effectiveController.onRedo.addListener(redo);
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _updateState();
+        }
+      });
     }
   }
 
