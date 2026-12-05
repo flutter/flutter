@@ -4,6 +4,7 @@
 
 import("//flutter/impeller/tools/args.gni")
 import("//flutter/impeller/tools/shader_archive.gni")
+import("//flutter/impeller/tools/shaders_d3d11.gni")
 import("//flutter/impeller/tools/shaders_gles.gni")
 import("//flutter/impeller/tools/shaders_mtl.gni")
 import("//flutter/impeller/tools/shaders_vk.gni")
@@ -50,6 +51,17 @@ import("//flutter/impeller/tools/shaders_vk.gni")
 # @param[optional] require_framebuffer_fetch
 #
 #    Whether to require the framebuffer fetch extension for GLES fragment shaders.
+#
+# @param[optional] enable_d3d11
+#
+#    Whether to compile the shaders for the Direct3D 11 backend. Defaults to the
+#    value of the GN argument "impeller_enable_d3d11" unless framebuffer fetch
+#    is required (which Direct3D 11 does not support).
+#
+# @param[optional] d3d11_exclusions
+#
+#    Shaders to exclude from the Direct3D 11 shader library. Compute shaders are
+#    always excluded.
 template("impeller_shaders") {
   if (defined(invoker.metal_version)) {
     metal_version = invoker.metal_version
@@ -81,6 +93,15 @@ template("impeller_shaders") {
   enable_opengles = impeller_enable_opengles
   if (defined(invoker.enable_opengles)) {
     enable_opengles = invoker.enable_opengles
+  }
+
+  # Direct3D 11 has no framebuffer fetch.
+  enable_d3d11 = impeller_enable_d3d11 && !require_framebuffer_fetch
+  if (defined(invoker.enable_d3d11)) {
+    enable_d3d11 = invoker.enable_d3d11
+  }
+  if (!enable_d3d11) {
+    not_needed(invoker, [ "d3d11_exclusions" ])
   }
 
   if (impeller_enable_metal) {
@@ -166,6 +187,19 @@ template("impeller_shaders") {
     not_needed(invoker, "*")
   }
 
+  if (enable_d3d11) {
+    d3d11_shaders = "d3d11_$target_name"
+
+    impeller_shaders_d3d11(d3d11_shaders) {
+      name = invoker.name
+      if (defined(invoker.d3d11_exclusions)) {
+        shaders = invoker.shaders - invoker.d3d11_exclusions
+      } else {
+        shaders = invoker.shaders
+      }
+    }
+  }
+
   group(target_name) {
     public_deps = []
     if (impeller_enable_metal) {
@@ -183,6 +217,10 @@ template("impeller_shaders") {
 
     if (impeller_enable_vulkan) {
       public_deps += [ ":$vk_shaders" ]
+    }
+
+    if (enable_d3d11) {
+      public_deps += [ ":$d3d11_shaders" ]
     }
   }
 }
