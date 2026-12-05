@@ -498,24 +498,29 @@ class PaintVisitor extends LayerVisitor<void> {
 
   final ui.Canvas? toImageCanvas;
 
-  Map<ContainerLayer, Set<ui.Canvas>>? _targetCanvasesCache;
+  Map<ContainerLayer, List<ui.Canvas>>? _targetCanvasesCache;
 
   /// Returns the canvases that receive painting from [container]'s subtree.
-  Set<ui.Canvas> _targetCanvasesFor(ContainerLayer container) {
-    final int maxCanvases = viewEmbedder != null ? viewEmbedder!.getOptimizedCanvases().length : 1;
-    if (maxCanvases == 0) {
-      return const <ui.Canvas>{};
-    }
-
-    final Map<ContainerLayer, Set<ui.Canvas>> cache = _targetCanvasesCache ??=
-        <ContainerLayer, Set<ui.Canvas>>{};
-    final Set<ui.Canvas>? cached = cache[container];
+  ///
+  /// The result is a list without duplicates. There are only ever a handful
+  /// of canvases, so a list is cheaper than a set here.
+  List<ui.Canvas> _targetCanvasesFor(ContainerLayer container) {
+    final Map<ContainerLayer, List<ui.Canvas>> cache = _targetCanvasesCache ??=
+        <ContainerLayer, List<ui.Canvas>>{};
+    final List<ui.Canvas>? cached = cache[container];
     if (cached != null) {
       return cached;
     }
 
-    final canvases = <ui.Canvas>{};
-    for (final Layer child in container.children) {
+    final int maxCanvases = viewEmbedder != null ? viewEmbedder!.getOptimizedCanvases().length : 1;
+    if (maxCanvases == 0) {
+      return const <ui.Canvas>[];
+    }
+
+    final canvases = <ui.Canvas>[];
+    final List<Layer> children = container.children;
+    for (var i = 0; i < children.length; i++) {
+      final Layer child = children[i];
       if (!child.needsPainting) {
         continue;
       }
@@ -523,15 +528,15 @@ class PaintVisitor extends LayerVisitor<void> {
         if (child.picture.isDisposed) {
           continue;
         }
-        if (viewEmbedder != null) {
-          canvases.add(viewEmbedder!.getOptimizedCanvasFor(child));
-        } else {
-          canvases.add(toImageCanvas!);
-        }
+        _addTargetCanvas(
+          canvases,
+          viewEmbedder != null ? viewEmbedder!.getOptimizedCanvasFor(child) : toImageCanvas!,
+        );
       } else if (child is BackdropFilterEngineLayer) {
         // A backdrop filter operates on prior backdrop content across all frame
         // canvases via `nWayCanvas` and may have zero child pictures, so any
         // enclosing filter must apply to every canvas in the frame.
+        canvases.clear();
         if (viewEmbedder != null) {
           canvases.addAll(viewEmbedder!.getOptimizedCanvases());
         } else {
@@ -539,7 +544,10 @@ class PaintVisitor extends LayerVisitor<void> {
         }
         break;
       } else if (child is ContainerLayer) {
-        canvases.addAll(_targetCanvasesFor(child));
+        final List<ui.Canvas> childCanvases = _targetCanvasesFor(child);
+        for (var j = 0; j < childCanvases.length; j++) {
+          _addTargetCanvas(canvases, childCanvases[j]);
+        }
       }
       if (canvases.length == maxCanvases) {
         break;
@@ -548,6 +556,12 @@ class PaintVisitor extends LayerVisitor<void> {
 
     cache[container] = canvases;
     return canvases;
+  }
+
+  static void _addTargetCanvas(List<ui.Canvas> canvases, ui.Canvas canvas) {
+    if (!canvases.contains(canvas)) {
+      canvases.add(canvas);
+    }
   }
 
   /// Calls [paint] on all child layers that need painting.
@@ -681,21 +695,23 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitImageFilter(ImageFilterEngineLayer imageFilter) {
     assert(imageFilter.needsPainting);
-    final Set<ui.Canvas> targetCanvases = _targetCanvasesFor(imageFilter);
+    final List<ui.Canvas> targetCanvases = _targetCanvasesFor(imageFilter);
     if (targetCanvases.isEmpty) {
       return;
     }
     final ui.Rect offsetPaintBounds = imageFilter.paintBounds.shift(-imageFilter.offset);
     final paint = ui.Paint();
     paint.imageFilter = imageFilter.filter;
-    for (final canvas in targetCanvases) {
+    for (var i = 0; i < targetCanvases.length; i++) {
+      final ui.Canvas canvas = targetCanvases[i];
       canvas.save();
       canvas.translate(imageFilter.offset.dx, imageFilter.offset.dy);
       canvas.clipRect(offsetPaintBounds, doAntiAlias: false);
       canvas.saveLayer(null, paint);
     }
     paintChildren(imageFilter);
-    for (final canvas in targetCanvases) {
+    for (var i = 0; i < targetCanvases.length; i++) {
+      final ui.Canvas canvas = targetCanvases[i];
       canvas.restore();
       canvas.restore();
     }
@@ -777,7 +793,7 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitColorFilter(ColorFilterEngineLayer colorFilter) {
     assert(colorFilter.needsPainting);
-    final Set<ui.Canvas> targetCanvases = _targetCanvasesFor(colorFilter);
+    final List<ui.Canvas> targetCanvases = _targetCanvasesFor(colorFilter);
     if (targetCanvases.isEmpty) {
       return;
     }
@@ -789,7 +805,8 @@ class PaintVisitor extends LayerVisitor<void> {
     // then it will fill the entire `cullRect` of the picture, ignoring the
     // `paintBounds` passed to `saveLayer`. See:
     // https://github.com/flutter/flutter/issues/88866
-    for (final canvas in targetCanvases) {
+    for (var i = 0; i < targetCanvases.length; i++) {
+      final ui.Canvas canvas = targetCanvases[i];
       canvas.save();
 
       // TODO(hterkelsen): Only clip if the ColorFilter affects transparent black.
@@ -798,7 +815,8 @@ class PaintVisitor extends LayerVisitor<void> {
       canvas.saveLayer(colorFilter.paintBounds, paint);
     }
     paintChildren(colorFilter);
-    for (final canvas in targetCanvases) {
+    for (var i = 0; i < targetCanvases.length; i++) {
+      final ui.Canvas canvas = targetCanvases[i];
       canvas.restore();
       canvas.restore();
     }

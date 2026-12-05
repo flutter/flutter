@@ -327,6 +327,9 @@ Future<void> testMain() async {
       ..add(PictureLayer(siblingPicture as EnginePicture, ui.Offset.zero, false, false));
     final layerTree = LayerTree(rootLayer);
 
+    // Constructing a `ViewRasterizer` replaces the implicit view's scene
+    // element, so this test relies on `renderer.debugClear()` in `tearDown` to
+    // restore it for the tests that render after it.
     final embedder = PlatformViewEmbedder(
       createDomHTMLDivElement(),
       _FakeRasterizer(EnginePlatformDispatcher.instance.implicitView!),
