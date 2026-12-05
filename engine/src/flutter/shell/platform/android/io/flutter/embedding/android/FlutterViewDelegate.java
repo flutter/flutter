@@ -7,12 +7,12 @@ package io.flutter.embedding.android;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Rect;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import androidx.annotation.RequiresApi;
 import androidx.annotation.VisibleForTesting;
 import io.flutter.Build;
-import io.flutter.embedding.engine.renderer.FlutterRenderer;
 import io.flutter.util.ViewUtils;
 import java.util.Collections;
 import java.util.List;
@@ -51,20 +51,22 @@ public class FlutterViewDelegate {
     return insets.getBoundingRects(WindowInsets.Type.captionBar());
   }
 
+  /** Returns the top padding needed for the caption bar in the view's coordinates. */
   @RequiresApi(api = Build.API_LEVELS.API_35)
-  public void growViewportMetricsToCaptionBar(
-      Context context, FlutterRenderer.ViewportMetrics viewportMetrics) {
-    List<Rect> boundingRects = getCaptionBarInsets(context);
-    int viewPaddingTop = viewportMetrics.viewPaddingTop;
-    for (Rect rect : boundingRects) {
-      viewPaddingTop = Math.max(viewPaddingTop, rect.bottom);
+  int getCaptionBarTopPadding(View view) {
+    List<Rect> boundingRects = getCaptionBarInsets(view.getContext());
+    if (boundingRects.isEmpty()) {
+      return 0;
     }
-    // The value getCaptionBarInset returns is only the bounding rects of the caption bar.
-    // When assigning the new value of viewPaddingTop, the maximum is taken with its old value
-    // to ensure that any previous top padding that is greater than that from the caption bar
-    // is not destroyed by this operation.
-    // Any potential update that will allow the caption bar to be positioned somewhere other than
-    // the top of the app window will require that this method be rewritten.
-    viewportMetrics.viewPaddingTop = viewPaddingTop;
+
+    // The root insets are in window coordinates. A freeform window can already lay out
+    // the view below the caption bar.
+    int[] locationInWindow = new int[2];
+    view.getLocationInWindow(locationInWindow);
+    int topPadding = 0;
+    for (Rect rect : boundingRects) {
+      topPadding = Math.max(topPadding, rect.bottom - locationInWindow[1]);
+    }
+    return topPadding;
   }
 }
