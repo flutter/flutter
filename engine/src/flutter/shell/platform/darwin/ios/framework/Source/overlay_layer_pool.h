@@ -58,7 +58,8 @@ class OverlayLayerPool {
 
   /// @brief Create a new overlay layer.
   ///
-  /// `contents_scale` is the number of physical pixels per point.
+  /// `contents_scale` is the number of physical pixels per point. All layers in the pool must have
+  /// the same `pixel_format`.
   void CreateLayer(const std::shared_ptr<IOSContext>& ios_context,
                    CGFloat contents_scale,
                    MTLPixelFormat pixel_format);
@@ -71,6 +72,11 @@ class OverlayLayerPool {
 
   /// @brief The count of layers currently in the pool.
   size_t size() const;
+
+  /// @brief The pixel format of the layers in the pool.
+  ///
+  /// Returns `MTLPixelFormatInvalid` if the pool is empty.
+  MTLPixelFormat pixel_format() const;
 
  private:
   OverlayLayerPool(const OverlayLayerPool&) = delete;
@@ -90,6 +96,9 @@ class OverlayLayerPool {
   /// cannot be reused.
   size_t available_layer_index_ = 0;
   std::vector<std::shared_ptr<OverlayLayer>> layers_;
+
+  // The pixel format of the layers in `layers_`, or `MTLPixelFormatInvalid` if there are none.
+  MTLPixelFormat pixel_format_ = MTLPixelFormatInvalid;
 };
 
 }  // namespace flutter

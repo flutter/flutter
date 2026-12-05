@@ -93,7 +93,10 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
   // The layers are created on the raster thread, without waiting on the
   // platform thread. `FlutterPlatformViewsController` creates the views that
   // display them on the platform thread, in `presentFrame:`.
-  void CreateMissingOverlays(size_t required_overlay_layers);
+  //
+  // `pixel_format` is the Flutter view's pixel format.
+  void CreateMissingOverlays(size_t required_overlay_layers,
+                             MTLPixelFormat pixel_format);
 
 #pragma mark - ExternalViewEmbedder
 
