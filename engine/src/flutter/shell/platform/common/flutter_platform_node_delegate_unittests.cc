@@ -91,8 +91,7 @@ TEST(FlutterPlatformNodeDelegateTest, canPerfomActions) {
 TEST(FlutterPlatformNodeDelegateTest, canPerformIncrementAndDecrement) {
   std::shared_ptr<TestAccessibilityBridge> bridge =
       std::make_shared<TestAccessibilityBridge>();
-  FlutterSemanticsNode2 root;
-  root.id = 0;
+  FlutterSemanticsNode2 root{sizeof(FlutterSemanticsNode2), 0};
   FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
   flags.is_slider = true;
   root.flags2 = &flags;
@@ -133,8 +132,7 @@ TEST(FlutterPlatformNodeDelegateTest,
      incrementAndDecrementAreIgnoredWithoutTheAction) {
   std::shared_ptr<TestAccessibilityBridge> bridge =
       std::make_shared<TestAccessibilityBridge>();
-  FlutterSemanticsNode2 root;
-  root.id = 0;
+  FlutterSemanticsNode2 root{sizeof(FlutterSemanticsNode2), 0};
   FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
   root.flags2 = &flags;
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
