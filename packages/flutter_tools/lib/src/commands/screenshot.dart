@@ -22,7 +22,7 @@ const _kDeviceType = 'device';
 const _kSkiaType = 'skia';
 
 /// The `flutter screenshot` command, which captures a screenshot from a connected device.
-class ScreenshotCommand extends FlutterCommand {
+class ScreenshotCommand extends FlutterCommand with TargetDevicesCommandMixin {
   ScreenshotCommand({required super.toolContext, VMServiceConnector? vmServiceConnector})
     : _vmServiceConnector = vmServiceConnector ?? connectToVmService {
     argParser.addOption(

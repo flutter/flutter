@@ -1038,6 +1038,24 @@ void main() {
       });
     });
 
+    test(
+      'beforeVerify starts extended wireless device discovery when refreshWirelessDevices is true',
+      () async {
+        platform = FakePlatform(operatingSystem: 'macos');
+        final deviceManager = _WirelessDiscoveryTrackingDeviceManager();
+        final ToolContext toolContext = createToolContext();
+        final flutterCommand = _RefreshWirelessDevicesCommand(
+          deviceManager: deviceManager,
+          toolContext: toolContext,
+        );
+        final runner = TestFlutterCommandRunner(toolContext: toolContext)
+          ..addCommand(flutterCommand);
+        await runner.run(<String>['dummywireless']);
+
+        expect(deviceManager.refreshExtendedWirelessCalls, 1);
+      },
+    );
+
     group('findAllTargetDevices canPrompt/machine mode interaction', () {
       final device1 = FakeDevice('device1', 'device-1');
       final device2 = FakeDevice('device2', 'device-2');
@@ -2306,6 +2324,38 @@ class _DummyOverriddenArgParserCommand extends FlutterCommand {
 
   @override
   bool get shouldUpdateCache => false;
+
+  @override
+  Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.success();
+}
+
+class _WirelessDiscoveryTrackingDeviceManager extends FakeDeviceManager {
+  int refreshExtendedWirelessCalls = 0;
+
+  @override
+  Future<List<Device>> refreshExtendedWirelessDeviceDiscoverers({
+    Duration? timeout,
+    DeviceDiscoveryFilter? filter,
+  }) async {
+    refreshExtendedWirelessCalls += 1;
+    return <Device>[];
+  }
+}
+
+class _RefreshWirelessDevicesCommand extends FlutterCommand with TargetDevicesCommandMixin {
+  _RefreshWirelessDevicesCommand({required super.deviceManager, required super.toolContext});
+
+  @override
+  String get description => 'refreshes wireless devices';
+
+  @override
+  String get name => 'dummywireless';
+
+  @override
+  bool get shouldUpdateCache => false;
+
+  @override
+  bool get refreshWirelessDevices => true;
 
   @override
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.success();
