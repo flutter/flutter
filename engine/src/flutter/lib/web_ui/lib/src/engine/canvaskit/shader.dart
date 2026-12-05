@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:ui/ui.dart' as ui;
@@ -112,6 +113,7 @@ class CkGradient extends BackendGradient implements CkShader {
   @override
   SkShader get skShader => _skShader!;
 
+  @override
   bool get debugDisposed => _skShader == null;
 
   @override
@@ -195,6 +197,76 @@ class CkImageShader extends BackendImageShader implements CkShader {
       return;
     }
     _isDisposed = true;
+    _skShader?.delete();
+    _skShader = null;
+  }
+}
+
+/// A compiled CanvasKit runtime effect backing a [ui.FragmentProgram].
+class CkFragmentProgram implements BackendFragmentProgram {
+  CkFragmentProgram._(this._effect);
+
+  /// Compiles [source], throwing an [Exception] like native `dart:ui` if it is
+  /// not valid SkSL.
+  factory CkFragmentProgram.fromSource(String source) {
+    String? errorText;
+    final SkRuntimeEffect? effect = MakeRuntimeEffect(
+      source,
+      onError: (String error) => errorText = error,
+    );
+    if (effect == null) {
+      throw Exception('Invalid SkSL:\n$source\nSkSL Error:\n${errorText ?? ''}');
+    }
+    return CkFragmentProgram._(effect);
+  }
+
+  SkRuntimeEffect? _effect;
+
+  @override
+  BackendShader createShader(Float32List floats, List<BackendImageShader> samplers) {
+    final SkRuntimeEffect effect = _effect!;
+    // Pass the uniforms as a plain JS typed array (not CanvasKit-malloc'd
+    // memory) so that CanvasKit copies them into a buffer owned by the new
+    // SkShader, which then does not observe later uniform changes.
+    final JSFloat32Array uniforms = floats.toJS;
+    final SkShader? result = samplers.isEmpty
+        ? effect.makeShader(uniforms)
+        : effect.makeShaderWithChildren(uniforms, <SkShader>[
+            for (final BackendImageShader sampler in samplers) (sampler as CkImageShader).skShader,
+          ]);
+    if (result == null) {
+      throw Exception('Invalid uniform data for fragment shader.');
+    }
+    return CkRuntimeEffectShader(result);
+  }
+
+  @override
+  void dispose() {
+    final SkRuntimeEffect? effect = _effect;
+    if (effect != null && !effect.isDeleted()) {
+      effect.delete();
+    }
+    _effect = null;
+  }
+}
+
+/// An immutable CanvasKit shader created from a [CkFragmentProgram].
+class CkRuntimeEffectShader implements CkShader {
+  CkRuntimeEffectShader(this._skShader);
+
+  SkShader? _skShader;
+
+  @override
+  bool get isGradient => false;
+
+  @override
+  SkShader get skShader => _skShader!;
+
+  @override
+  bool get debugDisposed => _skShader == null;
+
+  @override
+  void dispose() {
     _skShader?.delete();
     _skShader = null;
   }
