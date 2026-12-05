@@ -289,7 +289,7 @@ void main() {
           textDirection: TextDirection.ltr,
           child: Viewport(
             offset: offset,
-            cacheExtent: 0.8,
+            cacheExtent: 1.0,
             cacheExtentStyle: CacheExtentStyle.viewport, // Explicitly set to same as default
             slivers: const <Widget>[SliverToBoxAdapter(child: SizedBox(height: 1000))],
           ),
@@ -298,9 +298,9 @@ void main() {
 
       final RenderViewport viewport = tester.renderObject(find.byType(Viewport));
       expect(viewport.cacheExtentStyle, CacheExtentStyle.viewport);
-      expect(viewport.cacheExtent, 0.8);
+      expect(viewport.cacheExtent, 1.0);
 
-      // Now set cacheExtent to 0.5. Since it was exactly 0.8 (default),
+      // Now set cacheExtent to 0.5. Since it was exactly 1.0 (default),
       // it hits the heuristic and switches to pixels(0.5)!
       viewport.cacheExtent = 0.5;
 
@@ -331,7 +331,7 @@ void main() {
     final RenderViewport viewport = tester.renderObject(find.byType(Viewport));
     // Truly default
     expect(viewport.cacheExtentStyle, CacheExtentStyle.viewport);
-    expect(viewport.cacheExtent, 0.8);
+    expect(viewport.cacheExtent, 1.0);
 
     // Set to 250.0 pixels
     viewport.cacheExtent = 250.0;
