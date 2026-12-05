@@ -49,6 +49,8 @@ public class HybridLayerView extends View {
   @Nullable private Runnable currentRelease;
   private boolean currentDrawn = false;
   @Nullable private Bitmap currentBitmap;
+  private int srcOffsetX = 0;
+  private int srcOffsetY = 0;
   private final List<RetiringEntry> retiringEntries = new ArrayList<>();
 
   public HybridLayerView(@NonNull Context context) {
@@ -69,6 +71,15 @@ public class HybridLayerView extends View {
 
   /** Presents {@code image} on the next draw, invoking {@code releaseCallback} once safe. */
   public void setImage(@NonNull Image image, @Nullable Runnable releaseCallback) {
+    setImage(image, releaseCallback, /* srcOffsetX=*/ 0, /* srcOffsetY=*/ 0);
+  }
+
+  /**
+   * Presents {@code image} on the next draw cropped from {@code (srcOffsetX, srcOffsetY)} in the
+   * image's full-screen coordinate space, invoking {@code releaseCallback} once safe.
+   */
+  public void setImage(
+      @NonNull Image image, @Nullable Runnable releaseCallback, int srcOffsetX, int srcOffsetY) {
     if (currentImage != null) {
       final Runnable prevRelease = releaseAction(currentImage, currentRelease);
       currentImage = null;
@@ -84,12 +95,16 @@ public class HybridLayerView extends View {
     currentImage = image;
     currentRelease = releaseAction(image, releaseCallback);
     currentDrawn = false;
+    this.srcOffsetX = srcOffsetX;
+    this.srcOffsetY = srcOffsetY;
     invalidate();
   }
 
   /** Immediately releases the current image and any releases awaiting a frame commit. */
   public void releaseImages() {
     currentBitmap = null;
+    srcOffsetX = 0;
+    srcOffsetY = 0;
     final Image image = currentImage;
     final Runnable release = currentRelease;
     currentImage = null;
@@ -232,11 +247,11 @@ public class HybridLayerView extends View {
           && currentBitmap.getConfig() == Bitmap.Config.HARDWARE) {
         final Bitmap softwareBitmap = currentBitmap.copy(Bitmap.Config.ARGB_8888, false);
         if (softwareBitmap != null) {
-          canvas.drawBitmap(softwareBitmap, 0, 0, null);
+          canvas.drawBitmap(softwareBitmap, -srcOffsetX, -srcOffsetY, null);
         }
         return;
       }
-      canvas.drawBitmap(currentBitmap, 0, 0, null);
+      canvas.drawBitmap(currentBitmap, -srcOffsetX, -srcOffsetY, null);
     }
   }
 

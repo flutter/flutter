@@ -7,6 +7,7 @@ package io.flutter.plugin.platform;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -37,6 +38,7 @@ public class HybridLayerViewTest {
   private static final class TestableHybridLayerView extends HybridLayerView {
     final List<Runnable> registeredCallbacks = new ArrayList<>();
     boolean hardwareAccelerated = true;
+    Bitmap wrappedBitmapOverride = null;
 
     TestableHybridLayerView(
         @NonNull Context context, AccessibilityEventsDelegate accessibilityDelegate) {
@@ -56,6 +58,9 @@ public class HybridLayerViewTest {
 
     @Override
     Bitmap wrapHardwareBuffer(@NonNull HardwareBuffer buffer) {
+      if (wrappedBitmapOverride != null) {
+        return wrappedBitmapOverride;
+      }
       return Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
     }
   }
@@ -146,5 +151,42 @@ public class HybridLayerViewTest {
             0);
     view.onHoverEvent(event);
     verify(delegate, times(1)).onAccessibilityHoverEvent(event, true);
+  }
+
+  @Test
+  @Config(sdk = Build.VERSION_CODES.Q)
+  public void drawsBitmapAtNegativeSourceOffsetAndResetsOnDefaultSetImage() {
+    final TestableHybridLayerView view = new TestableHybridLayerView(ctx, null);
+    final Image image1 = mock(Image.class);
+    final Image image2 = mock(Image.class);
+    final HardwareBuffer hwBuffer = mock(HardwareBuffer.class);
+    when(image1.getHardwareBuffer()).thenReturn(hwBuffer);
+    when(image2.getHardwareBuffer()).thenReturn(hwBuffer);
+
+    final Bitmap hwBitmap = mock(Bitmap.class);
+    final Bitmap swBitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+    when(hwBitmap.getConfig()).thenReturn(Bitmap.Config.HARDWARE);
+    when(hwBitmap.copy(Bitmap.Config.ARGB_8888, false)).thenReturn(swBitmap);
+    view.wrappedBitmapOverride = hwBitmap;
+
+    view.setImage(image1, mock(Runnable.class), /* srcOffsetX=*/ 12, /* srcOffsetY=*/ 34);
+
+    final Canvas hwCanvas = mock(Canvas.class);
+    when(hwCanvas.isHardwareAccelerated()).thenReturn(true);
+    view.onDraw(hwCanvas);
+    verify(hwCanvas, times(1)).drawBitmap(eq(hwBitmap), eq(-12f), eq(-34f), isNull());
+
+    // Software fallback canvas on API 29+ must apply the same negative source offset.
+    final Canvas swCanvas = mock(Canvas.class);
+    when(swCanvas.isHardwareAccelerated()).thenReturn(false);
+    view.onDraw(swCanvas);
+    verify(swCanvas, times(1)).drawBitmap(eq(swBitmap), eq(-12f), eq(-34f), isNull());
+
+    // Default 2-arg setImage resets the source offset back to (0, 0).
+    view.setImage(image2, mock(Runnable.class));
+    final Canvas resetCanvas = mock(Canvas.class);
+    when(resetCanvas.isHardwareAccelerated()).thenReturn(true);
+    view.onDraw(resetCanvas);
+    verify(resetCanvas, times(1)).drawBitmap(eq(hwBitmap), eq(0f), eq(0f), isNull());
   }
 }

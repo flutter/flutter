@@ -28,6 +28,9 @@
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "third_party/skia/include/core/SkImageInfo.h"
+#include "third_party/skia/include/core/SkPixmap.h"
 #include "third_party/skia/include/core/SkSurface.h"
 #include "third_party/skia/include/gpu/ganesh/GrDirectContext.h"
 
@@ -133,7 +136,12 @@ struct HybridFramePacketHarness {
   std::shared_ptr<TestAndroidSurfaceFactory> surface_factory;
   std::unique_ptr<AndroidFramePacketViewEmbedder> embedder;
 
-  explicit HybridFramePacketHarness(const std::string& label)
+  using LayerFrameFactory =
+      std::function<std::unique_ptr<SurfaceFrame>(const DlISize&)>;
+
+  explicit HybridFramePacketHarness(
+      const std::string& label,
+      LayerFrameFactory layer_frame_factory = nullptr)
       : thread_host(std::make_unique<ThreadHost>(
             "io.flutter.test." + label + ".",
             ThreadHost::Type::kPlatform | ThreadHost::Type::kRaster)),
@@ -158,23 +166,28 @@ struct HybridFramePacketHarness {
       *deferred_slot = deferred_root->GetWeakPtr();
     });
 
-    surface_factory = std::make_shared<TestAndroidSurfaceFactory>([]() {
-      auto android_surface = std::make_unique<AndroidSurfaceMock>();
-      EXPECT_CALL(*android_surface, IsValid()).WillRepeatedly(Return(true));
-      EXPECT_CALL(*android_surface, SetNativeWindow(_, _))
-          .WillRepeatedly(Return(true));
-      EXPECT_CALL(*android_surface, CreateGPUSurface(_))
-          .WillRepeatedly([](GrDirectContext*) {
-            auto layer_surface = std::make_unique<SurfaceMock>();
-            EXPECT_CALL(*layer_surface, IsValid()).WillRepeatedly(Return(true));
-            EXPECT_CALL(*layer_surface, AcquireFrame(_))
-                .WillRepeatedly([](const DlISize& size) {
-                  return MakeNullSurfaceFrame(size);
-                });
-            return layer_surface;
-          });
-      return android_surface;
-    });
+    surface_factory = std::make_shared<TestAndroidSurfaceFactory>(
+        [layer_frame_factory = std::move(layer_frame_factory)]() {
+          auto android_surface = std::make_unique<AndroidSurfaceMock>();
+          EXPECT_CALL(*android_surface, IsValid()).WillRepeatedly(Return(true));
+          EXPECT_CALL(*android_surface, SetNativeWindow(_, _))
+              .WillRepeatedly(Return(true));
+          EXPECT_CALL(*android_surface, CreateGPUSurface(_))
+              .WillRepeatedly([layer_frame_factory](GrDirectContext*) {
+                auto layer_surface = std::make_unique<SurfaceMock>();
+                EXPECT_CALL(*layer_surface, IsValid())
+                    .WillRepeatedly(Return(true));
+                EXPECT_CALL(*layer_surface, AcquireFrame(_))
+                    .WillRepeatedly([layer_frame_factory](const DlISize& size) {
+                      if (layer_frame_factory) {
+                        return layer_frame_factory(size);
+                      }
+                      return MakeNullSurfaceFrame(size);
+                    });
+                return layer_surface;
+              });
+          return android_surface;
+        });
 
     embedder = std::make_unique<AndroidFramePacketViewEmbedder>(
         android_context, jni_mock, surface_factory, task_runners, hc_state,
@@ -1001,6 +1014,101 @@ TEST(AndroidFramePacketViewEmbedder,
   h.DrainPlatform();
 
   EXPECT_EQ(h.schedule_frame_count.load(), 1);
+}
+
+TEST(AndroidFramePacketViewEmbedder,
+     OverlayRendersInFullScreenCoordinatesClippedToBounds) {
+  std::vector<sk_sp<SkSurface>> rendered_layers;
+  HybridFramePacketHarness h(
+      "OverlayFullScreenCoords",
+      [&rendered_layers](const DlISize& size) -> std::unique_ptr<SurfaceFrame> {
+        sk_sp<SkSurface> raster = SkSurfaces::Raster(
+            SkImageInfo::MakeN32Premul(size.width, size.height));
+        rendered_layers.push_back(raster);
+        SurfaceFrame::FramebufferInfo framebuffer_info;
+        return std::make_unique<SurfaceFrame>(
+            raster, framebuffer_info,
+            [](const SurfaceFrame&, DlCanvas*) { return true; },
+            [](const SurfaceFrame&) { return true; }, size);
+      });
+  const DlISize frame_size(kTestFrameWidth, kTestFrameHeight);
+  h.hc_state->hc_views_alive.store(true, std::memory_order_release);
+
+  constexpr int32_t kBgReaderId = 701;
+  constexpr int32_t kOverlayReaderId = 702;
+  constexpr int64_t kBgImageId = 7001;
+  constexpr int64_t kOverlayImageId = 7002;
+  auto window = fml::MakeRefCounted<AndroidNativeWindow>(nullptr);
+
+  EXPECT_CALL(*h.jni_mock,
+              MaybeResizeSurfaceView(kTestFrameWidth, kTestFrameHeight))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              CreateHybridSurface(kTestFrameWidth, kTestFrameHeight))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              kBgReaderId, window))))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              kOverlayReaderId, window))));
+  EXPECT_CALL(*h.jni_mock, AcquireHybridImage(kBgReaderId))
+      .WillOnce(Return(kBgImageId));
+  EXPECT_CALL(*h.jni_mock, AcquireHybridImage(kOverlayReaderId))
+      .WillOnce(Return(kOverlayImageId));
+  EXPECT_CALL(*h.jni_mock, FlutterViewBeginHybridFrame(kBgImageId)).Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              FlutterViewOnDisplayHybridPlatformView(_, _, _, _, _, _, _, _))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock,
+              FlutterViewDisplayHybridOverlaySurface(
+                  0, static_cast<int32_t>(kTestOverlayOrigin),
+                  static_cast<int32_t>(kTestOverlayOrigin),
+                  static_cast<int32_t>(kTestOverlaySize),
+                  static_cast<int32_t>(kTestOverlaySize), kOverlayImageId))
+      .Times(1);
+  EXPECT_CALL(*h.jni_mock, FlutterViewEndHybridFrame(false, false)).Times(1);
+  EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kBgReaderId)).Times(1);
+  EXPECT_CALL(*h.jni_mock, RetireHybridSurface(kOverlayReaderId)).Times(1);
+
+  PostTaskSync(h.task_runners.GetRasterTaskRunner(), [&]() {
+    h.embedder->BeginFrame(nullptr);
+    h.embedder->PrepareFlutterView(frame_size, kTestDpr);
+    h.embedder->PrerollCompositeEmbeddedView(
+        kTestPlatformViewId,
+        std::make_unique<EmbeddedViewParams>(
+            DlMatrix::MakeTranslation({0, 0}),
+            DlSize(kTestViewSize, kTestViewSize), MutatorsStack()));
+    DlCanvas* slice_canvas =
+        h.embedder->CompositeEmbeddedView(kTestPlatformViewId);
+    // Red rect intersects the [0, 0, 50, 50] platform view -> overlay.
+    slice_canvas->DrawRect(
+        DlRect::MakeXYWH(kTestOverlayOrigin, kTestOverlayOrigin,
+                         kTestOverlaySize, kTestOverlaySize),
+        DlPaint(DlColor::kRed()));
+    // Green rect does not intersect the platform view -> stays on background.
+    slice_canvas->DrawRect(DlRect::MakeXYWH(70.0f, 70.0f, 20.0f, 20.0f),
+                           DlPaint(DlColor::kGreen()));
+    auto frame = h.deferred_root->AcquireFrame(frame_size);
+    h.embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                  std::move(frame));
+    h.embedder->EndFrame();
+  });
+  h.DrainPlatform();
+
+  ASSERT_EQ(rendered_layers.size(), 2u);
+  SkPixmap bg_pixmap;
+  ASSERT_TRUE(rendered_layers[0]->peekPixels(&bg_pixmap));
+  EXPECT_EQ(bg_pixmap.getColor(15, 15), SK_ColorTRANSPARENT);
+  EXPECT_EQ(bg_pixmap.getColor(75, 75), SK_ColorGREEN);
+
+  SkPixmap overlay_pixmap;
+  ASSERT_TRUE(rendered_layers[1]->peekPixels(&overlay_pixmap));
+  // Untranslated full-screen coordinates: (0, 0) stays transparent while
+  // (15, 15) holds the red overlay rect, and (75, 75) outside overlay_bounds
+  // is clipped out.
+  EXPECT_EQ(overlay_pixmap.getColor(0, 0), SK_ColorTRANSPARENT);
+  EXPECT_EQ(overlay_pixmap.getColor(15, 15), SK_ColorRED);
+  EXPECT_EQ(overlay_pixmap.getColor(75, 75), SK_ColorTRANSPARENT);
 }
 
 }  // namespace testing

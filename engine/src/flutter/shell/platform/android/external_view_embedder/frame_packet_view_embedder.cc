@@ -472,9 +472,15 @@ void AndroidFramePacketViewEmbedder::SubmitFlutterView(
         EmbedderViewSlice* slice = slices_.at(view_id).get();
         if (!RenderToLayer(overlay_layer, frame_size_,
                            [slice, overlay_bounds](DlCanvas* canvas) {
-                             canvas->Translate(
-                                 -static_cast<DlScalar>(overlay_bounds.GetX()),
-                                 -static_cast<DlScalar>(overlay_bounds.GetY()));
+                             // Render in untranslated full-screen coordinates
+                             // (matching EmbedderExternalViewEmbedder); the
+                             // overlay HybridLayerView crops from
+                             // overlay_bounds's origin. Clip to overlay_bounds
+                             // so parts of the slice already painted to the
+                             // background stay transparent here.
+                             DlAutoCanvasRestore save(canvas,
+                                                      /*do_save=*/true);
+                             canvas->ClipRect(DlRect::Make(overlay_bounds));
                              slice->render_into(canvas);
                            })) {
           DrainUnacquiredReaders(submitted_readers);
