@@ -2,6 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <unistd.h>
+
+#include <algorithm>
+
 #include "gtest/gtest.h"
 
 #include "impeller/renderer/backend/vulkan/android/android_test_utils.h"
@@ -9,7 +13,9 @@
 #include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_swapchain_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
+#include "impeller/renderer/backend/vulkan/texture_vk.h"
 #include "impeller/renderer/render_pass.h"
+#include "impeller/toolkit/android/hardware_buffer.h"
 #include "impeller/toolkit/android/proc_table.h"
 #include "impeller/toolkit/android/surface_control.h"
 
@@ -25,6 +31,67 @@ class FakeSurfaceControl : public SurfaceControl {
   ASurfaceControl* GetHandle() const override { return nullptr; }
 
   bool RemoveFromParent() const override { return true; }
+};
+
+struct PendingTransactionCallback {
+  void* context = nullptr;
+  ASurfaceTransaction_OnComplete func = nullptr;
+};
+
+PendingTransactionCallback& GetPendingTransactionCallback() {
+  static PendingTransactionCallback g_pending;
+  return g_pending;
+}
+
+struct ScopedPendingTransactionOverride {
+  ProcTable& table = GetMutableProcTable();
+  decltype(table.ASurfaceTransaction_create.proc) orig_create =
+      table.ASurfaceTransaction_create.proc;
+  decltype(table.ASurfaceTransaction_delete.proc) orig_delete =
+      table.ASurfaceTransaction_delete.proc;
+  decltype(table.ASurfaceTransaction_setBuffer.proc) orig_set_buffer =
+      table.ASurfaceTransaction_setBuffer.proc;
+  decltype(table.ASurfaceTransaction_setOnComplete.proc) orig_set_on_complete =
+      table.ASurfaceTransaction_setOnComplete.proc;
+  decltype(table.ASurfaceTransaction_apply.proc) orig_apply =
+      table.ASurfaceTransaction_apply.proc;
+  decltype(table.ASurfaceTransactionStats_getPreviousReleaseFenceFd
+               .proc) orig_get_fence =
+      table.ASurfaceTransactionStats_getPreviousReleaseFenceFd.proc;
+
+  ScopedPendingTransactionOverride() {
+    GetPendingTransactionCallback() = {};
+    table.ASurfaceTransaction_create.proc = []() -> ASurfaceTransaction* {
+      return reinterpret_cast<ASurfaceTransaction*>(0x1);
+    };
+    table.ASurfaceTransaction_delete.proc = [](ASurfaceTransaction*) {};
+    table.ASurfaceTransaction_setBuffer.proc =
+        [](ASurfaceTransaction*, ASurfaceControl*, AHardwareBuffer*,
+           int acquire_fence_fd) {
+          if (acquire_fence_fd >= 0) {
+            ::close(acquire_fence_fd);
+          }
+        };
+    table.ASurfaceTransaction_setOnComplete.proc =
+        [](ASurfaceTransaction*, void* context,
+           ASurfaceTransaction_OnComplete func) {
+          GetPendingTransactionCallback() = {context, func};
+        };
+    table.ASurfaceTransaction_apply.proc = [](ASurfaceTransaction*) {};
+    table.ASurfaceTransactionStats_getPreviousReleaseFenceFd.proc =
+        [](auto*, auto*) -> int { return -1; };
+  }
+
+  ~ScopedPendingTransactionOverride() {
+    table.ASurfaceTransaction_create.proc = orig_create;
+    table.ASurfaceTransaction_delete.proc = orig_delete;
+    table.ASurfaceTransaction_setBuffer.proc = orig_set_buffer;
+    table.ASurfaceTransaction_setOnComplete.proc = orig_set_on_complete;
+    table.ASurfaceTransaction_apply.proc = orig_apply;
+    table.ASurfaceTransactionStats_getPreviousReleaseFenceFd.proc =
+        orig_get_fence;
+    GetPendingTransactionCallback() = {};
+  }
 };
 
 TEST(AndroidAHBSwapchainTest,
@@ -183,5 +250,187 @@ TEST(AndroidAHBSwapchainTest, TracesOnscreenCommandBufferStartAndEnd) {
   }
 }
 #endif  // IMPELLER_DEBUG
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainTeardownReleasesVulkanResourcesWithPendingCallback) {
+  if (!HardwareBuffer::IsAvailableOnPlatform()) {
+    GTEST_SKIP() << "Hardware buffers are not supported on this platform.";
+  }
+
+  ScopedPendingTransactionOverride proc_override;
+  auto& pending = GetPendingTransactionCallback();
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+  const vk::Device device = context->GetDevice();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+
+  auto surface = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_TRUE(surface);
+  std::weak_ptr<const TextureSourceVK> weak_texture =
+      TextureVK::Cast(*surface->GetRenderTarget().GetRenderTargetTexture())
+          .GetTextureSource();
+  auto cmd_buffer = context->CreateCommandBuffer();
+  ASSERT_TRUE(cmd_buffer);
+  ahb_swapchain->AddFinalCommandBuffer(std::move(cmd_buffer));
+  ASSERT_TRUE(surface->Present());
+  surface.reset();
+
+  ASSERT_NE(pending.func, nullptr);
+  ASSERT_FALSE(weak_texture.expired());
+
+  // Destroy the swapchain before SurfaceFlinger invokes the transaction
+  // completion callback. All Vulkan child objects owned by AHBTextureSourceVK
+  // must be destroyed before vkDestroyDevice runs during context shutdown.
+  ahb_swapchain.reset();
+  EXPECT_TRUE(weak_texture.expired());
+
+  context->Shutdown();
+
+  auto called_functions = GetMockVulkanFunctions(device);
+  EXPECT_EQ(std::count(called_functions->begin(), called_functions->end(),
+                       "vkDestroyImage"),
+            2);
+  EXPECT_EQ(std::count(called_functions->begin(), called_functions->end(),
+                       "vkDestroyImageView"),
+            3);
+
+  context.reset();
+
+  // Invoking the retained completion callback after swapchain and context
+  // teardown should safely no-op.
+  pending.func(pending.context,
+               reinterpret_cast<ASurfaceTransactionStats*>(0x1));
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainRecyclesTextureWhenCallbackCompletes) {
+  if (!HardwareBuffer::IsAvailableOnPlatform()) {
+    GTEST_SKIP() << "Hardware buffers are not supported on this platform.";
+  }
+
+  ScopedPendingTransactionOverride proc_override;
+  auto& pending = GetPendingTransactionCallback();
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+  const vk::Device device = context->GetDevice();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+
+  // Present two frames and fire each completion callback while the swapchain is
+  // alive. The second completion displaces the first texture from
+  // currently_displayed_texture_ and recycles it into the pool.
+  for (int i = 0; i < 2; ++i) {
+    auto surface = ahb_swapchain->AcquireNextDrawable();
+    ASSERT_TRUE(surface);
+    auto cmd_buffer = context->CreateCommandBuffer();
+    ASSERT_TRUE(cmd_buffer);
+    ahb_swapchain->AddFinalCommandBuffer(std::move(cmd_buffer));
+    ASSERT_TRUE(surface->Present());
+    surface.reset();
+
+    ASSERT_NE(pending.func, nullptr);
+    auto cb = pending;
+    pending = {};
+    cb.func(cb.context, reinterpret_cast<ASurfaceTransactionStats*>(0x1));
+  }
+
+  auto called_before = GetMockVulkanFunctions(device);
+  const auto create_image_count_before =
+      std::count(called_before->begin(), called_before->end(), "vkCreateImage");
+
+  auto recycled_surface = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_TRUE(recycled_surface);
+
+  auto called_after = GetMockVulkanFunctions(device);
+  const auto create_image_count_after =
+      std::count(called_after->begin(), called_after->end(), "vkCreateImage");
+  EXPECT_EQ(create_image_count_after, create_image_count_before);
+
+  recycled_surface.reset();
+  ahb_swapchain.reset();
+  context->Shutdown();
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainResizeReleasesOldTexturesWithPendingCallback) {
+  if (!HardwareBuffer::IsAvailableOnPlatform()) {
+    GTEST_SKIP() << "Hardware buffers are not supported on this platform.";
+  }
+
+  ScopedPendingTransactionOverride proc_override;
+  auto& pending = GetPendingTransactionCallback();
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+
+  auto surface = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_TRUE(surface);
+  std::weak_ptr<const TextureSourceVK> weak_texture =
+      TextureVK::Cast(*surface->GetRenderTarget().GetRenderTargetTexture())
+          .GetTextureSource();
+  auto cmd_buffer = context->CreateCommandBuffer();
+  ASSERT_TRUE(cmd_buffer);
+  ahb_swapchain->AddFinalCommandBuffer(std::move(cmd_buffer));
+  ASSERT_TRUE(surface->Present());
+  surface.reset();
+
+  ASSERT_NE(pending.func, nullptr);
+  ASSERT_FALSE(weak_texture.expired());
+
+  // Resizing replaces the swapchain impl and must release the old impl's
+  // in-flight AHB texture immediately, even with the callback still pending.
+  ahb_swapchain->UpdateSurfaceSize({200, 200});
+  EXPECT_TRUE(weak_texture.expired());
+
+  ahb_swapchain.reset();
+  context->Shutdown();
+  context.reset();
+
+  pending.func(pending.context,
+               reinterpret_cast<ASurfaceTransactionStats*>(0x1));
+}
+
+TEST(AndroidAHBSwapchainTest, AHBSwapchainFailedApplyRemovesInFlightTexture) {
+  if (!HardwareBuffer::IsAvailableOnPlatform()) {
+    GTEST_SKIP() << "Hardware buffers are not supported on this platform.";
+  }
+
+  ScopedPendingTransactionOverride proc_override;
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(),
+      []() { return SurfaceTransaction(nullptr, {}); }, {100, 100}, false));
+
+  auto surface = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_TRUE(surface);
+  std::weak_ptr<const TextureSourceVK> weak_texture =
+      TextureVK::Cast(*surface->GetRenderTarget().GetRenderTargetTexture())
+          .GetTextureSource();
+  auto cmd_buffer = context->CreateCommandBuffer();
+  ASSERT_TRUE(cmd_buffer);
+  ahb_swapchain->AddFinalCommandBuffer(std::move(cmd_buffer));
+  EXPECT_FALSE(surface->Present());
+  surface.reset();
+
+  EXPECT_TRUE(weak_texture.expired());
+
+  ahb_swapchain.reset();
+  context->Shutdown();
+}
 
 }  // namespace impeller::android::testing

@@ -108,8 +108,8 @@ AHBSwapchainImplVK::AHBSwapchainImplVK(
 }
 
 AHBSwapchainImplVK::~AHBSwapchainImplVK() {
-  // Ensure that the Vulkan device is idle before destroying objects that the
-  // device may have been using.
+  // Ensure that the Vulkan device is idle before member destructors destroy
+  // objects that the device may have been using.
   WaitIdle();
 }
 
@@ -230,14 +230,31 @@ bool AHBSwapchainImplVK::Present(
     return false;
   }
   const uint64_t present_id = next_present_id_++;
-  return transaction.Apply([texture, present_id, weak = weak_from_this()](
-                               ASurfaceTransactionStats* stats) {
-    auto thiz = weak.lock();
-    if (!thiz) {
-      return;
-    }
-    thiz->OnTextureUpdatedOnSurfaceControl(texture, stats, present_id);
-  });
+  {
+    Lock lock(currently_displayed_texture_mutex_);
+    in_flight_textures_.push_back(texture);
+  }
+  // Capture `backing_store` (the Android HardwareBuffer) rather than
+  // `AHBTextureSourceVK` so pending or dropped transaction callbacks do not
+  // keep Vulkan resources alive past swapchain teardown. A narrow pre-existing
+  // race remains if the binder thread promotes `weak` right before
+  // `AHBSwapchainVK` drops its last reference to `this`.
+  const bool applied = transaction.Apply(
+      [present_id, weak = weak_from_this(),
+       weak_texture = std::weak_ptr<AHBTextureSourceVK>(texture),
+       backing_store =
+           texture->GetSharedBackingStore()](ASurfaceTransactionStats* stats) {
+        auto thiz = weak.lock();
+        if (!thiz) {
+          return;
+        }
+        thiz->OnTextureUpdatedOnSurfaceControl(weak_texture, stats, present_id);
+      });
+  if (!applied) {
+    Lock lock(currently_displayed_texture_mutex_);
+    std::erase(in_flight_textures_, texture);
+  }
+  return applied;
 }
 
 void AHBSwapchainImplVK::AddFinalCommandBuffer(
@@ -362,11 +379,18 @@ bool AHBSwapchainImplVK::ImportRenderReady(
 }
 
 void AHBSwapchainImplVK::OnTextureUpdatedOnSurfaceControl(
-    std::shared_ptr<AHBTextureSourceVK> texture,
+    const std::weak_ptr<AHBTextureSourceVK>& weak_texture,
     ASurfaceTransactionStats* stats,
     uint64_t present_id) {
+  auto texture = weak_texture.lock();
+  if (!texture) {
+    return;
+  }
+
   auto control = surface_control_.lock();
   if (!control) {
+    Lock lock(currently_displayed_texture_mutex_);
+    std::erase(in_flight_textures_, texture);
     return;
   }
 
@@ -387,15 +411,19 @@ void AHBSwapchainImplVK::OnTextureUpdatedOnSurfaceControl(
   // the newer callback before the older, superseded callback. Track the
   // monotonic present ID so a superseded callback recycles its own dropped
   // texture directly instead of displacing the currently displayed texture.
-  Lock lock(currently_displayed_texture_mutex_);
-  if (present_id > last_completed_present_id_) {
-    last_completed_present_id_ = present_id;
-    auto old_texture = currently_displayed_texture_;
-    currently_displayed_texture_ = std::move(texture);
-    pool_->Push(std::move(old_texture), std::move(render_ready_fence));
-  } else {
-    pool_->Push(std::move(texture), std::move(render_ready_fence));
+  std::shared_ptr<AHBTextureSourceVK> texture_to_recycle;
+  {
+    Lock lock(currently_displayed_texture_mutex_);
+    std::erase(in_flight_textures_, texture);
+    if (present_id > last_completed_present_id_) {
+      last_completed_present_id_ = present_id;
+      texture_to_recycle = std::move(currently_displayed_texture_);
+      currently_displayed_texture_ = std::move(texture);
+    } else {
+      texture_to_recycle = std::move(texture);
+    }
   }
+  pool_->Push(std::move(texture_to_recycle), std::move(render_ready_fence));
 }
 
 }  // namespace impeller
