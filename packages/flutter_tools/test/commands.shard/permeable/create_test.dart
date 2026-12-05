@@ -1430,10 +1430,33 @@ void main() {
       }
     }
 
-    await _runFlutterTest(
-      projectDir,
-      target: localFs.path.join(projectDir.path, 'test', 'widget_test.dart'),
-    );
+    // Regression test for https://github.com/flutter/flutter/issues/195412.
+    projectDir.childDirectory('test').childFile('theme_mode_test.dart').writeAsStringSync('''
+import 'package:flutter_project/main.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets('uses light and dark themes based on system brightness', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    tester.platformDispatcher.platformBrightnessTestValue = .light;
+    await tester.pumpWidget(const MyApp());
+
+    expect(Theme.of(tester.element(find.byType(Scaffold))).brightness, Brightness.light);
+
+    tester.platformDispatcher.platformBrightnessTestValue = .dark;
+    await tester.pumpAndSettle();
+
+    expect(Theme.of(tester.element(find.byType(Scaffold))).brightness, Brightness.dark);
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+  });
+}
+''');
+
+    await _runFlutterTest(projectDir);
 
     // Generated Xcode settings
     final String xcodeConfigPath = localFs.path.join('ios', 'Flutter', 'Generated.xcconfig');
