@@ -67,4 +67,92 @@ TEST_F(AXPlatformNodeMacTest, AccessibilityRangeForPositionDoesntCrash) {
   [native_root accessibilityRangeForPosition:(NSPoint)point];
 }
 
+// A disabled button keeps its role and name, and reports that it is not
+// enabled; only setters and actions are refused.
+// https://github.com/flutter/flutter/issues/197487
+TEST_F(AXPlatformNodeMacTest, DisabledNodeAllowsGettersButNotSettersOrActions) {
+  AXNodeData root;
+  root.id = 1;
+  root.role = ax::mojom::Role::kButton;
+  root.SetName("Save");
+  root.SetRestriction(ax::mojom::Restriction::kDisabled);
+  root.AddState(ax::mojom::State::kFocusable);
+  root.relative_bounds.bounds = gfx::RectF(0, 0, 40, 40);
+
+  Init(root);
+  AXNode* root_node = GetRootAsAXNode();
+  ASSERT_TRUE(root_node != nullptr);
+  AXPlatformNode* platform_node = AXPlatformNodeFromNode(root_node);
+  ASSERT_TRUE(platform_node != nullptr);
+  AXPlatformNodeCocoa* native_root = platform_node->GetNativeViewAccessible();
+  ASSERT_TRUE(native_root != nullptr);
+
+  EXPECT_TRUE([native_root isAccessibilitySelectorAllowed:@selector(accessibilityRole)]);
+  EXPECT_TRUE([native_root isAccessibilitySelectorAllowed:@selector(accessibilityLabel)]);
+  EXPECT_TRUE([native_root isAccessibilitySelectorAllowed:@selector(accessibilityTitle)]);
+  EXPECT_TRUE([native_root isAccessibilitySelectorAllowed:@selector(isAccessibilityEnabled)]);
+  EXPECT_TRUE([[native_root accessibilityRole] isEqualToString:NSAccessibilityButtonRole]);
+  EXPECT_TRUE([[native_root accessibilityLabel] isEqualToString:@"Save"]);
+  EXPECT_FALSE([native_root isAccessibilityEnabled]);
+
+  EXPECT_FALSE([native_root isAccessibilitySelectorAllowed:@selector(setAccessibilityValue:)]);
+  EXPECT_FALSE([native_root isAccessibilitySelectorAllowed:@selector(setAccessibilityFocused:)]);
+  EXPECT_FALSE([native_root isAccessibilitySelectorAllowed:@selector(accessibilityPerformPress)]);
+
+  TestAXNodeWrapper::SetNodeFromLastDefaultAction(nullptr);
+  [native_root accessibilityPerformAction:NSAccessibilityPressAction];
+  EXPECT_EQ(TestAXNodeWrapper::GetNodeFromLastDefaultAction(), nullptr);
+}
+
+// A disabled node can still be scrolled into view.
+TEST_F(AXPlatformNodeMacTest, DisabledNodeCanBeScrolledIntoView) {
+  AXNodeData root;
+  root.id = 1;
+  root.role = ax::mojom::Role::kButton;
+  root.SetName("Save");
+  root.SetRestriction(ax::mojom::Restriction::kDisabled);
+  root.AddAction(ax::mojom::Action::kScrollToMakeVisible);
+  root.relative_bounds.bounds = gfx::RectF(10, 20, 40, 40);
+
+  Init(root);
+  AXNode* root_node = GetRootAsAXNode();
+  ASSERT_TRUE(root_node != nullptr);
+  AXPlatformNode* platform_node = AXPlatformNodeFromNode(root_node);
+  ASSERT_TRUE(platform_node != nullptr);
+  AXPlatformNodeCocoa* native_root = platform_node->GetNativeViewAccessible();
+  ASSERT_TRUE(native_root != nullptr);
+
+  ASSERT_TRUE([[native_root accessibilityActionNames] containsObject:@"AXScrollToVisible"]);
+  TestAXNodeWrapper::SetGlobalCoordinateOffset(gfx::Vector2d(0, 0));
+  NSRect before = [native_root accessibilityFrame];
+  [native_root accessibilityPerformAction:@"AXScrollToVisible"];
+  NSRect after = [native_root accessibilityFrame];
+  TestAXNodeWrapper::SetGlobalCoordinateOffset(gfx::Vector2d(0, 0));
+  EXPECT_FALSE(NSEqualRects(before, after));
+}
+
+// The same button, enabled, can still be pressed.
+TEST_F(AXPlatformNodeMacTest, EnabledNodeCanBePressed) {
+  AXNodeData root;
+  root.id = 1;
+  root.role = ax::mojom::Role::kButton;
+  root.SetName("Save");
+  root.relative_bounds.bounds = gfx::RectF(0, 0, 40, 40);
+
+  Init(root);
+  AXNode* root_node = GetRootAsAXNode();
+  ASSERT_TRUE(root_node != nullptr);
+  AXPlatformNode* platform_node = AXPlatformNodeFromNode(root_node);
+  ASSERT_TRUE(platform_node != nullptr);
+  AXPlatformNodeCocoa* native_root = platform_node->GetNativeViewAccessible();
+  ASSERT_TRUE(native_root != nullptr);
+
+  EXPECT_TRUE([native_root isAccessibilityEnabled]);
+  EXPECT_TRUE([native_root isAccessibilitySelectorAllowed:@selector(accessibilityPerformPress)]);
+
+  TestAXNodeWrapper::SetNodeFromLastDefaultAction(nullptr);
+  [native_root accessibilityPerformAction:NSAccessibilityPressAction];
+  EXPECT_EQ(TestAXNodeWrapper::GetNodeFromLastDefaultAction(), root_node);
+}
+
 }  // namespace ui
