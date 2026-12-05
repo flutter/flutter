@@ -316,7 +316,7 @@ class IOSCoreDeviceLogForwarder {
   /// The `devicectl` process that launched the app and is streaming the logs.
   Process? launchProcess;
 
-  final _streamController = StreamController<String>.broadcast();
+  var _streamController = StreamController<String>.broadcast();
   Stream<String> get logLines => _streamController.stream;
 
   /// Whether or not a `devicectl` launch process is running.
@@ -333,8 +333,11 @@ class IOSCoreDeviceLogForwarder {
     final bool success = (launchProcess == null) || launchProcess!.kill();
     launchProcess = null;
     if (_streamController.hasListener) {
-      // Tell listeners the process died.
-      await _streamController.close();
+      // Tell listeners the process died, then replace the controller so
+      // subsequent launches on the same device can subscribe to a fresh stream.
+      final StreamController<String> oldController = _streamController;
+      _streamController = StreamController<String>.broadcast();
+      await oldController.close();
     }
     return success;
   }
@@ -868,7 +871,9 @@ class IOSCoreDeviceControl {
               await stderrSubscription.cancel();
             })
             .whenComplete(() async {
-              await coreDeviceLogForwarder.exit();
+              if (coreDeviceLogForwarder.launchProcess == launchProcess) {
+                await coreDeviceLogForwarder.exit();
+              }
               if (!launchCompleter.isCompleted) {
                 launchCompleter.complete(false);
               }
