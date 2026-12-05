@@ -164,11 +164,6 @@ class TextDelegate extends ChangeNotifier {
   /// Whether the user can edit the text.
   bool get isEditable => _host.isTextEditable;
 
-  /// Whether the text is in the render tree.
-  ///
-  /// This is false after [TextPlugin.didRemoveText].
-  bool get attached => !_isDisposed && _host.attached;
-
   /// Asks for [TextPlugin.buildDecorations] to be called for this text again.
   ///
   /// A plugin calls this when its decorations for this text may have changed,
@@ -181,6 +176,8 @@ class TextDelegate extends ChangeNotifier {
   /// A plugin does not have to call this from [TextPlugin.didAddText] or
   /// [TextPlugin.didUpdateText]. The decorations are asked for right after
   /// those.
+  ///
+  /// After [TextPlugin.didRemoveText] this does nothing.
   void markNeedsDecoration() {
     if (!_isDisposed) {
       _host._scheduleDecorations();

@@ -413,7 +413,6 @@ void main() {
     await tester.pumpWidget(_app(_TestText(span, plugins: <TextPlugin>[b])));
     expect(a.log.last, 'remove:hello world');
     expect(a.delegates, isEmpty);
-    expect(delegateOfA.attached, isFalse);
     expect(_highlighted(renderObject.laidOut), isEmpty);
     expect(_highlighted(renderObject.laidOut, _red), <String>['world']);
 
@@ -440,11 +439,9 @@ void main() {
       _app(_TestText(const TextSpan(text: 'hello'), plugins: <TextPlugin>[plugin])),
     );
     final TextDelegate delegate = plugin.delegates.single;
-    expect(delegate.attached, isTrue);
 
     await tester.pumpWidget(_app(const SizedBox()));
     expect(plugin.log, <String>['add:hello', 'build:hello', 'remove:hello']);
-    expect(delegate.attached, isFalse);
     // A call on a delegate that is gone does nothing.
     delegate.markNeedsDecoration();
     await tester.pump();
