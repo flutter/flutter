@@ -436,6 +436,13 @@ if (is_debug) {
 }
 _native_compiler_configs += [ _default_optimization_config ]
 
+# Windows ThinLTO lives in its own config so targets can opt out of it.
+_win_thin_lto_config = "//build/config/compiler:win_thin_lto"
+_use_win_thin_lto_config = is_win && !is_debug
+if (_use_win_thin_lto_config) {
+  _native_compiler_configs += [ _win_thin_lto_config ]
+}
+
 # zlib's BUILD.gn expects to have this config among default configs.
 _native_compiler_configs += [ "//build/config/compiler:default_optimization" ]
 
@@ -668,6 +675,27 @@ if (use_flutter_cxx) {
         if (!defined(invoker.no_default_deps) || !invoker.no_default_deps) {
           deps += [ "//flutter/third_party/libcxx" ]
         }
+      }
+    }
+  }
+}
+
+# Disables ThinLTO for specific third-party shared libraries on Windows that
+# we can't edit directly.
+#
+# TODO(https://github.com/llvm/llvm-project/issues/199717): lld-link can hang
+# while writing the PDB for the ThinLTO build of the vulkan loader
+# (vulkan-1.dll). Remove this once the linker bug is fixed.
+if (_use_win_thin_lto_config) {
+  assert(!use_flutter_cxx, "Conflicts with the shared_library template above.")
+
+  template("shared_library") {
+    target("shared_library", target_name) {
+      forward_variables_from(invoker, "*")
+      _label = get_label_info(":$target_name", "label_no_toolchain")
+      if (_label ==
+          "//flutter/third_party/vulkan-deps/vulkan-loader/src:libvulkan") {
+        configs -= [ _win_thin_lto_config ]
       }
     }
   }
