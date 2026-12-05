@@ -63,9 +63,10 @@ class TextSpanDecoration {
   /// region or an announcement of its own. A decoration that covers a part of
   /// such a span is applied to all of it.
   ///
-  /// A range can start or end between the two code units of a surrogate pair.
-  /// A span is never split there. That start or end is moved to after the
-  /// pair.
+  /// A range must not start or end between the two code units of a surrogate
+  /// pair, which is in the middle of a character. In debug mode such a range
+  /// fails an assertion. In release mode a span is still never split there:
+  /// that start or end is moved to after the pair.
   ///
   /// A [PlaceholderSpan] is never changed.
   static InlineSpan applyAll(InlineSpan span, List<TextSpanDecoration> decorations) {
@@ -79,6 +80,29 @@ class TextSpanDecoration {
               'not after its end. The decoration was: $decoration',
             ),
           ]);
+        }
+      }
+      if (decorations.isEmpty) {
+        return true;
+      }
+      final String text = span.toPlainText(includeSemanticsLabels: false);
+      for (final decoration in decorations) {
+        for (final offset in <int>[decoration.range.start, decoration.range.end]) {
+          if (_Decorator._isInsideSurrogatePair(text, offset)) {
+            throw FlutterError.fromParts(<DiagnosticsNode>[
+              ErrorSummary(
+                'A TextSpanDecoration has a range that starts or ends inside a surrogate pair.',
+              ),
+              ErrorDescription(
+                'The offset $offset is between the two code units of one character. A range '
+                'has to start and end between characters. The decoration was: $decoration',
+              ),
+              ErrorHint(
+                'A match of a RegExp can start or end there if the RegExp was not created with '
+                '"unicode: true".',
+              ),
+            ]);
+          }
         }
       }
       return true;
@@ -324,7 +348,8 @@ class _Decorator {
       int pieceEnd = _nextChange(end);
       if (_isInsideSurrogatePair(text, pieceEnd - start)) {
         // A span that ends inside a surrogate pair is drawn as two broken
-        // characters, so the piece ends after the pair.
+        // characters, so the piece ends after the pair. This is reached in
+        // release mode only: applyAll asserts that no range does this.
         pieceEnd += 1;
       }
       decorated = decorated || style != null;

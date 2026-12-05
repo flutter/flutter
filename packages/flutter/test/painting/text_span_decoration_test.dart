@@ -432,22 +432,49 @@ void main() {
     ]);
   });
 
-  test('a range that ends inside a surrogate pair ends after the pair', () {
+  test('a range that starts or ends inside a surrogate pair fails an assertion', () {
+    // The pair is at 1 and 2.
     const span = TextSpan(text: 'a\u{1F600}b');
-    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
-      _style(0, 2, _red),
-    ]);
-    expect(_leaves(result), <(String, TextStyle?)>[('a\u{1F600}', _red), ('b', null)]);
+    final Matcher throwsSurrogateError = throwsA(
+      isFlutterError.having(
+        (FlutterError error) => error.message,
+        'message',
+        allOf(contains('inside a surrogate pair'), contains('The offset 2 is between')),
+      ),
+    );
+    // It ends inside the pair.
+    expect(
+      () => TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(0, 2, _red)]),
+      throwsSurrogateError,
+    );
+    // It starts inside the pair.
+    expect(
+      () => TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(2, 4, _red)]),
+      throwsSurrogateError,
+    );
+    // The pair is in a child span, and in a span that is not split.
+    expect(
+      () => TextSpanDecoration.applyAll(
+        const TextSpan(
+          text: 'a',
+          children: <InlineSpan>[TextSpan(text: '\u{1F600}b', semanticsLabel: 'smile')],
+        ),
+        <TextSpanDecoration>[_style(0, 2, _red)],
+      ),
+      throwsSurrogateError,
+    );
   });
 
-  test('a range that starts inside a surrogate pair starts after the pair', () {
+  test('a range around a surrogate pair does not split the pair', () {
     const span = TextSpan(text: 'a\u{1F600}b');
-    final InlineSpan result = TextSpanDecoration.applyAll(span, <TextSpanDecoration>[
-      _style(2, 4, _red),
-    ]);
-    expect(_leaves(result), <(String, TextStyle?)>[('a\u{1F600}', null), ('b', _red)]);
-    // A range that is only the second half of the pair does nothing.
-    expect(TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(2, 3, _red)]), same(span));
+    expect(
+      _leaves(TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(1, 3, _red)])),
+      <(String, TextStyle?)>[('a', null), ('\u{1F600}', _red), ('b', null)],
+    );
+    expect(
+      _leaves(TextSpanDecoration.applyAll(span, <TextSpanDecoration>[_style(0, 1, _red)])),
+      <(String, TextStyle?)>[('a', _red), ('\u{1F600}b', null)],
+    );
   });
 
   test('a subclass of TextSpan is kept if it is not touched, and not kept for pieces', () {
