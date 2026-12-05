@@ -10,7 +10,10 @@ import android.annotation.SuppressLint;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.MutableContextWrapper;
+import android.media.Image;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -29,7 +32,6 @@ import io.flutter.embedding.android.AndroidTouchProcessor;
 import io.flutter.embedding.android.FlutterView;
 import io.flutter.embedding.android.MotionEventTracker;
 import io.flutter.embedding.engine.FlutterJNI;
-import io.flutter.embedding.engine.FlutterOverlaySurface;
 import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.mutatorsstack.*;
 import io.flutter.embedding.engine.renderer.FlutterRenderer;
@@ -120,8 +122,8 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   // For example, a transform matrix, or setting opacity on the platform view layer.
   private final SparseArray<FlutterMutatorView> platformViewParent;
 
-  // Map of unique IDs to views that render overlay layers.
-  private final SparseArray<PlatformOverlayView> overlayLayerViews;
+  // Map of overlay layer IDs to display-only views presented via Hybrid Composition Frame Packets.
+  private final SparseArray<HybridLayerView> hybridOverlayViews;
 
   // The platform view wrappers that are appended to FlutterView.
   //
@@ -131,22 +133,25 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   // This is the default mode, and recommended for better performance.
   private final SparseArray<PlatformViewWrapper> viewWrappers;
 
-  // Next available unique ID for use in overlayLayerViews.
-  private int nextOverlayLayerId = 0;
-
-  // Tracks whether the flutterView has been converted to use a FlutterImageView.
-  private boolean flutterViewConvertedToImageView = false;
-
-  // When adding platform views using Hybrid Composition, the engine converts the render surface
-  // to a FlutterImageView to help improve animation synchronization on Android. This flag allows
-  // disabling this conversion through the PlatformView platform channel.
+  // When adding platform views using Hybrid Composition, the engine routes Flutter background and
+  // overlay layers through HWUI image layers to preserve animation synchronization on Android.
+  // This flag allows disabling this synchronization through the PlatformView platform channel.
   private boolean synchronizeToNativeViewHierarchy = true;
-
-  // Overlay layer IDs that were displayed since the start of the current frame.
-  private final HashSet<Integer> currentFrameUsedOverlayLayerIds;
 
   // Platform view IDs that were displayed since the start of the current frame.
   private final HashSet<Integer> currentFrameUsedPlatformViewIds;
+
+  // Frame-Packet overlay layer IDs displayed in the current hybrid frame.
+  private final HashSet<Integer> currentFrameUsedHybridOverlayIds;
+
+  // Platform view IDs currently configured for Classic Hybrid Composition.
+  private final HashSet<Integer> hybridCompositionViewIds;
+
+  // Monotonic generation token guarding deferred View.GONE hybrid overlay removals.
+  private long hybridTeardownGeneration = 0;
+
+  // Whether the current Hybrid Composition Frame Packet supplied a background image.
+  private boolean hasCurrentFrameHybridBackground = false;
 
   // Used to acquire the original motion events using the motionEventIds.
   private final MotionEventTracker motionEventTracker;
@@ -305,6 +310,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
               mutatorViewParent.removeView(parentView);
             }
             platformViewParent.remove(viewId);
+          }
+          if (hybridCompositionViewIds.remove(viewId)) {
+            syncHybridCompositionState();
           }
         }
 
@@ -489,6 +497,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
         @Override
         public void synchronizeToNativeViewHierarchy(boolean yes) {
           synchronizeToNativeViewHierarchy = yes;
+          syncHybridCompositionState();
         }
 
         @Override
@@ -577,11 +586,13 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       @NonNull PlatformView platformView, @NonNull PlatformViewCreationRequest request) {
     Log.i(TAG, "Using hybrid composition for platform view: " + request.viewId);
     throwIfHCPPEnabled();
+    hybridCompositionViewIds.add(request.viewId);
+    syncHybridCompositionState();
   }
 
   // Throws an exception if HC++ is enabled, as HC mode can not work in combination with HC++.
   private void throwIfHCPPEnabled() {
-    if (flutterJNI.IsSurfaceControlEnabled()) {
+    if (flutterJNI != null && flutterJNI.IsSurfaceControlEnabled()) {
       throw new IllegalStateException(
           "Trying to create a Hybrid Composition view with HC++ enabled.");
     }
@@ -802,9 +813,10 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     vdControllers = new HashMap<>();
     accessibilityEventsDelegate = new AccessibilityEventsDelegate();
     contextToEmbeddedView = new HashMap<>();
-    overlayLayerViews = new SparseArray<>();
-    currentFrameUsedOverlayLayerIds = new HashSet<>();
+    hybridOverlayViews = new SparseArray<>();
+    currentFrameUsedHybridOverlayIds = new HashSet<>();
     currentFrameUsedPlatformViewIds = new HashSet<>();
+    hybridCompositionViewIds = new HashSet<>();
     viewWrappers = new SparseArray<>();
     platformViews = new SparseArray<>();
     platformViewParent = new SparseArray<>();
@@ -864,7 +876,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     if (platformViewsChannel != null) {
       platformViewsChannel.setPlatformViewsHandler(null);
     }
-    destroyOverlaySurfaces();
+    teardownHybridCompositionViews(true);
     platformViewsChannel = null;
     context = null;
     textureRegistry = null;
@@ -893,6 +905,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       final PlatformView view = platformViews.valueAt(index);
       view.onFlutterViewAttached(flutterView);
     }
+    syncHybridCompositionState();
   }
 
   /**
@@ -914,10 +927,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       flutterView.removeView(view);
     }
 
-    destroyOverlaySurfaces();
-    removeOverlaySurfaces();
+    teardownHybridCompositionViews(true);
     flutterView = null;
-    flutterViewConvertedToImageView = false;
+    syncHybridCompositionState();
 
     // Notify that the platform view have been detached from FlutterView.
     for (int index = 0; index < platformViews.size(); index++) {
@@ -995,10 +1007,12 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
    * PlatformViewsController} detaches from JNI.
    */
   public void onDetachedFromJNI() {
+    teardownHybridCompositionViews(true);
     disposeAllViews();
   }
 
   public void onPreEngineRestart() {
+    teardownHybridCompositionViews(true);
     disposeAllViews();
   }
 
@@ -1019,6 +1033,20 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
 
   public void setFlutterJNI(FlutterJNI flutterJNI) {
     this.flutterJNI = flutterJNI;
+    syncHybridCompositionState();
+  }
+
+  /** Synchronizes Java Hybrid Composition configuration flags to native C++ state if attached. */
+  @UiThread
+  public void syncHybridCompositionState() {
+    if (flutterJNI == null || !flutterJNI.isAttached()) {
+      return;
+    }
+    final boolean hcViewsAlive = !hybridCompositionViewIds.isEmpty();
+    final boolean rootSurfaceTransparent =
+        flutterView != null && flutterView.isRootSurfaceTransparent();
+    flutterJNI.updateHybridCompositionState(
+        hcViewsAlive, synchronizeToNativeViewHierarchy, rootSurfaceTransparent);
   }
 
   @Override
@@ -1138,6 +1166,10 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       // Dispose deletes the entry from platformViews and clears associated resources.
       channelHandler.dispose(viewId);
     }
+    if (!hybridCompositionViewIds.isEmpty()) {
+      hybridCompositionViewIds.clear();
+      syncHybridCompositionState();
+    }
   }
 
   // Invoked when the Android system is requesting we reduce memory usage.
@@ -1166,13 +1198,6 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   @VisibleForTesting
   public void disposePlatformView(int viewId) {
     channelHandler.dispose(viewId);
-  }
-
-  private void initializeRootImageViewIfNeeded() {
-    if (synchronizeToNativeViewHierarchy && !flutterViewConvertedToImageView) {
-      flutterView.convertToImageView();
-      flutterViewConvertedToImageView = true;
-    }
   }
 
   /**
@@ -1233,20 +1258,39 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     androidTouchProcessor = new AndroidTouchProcessor(flutterRenderer, /*trackMotionEvents=*/ true);
   }
 
-  /**
-   * Called when a platform view id displayed in the current frame.
-   *
-   * @param viewId The ID of the platform view.
-   * @param x The left position relative to {@code FlutterView}.
-   * @param y The top position relative to {@code FlutterView}.
-   * @param width The width of the platform view.
-   * @param height The height of the platform view.
-   * @param viewWidth The original width of the platform view before applying the mutator stack.
-   * @param viewHeight The original height of the platform view before applying the mutator stack.
-   * @param mutatorsStack The mutator stack. This member is not intended for public use, and is only
-   *     visible for testing.
-   */
-  public void onDisplayPlatformView(
+  @VisibleForTesting
+  @NonNull
+  public SparseArray<HybridLayerView> getHybridOverlayViews() {
+    return hybridOverlayViews;
+  }
+
+  private static void releaseImage(@NonNull Image image, @Nullable Runnable releaseCallback) {
+    if (releaseCallback != null) {
+      releaseCallback.run();
+    } else {
+      image.close();
+    }
+  }
+
+  @UiThread
+  public void onBeginHybridFrame(
+      @Nullable Image backgroundImage, @Nullable Runnable releaseCallback) {
+    ++hybridTeardownGeneration;
+    currentFrameUsedHybridOverlayIds.clear();
+    currentFrameUsedPlatformViewIds.clear();
+    hasCurrentFrameHybridBackground = backgroundImage != null;
+    if (backgroundImage == null) {
+      return;
+    }
+    if (flutterView == null) {
+      releaseImage(backgroundImage, releaseCallback);
+      return;
+    }
+    flutterView.showHybridCompositionBackgroundImage(backgroundImage, releaseCallback);
+  }
+
+  @UiThread
+  public void onDisplayHybridPlatformView(
       int viewId,
       int x,
       int y,
@@ -1255,206 +1299,159 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       int viewWidth,
       int viewHeight,
       @NonNull FlutterMutatorsStack mutatorsStack) {
-    initializeRootImageViewIfNeeded();
-    if (!initializePlatformViewIfNeeded(viewId)) {
+    if (flutterView == null || !initializePlatformViewIfNeeded(viewId)) {
       return;
     }
-
     final FlutterMutatorView parentView = platformViewParent.get(viewId);
     parentView.readyToDisplay(mutatorsStack, x, y, width, height);
     parentView.setVisibility(View.VISIBLE);
     parentView.bringToFront();
 
-    final FrameLayout.LayoutParams layoutParams =
-        new FrameLayout.LayoutParams(viewWidth, viewHeight);
     final View view = platformViews.get(viewId).getView();
     if (view != null) {
-      view.setLayoutParams(layoutParams);
+      final ViewGroup.LayoutParams existing = view.getLayoutParams();
+      if (!(existing instanceof FrameLayout.LayoutParams)
+          || existing.width != viewWidth
+          || existing.height != viewHeight) {
+        view.setLayoutParams(new FrameLayout.LayoutParams(viewWidth, viewHeight));
+      }
       view.bringToFront();
     }
     currentFrameUsedPlatformViewIds.add(viewId);
   }
 
-  /**
-   * Called when an overlay surface is displayed in the current frame.
-   *
-   * @param id The ID of the surface.
-   * @param x The left position relative to {@code FlutterView}.
-   * @param y The top position relative to {@code FlutterView}.
-   * @param width The width of the surface.
-   * @param height The height of the surface. This member is not intended for public use, and is
-   *     only visible for testing.
-   */
-  public void onDisplayOverlaySurface(int id, int x, int y, int width, int height) {
-    if (overlayLayerViews.get(id) == null) {
-      throw new IllegalStateException("The overlay surface (id:" + id + ") doesn't exist");
-    }
-    initializeRootImageViewIfNeeded();
-
-    final PlatformOverlayView overlayView = overlayLayerViews.get(id);
-    if (overlayView.getParent() == null) {
-      flutterView.addView(overlayView);
-    }
-
-    FrameLayout.LayoutParams layoutParams = new FrameLayout.LayoutParams(width, height);
-    layoutParams.leftMargin = x;
-    layoutParams.topMargin = y;
-    overlayView.setLayoutParams(layoutParams);
-    overlayView.setVisibility(View.VISIBLE);
-    overlayView.bringToFront();
-    currentFrameUsedOverlayLayerIds.add(id);
-  }
-
-  public void onBeginFrame() {
-    currentFrameUsedOverlayLayerIds.clear();
-    currentFrameUsedPlatformViewIds.clear();
-  }
-
-  /**
-   * Called by {@code FlutterJNI} when the Flutter frame was submitted.
-   *
-   * <p>This member is not intended for public use, and is only visible for testing.
-   */
-  public void onEndFrame() {
-    // If there are no platform views in the current frame,
-    // then revert the image view surface and use the previous surface.
-    //
-    // Otherwise, acquire the latest image.
-    if (flutterViewConvertedToImageView && currentFrameUsedPlatformViewIds.isEmpty()) {
-      flutterViewConvertedToImageView = false;
-      flutterView.revertImageView(
-          () -> {
-            // Destroy overlay surfaces once the surface reversion is completed.
-            finishFrame(false);
-          });
+  @UiThread
+  public void onDisplayHybridOverlaySurface(
+      int id,
+      int x,
+      int y,
+      int width,
+      int height,
+      @NonNull Image overlayImage,
+      @Nullable Runnable releaseCallback) {
+    if (flutterView == null) {
+      releaseImage(overlayImage, releaseCallback);
       return;
     }
-    // Whether the current frame was rendered using ImageReaders.
-    //
-    // Since the image readers may not have images available at this point,
-    // this becomes true if all the required surfaces have images available.
-    //
-    // This is used to decide if the platform views can be rendered in the current frame.
-    // If one of the surfaces doesn't have an image, the frame may be incomplete and must be
-    // dropped.
-    // For example, a toolbar widget painted by Flutter may not be rendered.
-    final boolean isFrameRenderedUsingImageReaders =
-        flutterViewConvertedToImageView && flutterView.acquireLatestImageViewFrame();
-    finishFrame(isFrameRenderedUsingImageReaders);
+    HybridLayerView overlayView = hybridOverlayViews.get(id);
+    if (overlayView == null) {
+      overlayView = new HybridLayerView(flutterView.getContext(), accessibilityEventsDelegate);
+      hybridOverlayViews.put(id, overlayView);
+    }
+    if (overlayView.getParent() != flutterView) {
+      if (overlayView.getParent() instanceof ViewGroup) {
+        ((ViewGroup) overlayView.getParent()).removeView(overlayView);
+      }
+      flutterView.addView(overlayView);
+    }
+    final int gravity = Gravity.LEFT | Gravity.TOP;
+    final FrameLayout.LayoutParams lp =
+        (overlayView.getLayoutParams() instanceof FrameLayout.LayoutParams)
+            ? (FrameLayout.LayoutParams) overlayView.getLayoutParams()
+            : new FrameLayout.LayoutParams(width, height, gravity);
+    if (lp.width != width
+        || lp.height != height
+        || lp.leftMargin != x
+        || lp.topMargin != y
+        || lp.gravity != gravity
+        || overlayView.getLayoutParams() != lp) {
+      lp.width = width;
+      lp.height = height;
+      lp.leftMargin = x;
+      lp.topMargin = y;
+      lp.gravity = gravity;
+      overlayView.setLayoutParams(lp);
+    }
+    overlayView.setVisibility(View.VISIBLE);
+    overlayView.bringToFront();
+    overlayView.setImage(overlayImage, releaseCallback);
+    currentFrameUsedHybridOverlayIds.add(id);
   }
 
-  private void finishFrame(boolean isFrameRenderedUsingImageReaders) {
-    for (int i = 0; i < overlayLayerViews.size(); i++) {
-      final int overlayId = overlayLayerViews.keyAt(i);
-      final PlatformOverlayView overlayView = overlayLayerViews.valueAt(i);
-
-      if (currentFrameUsedOverlayLayerIds.contains(overlayId)) {
-        flutterView.attachOverlaySurfaceToRender(overlayView);
-        final boolean didAcquireOverlaySurfaceImage = overlayView.acquireLatestImage();
-        isFrameRenderedUsingImageReaders &= didAcquireOverlaySurfaceImage;
-      } else {
-        // If the background surface isn't rendered by the image view, then the
-        // overlay surfaces can be detached from the rendered.
-        // This releases resources used by the ImageReader.
-        if (!flutterViewConvertedToImageView) {
-          overlayView.detachFromRenderer();
-        }
-        // Hide overlay surfaces that aren't rendered in the current frame.
-        overlayView.setVisibility(View.GONE);
+  @UiThread
+  public void onEndHybridFrame(boolean isExitFrame, boolean removeBackgroundAfterTraversal) {
+    for (int i = 0; i < hybridOverlayViews.size(); i++) {
+      final int overlayId = hybridOverlayViews.keyAt(i);
+      if (!isExitFrame && currentFrameUsedHybridOverlayIds.contains(overlayId)) {
+        continue;
+      }
+      final HybridLayerView overlayView = hybridOverlayViews.valueAt(i);
+      overlayView.releaseImages();
+      overlayView.setVisibility(View.GONE);
+      if (flutterView != null && overlayView.getParent() == flutterView) {
         flutterView.removeView(overlayView);
       }
+      hybridOverlayViews.removeAt(i);
+      i--;
     }
 
     for (int i = 0; i < platformViewParent.size(); i++) {
       final int viewId = platformViewParent.keyAt(i);
-      final View parentView = platformViewParent.get(viewId);
+      platformViewParent
+          .valueAt(i)
+          .setVisibility(
+              !isExitFrame && currentFrameUsedPlatformViewIds.contains(viewId)
+                  ? View.VISIBLE
+                  : View.GONE);
+    }
 
-      // This should only show platform views that are rendered in this frame and either:
-      //  1. Surface has images available in this frame or,
-      //  2. Surface does not have images available in this frame because the render surface should
-      // not be an ImageView.
-      //
-      // The platform view is appended to a mutator view.
-      //
-      // Otherwise, hide the platform view, but don't remove it from the view hierarchy yet as
-      // they are removed when the framework disposes the platform view widget.
-      if (currentFrameUsedPlatformViewIds.contains(viewId)
-          && (isFrameRenderedUsingImageReaders || !synchronizeToNativeViewHierarchy)) {
-        parentView.setVisibility(View.VISIBLE);
-      } else {
-        parentView.setVisibility(View.GONE);
+    if (flutterView != null) {
+      if (isExitFrame && !hasCurrentFrameHybridBackground) {
+        flutterView.removeHybridCompositionBackgroundNow();
+      } else if (isExitFrame || removeBackgroundAfterTraversal) {
+        flutterView.scheduleHybridCompositionBackgroundRemoval();
       }
     }
   }
 
-  /**
-   * Creates and tracks the overlay surface.
-   *
-   * @param imageView The surface that displays the overlay.
-   * @return Wrapper object that provides the layer id and the surface. This member is not intended
-   *     for public use, and is only visible for testing.
-   */
-  @VisibleForTesting
-  @NonNull
-  public FlutterOverlaySurface createOverlaySurface(@NonNull PlatformOverlayView imageView) {
-    final int id = nextOverlayLayerId++;
-    overlayLayerViews.put(id, imageView);
-    return new FlutterOverlaySurface(id, imageView.getSurface());
-  }
+  @UiThread
+  public void teardownHybridCompositionViews(boolean allowImmediateRemoveView) {
+    final long generation = ++hybridTeardownGeneration;
+    currentFrameUsedHybridOverlayIds.clear();
+    currentFrameUsedPlatformViewIds.clear();
 
-  /**
-   * Creates an overlay surface while the Flutter view is rendered by {@code PlatformOverlayView}.
-   *
-   * <p>This method is invoked by {@code FlutterJNI} only.
-   *
-   * <p>This member is not intended for public use, and is only visible for testing.
-   */
-  @NonNull
-  public FlutterOverlaySurface createOverlaySurface() {
-    // Overlay surfaces have the same size as the background surface.
-    //
-    // This allows to reuse these surfaces in consecutive frames even
-    // if the drawings they contain have a different tight bound.
-    //
-    // The final view size is determined when its frame is set.
-    return createOverlaySurface(
-        new PlatformOverlayView(
-            flutterView.getContext(),
-            flutterView.getWidth(),
-            flutterView.getHeight(),
-            accessibilityEventsDelegate));
-  }
-
-  /**
-   * Destroys the overlay surfaces and removes them from the view hierarchy.
-   *
-   * <p>This method is used only internally by {@code FlutterJNI}.
-   */
-  public void destroyOverlaySurfaces() {
-    for (int viewId = 0; viewId < overlayLayerViews.size(); viewId++) {
-      final PlatformOverlayView overlayView = overlayLayerViews.valueAt(viewId);
-      overlayView.detachFromRenderer();
-      overlayView.closeImageReader();
-      // Don't remove overlayView from the view hierarchy since this method can
-      // be called while the Android framework is iterating over the array of views.
-      // See ViewGroup#dispatchDetachedFromWindow(), and
-      // https://github.com/flutter/flutter/issues/97679.
+    for (int i = 0; i < hybridOverlayViews.size(); i++) {
+      final HybridLayerView overlayView = hybridOverlayViews.valueAt(i);
+      overlayView.releaseImages();
+      overlayView.setVisibility(View.GONE);
+      if (allowImmediateRemoveView
+          && flutterView != null
+          && overlayView.getParent() == flutterView) {
+        flutterView.removeView(overlayView);
+      }
     }
-  }
-
-  private void removeOverlaySurfaces() {
-    if (flutterView == null) {
-      Log.e(TAG, "removeOverlaySurfaces called while flutter view is null");
-      return;
+    if (allowImmediateRemoveView) {
+      hybridOverlayViews.clear();
+    } else if (hybridOverlayViews.size() > 0) {
+      new Handler(Looper.getMainLooper())
+          .post(
+              () -> {
+                if (hybridTeardownGeneration != generation) {
+                  return;
+                }
+                for (int i = 0; i < hybridOverlayViews.size(); i++) {
+                  final HybridLayerView overlayView = hybridOverlayViews.valueAt(i);
+                  if (overlayView.getVisibility() == View.GONE) {
+                    if (flutterView != null && overlayView.getParent() == flutterView) {
+                      flutterView.removeView(overlayView);
+                    }
+                    hybridOverlayViews.removeAt(i);
+                    i--;
+                  }
+                }
+              });
     }
-    for (int viewId = 0; viewId < overlayLayerViews.size(); viewId++) {
-      flutterView.removeView(overlayLayerViews.valueAt(viewId));
-    }
-    overlayLayerViews.clear();
-  }
 
-  @VisibleForTesting
-  public SparseArray<PlatformOverlayView> getOverlayLayerViews() {
-    return overlayLayerViews;
+    for (int i = 0; i < platformViewParent.size(); i++) {
+      platformViewParent.valueAt(i).setVisibility(View.GONE);
+    }
+
+    if (flutterView != null) {
+      if (allowImmediateRemoveView) {
+        flutterView.removeHybridCompositionBackgroundNow();
+      } else {
+        flutterView.hideHybridCompositionBackgroundForSurfaceDestroy();
+      }
+    }
   }
 }

@@ -14,6 +14,7 @@ import android.database.ContentObserver;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
+import android.media.Image;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -32,6 +33,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewStructure;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeProvider;
@@ -69,6 +71,7 @@ import io.flutter.plugin.editing.SpellCheckPlugin;
 import io.flutter.plugin.editing.TextInputPlugin;
 import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.mouse.MouseCursorPlugin;
+import io.flutter.plugin.platform.HybridLayerView;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.util.ViewUtils;
 import io.flutter.view.AccessibilityBridge;
@@ -120,10 +123,19 @@ public class FlutterView extends FrameLayout
   // Flag to enable content sizing.
   @VisibleForTesting boolean isContentSizingEnabled = false;
 
+  private static final float TRANSPARENT_ALPHA = 0.0f;
+  private static final float OPAQUE_ALPHA = 1.0f;
+
   // Internal view hierarchy references.
   @Nullable private FlutterSurfaceView flutterSurfaceView;
   @Nullable private FlutterTextureView flutterTextureView;
   @Nullable private FlutterImageView flutterImageView;
+  @Nullable private HybridLayerView hcBackgroundView;
+  @Nullable private View hiddenHcRootSurface;
+  private float savedHcRootSurfaceAlpha = OPAQUE_ALPHA;
+  private boolean hcSurfaceZOrderOverridden = false;
+  private boolean hcBackgroundRemovalPending = false;
+  private long hcBackgroundRemovalGeneration = 0;
 
   @Nullable @VisibleForTesting /* package */ RenderSurface renderSurface;
   @Nullable private RenderSurface previousRenderSurface;
@@ -584,12 +596,23 @@ public class FlutterView extends FrameLayout
    */
   @Override
   protected void onDetachedFromWindow() {
+    if (hcBackgroundRemovalPending) {
+      hideHybridCompositionBackgroundForSurfaceDestroy();
+    }
     if (windowInfoRepo != null && windowInfoListener != null) {
       windowInfoRepo.removeWindowLayoutInfoListener(windowInfoListener);
     }
     windowInfoListener = null;
     this.windowInfoRepo = null;
     super.onDetachedFromWindow();
+  }
+
+  @Override
+  protected void onWindowVisibilityChanged(int visibility) {
+    super.onWindowVisibilityChanged(visibility);
+    if (visibility != View.VISIBLE && hcBackgroundRemovalPending) {
+      removeHybridCompositionBackgroundNow();
+    }
   }
 
   /**
@@ -1371,6 +1394,206 @@ public class FlutterView extends FrameLayout
     }
   }
 
+  /** Returns whether the root surface is a transparent {@link FlutterSurfaceView}. */
+  public boolean isRootSurfaceTransparent() {
+    return flutterSurfaceView != null && flutterSurfaceView.isRenderTransparently();
+  }
+
+  @VisibleForTesting
+  @Nullable
+  public HybridLayerView getHybridCompositionBackgroundView() {
+    return hcBackgroundView;
+  }
+
+  private int hcBackgroundInsertionIndex() {
+    int index = 0;
+    if (renderSurface instanceof View && ((View) renderSurface).getParent() == this) {
+      index = Math.max(index, indexOfChild((View) renderSurface) + 1);
+    }
+    if (previousRenderSurface instanceof View
+        && ((View) previousRenderSurface).getParent() == this) {
+      index = Math.max(index, indexOfChild((View) previousRenderSurface) + 1);
+    }
+    return Math.min(index, getChildCount());
+  }
+
+  private void hideRootSurfaceForHybridComposition() {
+    if (hiddenHcRootSurface != null
+        && renderSurface instanceof View
+        && hiddenHcRootSurface != renderSurface) {
+      if (hiddenHcRootSurface != flutterSurfaceView) {
+        hiddenHcRootSurface.setAlpha(savedHcRootSurfaceAlpha);
+      }
+      hiddenHcRootSurface = null;
+    }
+    if (hiddenHcRootSurface == null && renderSurface instanceof View) {
+      hiddenHcRootSurface = (View) renderSurface;
+      savedHcRootSurfaceAlpha = hiddenHcRootSurface.getAlpha();
+    }
+    if (hiddenHcRootSurface != null) {
+      hiddenHcRootSurface.setAlpha(TRANSPARENT_ALPHA);
+    }
+    if (flutterSurfaceView != null) {
+      flutterSurfaceView.setHiddenForHybridComposition(true);
+      flutterSurfaceView.setAlpha(TRANSPARENT_ALPHA);
+      if (!hcSurfaceZOrderOverridden
+          && flutterSurfaceView.isRenderTransparently()
+          && Build.VERSION.SDK_INT >= API_LEVELS.API_30
+          && getContext().getApplicationInfo() != null
+          && getContext().getApplicationInfo().targetSdkVersion >= API_LEVELS.API_30) {
+        flutterSurfaceView.setZOrderOnTop(false);
+        hcSurfaceZOrderOverridden = true;
+      }
+    }
+  }
+
+  private void restoreRootSurfaceAfterHybridComposition() {
+    if (hiddenHcRootSurface == null
+        && !hcSurfaceZOrderOverridden
+        && (flutterSurfaceView == null || !flutterSurfaceView.isHiddenForHybridComposition())) {
+      return;
+    }
+    if (flutterSurfaceView != null) {
+      flutterSurfaceView.setHiddenForHybridComposition(false);
+      if (hcSurfaceZOrderOverridden) {
+        hcSurfaceZOrderOverridden = false;
+        if (flutterSurfaceView.isRenderTransparently()
+            && Build.VERSION.SDK_INT >= API_LEVELS.API_30) {
+          flutterSurfaceView.setZOrderOnTop(true);
+        }
+      }
+      if (Build.VERSION.SDK_INT < API_LEVELS.API_26) {
+        flutterSurfaceView.setAlpha(TRANSPARENT_ALPHA);
+        flutterSurfaceView.rearmAlphaForNextFrameIfNeeded();
+      } else {
+        flutterSurfaceView.setAlpha(OPAQUE_ALPHA);
+      }
+    }
+    if (hiddenHcRootSurface != null && hiddenHcRootSurface != flutterSurfaceView) {
+      hiddenHcRootSurface.setAlpha(savedHcRootSurfaceAlpha);
+    }
+    hiddenHcRootSurface = null;
+  }
+
+  /** Displays a synchronized Hybrid Composition background image above {@link #renderSurface}. */
+  public void showHybridCompositionBackgroundImage(
+      @NonNull Image image, @Nullable Runnable releaseCallback) {
+    ++hcBackgroundRemovalGeneration;
+    hcBackgroundRemovalPending = false;
+    if (hcBackgroundView == null) {
+      hcBackgroundView = new HybridLayerView(getContext());
+      hcBackgroundView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+    final int expectedIndex = hcBackgroundInsertionIndex();
+    if (hcBackgroundView.getParent() != this) {
+      if (hcBackgroundView.getParent() instanceof ViewGroup) {
+        ((ViewGroup) hcBackgroundView.getParent()).removeView(hcBackgroundView);
+      }
+      addView(
+          hcBackgroundView,
+          expectedIndex,
+          new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    } else if (indexOfChild(hcBackgroundView) != expectedIndex) {
+      removeView(hcBackgroundView);
+      addView(
+          hcBackgroundView,
+          hcBackgroundInsertionIndex(),
+          new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+    hcBackgroundView.setVisibility(View.VISIBLE);
+    hideRootSurfaceForHybridComposition();
+    hcBackgroundView.setImage(image, releaseCallback);
+  }
+
+  @RequiresApi(API_LEVELS.API_29)
+  @VisibleForTesting
+  boolean registerHcFrameCommitCallback(@NonNull Runnable callback) {
+    if (!isHardwareAccelerated()
+        || !isAttachedToWindow()
+        || getWindowVisibility() != View.VISIBLE) {
+      return false;
+    }
+    final View rootView = getRootView();
+    final ViewTreeObserver vto = rootView != null ? rootView.getViewTreeObserver() : null;
+    if (vto == null || !vto.isAlive()) {
+      return false;
+    }
+    vto.registerFrameCommitCallback(callback);
+    return true;
+  }
+
+  /** Removes the HC background view and restores {@link #renderSurface} after the exit commit. */
+  public void scheduleHybridCompositionBackgroundRemoval() {
+    if (hcBackgroundView == null) {
+      ++hcBackgroundRemovalGeneration;
+      hcBackgroundRemovalPending = false;
+      restoreRootSurfaceAfterHybridComposition();
+      return;
+    }
+    if (hcBackgroundRemovalPending) {
+      return;
+    }
+    final long generation = ++hcBackgroundRemovalGeneration;
+    hcBackgroundRemovalPending = true;
+    final Runnable commitRemoval =
+        () -> {
+          if (hcBackgroundRemovalGeneration == generation && hcBackgroundRemovalPending) {
+            removeHybridCompositionBackgroundNow();
+          }
+        };
+    final boolean registered =
+        Build.VERSION.SDK_INT >= API_LEVELS.API_29 && registerHcFrameCommitCallback(commitRemoval);
+    hcBackgroundView.invalidate();
+    invalidate();
+    if (!registered) {
+      if (isAttachedToWindow() && getWindowVisibility() == View.VISIBLE) {
+        new Handler(Looper.getMainLooper()).post(commitRemoval);
+      } else {
+        commitRemoval.run();
+      }
+    }
+  }
+
+  public void hideHybridCompositionBackgroundForSurfaceDestroy() {
+    detachHcBackgroundView(/* immediate= */ false);
+  }
+
+  public void removeHybridCompositionBackgroundNow() {
+    detachHcBackgroundView(/* immediate= */ true);
+  }
+
+  private void detachHcBackgroundView(boolean immediate) {
+    final long generation = ++hcBackgroundRemovalGeneration;
+    hcBackgroundRemovalPending = false;
+    restoreRootSurfaceAfterHybridComposition();
+    if (hcBackgroundView == null) {
+      return;
+    }
+    hcBackgroundView.releaseImages();
+    hcBackgroundView.setVisibility(View.GONE);
+    final HybridLayerView viewToRemove = hcBackgroundView;
+    if (immediate) {
+      if (viewToRemove.getParent() == this) {
+        removeView(viewToRemove);
+      }
+      hcBackgroundView = null;
+    } else {
+      // Defer removeView outside ViewGroup.dispatchDetachedFromWindow() (see #97679).
+      new Handler(Looper.getMainLooper())
+          .post(
+              () -> {
+                if (hcBackgroundRemovalGeneration == generation
+                    && hcBackgroundView == viewToRemove
+                    && viewToRemove.getVisibility() == View.GONE) {
+                  if (viewToRemove.getParent() == FlutterView.this) {
+                    removeView(viewToRemove);
+                  }
+                  hcBackgroundView = null;
+                }
+              });
+    }
+  }
+
   @VisibleForTesting
   @NonNull
   public FlutterImageView createImageView() {
@@ -1392,7 +1615,11 @@ public class FlutterView extends FrameLayout
 
     if (flutterImageView == null) {
       flutterImageView = createImageView();
-      addView(flutterImageView);
+      if (hcBackgroundView != null && hcBackgroundView.getParent() == this) {
+        addView(flutterImageView, indexOfChild(hcBackgroundView));
+      } else {
+        addView(flutterImageView);
+      }
     } else {
       flutterImageView.resizeIfNeeded(getWidth(), getHeight());
     }

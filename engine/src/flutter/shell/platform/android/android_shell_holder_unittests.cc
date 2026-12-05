@@ -82,28 +82,42 @@ class MockPlatformViewAndroidJNI : public PlatformViewAndroidJNI {
               HardwareBufferClose,
               (JavaLocalRef hardware_buffer),
               (override));
+  MOCK_METHOD(std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>,
+              CreateHybridSurface,
+              (int32_t width, int32_t height),
+              (override));
+  MOCK_METHOD(int64_t, AcquireHybridImage, (int32_t reader_id), (override));
+  MOCK_METHOD(void, ReleaseHybridImage, (int64_t image_id), (override));
+  MOCK_METHOD(void, RetireHybridSurface, (int32_t reader_id), (override));
   MOCK_METHOD(void,
-              FlutterViewOnDisplayPlatformView,
-              (int view_id,
-               int x,
-               int y,
-               int width,
-               int height,
-               int viewWidth,
-               int viewHeight,
+              FlutterViewBeginHybridFrame,
+              (int64_t background_image_id),
+              (override));
+  MOCK_METHOD(void,
+              FlutterViewOnDisplayHybridPlatformView,
+              (int32_t view_id,
+               int32_t x,
+               int32_t y,
+               int32_t width,
+               int32_t height,
+               int32_t viewWidth,
+               int32_t viewHeight,
                MutatorsStack mutators_stack),
               (override));
   MOCK_METHOD(void,
-              FlutterViewDisplayOverlaySurface,
-              (int surface_id, int x, int y, int width, int height),
+              FlutterViewDisplayHybridOverlaySurface,
+              (int32_t surface_id,
+               int32_t x,
+               int32_t y,
+               int32_t width,
+               int32_t height,
+               int64_t image_id),
               (override));
-  MOCK_METHOD(void, FlutterViewBeginFrame, (), (override));
-  MOCK_METHOD(void, FlutterViewEndFrame, (), (override));
-  MOCK_METHOD(std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>,
-              FlutterViewCreateOverlaySurface,
-              (),
+  MOCK_METHOD(void,
+              FlutterViewEndHybridFrame,
+              (bool is_exit_frame, bool remove_background_after_traversal),
               (override));
-  MOCK_METHOD(void, FlutterViewDestroyOverlaySurfaces, (), (override));
+  MOCK_METHOD(void, FlutterViewTeardownHybridComposition, (), (override));
   MOCK_METHOD(ASurfaceTransaction*,
               createTransaction,
               (std::function<void()>&),
