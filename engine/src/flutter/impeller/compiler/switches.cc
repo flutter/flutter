@@ -23,6 +23,7 @@ static const std::map<std::string, TargetPlatform> kKnownPlatforms = {
     {"vulkan", TargetPlatform::kVulkan},
     {"opengl-es", TargetPlatform::kOpenGLES},
     {"opengl-desktop", TargetPlatform::kOpenGLDesktop},
+    {"d3d11", TargetPlatform::kD3D11},
 };
 
 static const std::vector<std::pair<std::string, TargetPlatform>>
