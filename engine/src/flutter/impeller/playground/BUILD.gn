@@ -51,6 +51,13 @@ impeller_component("playground") {
     ]
   }
 
+  if (impeller_enable_d3d11) {
+    sources += [
+      "backend/d3d11/playground_impl_d3d11.cc",
+      "backend/d3d11/playground_impl_d3d11.h",
+    ]
+  }
+
   public_deps = [
     "../fixtures:modern_shader_fixtures",
     "../fixtures:shader_fixtures",
