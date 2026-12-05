@@ -155,6 +155,24 @@ public class FlutterFragmentTest {
   }
 
   @Test
+  public void itDoesNotDestroyHostProvidedEngineByDefault() {
+    FlutterActivityAndFragmentDelegate hostProvidedDelegate =
+        mock(FlutterActivityAndFragmentDelegate.class);
+    when(hostProvidedDelegate.isFlutterEngineFromHost()).thenReturn(true);
+
+    FlutterFragment newEngineFragment = FlutterFragment.withNewEngine().build();
+    assertTrue(newEngineFragment.shouldDestroyEngineWithHost());
+    newEngineFragment.setDelegateFactory(new TestDelegateFactory(hostProvidedDelegate));
+    assertFalse(newEngineFragment.shouldDestroyEngineWithHost());
+
+    FlutterFragment groupFragment =
+        FlutterFragment.withNewEngineInGroup("my_cached_engine_group").build();
+    assertTrue(groupFragment.shouldDestroyEngineWithHost());
+    groupFragment.setDelegateFactory(new TestDelegateFactory(hostProvidedDelegate));
+    assertFalse(groupFragment.shouldDestroyEngineWithHost());
+  }
+
+  @Test
   public void itCreatesCachedEngineFragmentWithExpectedDefaults() {
     FlutterFragment fragment = FlutterFragment.withCachedEngine("my_cached_engine").build();
 
@@ -257,6 +275,31 @@ public class FlutterFragmentTest {
     verify(mockDelegate, times(1)).onDetach();
     verify(mockDelegate, never()).release();
     assertFalse(mockDelegate.isAttached());
+  }
+
+  @Test
+  @Config(sdk = {Build.API_LEVELS.API_32, Build.API_LEVELS.API_33, Build.API_LEVELS.API_34})
+  public void itDisablesBackCallbackOnDetachFromFlutterEngine() {
+    FlutterActivityAndFragmentDelegate mockDelegate =
+        mock(FlutterActivityAndFragmentDelegate.class);
+    isDelegateAttached = true;
+    when(mockDelegate.isAttached()).thenAnswer(invocation -> isDelegateAttached);
+    doAnswer(invocation -> isDelegateAttached = false).when(mockDelegate).onDetach();
+    TestDelegateFactory delegateFactory = new TestDelegateFactory(mockDelegate);
+
+    FlutterFragment fragment =
+        FlutterFragment.withCachedEngine("my_cached_engine")
+            .shouldAutomaticallyHandleOnBackPressed(true)
+            .build();
+    fragment.setDelegateFactory(delegateFactory);
+
+    fragment.setFrameworkHandlesBack(true);
+    assertTrue(fragment.onBackPressedCallback.isEnabled());
+    assertTrue(fragment.getBackCallbackState());
+
+    fragment.detachFromFlutterEngine();
+    assertFalse(fragment.onBackPressedCallback.isEnabled());
+    assertFalse(fragment.getBackCallbackState());
   }
 
   @Test
