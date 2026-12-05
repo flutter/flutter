@@ -4,7 +4,7 @@
 
 import 'package:process/process.dart';
 
-import '../base/common.dart';
+import '../application_package.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -13,6 +13,7 @@ import '../base/process.dart';
 import '../base/user_messages.dart';
 import '../device.dart';
 import 'adb.dart';
+import 'android_builder.dart';
 import 'android_device.dart';
 import 'android_sdk.dart';
 import 'android_workflow.dart';
@@ -27,20 +28,31 @@ import 'android_workflow.dart';
 class AndroidDevices extends PollingDeviceDiscovery {
   AndroidDevices({
     required this._androidWorkflow,
-    required ProcessManager processManager,
-    required Logger logger,
-    this._androidSdk,
     required this._fileSystem,
+    required Logger logger,
     required this._platform,
+    required ProcessManager processManager,
     required this._userMessages,
-  }) : _processUtils = ProcessUtils(logger: logger, processManager: processManager),
+    this._androidBuilder,
+    AndroidSdk? androidSdk,
+    AndroidSdk? Function()? androidSdkBuilder,
+    this._applicationPackageFactory,
+  }) : assert(
+         androidSdk == null || androidSdkBuilder == null,
+         'Cannot provide both androidSdk and androidSdkBuilder to AndroidDevices.',
+       ),
+       _androidSdkBuilder = androidSdkBuilder ?? (() => androidSdk),
+       _processUtils = ProcessUtils(logger: logger, processManager: processManager),
        _processManager = processManager,
        _logger = logger,
        super('Android devices');
 
+  final AndroidBuilder? _androidBuilder;
   final AndroidWorkflow _androidWorkflow;
+  final ApplicationPackageFactory? _applicationPackageFactory;
   final ProcessUtils _processUtils;
-  final AndroidSdk? _androidSdk;
+  final AndroidSdk? Function() _androidSdkBuilder;
+  late final AndroidSdk? _androidSdk = _androidSdkBuilder();
   final ProcessManager _processManager;
   final Logger _logger;
   final FileSystem _fileSystem;
@@ -61,7 +73,7 @@ class AndroidDevices extends PollingDeviceDiscovery {
     if (_doesNotHaveAdb()) {
       return <AndroidDevice>[];
     }
-    String text;
+    final String text;
     try {
       text = (await _processUtils.run(<String>[
         _androidSdk!.adbPath!,
@@ -69,11 +81,8 @@ class AndroidDevices extends PollingDeviceDiscovery {
         '-l',
       ], throwOnError: true)).stdout.trim();
     } on ProcessException catch (exception) {
-      throwToolExit(
-        'Unable to run "adb", check your Android SDK installation and '
-        '$kAndroidHome environment variable: ${exception.executable}\n'
-        'Error details: ${exception.message}',
-      );
+      _logger.printTrace(_adbDiagnosticMessage(exception));
+      return <AndroidDevice>[];
     }
     final devices = <AndroidDevice>[];
     _parseADBDeviceOutput(text, devices: devices);
@@ -86,18 +95,25 @@ class AndroidDevices extends PollingDeviceDiscovery {
       return <String>[];
     }
 
-    final RunResult result = await _processUtils.run(<String>[
-      _androidSdk!.adbPath!,
-      'devices',
-      '-l',
-    ]);
-    if (result.exitCode != 0) {
-      return <String>[];
+    final RunResult result;
+    try {
+      result = await _processUtils.run(<String>[
+        _androidSdk!.adbPath!,
+        'devices',
+        '-l',
+      ], throwOnError: true);
+    } on ProcessException catch (exception) {
+      return <String>[_adbDiagnosticMessage(exception)];
     }
     final diagnostics = <String>[];
     _parseADBDeviceOutput(result.stdout, diagnostics: diagnostics);
     return diagnostics;
   }
+
+  String _adbDiagnosticMessage(ProcessException exception) =>
+      'Unable to run "adb", check your Android SDK installation and '
+      '$kAndroidHome environment variable: ${exception.executable}\n'
+      'Error details: ${exception.message}';
 
   bool _doesNotHaveAdb() {
     return _androidSdk == null ||
@@ -194,14 +210,16 @@ class AndroidDevices extends PollingDeviceDiscovery {
             devices?.add(
               AndroidDevice(
                 deviceID,
-                productID: info['product'],
-                modelID: info['model'] ?? deviceID,
-                deviceCodeName: info['device'],
+                androidBuilder: _androidBuilder,
                 androidSdk: _androidSdk!,
+                applicationPackageFactory: _applicationPackageFactory,
+                deviceCodeName: info['device'],
                 fileSystem: _fileSystem,
                 logger: _logger,
+                modelID: info['model'] ?? deviceID,
                 platform: _platform,
                 processManager: _processManager,
+                productID: info['product'],
               ),
             );
         }

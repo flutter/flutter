@@ -11,6 +11,7 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart' show FakeToolContext;
 
 void main() {
   const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
@@ -37,7 +38,7 @@ void main() {
       );
     });
 
-    testWithoutContext('android_x64', () async {
+    test('android_x64', () async {
       processManager.addCommand(
         FakeCommand(
           command: <String>[
@@ -58,7 +59,7 @@ void main() {
       expect(result, 0);
     });
 
-    testWithoutContext('iOS arm64', () async {
+    test('iOS arm64', () async {
       final String genSnapshotPath = artifacts.getArtifactPath(
         Artifact.genSnapshotArm64,
         platform: TargetPlatform.ios,
@@ -76,7 +77,7 @@ void main() {
       expect(result, 0);
     });
 
-    testWithoutContext('--strip filters error output from gen_snapshot', () async {
+    test('--strip filters error output from gen_snapshot', () async {
       processManager.addCommand(
         FakeCommand(
           command: <String>[
@@ -113,25 +114,27 @@ void main() {
 
     setUp(() async {
       fileSystem = MemoryFileSystem.test();
+      fileSystem.file(r'C:\VS\link.exe').createSync(recursive: true);
       artifacts = Artifacts.test();
       processManager = FakeProcessManager.empty();
       snapshotter = AOTSnapshotter(
         fileSystem: fileSystem,
         logger: BufferLogger.test(),
-        xcode: Xcode.test(processManager: processManager),
+        xcode: Xcode.test(toolContext: FakeToolContext.macosHost(processManager: processManager)),
         artifacts: artifacts,
         processManager: processManager,
+        windowsLinkerPath: r'C:\VS\link.exe',
       );
     });
 
-    testWithoutContext('does not build iOS with debug build mode', () async {
+    test('does not build iOS with debug build mode', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
 
       expect(
         await snapshotter.build(
           platform: TargetPlatform.ios,
           cpuArch: CpuArch.arm64,
-          sdkRoot: 'path/to/sdk',
+          sdkVersion: '27.0',
           buildMode: BuildMode.debug,
           mainPath: 'main.dill',
           outputPath: outputPath,
@@ -141,7 +144,7 @@ void main() {
       );
     });
 
-    testWithoutContext('does not build android-arm with debug build mode', () async {
+    test('does not build android-arm with debug build mode', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
 
       expect(
@@ -156,7 +159,7 @@ void main() {
       );
     });
 
-    testWithoutContext('does not build android-arm64 with debug build mode', () async {
+    test('does not build android-arm64 with debug build mode', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
 
       expect(
@@ -171,7 +174,43 @@ void main() {
       );
     });
 
-    testWithoutContext('builds iOS snapshot with dwarfStackTraces', () async {
+    test('throws if sdkVersion is missing for iOS', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
+
+      await expectLater(
+        snapshotter.build(
+          platform: TargetPlatform.ios,
+          cpuArch: CpuArch.arm64,
+          buildMode: BuildMode.release,
+          mainPath: 'main.dill',
+          outputPath: outputPath,
+          dartObfuscation: false,
+          quiet: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('throws if sdkVersion is missing for macOS', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
+
+      await expectLater(
+        snapshotter.build(
+          platform: TargetPlatform.darwin,
+          cpuArch: CpuArch.arm64,
+          buildMode: BuildMode.release,
+          mainPath: 'main.dill',
+          outputPath: outputPath,
+          dartObfuscation: false,
+          quiet: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('builds iOS snapshot with dwarfStackTraces', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       final String debugPath = fileSystem.path.join('foo', 'app.ios-arm64.symbols');
       final String genSnapshotPath = artifacts.getArtifactPath(
@@ -188,6 +227,7 @@ void main() {
             '--macho=$outputPath/App.framework/App',
             '--macho-object=$outputPath/app.o',
             '--macho-min-os-version=15.0',
+            '--macho-sdk-version=27.0',
             '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
             '--macho-install-name=@rpath/App.framework/App',
             '--dwarf-stack-traces',
@@ -225,7 +265,7 @@ void main() {
         mainPath: 'main.dill',
         outputPath: outputPath,
         cpuArch: CpuArch.arm64,
-        sdkRoot: 'path/to/sdk',
+        sdkVersion: '27.0',
         splitDebugInfo: 'foo',
         dartObfuscation: false,
       );
@@ -234,7 +274,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds iOS snapshot with obfuscate', () async {
+    test('builds iOS snapshot with obfuscate', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       final String genSnapshotPath = artifacts.getArtifactPath(
         Artifact.genSnapshotArm64,
@@ -250,6 +290,7 @@ void main() {
             '--macho=$outputPath/App.framework/App',
             '--macho-object=$outputPath/app.o',
             '--macho-min-os-version=15.0',
+            '--macho-sdk-version=27.0',
             '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
             '--macho-install-name=@rpath/App.framework/App',
             '--obfuscate',
@@ -285,7 +326,7 @@ void main() {
         mainPath: 'main.dill',
         outputPath: outputPath,
         cpuArch: CpuArch.arm64,
-        sdkRoot: 'path/to/sdk',
+        sdkVersion: '27.0',
         dartObfuscation: true,
       );
 
@@ -293,7 +334,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds iOS snapshot', () async {
+    test('builds iOS snapshot', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       final String genSnapshotPath = artifacts.getArtifactPath(
         Artifact.genSnapshotArm64,
@@ -309,6 +350,7 @@ void main() {
             '--macho=$outputPath/App.framework/App',
             '--macho-object=$outputPath/app.o',
             '--macho-min-os-version=15.0',
+            '--macho-sdk-version=27.0',
             '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
             '--macho-install-name=@rpath/App.framework/App',
             'main.dill',
@@ -343,7 +385,7 @@ void main() {
         mainPath: 'main.dill',
         outputPath: outputPath,
         cpuArch: CpuArch.arm64,
-        sdkRoot: 'path/to/sdk',
+        sdkVersion: '27.0',
         dartObfuscation: false,
       );
 
@@ -351,7 +393,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds shared library for android-arm (32bit)', () async {
+    test('builds shared library for android-arm (32bit)', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       processManager.addCommand(
         FakeCommand(
@@ -382,7 +424,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds shared library for android-arm with dwarf stack traces', () async {
+    test('builds shared library for android-arm with dwarf stack traces', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       final String debugPath = fileSystem.path.join('foo', 'app.android-arm.symbols');
       processManager.addCommand(
@@ -418,7 +460,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds shared library for android-arm with obfuscate', () async {
+    test('builds shared library for android-arm with obfuscate', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       processManager.addCommand(
         FakeCommand(
@@ -450,7 +492,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext(
+    test(
       'builds shared library for android-arm without dwarf stack traces due to empty string',
       () async {
         final String outputPath = fileSystem.path.join('build', 'foo');
@@ -485,7 +527,7 @@ void main() {
       },
     );
 
-    testWithoutContext('builds shared library for android-arm64', () async {
+    test('builds shared library for android-arm64', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       processManager.addCommand(
         FakeCommand(
@@ -515,7 +557,155 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('--no-strip in extraGenSnapshotOptions suppresses --strip', () async {
+    test('builds PE library and PDB for windows-x64', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
+      processManager
+        ..addCommand(
+          FakeCommand(
+            command: <String>[
+              artifacts.getArtifactPath(
+                Artifact.genSnapshot,
+                platform: TargetPlatform.windows_x64,
+                mode: BuildMode.release,
+              ),
+              '--deterministic',
+              '--snapshot_kind=app-aot-pecoff-obj',
+              '--coff=build/foo/app.o',
+              '--strip',
+              'main.dill',
+            ],
+          ),
+        )
+        ..addCommand(
+          const FakeCommand(
+            command: <String>[
+              r'C:\VS\link.exe',
+              '/NOLOGO',
+              '/DLL',
+              '/NOENTRY',
+              '/MACHINE:X64',
+              '/DEBUG',
+              '/INCREMENTAL:NO',
+              '/OUT:build/foo/app.so',
+              '/PDB:build/foo/app.pdb',
+              '/EXPORT:_kDartSnapshotData,DATA',
+              '/EXPORT:_kDartSnapshotText,DATA',
+              'build/foo/app.o',
+            ],
+          ),
+        );
+
+      final int genSnapshotExitCode = await snapshotter.build(
+        platform: TargetPlatform.windows_x64,
+        buildMode: BuildMode.release,
+        mainPath: 'main.dill',
+        outputPath: outputPath,
+        dartObfuscation: false,
+      );
+
+      expect(genSnapshotExitCode, 0);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('builds windows-x64 split debug info PDB outside output path', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
+      final String splitDebugInfoPath = fileSystem.path.join('build', 'symbols');
+      final String stalePdbPath = fileSystem.path.join(outputPath, 'app.pdb');
+      fileSystem.file(stalePdbPath).createSync(recursive: true);
+
+      processManager
+        ..addCommand(
+          FakeCommand(
+            command: <String>[
+              artifacts.getArtifactPath(
+                Artifact.genSnapshot,
+                platform: TargetPlatform.windows_x64,
+                mode: BuildMode.release,
+              ),
+              '--deterministic',
+              '--snapshot_kind=app-aot-pecoff-obj',
+              '--coff=build/foo/app.o',
+              '--strip',
+              '--obfuscate',
+              'main.dill',
+            ],
+          ),
+        )
+        ..addCommand(
+          const FakeCommand(
+            command: <String>[
+              r'C:\VS\link.exe',
+              '/NOLOGO',
+              '/DLL',
+              '/NOENTRY',
+              '/MACHINE:X64',
+              '/DEBUG',
+              '/INCREMENTAL:NO',
+              '/OUT:build/foo/app.so',
+              '/PDB:build/symbols/app.windows-x64.pdb',
+              '/EXPORT:_kDartSnapshotData,DATA',
+              '/EXPORT:_kDartSnapshotText,DATA',
+              'build/foo/app.o',
+            ],
+          ),
+        );
+
+      final int genSnapshotExitCode = await snapshotter.build(
+        platform: TargetPlatform.windows_x64,
+        buildMode: BuildMode.release,
+        mainPath: 'main.dill',
+        outputPath: outputPath,
+        splitDebugInfo: splitDebugInfoPath,
+        dartObfuscation: true,
+      );
+
+      expect(genSnapshotExitCode, 0);
+      expect(fileSystem.file(stalePdbPath).existsSync(), false);
+      expect(fileSystem.directory(splitDebugInfoPath).existsSync(), true);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('fails when the Visual Studio linker does not exist', () async {
+      final logger = BufferLogger.test();
+      final snapshotter = AOTSnapshotter(
+        fileSystem: fileSystem,
+        logger: logger,
+        xcode: Xcode.test(toolContext: FakeToolContext.macosHost(processManager: processManager)),
+        artifacts: artifacts,
+        processManager: processManager,
+        windowsLinkerPath: r'C:\VS\does-not-exist\link.exe',
+      );
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(
+              Artifact.genSnapshot,
+              platform: TargetPlatform.windows_x64,
+              mode: BuildMode.release,
+            ),
+            '--deterministic',
+            '--snapshot_kind=app-aot-pecoff-obj',
+            '--coff=build/foo/app.o',
+            '--strip',
+            'main.dill',
+          ],
+        ),
+      );
+
+      final int genSnapshotExitCode = await snapshotter.build(
+        platform: TargetPlatform.windows_x64,
+        buildMode: BuildMode.release,
+        mainPath: 'main.dill',
+        outputPath: fileSystem.path.join('build', 'foo'),
+        dartObfuscation: false,
+      );
+
+      expect(genSnapshotExitCode, 1);
+      expect(logger.errorText, contains('Unable to find Visual Studio link.exe'));
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('--no-strip in extraGenSnapshotOptions suppresses --strip', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       processManager.addCommand(
         FakeCommand(
