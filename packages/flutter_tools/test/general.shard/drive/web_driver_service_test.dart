@@ -36,6 +36,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:webdriver/sync_io.dart' as sync_io;
 
 import '../../src/common.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
 
@@ -489,12 +490,271 @@ void main() {
       );
     },
   );
+
+  test('WebDriverService sets VM_SERVICE_URL to debug service URI and FLUTTER_WEB_URL to web app URI in debug mode', () async {
+    final navigatedUrls = <String>[];
+    const webAppUrl = 'http://localhost:12345';
+    const vmServiceUrl = 'ws://127.0.0.1:54321/auth=/ws';
+    final io.HttpServer driverServer = await _startFakeWebDriverServer(
+      onNavigate: (String url) {
+        navigatedUrls.add(url);
+        FakeResidentRunner.instance.completeConnectionInfo(
+          DebugConnectionInfo(wsUri: Uri.parse(vmServiceUrl)),
+        );
+      },
+    );
+    addTearDown(() => driverServer.close(force: true));
+
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      FakeCommand(
+        command: const <String>['dart', 'test_driver/app_test.dart'],
+        environment: _expectedDriverEnvironment(
+          driverPort: driverServer.port,
+          webAppUrl: webAppUrl,
+          extra: const <String, String>{'FOO': 'BAR'},
+          vmServiceUrl: vmServiceUrl,
+        ),
+      ),
+    ]);
+    final WebDriverService service = setUpDriverService(
+      platform: FakePlatform(environment: const <String, String>{'FOO': 'BAR'}),
+      processManager: processManager,
+      webRunnerFactory: FakeWebRunnerFactory(
+        supportsServiceProtocol: true,
+        uri: Uri.parse(webAppUrl),
+      ),
+    );
+    final device = FakeDevice();
+
+    await service.start(
+      BuildInfo.debug,
+      device,
+      DebuggingOptions.enabled(BuildInfo.debug, ipv6: true),
+    );
+    final int exitCode = await service.startTest(
+      'test_driver/app_test.dart',
+      DriveTestSpecification(
+        packageConfig: PackageConfig.empty,
+        browserName: 'chrome',
+        headless: true,
+        driverPort: driverServer.port,
+      ),
+    );
+    await service.stop();
+
+    expect(exitCode, 0);
+    expect(navigatedUrls, <String>[webAppUrl]);
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('WebDriverService sets FLUTTER_WEB_URL and omits VM_SERVICE_URL when service protocol is unsupported', () async {
+    final navigatedUrls = <String>[];
+    const webAppUrl = 'http://localhost:12345';
+    final io.HttpServer driverServer = await _startFakeWebDriverServer(
+      onNavigate: navigatedUrls.add,
+    );
+    addTearDown(() => driverServer.close(force: true));
+
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      FakeCommand(
+        command: const <String>['dart', 'test_driver/app_test.dart'],
+        environment: _expectedDriverEnvironment(
+          driverPort: driverServer.port,
+          webAppUrl: webAppUrl,
+          extra: const <String, String>{'FOO': 'BAR'},
+        ),
+      ),
+    ]);
+    final WebDriverService service = setUpDriverService(
+      platform: FakePlatform(
+        environment: const <String, String>{'FOO': 'BAR', 'VM_SERVICE_URL': 'http://stale:9999/'},
+      ),
+      processManager: processManager,
+      webRunnerFactory: FakeWebRunnerFactory(uri: Uri.parse(webAppUrl)),
+    );
+    final device = FakeDevice();
+
+    await service.start(BuildInfo.release, device, DebuggingOptions.disabled(BuildInfo.release));
+    final int exitCode = await service.startTest(
+      'test_driver/app_test.dart',
+      DriveTestSpecification(
+        packageConfig: PackageConfig.empty,
+        browserName: 'chrome',
+        headless: true,
+        driverPort: driverServer.port,
+      ),
+    );
+    await service.stop();
+
+    expect(exitCode, 0);
+    expect(navigatedUrls, isEmpty);
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test(
+    'WebDriverService rewrites localhost to 10.0.2.2 when navigating on Android emulator Chrome',
+    () async {
+      final navigatedUrls = <String>[];
+      const webAppUrl = 'http://localhost:12345';
+      const vmServiceUrl = 'ws://127.0.0.1:54321/auth=/ws';
+      final io.HttpServer driverServer = await _startFakeWebDriverServer(
+        onNavigate: (String url) {
+          navigatedUrls.add(url);
+          FakeResidentRunner.instance.completeConnectionInfo(
+            DebugConnectionInfo(wsUri: Uri.parse(vmServiceUrl)),
+          );
+        },
+      );
+      addTearDown(() => driverServer.close(force: true));
+
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: const <String>['dart', 'test_driver/app_test.dart'],
+          environment: _expectedDriverEnvironment(
+            driverPort: driverServer.port,
+            webAppUrl: webAppUrl,
+            androidChromeOnEmulator: true,
+            supportTimelineAction: false,
+            vmServiceUrl: vmServiceUrl,
+          ),
+        ),
+      ]);
+      final WebDriverService service = setUpDriverService(
+        platform: FakePlatform(),
+        processManager: processManager,
+        webRunnerFactory: FakeWebRunnerFactory(
+          supportsServiceProtocol: true,
+          uri: Uri.parse(webAppUrl),
+        ),
+      );
+      final device = FakeDevice();
+
+      await service.start(
+        BuildInfo.debug,
+        device,
+        DebuggingOptions.enabled(BuildInfo.debug, ipv6: true),
+      );
+      final int exitCode = await service.startTest(
+        'test_driver/app_test.dart',
+        DriveTestSpecification(
+          packageConfig: PackageConfig.empty,
+          browserName: 'android-chrome',
+          androidEmulator: true,
+          driverPort: driverServer.port,
+        ),
+      );
+      await service.stop();
+
+      expect(exitCode, 0);
+      expect(navigatedUrls, <String>['http://10.0.2.2:12345']);
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+
+  test(
+    'WebDriverService does not hang if runner exits before debug connection completes',
+    () async {
+      const webAppUrl = 'http://localhost:12345';
+      final io.HttpServer driverServer = await _startFakeWebDriverServer(
+        onNavigate: (String _) {
+          unawaited(FakeResidentRunner.instance.exitApp());
+        },
+      );
+      addTearDown(() => driverServer.close(force: true));
+
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: const <String>['dart', 'test_driver/app_test.dart'],
+          environment: _expectedDriverEnvironment(
+            driverPort: driverServer.port,
+            webAppUrl: webAppUrl,
+          ),
+        ),
+      ]);
+      final WebDriverService service = setUpDriverService(
+        platform: FakePlatform(),
+        processManager: processManager,
+        webRunnerFactory: FakeWebRunnerFactory(
+          supportsServiceProtocol: true,
+          uri: Uri.parse(webAppUrl),
+        ),
+      );
+      final device = FakeDevice();
+
+      await service.start(
+        BuildInfo.debug,
+        device,
+        DebuggingOptions.enabled(BuildInfo.debug, ipv6: true),
+      );
+      final int exitCode = await service.startTest(
+        'test_driver/app_test.dart',
+        DriveTestSpecification(
+          packageConfig: PackageConfig.empty,
+          browserName: 'chrome',
+          headless: true,
+          driverPort: driverServer.port,
+        ),
+      );
+
+      expect(exitCode, 0);
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+}
+
+Map<String, String> _expectedDriverEnvironment({
+  required int driverPort,
+  required String webAppUrl,
+  bool androidChromeOnEmulator = false,
+  Map<String, String> extra = const <String, String>{},
+  bool supportTimelineAction = true,
+  String? vmServiceUrl,
+}) => <String, String>{
+  ...extra,
+  'FLUTTER_WEB_URL': webAppUrl,
+  'VM_SERVICE_URL': ?vmServiceUrl,
+  'DRIVER_SESSION_ID': 'test-session-1',
+  'DRIVER_SESSION_URI': 'http://localhost:$driverPort/',
+  'DRIVER_SESSION_SPEC': 'WebDriverSpec.W3c',
+  'DRIVER_SESSION_CAPABILITIES': '{}',
+  'SUPPORT_TIMELINE_ACTION': '$supportTimelineAction',
+  'FLUTTER_WEB_TEST': 'true',
+  'ANDROID_CHROME_ON_EMULATOR': '$androidChromeOnEmulator',
+};
+
+Future<io.HttpServer> _startFakeWebDriverServer({void Function(String url)? onNavigate}) async {
+  final io.HttpServer server = await io.HttpServer.bind(io.InternetAddress.loopbackIPv4, 0);
+  server.listen((io.HttpRequest request) async {
+    final String bodyText = await utf8.decoder.bind(request).join();
+    final String path = request.uri.path;
+    Object? value;
+    if (request.method == 'POST' && path == '/session') {
+      value = <String, Object?>{'sessionId': 'test-session-1', 'capabilities': <String, Object?>{}};
+    } else if (request.method == 'GET' && path.endsWith('/window')) {
+      value = 'window-1';
+    } else if (request.method == 'POST' && path.endsWith('/url')) {
+      final decoded = json.decode(bodyText) as Map<String, Object?>;
+      onNavigate?.call(decoded['url']! as String);
+    }
+    request.response
+      ..statusCode = io.HttpStatus.ok
+      ..headers.contentType = io.ContentType.json
+      ..write(json.encode(<String, Object?>{'value': value}));
+    await request.response.close();
+  });
+  return server;
 }
 
 class FakeWebRunnerFactory implements WebRunnerFactory {
-  FakeWebRunnerFactory({this.doResolveToError = false});
+  FakeWebRunnerFactory({
+    this.doResolveToError = false,
+    this.supportsServiceProtocol = false,
+    this.uri,
+  });
 
   final bool doResolveToError;
+  final bool supportsServiceProtocol;
+  final Uri? uri;
   Map<String, Object?>? lastPlatformArgs;
   Map<String, String>? lastWebDefines;
 
@@ -523,12 +783,19 @@ class FakeWebRunnerFactory implements WebRunnerFactory {
     return FakeResidentRunner(
       doResolveToError: doResolveToError,
       debuggingOptions: debuggingOptions,
+      supportsServiceProtocol: supportsServiceProtocol,
+      uri: uri,
     );
   }
 }
 
 class FakeResidentRunner extends Fake implements ResidentRunner {
-  FakeResidentRunner({required this.doResolveToError, required this.debuggingOptions}) {
+  FakeResidentRunner({
+    required this.doResolveToError,
+    required this.debuggingOptions,
+    this.supportsServiceProtocol = false,
+    Uri? uri,
+  }) : uri = uri ?? Uri() {
     instance = this;
   }
 
@@ -537,11 +804,20 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
   final bool doResolveToError;
   @override
   final DebuggingOptions debuggingOptions;
+  @override
+  final bool supportsServiceProtocol;
   final _exitCompleter = Completer<int>();
   final callLog = <String>[];
+  Completer<DebugConnectionInfo>? _connectionInfoCompleter;
 
   @override
-  Uri get uri => Uri();
+  final Uri uri;
+
+  void completeConnectionInfo(DebugConnectionInfo info) {
+    if (_connectionInfoCompleter != null && !_connectionInfoCompleter!.isCompleted) {
+      _connectionInfoCompleter!.complete(info);
+    }
+  }
 
   @override
   Future<int> run({
@@ -551,11 +827,15 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
     String? route,
   }) async {
     callLog.add('run');
+    _connectionInfoCompleter = connectionInfoCompleter;
 
     if (doResolveToError) {
       return Future<int>.error('This is a test error');
     }
 
+    if (!supportsServiceProtocol) {
+      connectionInfoCompleter?.complete(DebugConnectionInfo());
+    }
     appStartedCompleter?.complete();
     // Emulate stayResident by completing after exitApp is called.
     return _exitCompleter.future;
@@ -564,7 +844,9 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
   @override
   Future<void> exitApp() async {
     callLog.add('exitApp');
-    _exitCompleter.complete(0);
+    if (!_exitCompleter.isCompleted) {
+      _exitCompleter.complete(0);
+    }
   }
 
   @override
@@ -573,9 +855,16 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
   }
 }
 
-WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
-  final ToolContext toolContext = FakeToolContext();
-  final ToolContext(:FileSystem fs, :Logger logger, :Platform platform) = toolContext;
+WebDriverService setUpDriverService({
+  Platform? platform,
+  ProcessManager? processManager,
+  WebRunnerFactory? webRunnerFactory,
+}) {
+  final ToolContext toolContext = FakeToolContext(
+    platform: platform,
+    processManager: processManager,
+  );
+  final ToolContext(:FileSystem fs, :Logger logger, platform: Platform toolPlatform) = toolContext;
   return WebDriverService(
     analytics: const NoOpAnalytics(),
     applicationPackageFactory: FlutterApplicationPackageFactory(
@@ -588,7 +877,7 @@ WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
       fileSystem: fs,
       flutterRoot: getFlutterRoot(),
       logger: logger,
-      platform: platform,
+      platform: toolPlatform,
     ),
     buildSystem: TestBuildSystem.all(BuildResult(success: true)),
     buildTargets: const BuildTargetsImpl(),
