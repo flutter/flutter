@@ -6,20 +6,25 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
+import 'package:flutter_tools/src/experimental/extension_kernel_compiler.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/experimental/project_extension_finder.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 
 final class _ShutdownNotifyingService extends ToolExtensionService {
   @override
@@ -86,6 +91,163 @@ void _linuxOnlyExtensionEntryPoint(SendPort sendPort) {
   );
 }
 
+class _FakeExtensionKernelCompiler extends Fake implements ExtensionKernelCompiler {
+  final compiledExtensions = <String>[];
+  final capabilityWrites = <String>[];
+  final cachedKernels = <String, CompiledExtensionKernel>{};
+  final failingCompiles = <String>{};
+  final _latestBuildTokens = <String, String>{};
+  int _compileCount = 0;
+
+  Future<CompiledExtensionKernel> Function(DiscoveredProjectExtension extension)? onCompile;
+  Future<void> Function(
+    DiscoveredProjectExtension extension,
+    ToolExtensionCapabilities capabilities,
+    String buildToken,
+  )?
+  onWriteCapabilities;
+
+  void invalidate(String extensionName) {
+    cachedKernels.remove(extensionName);
+  }
+
+  @override
+  Future<CompiledExtensionKernel> compile(DiscoveredProjectExtension extension) async {
+    if (onCompile case final handler?) {
+      return handler(extension);
+    }
+    if (failingCompiles.contains(extension.name)) {
+      throw ExtensionCompileException('Simulated compile failure for ${extension.name}');
+    }
+    if (cachedKernels[extension.name] case final CompiledExtensionKernel cached) {
+      return cached;
+    }
+    final token = 'token-${++_compileCount}';
+    _latestBuildTokens[extension.name] = token;
+    compiledExtensions.add(extension.name);
+    final CompiledExtensionKernel kernel = (
+      buildToken: token,
+      cachedCapabilities: null,
+      dillUri: Uri.file('/cache/${extension.name}.dill'),
+    );
+    cachedKernels[extension.name] = kernel;
+    return kernel;
+  }
+
+  @override
+  Future<void> writeCachedCapabilities(
+    DiscoveredProjectExtension extension,
+    ToolExtensionCapabilities capabilities, {
+    required String buildToken,
+  }) async {
+    if (onWriteCapabilities case final handler?) {
+      await handler(extension, capabilities, buildToken);
+      return;
+    }
+    expect(buildToken, _latestBuildTokens[extension.name]);
+    capabilityWrites.add(extension.name);
+    final CompiledExtensionKernel? existing = cachedKernels[extension.name];
+    cachedKernels[extension.name] = (
+      buildToken: buildToken,
+      cachedCapabilities: capabilities,
+      dillUri: existing?.dillUri ?? Uri.file('/cache/${extension.name}.dill'),
+    );
+  }
+}
+
+class _FakeExtensionConnection extends Fake implements ExtensionConnection {
+  _FakeExtensionConnection({required this.capabilities, String? extensionName})
+    : extensionName = extensionName ?? ExtensionConnection.defaultExtensionName;
+
+  @override
+  final ToolExtensionCapabilities capabilities;
+
+  @override
+  final String extensionName;
+
+  final requestedMethods = <String>[];
+  bool _disposed = false;
+
+  @override
+  bool get isDisposed => _disposed;
+
+  @override
+  Future<Object?> sendRequest(
+    String method, {
+    Object? params,
+    Duration? timeout = const Duration(seconds: 5),
+  }) async {
+    requestedMethods.add(method);
+    return null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    _disposed = true;
+  }
+}
+
+void _writeExtensionStub(Directory rootDir, String name) {
+  rootDir
+      .childDirectory(name)
+      .childDirectory('extension')
+      .childDirectory('flutter_tools')
+      .childFile('extension.dart')
+    ..createSync(recursive: true)
+    ..writeAsStringSync('Future<void> main(List<String> args, Object? message) async {}');
+}
+
+Directory _seedProjectExtensions(
+  MemoryFileSystem fs,
+  List<String> extensionNames, {
+  String workspacePath = '/workspace',
+  String appDirName = 'app',
+}) {
+  final Directory workspaceRoot = fs.directory(workspacePath)..createSync(recursive: true);
+  final Directory projectDir = workspaceRoot.childDirectory(appDirName)
+    ..createSync(recursive: true);
+  final devDepsYaml = StringBuffer('name: $appDirName\ndev_dependencies:\n');
+  final packages = <String, String>{};
+  for (final name in extensionNames) {
+    devDepsYaml.writeln('  $name:\n    path: ../$name');
+    _writeExtensionStub(workspaceRoot, name);
+    packages[name] = '../$name';
+  }
+  projectDir.childFile('pubspec.yaml').writeAsStringSync(devDepsYaml.toString());
+  writePackageConfigFiles(
+    directory: projectDir,
+    mainLibName: appDirName,
+    packages: packages,
+    devDependencies: extensionNames,
+  );
+  return projectDir;
+}
+
+ExtensionUriSpawner _fakeSpawner(
+  Map<String, ToolExtensionCapabilities> capabilitiesByName, {
+  List<String>? spawnedExtensions,
+  Map<String, _FakeExtensionConnection>? spawnedConnections,
+  Set<String> failingExtensions = const <String>{},
+}) {
+  return (
+    Uri entrypointUri, {
+    required Logger logger,
+    required Uri packageConfigUri,
+    String? extensionName,
+  }) async {
+    final String name = extensionName!;
+    spawnedExtensions?.add(name);
+    if (failingExtensions.contains(name)) {
+      throw StateError('Simulated spawn failure for $name');
+    }
+    final ToolExtensionCapabilities capabilities =
+        capabilitiesByName[name] ?? (throw StateError('Unexpected extension "$name"'));
+    final connection = _FakeExtensionConnection(capabilities: capabilities, extensionName: name);
+    spawnedConnections?[name] = connection;
+    return connection;
+  };
+}
+
 void main() {
   group('ExtensionManager Integration', () {
     test('ExtensionManager loads extension compatible with hostPlatform', () async {
@@ -112,6 +274,483 @@ void main() {
       await manager.initialize(entryPoints: <ExtensionEntryPoint>[_linuxOnlyExtensionEntryPoint]);
 
       expect(manager.connections, isEmpty);
+      await manager.dispose();
+    });
+
+    const sampleCapabilities = <String, ToolExtensionCapabilities>{
+      'diag_ext': ToolExtensionCapabilities(
+        services: <String>['diagnostics'],
+        supportedPlatforms: <String>{'linux'},
+      ),
+      'build_ext': ToolExtensionCapabilities(
+        services: <String>['build'],
+        supportedPlatforms: <String>{'linux'},
+      ),
+      'win_ext': ToolExtensionCapabilities(
+        services: <String>['diagnostics'],
+        supportedPlatforms: <String>{'windows'},
+      ),
+    };
+
+    ExtensionManager createDiscoveredManager({
+      required MemoryFileSystem fs,
+      required BufferLogger logger,
+      required _FakeExtensionKernelCompiler compiler,
+      required Map<String, ToolExtensionCapabilities> capabilitiesByName,
+      List<String>? spawnedExtensions,
+      Map<String, _FakeExtensionConnection>? spawnedConnections,
+      Set<String> failingExtensions = const <String>{},
+    }) {
+      final manager = ExtensionManager(
+        hostPlatform: HostPlatform.linux_x64,
+        logger: logger,
+        extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        kernelCompiler: compiler,
+        uriSpawner: _fakeSpawner(
+          capabilitiesByName,
+          spawnedExtensions: spawnedExtensions,
+          spawnedConnections: spawnedConnections,
+          failingExtensions: failingExtensions,
+        ),
+      );
+      addTearDown(manager.dispose);
+      return manager;
+    }
+
+    test('discoverExtensions skips compilation/spawning and normalizes cwd cache keys', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final Directory appA = _seedProjectExtensions(fs, const <String>[
+        'diag_ext',
+        'build_ext',
+      ], appDirName: 'app_a');
+      final Directory appB = _seedProjectExtensions(fs, const <String>[
+        'win_ext',
+      ], appDirName: 'app_b');
+      fs.currentDirectory = appA;
+
+      final compiler = _FakeExtensionKernelCompiler();
+      final spawnedExtensions = <String>[];
+      final ExtensionManager manager = createDiscoveredManager(
+        fs: fs,
+        logger: logger,
+        compiler: compiler,
+        capabilitiesByName: sampleCapabilities,
+        spawnedExtensions: spawnedExtensions,
+      );
+
+      final List<DiscoveredProjectExtension> first = await manager.discoverExtensions();
+      expect(first.map((DiscoveredProjectExtension e) => e.name), const <String>[
+        'build_ext',
+        'diag_ext',
+      ]);
+      expect(compiler.compiledExtensions, isEmpty);
+      expect(spawnedExtensions, isEmpty);
+
+      // Explicit startDir and unnormalized path resolve to the same cache entry as cwd.
+      expect(await manager.discoverExtensions(startDir: appA), same(first));
+      expect(
+        await manager.discoverExtensions(startDir: fs.directory('${appA.path}/.')),
+        same(first),
+      );
+
+      // Changing currentDirectory invalidates the implicit cwd lookup instead of returning stale results.
+      fs.currentDirectory = appB;
+      final List<DiscoveredProjectExtension> second = await manager.discoverExtensions();
+      expect(second.map((DiscoveredProjectExtension e) => e.name), const <String>['win_ext']);
+    });
+
+    test(
+      'ensureInitialized caches cold .dill capabilities and disposes unsupported hosts',
+      () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        fs.currentDirectory = _seedProjectExtensions(fs, const <String>[
+          'diag_ext',
+          'build_ext',
+          'win_ext',
+        ]);
+
+        final compiler = _FakeExtensionKernelCompiler();
+        final spawnedExtensions = <String>[];
+        final spawnedConnections = <String, _FakeExtensionConnection>{};
+        final ExtensionManager manager = createDiscoveredManager(
+          fs: fs,
+          logger: logger,
+          compiler: compiler,
+          capabilitiesByName: sampleCapabilities,
+          spawnedExtensions: spawnedExtensions,
+          spawnedConnections: spawnedConnections,
+        );
+
+        await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
+        expect(compiler.compiledExtensions, const <String>['build_ext', 'diag_ext', 'win_ext']);
+        expect(spawnedExtensions, const <String>['build_ext', 'diag_ext', 'win_ext']);
+        expect(compiler.capabilityWrites, const <String>['build_ext', 'diag_ext', 'win_ext']);
+        expect(spawnedConnections['win_ext']!.isDisposed, isTrue);
+        expect(spawnedConnections['build_ext']!.isDisposed, isFalse);
+        expect(spawnedConnections['diag_ext']!.isDisposed, isFalse);
+        expect(manager.connections.map((ExtensionConnection c) => c.extensionName), const <String>[
+          'build_ext',
+          'diag_ext',
+        ]);
+        expect(manager.diagnosticsExtensions, hasLength(1));
+      },
+    );
+
+    test(
+      'ensureInitialized reuses already-registered extensions on subsequent service requests',
+      () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        fs.currentDirectory = _seedProjectExtensions(fs, const <String>['diag_ext', 'build_ext']);
+
+        final compiler = _FakeExtensionKernelCompiler();
+        final spawnedExtensions = <String>[];
+        final ExtensionManager manager = createDiscoveredManager(
+          fs: fs,
+          logger: logger,
+          compiler: compiler,
+          capabilitiesByName: sampleCapabilities,
+          spawnedExtensions: spawnedExtensions,
+        );
+
+        await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
+        await manager.ensureInitialized(requiredServices: const <String>{'config'});
+        await manager.ensureInitialized(requiredServices: const <String>{'build'});
+        expect(compiler.compiledExtensions, const <String>['build_ext', 'diag_ext']);
+        expect(spawnedExtensions, const <String>['build_ext', 'diag_ext']);
+      },
+    );
+
+    test('ensureInitialized filters warm cached kernels by host and requiredServices without recompiling', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      fs.currentDirectory = _seedProjectExtensions(fs, const <String>[
+        'diag_ext',
+        'build_ext',
+        'win_ext',
+      ]);
+
+      final compiler = _FakeExtensionKernelCompiler();
+      for (final MapEntry(:key, :value) in sampleCapabilities.entries) {
+        compiler.cachedKernels[key] = (
+          buildToken: 'warm-$key',
+          cachedCapabilities: value,
+          dillUri: Uri.file('/cache/$key.dill'),
+        );
+      }
+      final spawnedExtensions = <String>[];
+      final ExtensionManager warmManager = createDiscoveredManager(
+        fs: fs,
+        logger: logger,
+        compiler: compiler,
+        capabilitiesByName: sampleCapabilities,
+        spawnedExtensions: spawnedExtensions,
+      );
+
+      await warmManager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
+      expect(compiler.compiledExtensions, isEmpty);
+      expect(spawnedExtensions, const <String>['diag_ext']);
+      expect(compiler.capabilityWrites, isEmpty);
+
+      await warmManager.ensureInitialized(requiredServices: const <String>{'build'});
+      expect(compiler.compiledExtensions, isEmpty);
+      expect(spawnedExtensions, const <String>['diag_ext', 'build_ext']);
+      expect(compiler.capabilityWrites, isEmpty);
+    });
+
+    test('ensureInitialized recompiles and refreshes invalidated cache entries', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      fs.currentDirectory = _seedProjectExtensions(fs, const <String>['diag_ext', 'win_ext']);
+
+      final compiler = _FakeExtensionKernelCompiler();
+      for (final key in const <String>['diag_ext', 'win_ext']) {
+        compiler.cachedKernels[key] = (
+          buildToken: 'warm-$key',
+          cachedCapabilities: sampleCapabilities[key],
+          dillUri: Uri.file('/cache/$key.dill'),
+        );
+      }
+      final spawnedExtensions = <String>[];
+      final spawnedConnections = <String, _FakeExtensionConnection>{};
+      final ExtensionManager manager = createDiscoveredManager(
+        fs: fs,
+        logger: logger,
+        compiler: compiler,
+        capabilitiesByName: sampleCapabilities,
+        spawnedExtensions: spawnedExtensions,
+        spawnedConnections: spawnedConnections,
+      );
+
+      compiler.invalidate('win_ext');
+      await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
+      expect(compiler.compiledExtensions, const <String>['win_ext']);
+      expect(spawnedExtensions, const <String>['diag_ext', 'win_ext']);
+      expect(compiler.capabilityWrites, const <String>['win_ext']);
+      expect(spawnedConnections['win_ext']!.isDisposed, isTrue);
+      expect(manager.connections.map((ExtensionConnection c) => c.extensionName), const <String>[
+        'diag_ext',
+      ]);
+    });
+
+    test('ensureInitialized avoids unsolicited diagnostics/config getTitle RPCs outside requiredServices', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      fs.currentDirectory = _seedProjectExtensions(fs, const <String>['multi_ext']);
+
+      final spawnedConnections = <String, _FakeExtensionConnection>{};
+      final ExtensionManager manager = createDiscoveredManager(
+        fs: fs,
+        logger: logger,
+        compiler: _FakeExtensionKernelCompiler(),
+        capabilitiesByName: const <String, ToolExtensionCapabilities>{
+          'multi_ext': ToolExtensionCapabilities(
+            services: <String>['build', 'diagnostics', 'config'],
+            supportedPlatforms: <String>{'linux'},
+          ),
+        },
+        spawnedConnections: spawnedConnections,
+      );
+
+      await manager.ensureInitialized(requiredServices: const <String>{'build'});
+      final _FakeExtensionConnection conn = spawnedConnections['multi_ext']!;
+      expect(conn.requestedMethods, isEmpty);
+      expect(manager.diagnosticsExtensions, isEmpty);
+      expect(manager.configurationExtensions, isEmpty);
+
+      await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
+      expect(conn.requestedMethods, const <String>['diagnostics.getTitle']);
+      expect(manager.diagnosticsExtensions, hasLength(1));
+      expect(manager.configurationExtensions, isEmpty);
+
+      // Second diagnostics request does not re-fetch title; requesting config fetches config.getTitle once.
+      await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
+      await manager.ensureInitialized(requiredServices: const <String>{'config'});
+      expect(conn.requestedMethods, const <String>['diagnostics.getTitle', 'config.getTitle']);
+      expect(manager.configurationExtensions, hasLength(1));
+    });
+
+    test('ensureInitialized suppresses retries after compile and spawn failures while initializing siblings', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      fs.currentDirectory = _seedProjectExtensions(fs, const <String>[
+        'compile_fail',
+        'spawn_fail',
+        'good_ext',
+      ]);
+
+      final compiler = _FakeExtensionKernelCompiler()..failingCompiles.add('compile_fail');
+
+      final spawnedExtensions = <String>[];
+      final ExtensionManager manager = createDiscoveredManager(
+        fs: fs,
+        logger: logger,
+        compiler: compiler,
+        capabilitiesByName: const <String, ToolExtensionCapabilities>{
+          'good_ext': ToolExtensionCapabilities(
+            services: <String>['build'],
+            supportedPlatforms: <String>{'linux'},
+          ),
+        },
+        spawnedExtensions: spawnedExtensions,
+        failingExtensions: const <String>{'spawn_fail'},
+      );
+
+      await manager.ensureInitialized(requiredServices: const <String>{'build'});
+      expect(manager.connections.map((ExtensionConnection c) => c.extensionName), const <String>[
+        'good_ext',
+      ]);
+      expect(logger.warningText, contains('Failed to initialize tool extension "compile_fail"'));
+      expect(logger.warningText, contains('Failed to initialize tool extension "spawn_fail"'));
+
+      final int priorCompileCount = compiler.compiledExtensions.length;
+      final int priorSpawnCount = spawnedExtensions.length;
+      await manager.ensureInitialized(requiredServices: const <String>{'build'});
+      expect(compiler.compiledExtensions, hasLength(priorCompileCount));
+      expect(spawnedExtensions, hasLength(priorSpawnCount));
+    });
+
+    test(
+      'ensureInitialized disposes spawned connection if writeCachedCapabilities throws',
+      () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        fs.currentDirectory = _seedProjectExtensions(fs, const <String>['write_fail']);
+
+        final compiler = _FakeExtensionKernelCompiler()
+          ..onWriteCapabilities = (_, _, _) async => throw StateError('Simulated write failure');
+        final spawnedConnections = <String, _FakeExtensionConnection>{};
+        final ExtensionManager manager = createDiscoveredManager(
+          fs: fs,
+          logger: logger,
+          compiler: compiler,
+          capabilitiesByName: const <String, ToolExtensionCapabilities>{
+            'write_fail': ToolExtensionCapabilities(
+              services: <String>['build'],
+              supportedPlatforms: <String>{'linux'},
+            ),
+          },
+          spawnedConnections: spawnedConnections,
+        );
+
+        await manager.ensureInitialized(requiredServices: const <String>{'build'});
+        expect(spawnedConnections['write_fail']!.isDisposed, isTrue);
+        expect(manager.connections, isEmpty);
+        expect(logger.warningText, contains('Failed to initialize tool extension "write_fail"'));
+      },
+    );
+
+    test('dispose called mid-compile aborts without spawning isolate', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      fs.currentDirectory = _seedProjectExtensions(fs, const <String>['ext_a']);
+
+      final compileStarted = Completer<void>();
+      final releaseCompile = Completer<void>();
+      final spawnedExtensions = <String>[];
+      final ExtensionManager manager = createDiscoveredManager(
+        fs: fs,
+        logger: logger,
+        compiler: _FakeExtensionKernelCompiler()
+          ..onCompile = (DiscoveredProjectExtension ext) async {
+            compileStarted.complete();
+            await releaseCompile.future;
+            return (
+              buildToken: 'token-1',
+              cachedCapabilities: null,
+              dillUri: Uri.file('/cache/${ext.name}.dill'),
+            );
+          },
+        capabilitiesByName: const <String, ToolExtensionCapabilities>{
+          'ext_a': ToolExtensionCapabilities(
+            services: <String>['build'],
+            supportedPlatforms: <String>{'linux'},
+          ),
+        },
+        spawnedExtensions: spawnedExtensions,
+      );
+
+      final Future<void> initFuture = manager.ensureInitialized();
+      await compileStarted.future;
+      final Future<void> disposeFuture = manager.dispose();
+      releaseCompile.complete();
+      await Future.wait<void>(<Future<void>>[initFuture, disposeFuture]);
+      expect(spawnedExtensions, isEmpty);
+      expect(manager.connections, isEmpty);
+    });
+
+    test(
+      'dispose called mid-capability-write disposes connection without registering it',
+      () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        fs.currentDirectory = _seedProjectExtensions(fs, const <String>['ext_a']);
+
+        final writeStarted = Completer<void>();
+        final releaseWrite = Completer<void>();
+        final spawnedConnections = <String, _FakeExtensionConnection>{};
+        final ExtensionManager manager = createDiscoveredManager(
+          fs: fs,
+          logger: logger,
+          compiler: _FakeExtensionKernelCompiler()
+            ..onWriteCapabilities = (_, _, _) async {
+              writeStarted.complete();
+              await releaseWrite.future;
+            },
+          capabilitiesByName: const <String, ToolExtensionCapabilities>{
+            'ext_a': ToolExtensionCapabilities(
+              services: <String>['build'],
+              supportedPlatforms: <String>{'linux'},
+            ),
+          },
+          spawnedConnections: spawnedConnections,
+        );
+
+        final Future<void> initFuture = manager.ensureInitialized();
+        await writeStarted.future;
+        final Future<void> disposeFuture = manager.dispose();
+        releaseWrite.complete();
+        await Future.wait<void>(<Future<void>>[initFuture, disposeFuture]);
+        expect(spawnedConnections['ext_a']!.isDisposed, isTrue);
+        expect(manager.connections, isEmpty);
+      },
+    );
+
+    test('ensureInitialized forwards includeWorkspaceMembers at a Pub workspace root', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final Directory workspaceDir = fs.directory('/workspace')..createSync(recursive: true);
+      fs.currentDirectory = workspaceDir;
+
+      workspaceDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: workspace_root
+workspace:
+  - packages/member_app
+''');
+      final Directory memberDir =
+          workspaceDir.childDirectory('packages').childDirectory('member_app')
+            ..createSync(recursive: true);
+      memberDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: member_app
+resolution: workspace
+dev_dependencies:
+  member_ext:
+    path: ../../member_ext
+''');
+      _writeExtensionStub(workspaceDir, 'member_ext');
+
+      writePackageConfigFiles(
+        directory: workspaceDir,
+        mainLibName: 'workspace_root',
+        packages: <String, String>{'member_app': 'packages/member_app', 'member_ext': 'member_ext'},
+      );
+
+      final compiler = _FakeExtensionKernelCompiler();
+      final manager = ExtensionManager(
+        hostPlatform: HostPlatform.linux_x64,
+        logger: logger,
+        extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        kernelCompiler: compiler,
+        uriSpawner:
+            (
+              Uri entrypointUri, {
+              required Logger logger,
+              required Uri packageConfigUri,
+              String? extensionName,
+            }) async {
+              return _FakeExtensionConnection(
+                capabilities: const ToolExtensionCapabilities(
+                  services: <String>['device'],
+                  supportedPlatforms: <String>{'linux'},
+                ),
+                extensionName: extensionName,
+              );
+            },
+      );
+
+      // Project-targeted initialization at the workspace root does not load member extensions.
+      await manager.ensureInitialized(
+        requiredServices: const <String>{'device'},
+        startDir: workspaceDir,
+      );
+      expect(manager.connections, isEmpty);
+      expect(compiler.compiledExtensions, isEmpty);
+
+      // Workspace/environment initialization unions member direct dependencies.
+      await manager.ensureInitialized(
+        includeWorkspaceMembers: true,
+        requiredServices: const <String>{'device'},
+        startDir: workspaceDir,
+      );
+      expect(manager.connections.map((ExtensionConnection c) => c.extensionName), const <String>[
+        'member_ext',
+      ]);
+      expect(await manager.discoverExtensions(startDir: workspaceDir), isEmpty);
+
       await manager.dispose();
     });
 
@@ -165,7 +804,6 @@ void main() {
         final ToolDependencies deps = await ToolDependencies.bootstrap(
           analytics: const NoOpAnalytics(),
           botDetector: const FakeBotDetector(true),
-          extensionEntryPoints: <ExtensionEntryPoint>[_shutdownNotifyingEntryPoint],
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
           flutterVersion: FakeFlutterVersion(),
           fs: fs,
@@ -178,7 +816,7 @@ void main() {
         );
 
         final ExtensionManager manager = deps.extensionManager;
-        await manager.ensureInitialized();
+        await manager.initialize(entryPoints: <ExtensionEntryPoint>[_shutdownNotifyingEntryPoint]);
         expect(manager.connections, hasLength(1));
 
         final shutdownEvents = <Map<String, Object?>>[];

@@ -10,6 +10,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/experimental/project_extension_finder.dart';
 import 'package:flutter_tools/src/experimental/templates.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -20,6 +21,7 @@ import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 
 import '../../src/common.dart';
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 
 final class _DuplicateLinuxTemplateService extends TemplateService {
   @override
@@ -500,6 +502,14 @@ void main() {
             TemplateService.toolParametersParam: 'invalid',
           },
         ),
+        (
+          TemplateService.resolvePlatformTemplateMethod,
+          const <String, Object?>{
+            TemplateService.platformParam: 'custom_linux',
+            TemplateService.templateTypeParam: 'app',
+            TemplateService.toolParametersParam: <Object?, Object?>{1: 'invalid'},
+          },
+        ),
         (TemplateService.generatePlatformTemplateParametersMethod, const <String, Object?>{}),
         (
           TemplateService.generatePlatformTemplateParametersMethod,
@@ -523,6 +533,14 @@ void main() {
             TemplateService.platformParam: 'custom_linux',
             TemplateService.templateTypeParam: 'app',
             TemplateService.toolParametersParam: 'invalid',
+          },
+        ),
+        (
+          TemplateService.generatePlatformTemplateParametersMethod,
+          const <String, Object?>{
+            TemplateService.platformParam: 'custom_linux',
+            TemplateService.templateTypeParam: 'app',
+            TemplateService.toolParametersParam: <Object?, Object?>{1: 'invalid'},
           },
         ),
       ];
@@ -563,22 +581,20 @@ void main() {
         fs.path.join('/flutter', 'packages', 'flutter_tools', 'lib', 'templates', 'app'),
       );
 
-      final Directory protoDir = templateManager.resolveTemplateDirectory(
-        ExtensionPlatformTemplate(templateUri: LinuxTemplateService.customLinuxTemplateUri),
-      );
       expect(
-        protoDir.path,
-        fs.path.join(
-          '/flutter',
-          'packages',
-          'flutter_tools',
-          'packages',
-          'flutter_tools_extension_linux_prototype',
-          'lib',
-          'templates',
-          'app',
-          'custom_linux.tmpl',
+        () => templateManager.resolveTemplateDirectory(
+          ExtensionPlatformTemplate(templateUri: Uri.parse('package:flutter_tools/..%2Foutside')),
         ),
+        throwsA(
+          isArgumentError.having((ArgumentError e) => e.message, 'message', contains('escapes')),
+        ),
+      );
+
+      expect(
+        () => templateManager.resolveTemplateDirectory(
+          ExtensionPlatformTemplate(templateUri: LinuxTemplateService.customLinuxTemplateUri),
+        ),
+        throwsArgumentError,
       );
 
       expect(
@@ -632,6 +648,67 @@ void main() {
           throwsToolExit(
             message: 'Failed to generate platform template parameters from extension "failing_template_ext"',
           ),
+        );
+      },
+    );
+
+    test(
+      'refreshes cached platforms when ExtensionManager connectionGeneration advances',
+      () async {
+        final Directory projectDir = fs.directory('/workspace/app')..createSync(recursive: true);
+        fs.currentDirectory = projectDir;
+        projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: app
+dev_dependencies:
+  late_template_ext:
+    path: ../late_template_ext
+''');
+        fs
+            .directory('/workspace/late_template_ext/extension/flutter_tools')
+            .childFile('extension.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('Future<void> main(List<String> args, Object? message) async {}');
+
+        final manager = ExtensionManager(
+          extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          hostPlatform: HostPlatform.linux_x64,
+          logger: logger,
+          uriSpawner:
+              (
+                Uri entrypointUri, {
+                required Logger logger,
+                required Uri packageConfigUri,
+                String? extensionName,
+              }) => ExtensionConnection.spawn(
+                linuxExtensionEntryPoint,
+                extensionName: extensionName,
+                logger: logger,
+              ),
+        );
+        addTearDown(manager.dispose);
+        final templateManager = ExtensionTemplateManager(
+          extensionManager: manager,
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          fileSystem: fs,
+          flutterRoot: '/flutter',
+          logger: logger,
+        );
+
+        // Before package_config.json exists, discovery returns empty at generation 0.
+        expect(await templateManager.getSupportedPlatforms(.app), isEmpty);
+
+        // Once pub get creates package_config.json, ensureInitialized registers the extension and
+        // advances connectionGeneration, invalidating the empty cache.
+        writePackageConfigFiles(
+          directory: projectDir,
+          mainLibName: 'app',
+          packages: const <String, String>{'late_template_ext': '../late_template_ext'},
+          devDependencies: const <String>['late_template_ext'],
+        );
+        expect(
+          await templateManager.getSupportedPlatforms(.app),
+          equals(const <String>{LinuxTemplateService.customLinuxPlatformName}),
         );
       },
     );

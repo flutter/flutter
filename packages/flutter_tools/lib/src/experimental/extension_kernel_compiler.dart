@@ -26,7 +26,11 @@ import 'project_extension_finder.dart';
 /// Pass `buildToken` to [ExtensionKernelCompiler.writeCachedCapabilities] so
 /// capabilities are persisted only when the on-disk `.dill` still matches the
 /// snapshot spawned by the caller.
-typedef CompiledExtensionKernel = ({String buildToken, Uri dillUri});
+typedef CompiledExtensionKernel = ({
+  String buildToken,
+  ToolExtensionCapabilities? cachedCapabilities,
+  Uri dillUri,
+});
 
 typedef _StampData = ({
   String buildToken,
@@ -226,7 +230,11 @@ class ExtensionKernelCompiler {
                 )
                 ..renameSync(stampFile.path);
 
-              return (buildToken: buildToken, dillUri: dillFile.absolute.uri);
+              return (
+                buildToken: buildToken,
+                cachedCapabilities: null,
+                dillUri: dillFile.absolute.uri,
+              );
             });
             return compiled;
           } finally {
@@ -433,7 +441,11 @@ class ExtensionKernelCompiler {
       _logger.printTrace(
         'ExtensionKernelCompiler: reusing up-to-date local kernel "${dillFile.path}".',
       );
-      return (buildToken: stamp.buildToken, dillUri: dillFile.absolute.uri);
+      return (
+        buildToken: stamp.buildToken,
+        cachedCapabilities: stamp.capabilities,
+        dillUri: dillFile.absolute.uri,
+      );
     }
     return null;
   }

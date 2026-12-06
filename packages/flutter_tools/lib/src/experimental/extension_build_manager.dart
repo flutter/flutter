@@ -27,6 +27,8 @@ base class ExtensionBuildManager {
 
   List<ExtensionBuildTarget>? _cachedBuildTargets;
   List<ExtensionAssembleTarget>? _cachedAssembleTargets;
+  int _cachedBuildGeneration = -1;
+  int _cachedAssembleGeneration = -1;
   final _buildTargetToConnection = <String, ExtensionConnection>{};
   final _assembleTargetToConnection = <String, ExtensionConnection>{};
 
@@ -53,68 +55,70 @@ base class ExtensionBuildManager {
       _assembleTargetToConnection[targetName]?.extensionName ??
       ExtensionConnection.defaultExtensionName;
 
+  bool _isStale(List<Object>? cachedTargets, int cachedGeneration) =>
+      cachedTargets == null || cachedGeneration != _extensionManager.connectionGeneration;
+
+  Future<bool> _ensureInitialized() async {
+    try {
+      await _extensionManager.ensureInitialized(
+        requiredServices: const <String>{BuildService.serviceNamespace},
+      );
+      return true;
+    } on Object catch (e) {
+      _logger.printTrace('Failed to initialize extension manager: $e');
+      return false;
+    }
+  }
+
   /// Retrieve `flutter build` targets by routing `build.getBuildTargets` to active tool extensions.
   Future<List<ExtensionBuildTarget>> getBuildTargets() async {
-    if (!_featureFlags.isToolExtensionsEnabled) {
+    if (!_featureFlags.isToolExtensionsEnabled || !await _ensureInitialized()) {
       return const <ExtensionBuildTarget>[];
     }
-    if (_cachedBuildTargets case final cachedTargets?) {
-      return cachedTargets;
+    if (!_isStale(_cachedBuildTargets, _cachedBuildGeneration)) {
+      return _cachedBuildTargets!;
     }
-
-    final List<ExtensionBuildTarget>? targets = await _queryTargets<ExtensionBuildTarget>(
+    final int generation = _extensionManager.connectionGeneration;
+    final List<ExtensionBuildTarget> targets = await _queryTargets<ExtensionBuildTarget>(
       connectionMap: _buildTargetToConnection,
       listFromJson: ExtensionBuildTarget.listFromJson,
       nameOf: (ExtensionBuildTarget target) => target.name,
       rpcMethod: BuildService.getBuildTargetsMethod,
       targetKind: 'build',
     );
-    if (targets == null) {
-      return const <ExtensionBuildTarget>[];
-    }
     _cachedBuildTargets = targets;
+    _cachedBuildGeneration = generation;
     return targets;
   }
 
   /// Retrieve `flutter assemble` targets by routing `build.getAssembleTargets` to active tool extensions.
   Future<List<ExtensionAssembleTarget>> getAssembleTargets() async {
-    if (!_featureFlags.isToolExtensionsEnabled) {
+    if (!_featureFlags.isToolExtensionsEnabled || !await _ensureInitialized()) {
       return const <ExtensionAssembleTarget>[];
     }
-    if (_cachedAssembleTargets case final cachedTargets?) {
-      return cachedTargets;
+    if (!_isStale(_cachedAssembleTargets, _cachedAssembleGeneration)) {
+      return _cachedAssembleTargets!;
     }
-
-    final List<ExtensionAssembleTarget>? targets = await _queryTargets<ExtensionAssembleTarget>(
+    final int generation = _extensionManager.connectionGeneration;
+    final List<ExtensionAssembleTarget> targets = await _queryTargets<ExtensionAssembleTarget>(
       connectionMap: _assembleTargetToConnection,
       listFromJson: ExtensionAssembleTarget.listFromJson,
       nameOf: (ExtensionAssembleTarget target) => target.name,
       rpcMethod: BuildService.getAssembleTargetsMethod,
       targetKind: 'assemble',
     );
-    if (targets == null) {
-      return const <ExtensionAssembleTarget>[];
-    }
     _cachedAssembleTargets = targets;
+    _cachedAssembleGeneration = generation;
     return targets;
   }
 
-  Future<List<T>?> _queryTargets<T extends Object>({
+  Future<List<T>> _queryTargets<T extends Object>({
     required Map<String, ExtensionConnection> connectionMap,
     required List<T> Function(Object? result) listFromJson,
     required String Function(T target) nameOf,
     required String rpcMethod,
     required String targetKind,
   }) async {
-    try {
-      await _extensionManager.ensureInitialized();
-    } on Object catch (e) {
-      _logger.printTrace('Failed to initialize extension manager: $e');
-      return null;
-    }
-
-    final targets = <T>[];
-    connectionMap.clear();
     final connections = <ExtensionConnection>[
       for (final connection in _extensionManager.connections)
         if (connection.capabilities.services.contains(BuildService.serviceNamespace)) connection,
@@ -137,13 +141,15 @@ base class ExtensionBuildManager {
       }),
     );
 
+    final targets = <T>[];
+    final updatedConnections = <String, ExtensionConnection>{};
     for (final (ExtensionConnection connection, List<T> targetList) in connectionTargets) {
       for (final target in targetList) {
         final String name = nameOf(target);
         if (name.isEmpty) {
           continue;
         }
-        if (connectionMap[name] case final ExtensionConnection existingConnection) {
+        if (updatedConnections[name] case final ExtensionConnection existingConnection) {
           _logger.printWarning(
             'Skipping duplicate $targetKind target "$name" from extension "${connection.extensionName}" '
             '(already registered by extension "${existingConnection.extensionName}").',
@@ -151,10 +157,13 @@ base class ExtensionBuildManager {
           continue;
         }
         targets.add(target);
-        connectionMap[name] = connection;
+        updatedConnections[name] = connection;
       }
     }
 
+    connectionMap
+      ..clear()
+      ..addAll(updatedConnections);
     return targets;
   }
 
@@ -172,7 +181,7 @@ base class ExtensionBuildManager {
       buildMode: buildMode,
       connectionMap: _buildTargetToConnection,
       ensureTargetsLoaded: () async {
-        if (_cachedBuildTargets == null) {
+        if (_isStale(_cachedBuildTargets, _cachedBuildGeneration)) {
           await getBuildTargets();
         }
       },
@@ -203,7 +212,7 @@ base class ExtensionBuildManager {
       buildMode: buildMode,
       connectionMap: _assembleTargetToConnection,
       ensureTargetsLoaded: () async {
-        if (_cachedAssembleTargets == null) {
+        if (_isStale(_cachedAssembleTargets, _cachedAssembleGeneration)) {
           await getAssembleTargets();
         }
       },
@@ -252,7 +261,9 @@ base class ExtensionBuildManager {
     }
 
     try {
-      await _extensionManager.ensureInitialized();
+      await _extensionManager.ensureInitialized(
+        requiredServices: const <String>{BuildService.serviceNamespace},
+      );
     } on Object catch (e) {
       _logger.printTrace('Failed to initialize extension manager: $e');
       return ExtensionBuildResult(
