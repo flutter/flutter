@@ -108,6 +108,11 @@ gboolean fl_opengl_manager_make_resource_current(FlOpenGLManager* self) {
 }
 
 gboolean fl_opengl_manager_make_platform_current(FlOpenGLManager* self) {
+  // GDK may have its own context current on this thread, and on X11 that is a
+  // GLX context, which libglvnd won't replace with an EGL one (it fails with
+  // EGL_BAD_ACCESS). Release it; GDK makes its context current again before
+  // it next draws.
+  gdk_gl_context_clear_current();
   return eglMakeCurrent(self->display, EGL_NO_SURFACE, EGL_NO_SURFACE,
                         self->platform_context) == EGL_TRUE;
 }

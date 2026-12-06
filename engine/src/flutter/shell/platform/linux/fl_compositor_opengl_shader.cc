@@ -151,6 +151,11 @@ static void fl_compositor_opengl_shader_dispose(GObject* object) {
       if (self->vertex_buffer != 0) {
         glDeleteBuffers(1, &self->vertex_buffer);
       }
+
+      // Disposal can happen on the platform thread, when a window is
+      // destroyed; see fl_compositor_opengl_new() for why no EGL context may
+      // be left current there.
+      fl_opengl_manager_clear_current(self->opengl_manager);
     } else {
       g_warning(
           "Failed to cleanup compositor shaders, unable to make OpenGL context "

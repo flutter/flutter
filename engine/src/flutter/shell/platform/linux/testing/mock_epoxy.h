@@ -8,6 +8,8 @@
 #include "gmock/gmock.h"
 
 #include <atomic>
+#include <mutex>
+#include <vector>
 
 #include <epoxy/egl.h>
 #include <epoxy/gl.h>
@@ -131,6 +133,11 @@ class MockEpoxy {
 
   // The context last made current with eglMakeCurrent(), on any thread.
   std::atomic<EGLContext> egl_current_context = EGL_NO_CONTEXT;
+
+  // Every context made current with eglMakeCurrent(), in call order, on any
+  // thread. Lock egl_made_current_mutex to read it.
+  std::mutex egl_made_current_mutex;
+  std::vector<EGLContext> egl_made_current;
 
   // The size reported for EGL surfaces. Zero by default, so anything drawing
   // to a mock surface sees a size change on its first frame.
