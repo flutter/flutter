@@ -1660,6 +1660,14 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   }
 }
 
+- (void)testLoadViewInstallsScrollsToTopHelper {
+  FlutterViewController* viewController =
+      [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
+  [viewController loadView];
+  XCTAssertTrue(viewController.scrollView.scrollsToTop);
+  XCTAssertEqual(viewController.scrollView.delegate, viewController);
+}
+
 #pragma mark - Platform Brightness
 
 - (void)testItReportsLightPlatformBrightnessByDefault {

@@ -1275,6 +1275,27 @@ const float kFloatCompareEpsilon = 0.001;
   XCTAssertTrue(UIEdgeInsetsEqualToEdgeInsets(scrollView.contentInset, UIEdgeInsetsZero));
 }
 
+- (void)testFlutterScrollableSemanticsObjectDoesNotScrollToTopOnStatusBarTap {
+  flutter::testing::MockAccessibilityBridge mock_bridge;
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(&mock_bridge);
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+
+  flutter::SemanticsNode node;
+  node.flags.hasImplicitScrolling = true;
+  node.actions = flutter::kVerticalScrollSemanticsActions;
+  node.rect = SkRect::MakeXYWH(0, 0, 100, 200);
+  node.scrollExtentMax = 1000.0;
+  node.scrollPosition = 500.0;
+
+  FlutterScrollableSemanticsObject* scrollable =
+      [[FlutterScrollableSemanticsObject alloc] initWithBridge:bridge uid:0];
+  [scrollable setSemanticsNode:&node];
+  [scrollable accessibilityBridgeDidFinishUpdate];
+  UIScrollView* scrollView = [scrollable nativeAccessibility];
+
+  XCTAssertFalse(scrollView.scrollsToTop);
+}
+
 - (void)testSemanticsObjectBuildsAttributedString {
   fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
       new flutter::testing::MockAccessibilityBridge());
