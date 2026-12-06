@@ -440,20 +440,31 @@ abstract base class DeviceService extends ToolExtensionService {
 
   Future<bool> _launchAppRpc(Map<String, Object?> params) async {
     final String deviceId = _parseNonEmptyString(params, deviceIdParam);
-    final Uri executableUri;
+    final String executableUriStr;
     final Map<String, Object?> optionsMap;
     try {
-      executableUri = params.fileUri(executableUriParam);
+      executableUriStr = params.requiredField<String>(executableUriParam);
       optionsMap = params.requiredField<Map<String, Object?>>(debuggingOptionsParam);
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);
     }
+    final Uri executableUri = _parseExecutableUri(executableUriStr);
     final ExtensionDebuggingOptions debuggingOptions = _parseDebuggingOptions(optionsMap);
     return launchApp(
       debuggingOptions: debuggingOptions,
       deviceId: deviceId,
       executableUri: executableUri,
     );
+  }
+
+  static Uri _parseExecutableUri(String executableUriStr) {
+    final Uri? uri = Uri.tryParse(executableUriStr);
+    if (uri == null || !uri.isValidFileUri) {
+      throw RpcException.invalidParams(
+        'Invalid "$executableUriParam" parameter for $launchAppMethod: must be an absolute "file:" URI.',
+      );
+    }
+    return uri;
   }
 
   static ExtensionDebuggingOptions _parseDebuggingOptions(Map<String, Object?> options) {

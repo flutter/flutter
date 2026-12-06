@@ -428,6 +428,8 @@ final class ExtensionDeviceClient extends DeviceService {
         DeviceService.deviceIdParam: deviceId,
         DeviceService.outputFileUriParam: outputFileUri.toString(),
       },
+      // Capturing and transferring a screenshot from a target device may exceed
+      // the default RPC timeout.
       timeout: null,
     );
   }
@@ -946,10 +948,12 @@ class ExtensionBackedDevice extends Device {
   String _formatDeviceError(String summary, Object error) {
     final String detail = switch (error) {
       ToolExtensionException(:final String message) ||
-      json_rpc.RpcException(:final String message) => message,
-      _ => '$error',
+      json_rpc.RpcException(:final String message) => message.trim(),
+      _ => '$error'.trim(),
     };
-    return '$summary ("${connection.extensionName}"): $detail';
+    return detail.isEmpty
+        ? '$summary ("${connection.extensionName}").'
+        : '$summary ("${connection.extensionName}"): $detail';
   }
 
   @override
@@ -1101,15 +1105,16 @@ class ExtensionBackedDevice extends Device {
 
   @override
   Future<void> takeScreenshot(File outputFile) async {
+    if (!supportsScreenshot) {
+      throwToolExit('Screenshot not supported for $displayName.');
+    }
     try {
       await _deviceService.takeScreenshot(deviceId: id, outputFileUri: outputFile.absolute.uri);
-    } on ToolExtensionException catch (error) {
-      throwToolExit('Extension "${connection.extensionName}": ${error.message}');
     } on Object catch (error, stackTrace) {
       logger.printTrace(
         'ExtensionBackedDevice failed to take screenshot on "$id": $error\n$stackTrace',
       );
-      throwToolExit('Failed to take screenshot on $name: $error');
+      throwToolExit(_formatDeviceError('Failed to take screenshot on "$id"', error));
     }
   }
 
