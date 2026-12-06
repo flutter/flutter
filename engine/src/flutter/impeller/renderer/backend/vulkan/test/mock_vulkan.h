@@ -224,6 +224,21 @@ void SetSwapchainImageSize(ISize size);
 std::vector<VkImageMemoryBarrier>& GetImageMemoryBarriers(
     VkCommandBuffer buffer);
 
+/// @brief The stage masks passed to a `vkCmdPipelineBarrier` call.
+struct PipelineBarrierStages {
+  VkPipelineStageFlags src_stage_mask = 0;
+  VkPipelineStageFlags dst_stage_mask = 0;
+};
+
+/// @brief Returns the stage masks passed to `vkCmdPipelineBarrier` calls on
+///        the given command buffer, in call order.
+const std::vector<PipelineBarrierStages>& GetPipelineBarrierStages(
+    VkCommandBuffer buffer);
+
+/// @brief Returns the subpass dependencies passed to the most recent
+///        `vkCreateRenderPass` call on the given device.
+std::vector<VkSubpassDependency> GetLastRenderPassDependencies(VkDevice device);
+
 /// @brief Returns the viewports passed to `vkCmdSetViewport` calls on the
 ///        given command buffer, in call order.
 const std::vector<VkViewport>& GetRecordedViewports(VkCommandBuffer buffer);

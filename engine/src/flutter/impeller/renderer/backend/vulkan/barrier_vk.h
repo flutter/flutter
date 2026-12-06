@@ -52,6 +52,13 @@ struct BarrierVK {
   uint32_t base_mip_level = 0;
 };
 
+/// The graphics pipeline stages that may sample a texture. A barrier that
+/// makes a write visible to sampling must wait in all of them, since vertex
+/// shaders sample textures too.
+inline constexpr vk::PipelineStageFlags kShaderReadStages =
+    vk::PipelineStageFlagBits::eVertexShader |
+    vk::PipelineStageFlagBits::eFragmentShader;
+
 }  // namespace impeller
 
 #endif  // FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_BARRIER_VK_H_

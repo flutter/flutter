@@ -6,6 +6,7 @@
 
 #include "impeller/core/formats.h"
 #include "impeller/core/texture_descriptor.h"
+#include "impeller/renderer/backend/vulkan/barrier_vk.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
 #include "impeller/renderer/backend/vulkan/formats_vk.h"
 #include "impeller/renderer/backend/vulkan/sampler_vk.h"
@@ -140,7 +141,7 @@ bool TextureVK::OnSetContents(const uint8_t* contents,
     barrier.src_stage = vk::PipelineStageFlagBits::eColorAttachmentOutput |
                         vk::PipelineStageFlagBits::eTransfer;
     barrier.dst_access = vk::AccessFlagBits::eShaderRead;
-    barrier.dst_stage = vk::PipelineStageFlagBits::eFragmentShader;
+    barrier.dst_stage = kShaderReadStages;
 
     barrier.new_layout = vk::ImageLayout::eShaderReadOnlyOptimal;
 
