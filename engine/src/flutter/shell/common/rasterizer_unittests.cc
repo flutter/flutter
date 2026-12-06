@@ -7,9 +7,14 @@
 #include "flow/surface_frame.h"
 #include "flutter/shell/common/rasterizer.h"
 
+#include <atomic>
+#include <future>
 #include <memory>
 #include <optional>
+#include <string_view>
+#include <utility>
 
+#include "flutter/display_list/dl_builder.h"
 #include "flutter/flow/frame_timings.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/time/time_point.h"
@@ -24,7 +29,17 @@
 #include "gmock/gmock.h"
 #if IMPELLER_SUPPORTS_RENDERING
 #include "impeller/display_list/aiks_context.h"  // nogncheck
-#endif                                           // IMPELLER_SUPPORTS_RENDERING
+#include "impeller/renderer/testing/mocks.h"
+#if IMPELLER_ENABLE_VULKAN
+#include "impeller/entity/render_target_cache.h"                // nogncheck
+#include "impeller/entity/vk/entity_shaders_vk.h"               // nogncheck
+#include "impeller/entity/vk/framebuffer_blend_shaders_vk.h"    // nogncheck
+#include "impeller/entity/vk/modern_shaders_vk.h"               // nogncheck
+#include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"  // nogncheck
+#include "impeller/renderer/context.h"                          // nogncheck
+#include "impeller/renderer/vk/compute_shaders_vk.h"            // nogncheck
+#endif  // IMPELLER_ENABLE_VULKAN
+#endif  // IMPELLER_SUPPORTS_RENDERING
 
 using testing::_;
 using testing::ByMove;
@@ -140,6 +155,12 @@ class MockAiksContext : public impeller::AiksContext {
   MOCK_METHOD(void, ClearRenderTargetCache, (), (const, override));
   MOCK_METHOD(void, ClearCachedTextures, (), (const, override));
 };
+
+class MockSnapshotSurfaceProducer : public SnapshotSurfaceProducer {
+ public:
+  MOCK_METHOD(std::unique_ptr<Surface>, CreateSnapshotSurface, (), (override));
+};
+
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }  // namespace
 
@@ -164,6 +185,18 @@ TEST(RasterizerTest, isAiksContextInitialized) {
 }
 
 #if IMPELLER_SUPPORTS_RENDERING
+TEST(RasterizerTest, GetAiksContextWithoutImpellerContextReturnsNull) {
+  NiceMock<MockDelegate> delegate;
+  Settings settings;
+  ON_CALL(delegate, GetSettings()).WillByDefault(ReturnRef(settings));
+  Rasterizer rasterizer(delegate);
+
+  auto& snapshot_delegate =
+      static_cast<SnapshotController::Delegate&>(rasterizer);
+  EXPECT_EQ(snapshot_delegate.GetAiksContext(), nullptr);
+  EXPECT_EQ(snapshot_delegate.CreateHeadlessAiksContext(), nullptr);
+}
+
 TEST(RasterizerTest, NotifyLowMemoryWarningClearsImpellerCache) {
   std::string test_name =
       ::testing::UnitTest::GetInstance()->current_test_info()->name();
@@ -223,6 +256,314 @@ TEST(RasterizerTest, ClearRenderTargetCacheClearsImpellerCache) {
   rasterizer->Setup(std::move(surface));
   rasterizer->ClearRenderTargetCache();
 }
+
+static void InstallSnapshotBackend(Rasterizer& rasterizer,
+                                   std::shared_ptr<impeller::Context> context) {
+  std::promise<std::shared_ptr<impeller::Context>> promise;
+  promise.set_value(std::move(context));
+  rasterizer.SetImpellerContext(
+      std::make_shared<impeller::ImpellerContextFuture>(promise.get_future()));
+}
+
+TEST(RasterizerTest, SnapshotFailsWhenGLESSnapshotSurfaceCannotBeCreated) {
+  NiceMock<MockDelegate> delegate;
+  Settings settings;
+  settings.enable_impeller = true;
+  ON_CALL(delegate, GetSettings()).WillByDefault(ReturnRef(settings));
+  auto backend = std::make_shared<
+      ::testing::StrictMock<impeller::testing::MockImpellerContext>>();
+  EXPECT_CALL(*backend, GetBackendType())
+      .WillRepeatedly(Return(impeller::Context::BackendType::kOpenGLES));
+  Rasterizer rasterizer(delegate);
+  InstallSnapshotBackend(rasterizer, backend);
+  auto producer = std::make_unique<MockSnapshotSurfaceProducer>();
+  EXPECT_CALL(*producer, CreateSnapshotSurface()).WillOnce(Return(nullptr));
+  rasterizer.SetSnapshotSurfaceProducer(std::move(producer));
+  auto& snapshots = static_cast<SnapshotDelegate&>(rasterizer);
+  EXPECT_FALSE(snapshots.MakeImpellerSnapshotSync(
+      [](impeller::AiksContext*) {
+        ADD_FAILURE() << "Snapshot recording requires a current GLES context";
+        return sk_sp<DisplayList>();
+      },
+      {8, 8}, SnapshotPixelFormat::kDontCare));
+}
+
+#if IMPELLER_ENABLE_VULKAN
+// MockVulkan returns opaque buffer/memory handles, so intercept buffer memory
+// procs with CPU-backed allocations for staging writes during snapshots.
+class SnapshotVulkanMemory {
+ public:
+  static void Install(impeller::ContextVK::Settings& settings) {
+    static const bool installed = [&] {
+      mock_proc_ = settings.proc_address_callback;
+      return true;
+    }();
+    FML_DCHECK(installed);
+    settings.proc_address_callback = GetInstanceProc;
+  }
+
+ private:
+  static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+  GetInstanceProc(VkInstance instance, const char* name) {
+    if (std::string_view(name) == "vkGetInstanceProcAddr") {
+      return reinterpret_cast<PFN_vkVoidFunction>(GetInstanceProc);
+    }
+    if (std::string_view(name) == "vkGetDeviceProcAddr") {
+      return reinterpret_cast<PFN_vkVoidFunction>(GetDeviceProc);
+    }
+    if (auto fn = GetMemoryProc(name)) {
+      return fn;
+    }
+    return mock_proc_(instance, name);
+  }
+
+  static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+  GetDeviceProc(VkDevice device, const char* name) {
+    if (auto fn = GetMemoryProc(name)) {
+      return fn;
+    }
+    return reinterpret_cast<PFN_vkGetDeviceProcAddr>(
+        mock_proc_(nullptr, "vkGetDeviceProcAddr"))(device, name);
+  }
+
+  static PFN_vkVoidFunction GetMemoryProc(std::string_view name) {
+    struct Entry {
+      std::string_view name;
+      PFN_vkVoidFunction fn;
+    };
+    const Entry kTable[] = {
+        {"vkCreateBuffer", reinterpret_cast<PFN_vkVoidFunction>(CreateBuffer)},
+        {"vkDestroyBuffer",
+         reinterpret_cast<PFN_vkVoidFunction>(DestroyBuffer)},
+        {"vkGetBufferMemoryRequirements2",
+         reinterpret_cast<PFN_vkVoidFunction>(GetBufferMemoryRequirements)},
+        {"vkGetBufferMemoryRequirements2KHR",
+         reinterpret_cast<PFN_vkVoidFunction>(GetBufferMemoryRequirements)},
+        {"vkAllocateMemory",
+         reinterpret_cast<PFN_vkVoidFunction>(AllocateMemory)},
+        {"vkFreeMemory", reinterpret_cast<PFN_vkVoidFunction>(FreeMemory)},
+        {"vkMapMemory", reinterpret_cast<PFN_vkVoidFunction>(MapMemory)},
+        {"vkUnmapMemory", reinterpret_cast<PFN_vkVoidFunction>(UnmapMemory)},
+        {"vkFlushMappedMemoryRanges",
+         reinterpret_cast<PFN_vkVoidFunction>(SyncMappedMemoryRanges)},
+        {"vkInvalidateMappedMemoryRanges",
+         reinterpret_cast<PFN_vkVoidFunction>(SyncMappedMemoryRanges)},
+    };
+    for (const auto& entry : kTable) {
+      if (entry.name == name) {
+        return entry.fn;
+      }
+    }
+    return nullptr;
+  }
+
+  static VKAPI_ATTR VkResult VKAPI_CALL
+  CreateBuffer(VkDevice,
+               const VkBufferCreateInfo* info,
+               const VkAllocationCallbacks*,
+               VkBuffer* buffer) {
+    *buffer = reinterpret_cast<VkBuffer>(new VkDeviceSize(info->size));
+    return VK_SUCCESS;
+  }
+  static VKAPI_ATTR void VKAPI_CALL
+  DestroyBuffer(VkDevice, VkBuffer buffer, const VkAllocationCallbacks*) {
+    delete reinterpret_cast<VkDeviceSize*>(buffer);
+  }
+  static VKAPI_ATTR void VKAPI_CALL
+  GetBufferMemoryRequirements(VkDevice,
+                              const VkBufferMemoryRequirementsInfo2* info,
+                              VkMemoryRequirements2* requirements) {
+    requirements->memoryRequirements = {
+        .size = *reinterpret_cast<const VkDeviceSize*>(info->buffer),
+        .alignment = 16,
+        .memoryTypeBits = 1,
+    };
+  }
+  static VKAPI_ATTR VkResult VKAPI_CALL
+  AllocateMemory(VkDevice,
+                 const VkMemoryAllocateInfo* info,
+                 const VkAllocationCallbacks*,
+                 VkDeviceMemory* memory) {
+    *memory =
+        reinterpret_cast<VkDeviceMemory>(new uint8_t[info->allocationSize]);
+    return VK_SUCCESS;
+  }
+  static VKAPI_ATTR void VKAPI_CALL FreeMemory(VkDevice,
+                                               VkDeviceMemory memory,
+                                               const VkAllocationCallbacks*) {
+    delete[] reinterpret_cast<uint8_t*>(memory);
+  }
+  static VKAPI_ATTR VkResult VKAPI_CALL MapMemory(VkDevice,
+                                                  VkDeviceMemory memory,
+                                                  VkDeviceSize offset,
+                                                  VkDeviceSize,
+                                                  VkMemoryMapFlags,
+                                                  void** data) {
+    *data = reinterpret_cast<uint8_t*>(memory) + offset;
+    return VK_SUCCESS;
+  }
+  static VKAPI_ATTR void VKAPI_CALL UnmapMemory(VkDevice, VkDeviceMemory) {}
+  static VKAPI_ATTR VkResult VKAPI_CALL
+  SyncMappedMemoryRanges(VkDevice, uint32_t, const VkMappedMemoryRange*) {
+    return VK_SUCCESS;
+  }
+
+  static inline PFN_vkGetInstanceProcAddr mock_proc_ = nullptr;
+};
+
+static std::shared_ptr<impeller::ContextVK> MakeSnapshotVulkanBackend(
+    impeller::testing::DeviceWaitIdleCallback wait_idle = {}) {
+  return impeller::testing::MockVulkanContextBuilder()
+      .SetPhysicalPropertiesCallback(
+          [](VkPhysicalDevice, VkPhysicalDeviceProperties* properties) {
+            properties->limits.maxFramebufferWidth = 4096;
+            properties->limits.maxFramebufferHeight = 4096;
+          })
+      .SetSettingsCallback([](impeller::ContextVK::Settings& settings) {
+        SnapshotVulkanMemory::Install(settings);
+        settings.shader_libraries_data = {
+            std::make_shared<fml::NonOwnedMapping>(
+                impeller_entity_shaders_vk_data,
+                impeller_entity_shaders_vk_length),
+            std::make_shared<fml::NonOwnedMapping>(
+                impeller_modern_shaders_vk_data,
+                impeller_modern_shaders_vk_length),
+            std::make_shared<fml::NonOwnedMapping>(
+                impeller_framebuffer_blend_shaders_vk_data,
+                impeller_framebuffer_blend_shaders_vk_length),
+            std::make_shared<fml::NonOwnedMapping>(
+                impeller_compute_shaders_vk_data,
+                impeller_compute_shaders_vk_length),
+        };
+      })
+      .SetDeviceWaitIdleCallback(std::move(wait_idle))
+      .Build();
+}
+
+TEST(RasterizerTest, HeadlessVulkanSnapshotFallbackAndReuse) {
+  NiceMock<MockDelegate> delegate;
+  Settings settings;
+  settings.enable_impeller = true;
+  ON_CALL(delegate, GetSettings()).WillByDefault(ReturnRef(settings));
+  std::atomic_size_t idle_count = 0;
+  auto backend = MakeSnapshotVulkanBackend([&](VkDevice) {
+    ++idle_count;
+    return VK_SUCCESS;
+  });
+  ASSERT_TRUE(backend);
+  fml::ScopedCleanupClosure shutdown([&] { backend->Shutdown(); });
+
+  Rasterizer rasterizer(delegate);
+  InstallSnapshotBackend(rasterizer, backend);
+  auto producer = std::make_unique<MockSnapshotSurfaceProducer>();
+  EXPECT_CALL(*producer, CreateSnapshotSurface()).Times(2).WillRepeatedly([] {
+    return nullptr;
+  });
+  rasterizer.SetSnapshotSurfaceProducer(std::move(producer));
+
+  auto& selection = static_cast<SnapshotController::Delegate&>(rasterizer);
+  auto& snapshots = static_cast<SnapshotDelegate&>(rasterizer);
+  DisplayListBuilder builder;
+  builder.DrawRect(DlRect::MakeLTRB(1, 1, 6, 6), DlPaint());
+  auto list = builder.Build();
+
+  impeller::AiksContext* first_used = nullptr;
+  auto first = snapshots.MakeImpellerSnapshotSync(
+      [&](impeller::AiksContext* used) {
+        first_used = used;
+        return list;
+      },
+      {8, 8}, SnapshotPixelFormat::kDontCare);
+  ASSERT_TRUE(first);
+  auto cached = selection.CreateHeadlessAiksContext();
+  ASSERT_TRUE(cached);
+  EXPECT_EQ(first_used, cached.get());
+  EXPECT_EQ(cached->GetContext(), backend);
+
+  auto& arena = cached->GetContentContext().GetTransientsDataBuffer();
+  const size_t idle_before = idle_count.load();
+  for (bool clear_producer : {false, true}) {
+    if (clear_producer) {
+      rasterizer.SetSnapshotSurfaceProducer(nullptr);
+    }
+    const auto slot = arena.GetStateForTest().current_frame;
+    auto texture = snapshots.MakeImpellerSnapshotSync(
+        [&](impeller::AiksContext* used) {
+          EXPECT_EQ(used, cached.get());
+          return list;
+        },
+        {8, 8}, SnapshotPixelFormat::kDontCare);
+    ASSERT_TRUE(texture);
+    EXPECT_EQ(arena.GetStateForTest().current_frame,
+              (slot + 1) % impeller::kHostBufferArenaSize);
+  }
+  EXPECT_EQ(idle_count.load(), idle_before);
+
+  std::weak_ptr<impeller::AiksContext> cached_weak = cached;
+  cached.reset();
+  rasterizer.Teardown();
+  EXPECT_TRUE(cached_weak.expired());
+  EXPECT_TRUE(selection.CreateHeadlessAiksContext());
+  rasterizer.SetImpellerContext(nullptr);
+  EXPECT_EQ(selection.CreateHeadlessAiksContext(), nullptr);
+}
+
+TEST(RasterizerTest, NotifyLowMemoryWarningClearsHeadlessVulkanCaches) {
+  NiceMock<MockDelegate> delegate;
+  Settings settings;
+  settings.enable_impeller = true;
+  ON_CALL(delegate, GetSettings()).WillByDefault(ReturnRef(settings));
+  auto backend = MakeSnapshotVulkanBackend();
+  ASSERT_TRUE(backend);
+  fml::ScopedCleanupClosure shutdown([&] { backend->Shutdown(); });
+
+  Rasterizer rasterizer(delegate);
+  InstallSnapshotBackend(rasterizer, backend);
+  auto& selection = static_cast<SnapshotController::Delegate&>(rasterizer);
+  auto headless = selection.CreateHeadlessAiksContext();
+  ASSERT_TRUE(headless);
+
+  const auto* dummy_key = reinterpret_cast<const DlImage*>(0x1);
+  auto& content = headless->GetContentContext();
+  auto& rt_cache = *static_cast<impeller::RenderTargetCache*>(
+      content.GetRenderTargetCache().get());
+  auto populate_headless_caches = [&] {
+    impeller::TextureDescriptor desc;
+    desc.size = {4, 4};
+    desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+    auto texture = backend->GetResourceAllocator()->CreateTexture(desc);
+    ASSERT_TRUE(texture);
+    content.SetTextureCachingEnabled(true);
+    content.SetCachedTexture(dummy_key, texture);
+    rt_cache.Start();
+    ASSERT_TRUE(rt_cache.CreateOffscreen(*backend, {8, 8}, 1).IsValid());
+    rt_cache.End();
+    ASSERT_GT(rt_cache.CachedTextureCount(), 0u);
+  };
+
+  // Clears headless caches when no onscreen surface is attached.
+  populate_headless_caches();
+  rasterizer.NotifyLowMemoryWarning();
+  EXPECT_EQ(content.GetCachedTexture(dummy_key), nullptr);
+  EXPECT_EQ(rt_cache.CachedTextureCount(), 0u);
+
+  // Also clears headless caches alongside an attached onscreen surface.
+  populate_headless_caches();
+  auto onscreen = std::make_shared<NiceMock<MockAiksContext>>();
+  auto surface = std::make_unique<NiceMock<MockSurface>>();
+  ON_CALL(*surface, GetAiksContext()).WillByDefault(Return(onscreen));
+  ON_CALL(*surface, MakeRenderContextCurrent()).WillByDefault([] {
+    return std::make_unique<GLContextDefaultResult>(true);
+  });
+  EXPECT_CALL(*onscreen, ClearRenderTargetCache()).Times(1);
+  EXPECT_CALL(*onscreen, ClearCachedTextures()).Times(1);
+  rasterizer.Setup(std::move(surface));
+  rasterizer.NotifyLowMemoryWarning();
+  EXPECT_EQ(content.GetCachedTexture(dummy_key), nullptr);
+  EXPECT_EQ(rt_cache.CachedTextureCount(), 0u);
+  EXPECT_EQ(selection.CreateHeadlessAiksContext(), headless);
+}
+#endif  // IMPELLER_ENABLE_VULKAN
 #endif  // IMPELLER_SUPPORTS_RENDERING
 
 static std::unique_ptr<FrameTimingsRecorder> CreateFinishedBuildRecorder(
