@@ -254,7 +254,7 @@ class BuildCommand extends FlutterCommand {
   AppleContext get appleContext => _appleContext;
 }
 
-abstract class BuildSubCommand extends FlutterCommand {
+abstract class BuildSubCommand extends FlutterCommand with PubAndToolingCommandMixin {
   BuildSubCommand({
     required this.logger,
     required super.verboseHelp,
