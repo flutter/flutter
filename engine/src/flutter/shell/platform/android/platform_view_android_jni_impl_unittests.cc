@@ -495,6 +495,49 @@ TEST_F(PlatformViewAndroidJNIImplTest,
 }
 
 TEST_F(PlatformViewAndroidJNIImplTest,
+       FlutterViewOnDisplayHybridPlatformViewForwardsTheMergedThreadMutators) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+        return tracker.AllocateNew<jobject>();
+      });
+  EXPECT_CALL(mock_env, NewFloatArray(_))
+      .WillRepeatedly([&](jsize) -> jfloatArray {
+        return tracker.AllocateNew<jfloatArray>();
+      });
+  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
+      .WillRepeatedly(Return());
+
+  int void_calls = 0;
+  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+      .WillRepeatedly([&](jobject, jmethodID, va_list) { ++void_calls; });
+
+  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
+  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+  // FlutterViewOnDisplayPlatformView does not forward opacity, and a platform
+  // view must receive the same mutators with Frame Packets.
+  MutatorsStack stack;
+  stack.PushTransform(DlMatrix::MakeTranslation({4.0f, 8.0f}));
+  stack.PushClipRect(DlRect::MakeLTRB(0.0f, 0.0f, 50.0f, 50.0f));
+  stack.PushOpacity(128);
+
+  android_jni.FlutterViewOnDisplayHybridPlatformView(1, 0, 0, 100, 100, 100,
+                                                     100, stack);
+
+  // 2 mutator pushes + 1 final onDisplayHybridPlatformView call.
+  EXPECT_EQ(void_calls, 3);
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
+TEST_F(PlatformViewAndroidJNIImplTest,
        OnDisplayPlatformView2DeletesMutatorsStackAndPathLocalRefs) {
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
