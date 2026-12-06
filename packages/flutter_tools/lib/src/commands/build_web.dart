@@ -197,10 +197,6 @@ class BuildWebCommand extends BuildSubCommand {
         );
       }
     }
-    if (webContentHash) {
-      _warnOnUnhashedWebAssets(project.web.directory.childDirectory('assets'));
-    }
-
     final String? outputDirectoryPath = getValue(CommonOptions.outputDir);
 
     final Map<String, String> webDefines = extractWebDefines();
@@ -230,6 +226,7 @@ class BuildWebCommand extends BuildSubCommand {
         'Other files, including everything under "canvaskit/", are not content-hashed and should not be served with "immutable" caching.\n'
         'See https://docs.flutter.dev/deployment/web#web-content-hashing for caching guidance.',
       );
+      _warnOnUnhashedWebAssets(project.web.directory.childDirectory('assets'));
     }
     return FlutterCommandResult.success();
   }
@@ -263,7 +260,7 @@ class BuildWebCommand extends BuildSubCommand {
         ? '\n  ...and ${relativePaths.length - maxListed} more'
         : '';
     logger.printWarning(
-      'Found ${relativePaths.length} file(s) in "web/assets/":\n'
+      '\nFound ${relativePaths.length} file(s) in "web/assets/":\n'
       '$listed$more\n'
       'With "--web-content-hash", these are copied into "build/web/assets/" without a content hash, '
       'next to hashed files that are safe to serve with "immutable" caching. '

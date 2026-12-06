@@ -361,6 +361,24 @@ void main() {
     expect(logger.warningText, isNot(contains('"web/assets/"')));
   });
 
+  test('Does not warn about web/assets/ when build fails', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand(
+      buildSystem: TestBuildSystem.all(BuildResult(success: false)),
+    );
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem
+        .file(fileSystem.path.join('web', 'assets', 'splash.png'))
+        .createSync(recursive: true);
+
+    await expectLater(
+      runner.run(<String>['build', 'web', '--no-pub', '--web-content-hash']),
+      throwsToolExit(message: 'Failed to compile application for the Web.'),
+    );
+
+    expect(logger.warningText, isNot(contains('"web/assets/"')));
+  });
+
   test('Builds successfully without --web-define', () async {
     final TestWebBuildCommand buildCommand = createBuildCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true), (
