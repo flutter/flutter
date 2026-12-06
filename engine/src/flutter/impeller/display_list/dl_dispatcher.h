@@ -339,6 +339,8 @@ class CanvasDlDispatcher : public DlDispatcherBase {
   }
   using DlDispatcherBase::saveLayer;
 
+  bool IsValid() const { return canvas_.IsValid(); }
+
   void FinishRecording() { canvas_.EndReplay(); }
 
   // |flutter::DlOpReceiver|

@@ -77,7 +77,7 @@ class RenderTarget final {
 
   bool IsValid() const;
 
-  void SetupDepthStencilAttachments(
+  bool SetupDepthStencilAttachments(
       const Context& context,
       Allocator& allocator,
       ISize size,

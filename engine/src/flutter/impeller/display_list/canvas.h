@@ -142,6 +142,8 @@ class Canvas {
 
   ~Canvas() = default;
 
+  bool IsValid() const { return is_valid_; }
+
   /// @brief Update the backdrop data used to group together backdrop filters
   ///        within the same layer
   void SetBackdropData(std::unordered_map<int64_t, BackdropData> backdrop_data,
@@ -283,6 +285,11 @@ class Canvas {
   // Visible for testing.
   bool RequiresReadback() const { return requires_readback_; }
 
+  // Visible for testing.
+  Scalar GetDistributedOpacity() const {
+    return transform_stack_.back().distributed_opacity;
+  }
+
   // Whether the current device has the capabilities to blit an offscreen
   // texture into the onscreen.
   //
@@ -349,6 +356,7 @@ class Canvas {
   std::vector<std::unique_ptr<Geometry>> clip_geometry_;
 
   uint64_t current_depth_ = 0u;
+  bool is_valid_ = false;
 
   Point GetGlobalPassPosition() const;
 

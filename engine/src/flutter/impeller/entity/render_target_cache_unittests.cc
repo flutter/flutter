@@ -50,6 +50,35 @@ class TestAllocator : public Allocator {
   bool should_fail = false;
 };
 
+class DepthStencilFailingAllocator : public Allocator {
+ public:
+  DepthStencilFailingAllocator(std::shared_ptr<Allocator> delegate,
+                               PixelFormat depth_stencil_format)
+      : delegate_(std::move(delegate)),
+        depth_stencil_format_(depth_stencil_format) {}
+
+  ISize GetMaxTextureSizeSupported() const override {
+    return delegate_->GetMaxTextureSizeSupported();
+  }
+
+  std::shared_ptr<DeviceBuffer> OnCreateBuffer(
+      const DeviceBufferDescriptor& desc) override {
+    return delegate_->CreateBuffer(desc);
+  }
+
+  std::shared_ptr<Texture> OnCreateTexture(const TextureDescriptor& desc,
+                                           bool threadsafe) override {
+    if (desc.format == depth_stencil_format_) {
+      return nullptr;
+    }
+    return delegate_->CreateTexture(desc);
+  }
+
+ private:
+  std::shared_ptr<Allocator> delegate_;
+  PixelFormat depth_stencil_format_;
+};
+
 TEST_P(RenderTargetCacheTest, CachesUsedTexturesAcrossFrames) {
   auto render_target_cache = RenderTargetCache(
       GetContext()->GetResourceAllocator(), /*keep_alive_frame_count=*/0);
@@ -118,6 +147,27 @@ TEST_P(RenderTargetCacheTest, DoesNotPersistFailedAllocations) {
 
   EXPECT_FALSE(render_target.IsValid());
   EXPECT_EQ(render_target_cache.CachedTextureCount(), 0u);
+}
+
+TEST_P(RenderTargetCacheTest, DoesNotPersistDepthStencilAllocationFailure) {
+  ScopedValidationDisable disable;
+  auto allocator = std::make_shared<DepthStencilFailingAllocator>(
+      GetContext()->GetResourceAllocator(),
+      GetContext()->GetCapabilities()->GetDefaultDepthStencilFormat());
+  auto render_target_cache =
+      RenderTargetCache(allocator, /*keep_alive_frame_count=*/0);
+
+  render_target_cache.Start();
+  RenderTarget offscreen =
+      render_target_cache.CreateOffscreen(*GetContext(), {100, 100}, 1);
+  EXPECT_FALSE(offscreen.IsValid());
+  EXPECT_EQ(render_target_cache.CachedTextureCount(), 0u);
+
+  RenderTarget offscreen_msaa =
+      render_target_cache.CreateOffscreenMSAA(*GetContext(), {100, 100}, 1);
+  EXPECT_FALSE(offscreen_msaa.IsValid());
+  EXPECT_EQ(render_target_cache.CachedTextureCount(), 0u);
+  render_target_cache.End();
 }
 
 TEST_P(RenderTargetCacheTest, CachedTextureGetsNewAttachmentConfig) {

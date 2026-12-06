@@ -190,6 +190,10 @@ std::shared_ptr<Texture> AllocatorMTL::OnCreateTexture(
 
   auto texture = [device_ newTextureWithDescriptor:mtl_texture_desc];
   if (!texture) {
+    VALIDATION_LOG << "Could not allocate Metal texture of size " << desc.size
+                   << " format " << PixelFormatToString(desc.format)
+                   << " storage mode " << StorageModeToString(desc.storage_mode)
+                   << ".";
     return nullptr;
   }
   std::shared_ptr<TextureMTL> result_texture =

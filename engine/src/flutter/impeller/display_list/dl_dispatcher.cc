@@ -1372,6 +1372,10 @@ std::shared_ptr<Texture> DisplayListToTexture(
     context.GetContext()->DisposeThreadLocalCachedResources();
   });
 
+  if (!impeller_dispatcher.IsValid()) {
+    return nullptr;
+  }
+
   display_list->Dispatch(impeller_dispatcher, cull_rect);
   impeller_dispatcher.FinishRecording();
 
@@ -1396,6 +1400,10 @@ bool RenderToTarget(ContentContext& context,
                     Rect cull_rect,
                     bool reset_host_buffer,
                     bool is_onscreen) {
+  if (!render_target.IsValid()) {
+    return false;
+  }
+
   FirstPassDispatcher collector(context, impeller::Matrix(), cull_rect);
   display_list->Dispatch(collector, cull_rect);
 
@@ -1415,11 +1423,15 @@ bool RenderToTarget(ContentContext& context,
       context.ResetTransientsBuffers();
     }
     context.GetTextShadowCache().MarkFrameEnd();
+    context.GetLazyGlyphAtlas()->ResetTextFrames();
   });
+
+  if (!impeller_dispatcher.IsValid()) {
+    return false;
+  }
 
   display_list->Dispatch(impeller_dispatcher, cull_rect);
   impeller_dispatcher.FinishRecording();
-  context.GetLazyGlyphAtlas()->ResetTextFrames();
 
   return true;
 }
