@@ -1159,6 +1159,125 @@ void main() {
       expect(driver.clearTimeline(), throwsUnsupportedError);
     });
   });
+
+  group('FlutterWebConnection.connect', () {
+    Future<HttpServer> startFakeWebDriverServer({
+      required String initialUrl,
+      required List<String> navigatedUrls,
+    }) async {
+      var currentUrl = initialUrl;
+      final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((HttpRequest request) async {
+        final String bodyText = await utf8.decoder.bind(request).join();
+        final String path = request.uri.path;
+        Object? value;
+        if (request.method == 'GET' && path.endsWith('/url')) {
+          value = currentUrl;
+        } else if (request.method == 'POST' && path.endsWith('/url')) {
+          final decoded = json.decode(bodyText) as Map<String, Object?>;
+          currentUrl = decoded['url']! as String;
+          navigatedUrls.add(currentUrl);
+        } else if (request.method == 'POST' && path.endsWith('/execute/sync')) {
+          value = 'function';
+        }
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..write(json.encode(<String, Object?>{'value': value}));
+        await request.response.close();
+      });
+      return server;
+    }
+
+    Map<String, Object?> webDriverSettings(int port) => <String, Object?>{
+      'support-timeline-action': false,
+      'session-id': 'test-session',
+      'session-uri': 'http://127.0.0.1:$port/',
+      'session-spec': 'WebDriverSpec.W3c',
+      'android-chrome-on-emulator': false,
+      'session-capabilities': '{}',
+    };
+
+    test('navigates when browser is not already on target URL', () async {
+      final navigatedUrls = <String>[];
+      final HttpServer server = await startFakeWebDriverServer(
+        initialUrl: 'about:blank',
+        navigatedUrls: navigatedUrls,
+      );
+      addTearDown(() => server.close(force: true));
+
+      await FlutterWebConnection.connect('http://localhost:12345', webDriverSettings(server.port));
+      expect(navigatedUrls, <String>['http://localhost:12345']);
+    });
+
+    test('skips duplicate navigation when browser is already on target URL', () async {
+      final navigatedUrls = <String>[];
+      final HttpServer server = await startFakeWebDriverServer(
+        initialUrl: 'http://localhost:12345/#/',
+        navigatedUrls: navigatedUrls,
+      );
+      addTearDown(() => server.close(force: true));
+
+      await FlutterWebConnection.connect('http://localhost:12345', webDriverSettings(server.port));
+      expect(navigatedUrls, isEmpty);
+    });
+
+    test('navigates when browser is on a different path', () async {
+      final navigatedUrls = <String>[];
+      final HttpServer server = await startFakeWebDriverServer(
+        initialUrl: 'http://localhost:12345/other',
+        navigatedUrls: navigatedUrls,
+      );
+      addTearDown(() => server.close(force: true));
+
+      await FlutterWebConnection.connect('http://localhost:12345', webDriverSettings(server.port));
+      expect(navigatedUrls, <String>['http://localhost:12345']);
+    });
+
+    test('WebFlutterDriver.connectWeb prefers FLUTTER_WEB_URL over VM_SERVICE_URL', () async {
+      final navigatedUrls = <String>[];
+      final HttpServer server = await startFakeWebDriverServer(
+        initialUrl: 'about:blank',
+        navigatedUrls: navigatedUrls,
+      );
+      addTearDown(() => server.close(force: true));
+
+      await WebFlutterDriver.connectWeb(
+        environment: <String, String>{
+          'FLUTTER_WEB_URL': 'http://localhost:12345',
+          'VM_SERVICE_URL': 'ws://127.0.0.1:54321/auth=/ws',
+          'DRIVER_SESSION_ID': 'test-session',
+          'DRIVER_SESSION_URI': 'http://127.0.0.1:${server.port}/',
+          'DRIVER_SESSION_SPEC': 'WebDriverSpec.W3c',
+          'DRIVER_SESSION_CAPABILITIES': '{}',
+        },
+      );
+      expect(navigatedUrls, <String>['http://localhost:12345']);
+    });
+
+    test(
+      'WebFlutterDriver.connectWeb falls back to VM_SERVICE_URL when FLUTTER_WEB_URL is unset',
+      () async {
+        final navigatedUrls = <String>[];
+        final HttpServer server = await startFakeWebDriverServer(
+          initialUrl: 'about:blank',
+          navigatedUrls: navigatedUrls,
+        );
+        addTearDown(() => server.close(force: true));
+
+        await WebFlutterDriver.connectWeb(
+          environment: <String, String>{
+            'VM_SERVICE_URL': 'http://localhost:12345',
+            'DRIVER_SESSION_ID': 'test-session',
+            'DRIVER_SESSION_URI': 'http://127.0.0.1:${server.port}/',
+            'DRIVER_SESSION_SPEC': 'WebDriverSpec.W3c',
+            'DRIVER_SESSION_CAPABILITIES': '{}',
+          },
+        );
+        expect(navigatedUrls, <String>['http://localhost:12345']);
+      },
+    );
+  });
 }
 
 // This function will verify the format of the script and return the actual
