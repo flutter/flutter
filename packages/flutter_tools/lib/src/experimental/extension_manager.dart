@@ -76,8 +76,8 @@ class ExtensionManager {
   final _discoveredCache = <(String, bool), List<DiscoveredProjectExtension>>{};
   final _failedExtensionNames = <String>{};
 
-  final _diagnosticsExtensions = <DiagnosticsExtension>[];
-  final _configurationExtensions = <ConfigurationExtension>[];
+  final _diagnosticsExtensions = <DiagnosticsExtensionClient>[];
+  final _configurationExtensions = <ConfigurationExtensionClient>[];
   final _deviceExtensions = <DeviceService>[];
 
   /// Returns the discovered project extension for [packageName], or `null` if
@@ -101,7 +101,7 @@ class ExtensionManager {
     if (_isDisabled || _isDisposed || !_featureFlags.isToolExtensionsEnabled || finder == null) {
       return const <DiscoveredProjectExtension>[];
     }
-    final (String, bool) cacheKey = (startDir?.absolute.path ?? '', includeWorkspaceMembers);
+    final (String, bool) cacheKey = (finder.resolveSearchPath(startDir), includeWorkspaceMembers);
     if (_discoveredCache[cacheKey] case final List<DiscoveredProjectExtension> cached) {
       return cached;
     }
@@ -168,7 +168,7 @@ class ExtensionManager {
 
     if (_entryPoints.isNotEmpty && !_entryPointsSpawned) {
       _entryPointsSpawned = true;
-      await _initialize(entryPoints: _entryPoints);
+      await _spawnEntryPoints(_entryPoints);
     }
 
     final List<DiscoveredProjectExtension> discovered = await discoverExtensions(
@@ -183,7 +183,10 @@ class ExtensionManager {
       await _initializeExtension(ext, requiredServices: requiredServices);
     }
 
-    _isInitialized = true;
+    await _ensureServiceClients(requiredServices);
+    if (!_isDisposed) {
+      _isInitialized = true;
+    }
   }
 
   Future<void> _initializeExtension(
@@ -195,17 +198,16 @@ class ExtensionManager {
       return;
     }
 
-    final ExtensionKernelCompiler? compiler = _kernelCompiler;
-    final ToolExtensionCapabilities? cachedCapabilities = compiler?.readCachedCapabilities(ext);
-    if (cachedCapabilities != null && !_isCompatible(ext, cachedCapabilities, requiredServices)) {
-      return;
-    }
-
     try {
+      final ExtensionKernelCompiler? compiler = _kernelCompiler;
       final CompiledExtensionKernel? compiled = compiler != null
           ? await compiler.compile(ext)
           : null;
       if (_isDisposed) {
+        return;
+      }
+      if (compiled?.cachedCapabilities case final ToolExtensionCapabilities cachedCapabilities
+          when !_isCompatible(ext, cachedCapabilities, requiredServices)) {
         return;
       }
       final ExtensionConnection connection = await _uriSpawner(
@@ -216,12 +218,18 @@ class ExtensionManager {
       );
       var registered = false;
       try {
-        if (cachedCapabilities == null && compiled != null && compiler != null) {
+        if (_isDisposed) {
+          return;
+        }
+        if (compiled != null && compiled.cachedCapabilities == null && compiler != null) {
           await compiler.writeCachedCapabilities(
             ext,
             connection.capabilities,
             buildToken: compiled.buildToken,
           );
+          if (_isDisposed) {
+            return;
+          }
         }
         if (!_supportsHostPlatform(connection.capabilities)) {
           _logger.printTrace(
@@ -234,7 +242,7 @@ class ExtensionManager {
           'Extension "${ext.name}" supported on host platform "$hostPlatformName"; registering.',
         );
         registered = true;
-        await _register(connection);
+        _registerConnection(connection);
       } finally {
         if (!registered) {
           await connection.dispose();
@@ -294,13 +302,17 @@ class ExtensionManager {
     final completer = Completer<void>();
     _initFuture = completer.future;
     try {
-      await _initialize(entryPoints: entryPoints);
+      await _spawnEntryPoints(entryPoints);
+      await _ensureServiceClients(null);
+      if (!_isDisposed) {
+        _isInitialized = true;
+      }
     } finally {
       completer.complete();
     }
   }
 
-  Future<void> _initialize({required List<ExtensionEntryPoint> entryPoints}) async {
+  Future<void> _spawnEntryPoints(List<ExtensionEntryPoint> entryPoints) async {
     _logger.printTrace(
       'ExtensionManager initializing for platform "$hostPlatformName" with ${entryPoints.length} entrypoint(s).',
     );
@@ -312,11 +324,15 @@ class ExtensionManager {
         entryPoint,
         logger: _logger,
       );
+      if (_isDisposed) {
+        await connection.dispose();
+        return;
+      }
       if (_supportsHostPlatform(connection.capabilities)) {
         _logger.printTrace(
           'Extension connection supported on host platform "$hostPlatformName"; registering.',
         );
-        await _register(connection);
+        _registerConnection(connection);
       } else {
         _logger.printTrace(
           'Extension connection does not support host platform "$hostPlatformName" '
@@ -325,26 +341,57 @@ class ExtensionManager {
         await connection.dispose();
       }
     }
-    _isInitialized = true;
   }
 
-  Future<void> _register(ExtensionConnection connection) async {
+  void _registerConnection(ExtensionConnection connection) {
     _discovery.registerConnection(connection);
     _connectionGeneration++;
-    if (!_isDisposed &&
-        connection.capabilities.services.contains(DiagnosticsExtension.serviceNamespace)) {
-      final client = DiagnosticsExtensionClient(connection, logger: _logger);
-      await client.fetchTitle();
-      _diagnosticsExtensions.add(client);
-    }
-    if (!_isDisposed &&
-        connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
-      final client = ConfigurationExtensionClient(connection, logger: _logger);
-      await client.fetchTitle();
-      _configurationExtensions.add(client);
-    }
     if (connection.capabilities.services.contains(DeviceService.serviceNamespace)) {
       _deviceExtensions.add(ExtensionDeviceClient(connection, logger: _logger));
+    }
+  }
+
+  Future<void> _ensureServiceClients(Set<String>? requiredServices) async {
+    if (_isDisposed) {
+      return;
+    }
+    final bool loadDiagnostics =
+        requiredServices == null ||
+        requiredServices.contains(DiagnosticsExtension.serviceNamespace);
+    final bool loadConfig =
+        requiredServices == null ||
+        requiredServices.contains(ConfigurationExtension.serviceNamespace);
+    if (!loadDiagnostics && !loadConfig) {
+      return;
+    }
+    for (final ExtensionConnection connection in _discovery.connections) {
+      if (_isDisposed) {
+        return;
+      }
+      if (loadDiagnostics &&
+          connection.capabilities.services.contains(DiagnosticsExtension.serviceNamespace) &&
+          !_diagnosticsExtensions.any(
+            (DiagnosticsExtensionClient c) => c.connection == connection,
+          )) {
+        final client = DiagnosticsExtensionClient(connection, logger: _logger);
+        await client.fetchTitle();
+        if (_isDisposed) {
+          return;
+        }
+        _diagnosticsExtensions.add(client);
+      }
+      if (loadConfig &&
+          connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace) &&
+          !_configurationExtensions.any(
+            (ConfigurationExtensionClient c) => c.connection == connection,
+          )) {
+        final client = ConfigurationExtensionClient(connection, logger: _logger);
+        await client.fetchTitle();
+        if (_isDisposed) {
+          return;
+        }
+        _configurationExtensions.add(client);
+      }
     }
   }
 

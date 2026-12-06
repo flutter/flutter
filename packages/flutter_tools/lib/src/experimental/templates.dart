@@ -65,17 +65,7 @@ base class ExtensionTemplateManager {
     );
     while (_cachedPlatforms == null ||
         _extensionManager.connectionGeneration != _cachedGeneration) {
-      if (_loadFuture case final Future<void> inFlight) {
-        await inFlight;
-        continue;
-      }
-      final Future<void> loadFuture = _loadSupportedPlatforms();
-      _loadFuture = loadFuture;
-      try {
-        await loadFuture;
-      } finally {
-        _loadFuture = null;
-      }
+      await (_loadFuture ??= _loadSupportedPlatforms().whenComplete(() => _loadFuture = null));
     }
   }
 
@@ -311,6 +301,7 @@ base class ExtensionTemplateManager {
         'for platform "$platform": expected Map<String, Object?>, got ${result.runtimeType}.',
       );
     }
-    return result;
+    // Copy to materialize any cross-isolate-group const Map sent over Isolate.spawnUri.
+    return Map<String, Object?>.of(result);
   }
 }

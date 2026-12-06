@@ -2069,23 +2069,28 @@ dependencies:
       );
 
       // 1. Initial compilation runs `dart compile kernel`.
-      final (:String buildToken, dillUri: Uri firstDillUri) = await compiler.compile(extension);
+      final (:String buildToken, cachedCapabilities: _, dillUri: Uri firstDillUri) = await compiler
+          .compile(extension);
       expect(buildToken, isNotEmpty);
       expect(firstDillUri, fs.file(expectedDillPath).uri);
       expect(fs.file('$expectedDillPath.lock').existsSync(), isTrue);
       expect(fs.file('$expectedDillPath.tmp').existsSync(), isFalse);
 
       // 2. Second compilation hits the cache without invoking `dart compile kernel`.
-      final (buildToken: String cachedToken, dillUri: Uri cachedDillUri) = await compiler.compile(
-        extension,
-      );
+      final (buildToken: String cachedToken, cachedCapabilities: _, dillUri: Uri cachedDillUri) =
+          await compiler.compile(extension);
       expect(cachedToken, buildToken);
       expect(fs.file(cachedDillUri).readAsBytesSync(), const <int>[1, 2, 3]);
 
       // 3. Touching a transitive file listed in extension.dill.d invalidates the cache.
       helperFile.setLastModifiedSync(DateTime.utc(2026, 1, 1, 2));
-      final (buildToken: String recompiledToken, dillUri: Uri recompiledDillUri) = await compiler
-          .compile(extension);
+      final (
+        buildToken: String recompiledToken,
+        cachedCapabilities: _,
+        dillUri: Uri recompiledDillUri,
+      ) = await compiler.compile(
+        extension,
+      );
       expect(recompiledToken, isNot(buildToken));
       expect(fs.file(recompiledDillUri).readAsBytesSync(), const <int>[4, 5, 6]);
 
@@ -2796,6 +2801,9 @@ dev_dependencies:
       expect(cached!.extensionName, 'my_ext');
       expect(cached.services, const <String>['diagnostics', 'device']);
       expect(cached.supportedPlatforms, const <String>{'linux'});
+      final CompiledExtensionKernel reused = await compiler.compile(ext);
+      expect(reused.buildToken, firstBuild.buildToken);
+      expect(reused.cachedCapabilities?.services, const <String>['diagnostics', 'device']);
 
       // 5. Freshness check ordering BEFORE compile():
       // (a) Modifying a .dart source listed in extension.dill.d invalidates readCachedCapabilities immediately.

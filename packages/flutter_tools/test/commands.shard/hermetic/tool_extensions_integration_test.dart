@@ -217,7 +217,7 @@ void main() {
     });
   });
 
-  group('Tool Extensions Safe Mode & Custom Platforms', () {
+  group('Tool Extensions Safe Mode & Template Resolution', () {
     test('FLUTTER_NO_EXTENSIONS=1 overrides FLUTTER_TOOL_EXTENSIONS=true', () {
       final logger = BufferLogger.test();
       final platform = FakePlatform(

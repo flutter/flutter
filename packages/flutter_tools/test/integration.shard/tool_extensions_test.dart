@@ -28,9 +28,7 @@ void _seedProjectWithLinuxPrototypeExtension(
       .childDirectory('packages')
       .childDirectory('flutter_tools_extension_linux_prototype');
 
-  final File pubspecFile = projectDir.childFile('pubspec.yaml');
-  if (!pubspecFile.existsSync()) {
-    pubspecFile.writeAsStringSync('''
+  projectDir.childFile('pubspec.yaml').writeAsStringSync('''
 name: $packageName
 environment:
   sdk: ^3.7.0-0
@@ -38,7 +36,6 @@ dev_dependencies:
   flutter_tools_extension_linux_prototype:
     path: ${prototypeDir.path}
 ''');
-  }
 
   final File sourcePackageConfig = flutterToolsDir
       .childDirectory('.dart_tool')
@@ -137,7 +134,7 @@ void main() {
     expect(result.exitCode, 0);
   });
 
-  test('tool extensions are disabled by default and in safe mode', () async {
+  test('tool extensions are disabled by default', () async {
     final ProcessResult doctorResult = await processManager.run(
       <String>[flutterBin, 'doctor', '-v'],
       workingDirectory: workspaceProjectDir.path,
@@ -161,26 +158,6 @@ void main() {
     );
     expect(devicesResult.stdout, isNot(contains('Linux Custom Extension Prototype Device')));
     expect(devicesResult.exitCode, 0);
-
-    final ProcessResult noExtFlagResult = await processManager.run(
-      <String>[flutterBin, '--no-extensions', 'config', '--list'],
-      workingDirectory: workspaceProjectDir.path,
-      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
-    );
-    expect(noExtFlagResult.stdout, isNot(contains('Extension Settings:')));
-    expect(noExtFlagResult.exitCode, 0);
-
-    final ProcessResult noExtEnvResult = await processManager.run(
-      <String>[flutterBin, 'config', '--list'],
-      workingDirectory: workspaceProjectDir.path,
-      environment: <String, String>{
-        ...baseEnv,
-        'FLUTTER_TOOL_EXTENSIONS': 'true',
-        'FLUTTER_NO_EXTENSIONS': '1',
-      },
-    );
-    expect(noExtEnvResult.stdout, isNot(contains('Extension Settings:')));
-    expect(noExtEnvResult.exitCode, 0);
   });
 
   test(
