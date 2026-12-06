@@ -802,6 +802,47 @@ void main() {
     expect(tester.getTopLeft(find.text('Hawaii')), const Offset(-(4 - 1) * 800 / 2, 0));
   });
 
+  testWidgets('Updating viewportFraction during a fling settles on the expected page', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/178437
+    Widget build(PageController controller) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: PageView.builder(
+          controller: controller,
+          // No itemCount, so the scroll extents do not change with the
+          // viewportFraction.
+          itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+        ),
+      );
+    }
+
+    final oldController = PageController(viewportFraction: 0.5, initialPage: 10);
+    addTearDown(oldController.dispose);
+    await tester.pumpWidget(build(oldController));
+
+    await tester.fling(find.byType(PageView), const Offset(-100.0, 0.0), 1000.0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final double pageBeforeUpdate = oldController.page!;
+    expect(pageBeforeUpdate, greaterThan(10.0));
+    expect(pageBeforeUpdate, lessThan(11.0));
+
+    final newController = PageController(viewportFraction: 0.8, initialPage: 10);
+    addTearDown(newController.dispose);
+    await tester.pumpWidget(build(newController));
+    await tester.pump(const Duration(milliseconds: 16));
+
+    // The fling continues from the same page instead of jumping to a page
+    // computed with the old viewportFraction.
+    expect(newController.page, greaterThanOrEqualTo(pageBeforeUpdate));
+    expect(newController.page, lessThan(11.0));
+
+    await tester.pumpAndSettle();
+    expect(newController.page, 11.0);
+  });
+
   testWidgets('PageView large viewportFraction can scroll to the last page and snap', (
     WidgetTester tester,
   ) async {
