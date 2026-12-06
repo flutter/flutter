@@ -381,8 +381,8 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
       final double trailingOffset =
           indexToLayoutOffset(0.0, segment.trailingIndex) + itemExtentOf(segment.trailingIndex)!;
       final rect = Rect.fromPoints(
-        Offset(0.0, leadingOffset),
-        Offset(constraints.crossAxisExtent, trailingOffset),
+        Offset(0.0, leadingOffset - constraints.scrollOffset),
+        Offset(constraints.crossAxisExtent, trailingOffset - constraints.scrollOffset),
       );
       // We use the same animation key to keep track of the clip layer, unless
       // this is the odd man out segment.
