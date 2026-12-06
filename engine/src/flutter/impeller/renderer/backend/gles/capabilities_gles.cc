@@ -245,6 +245,11 @@ CapabilitiesGLES::CapabilitiesGLES(const ProcTableGLES& gl) {
   // uniform data being used.
   // https://github.com/flutter/flutter/issues/192915
   needs_separate_uniform_buffers_ = HasPrefix(desc->GetRenderer(), "SVGA3D");
+  // SwiftShader's OpenGL ES reads far outside the color stop arrays of the
+  // uniform gradient shaders and crashes.
+  // https://github.com/flutter/flutter/issues/197912
+  needs_texture_gradients_ =
+      desc->GetRenderer().find("SwiftShader") != std::string::npos;
 
   // ETC2 and EAC are mandatory in OpenGL ES 3.0. BC and ASTC are gated behind
   // extensions and are not present on most mobile or desktop GLES. The whole BC
@@ -528,6 +533,10 @@ bool CapabilitiesGLES::NeedsPartitionedHostBuffer() const {
 #else
   return false;
 #endif
+}
+
+bool CapabilitiesGLES::NeedsTextureGradients() const {
+  return needs_texture_gradients_;
 }
 
 // The OpenGL ES backend does not support compute, so it reports no compute
