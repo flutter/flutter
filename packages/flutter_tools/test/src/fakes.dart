@@ -1303,6 +1303,34 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   void disable() {}
 }
 
+class FakeExtensionArtifactManager extends Fake implements ExtensionArtifactManager {
+  FakeExtensionArtifactManager({
+    this.downloadedArtifacts = const <String, ResolvedExtensionArtifact>{},
+  });
+
+  final Map<String, ResolvedExtensionArtifact> downloadedArtifacts;
+  bool ensureArtifactsDownloadedCalled = false;
+  bool requestedForce = false;
+  Set<String>? requestedArtifactNames;
+  String? requestedExtensionName;
+  Set<String>? requestedTargetPlatforms;
+
+  @override
+  Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
+    Set<String>? artifactNames,
+    String? extensionName,
+    bool force = false,
+    Set<String>? targetPlatforms,
+  }) async {
+    ensureArtifactsDownloadedCalled = true;
+    requestedArtifactNames = artifactNames;
+    requestedExtensionName = extensionName;
+    requestedForce = force;
+    requestedTargetPlatforms = targetPlatforms;
+    return downloadedArtifacts;
+  }
+}
+
 class _FakeAndroidBuilder extends Fake implements AndroidBuilder {}
 
 class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}

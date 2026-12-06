@@ -250,7 +250,13 @@ enum ArchiveFormat {
 /// Representation of an artifact dependency required by a tool extension.
 @immutable
 sealed class ArtifactDependency {
-  const ArtifactDependency({required this.name, this.hostPlatform, this.targetPlatform});
+  ArtifactDependency({required this.name, this.hostPlatform, this.targetPlatform}) {
+    if (!isValidSinglePathSegment(name)) {
+      throw FormatException(
+        'Invalid artifact dependency name (expected a single path segment): "$name"',
+      );
+    }
+  }
 
   /// Creates a remote [ArtifactDependency] that the host downloads over HTTP/HTTPS,
   /// verifies against [sha256], and caches under the shared extension artifact cache.
@@ -309,7 +315,7 @@ sealed class ArtifactDependency {
           sha256: json.requiredField<String>(sha256Key),
           url: uri,
           archiveFormat: ArchiveFormat.fromName(json.requiredField<String>(archiveFormatKey)),
-          executables: json.stringSet(executablesKey),
+          executables: json.stringIterable(executablesKey).toSet(),
           hostPlatform: hostPlatform,
           isExecutable: json.optionalField<bool>(isExecutableKey, defaultValue: false),
           targetPlatform: targetPlatform,
@@ -350,14 +356,17 @@ sealed class ArtifactDependency {
   static bool _isValidSha256(String value) => _sha256RegExp.hasMatch(value);
 
   /// Returns whether [value] is a valid single path segment containing only
-  /// ASCII alphanumeric characters, `.`, `_`, or `-`, and not ending with `.`.
+  /// ASCII alphanumeric characters, `.`, `_`, or `-`, and not starting or ending
+  /// with `.`.
   static bool isValidSinglePathSegment(String value) {
-    return _singlePathSegmentRegExp.hasMatch(value) && !value.endsWith('.');
+    return _singlePathSegmentRegExp.hasMatch(value) &&
+        !value.startsWith('.') &&
+        !value.endsWith('.');
   }
 
   /// Returns whether [value] is a valid relative in-tree POSIX file path
   /// without empty, `'.'`, `'..'`, backslash, NUL, or drive-letter segments.
-  static bool isValidExecutableSubpath(String value) {
+  static bool _isValidExecutableSubpath(String value) {
     if (value.isEmpty ||
         value.contains(r'\') ||
         value.contains('\x00') ||
@@ -511,22 +520,20 @@ final class RemoteArtifactDependency extends ArtifactDependency {
     super.targetPlatform,
   }) : archiveFormat = _resolveArchiveFormat(archiveFormat, url),
        executables = Set<String>.unmodifiable(executables) {
-    if (!ArtifactDependency.isValidSinglePathSegment(name)) {
-      throw FormatException(
-        'Invalid artifact dependency name (expected a single path segment): "$name"',
-      );
-    }
     if (!ArtifactDependency._isValidSha256(sha256)) {
       throw FormatException(
         'Invalid artifact dependency sha256 (expected 64 hex characters): "$sha256"',
       );
     }
-    if (!url.isScheme(ArtifactDependency._httpScheme) &&
-        !url.isScheme(ArtifactDependency._httpsScheme)) {
-      throw FormatException('Invalid artifact dependency URL (expected http/https): "$url"');
+    if ((!url.isScheme(ArtifactDependency._httpScheme) &&
+            !url.isScheme(ArtifactDependency._httpsScheme)) ||
+        url.host.isEmpty) {
+      throw FormatException(
+        'Invalid artifact dependency URL (expected http/https with host): "$url"',
+      );
     }
     for (final String entry in this.executables) {
-      if (!ArtifactDependency.isValidExecutableSubpath(entry)) {
+      if (!ArtifactDependency._isValidExecutableSubpath(entry)) {
         throw FormatException('Invalid artifact dependency executable path: "$entry"');
       }
     }
@@ -647,11 +654,6 @@ final class LocalArtifactDependency extends ArtifactDependency {
     this.stampUri,
     super.targetPlatform,
   }) {
-    if (!ArtifactDependency.isValidSinglePathSegment(name)) {
-      throw FormatException(
-        'Invalid artifact dependency name (expected a single path segment): "$name"',
-      );
-    }
     if (!localUri.isValidFileUri && !localUri.isValidDirectoryUri) {
       throw FormatException(
         'Invalid artifact dependency localUri (expected absolute file: URI): "$localUri"',

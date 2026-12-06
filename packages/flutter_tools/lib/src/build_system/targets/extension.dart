@@ -265,38 +265,46 @@ const _targetPlatformIndependentArtifacts = <ExtensionArtifact>{
 /// built-in engine and host artifacts, which always resolve from [Artifacts]).
 Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target) => <String>{
   for (final ExtensionArtifact artifact in target.artifacts)
-    if (!_builtInArtifacts.containsKey(artifact.name)) artifact.name,
+    if (!isBuiltInArtifactName(artifact.name)) artifact.name,
   for (final ExtensionHostArtifact artifact in target.hostArtifacts)
-    if (!_builtInHostArtifacts.containsKey(artifact.name)) artifact.name,
+    if (!isBuiltInArtifactName(artifact.name)) artifact.name,
 };
 
-/// Returns the non-built-in artifact names and target platforms requested by
-/// [target]'s inputs.
-({Set<String> artifactNames, Set<String> targetPlatforms}) customArtifactRequestsForAssembleTarget(
+/// Returns the non-built-in artifact names and optional target platforms
+/// requested by [target]'s inputs (`null` when no target platform is specified).
+({Set<String> artifactNames, Set<String>? targetPlatforms}) customArtifactRequestsForAssembleTarget(
   ExtensionAssembleTarget target,
 ) {
   final artifactNames = <String>{};
   final targetPlatforms = <String>{if (target.targetPlatform.isNotEmpty) target.targetPlatform};
   for (final ExtensionSource source in target.inputs) {
-    switch (source) {
-      case ExtensionPatternSource():
-        continue;
-      case ExtensionArtifactSource(:final ExtensionArtifact artifact, :final String? platform)
-          when !_builtInArtifacts.containsKey(artifact.name):
-        artifactNames.add(artifact.name);
-        if (platform != null && platform.isNotEmpty) {
-          targetPlatforms.add(platform);
-        }
-      case ExtensionArtifactSource():
-        continue;
-      case ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact)
-          when !_builtInHostArtifacts.containsKey(artifact.name):
-        artifactNames.add(artifact.name);
-      case ExtensionHostArtifactSource():
-        continue;
+    if (source
+        case ExtensionArtifactSource(:final ExtensionArtifact artifact, :final String? platform)
+        when !isBuiltInArtifactName(artifact.name)) {
+      artifactNames.add(artifact.name);
+      if (platform != null && platform.isNotEmpty) {
+        targetPlatforms.add(platform);
+      }
+    } else if (source case ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact)
+        when !isBuiltInArtifactName(artifact.name)) {
+      artifactNames.add(artifact.name);
     }
   }
-  return (artifactNames: artifactNames, targetPlatforms: targetPlatforms);
+  return (
+    artifactNames: artifactNames,
+    targetPlatforms: targetPlatforms.isEmpty ? null : targetPlatforms,
+  );
+}
+
+ResolvedExtensionArtifact _requireCustomArtifact(
+  String name,
+  Map<String, ResolvedExtensionArtifact> extensionArtifacts, {
+  String kind = 'artifact',
+}) {
+  if (extensionArtifacts[name] case final ResolvedExtensionArtifact custom) {
+    return custom;
+  }
+  throwToolExit('Unsupported $kind "$name" requested by a tool extension.');
 }
 
 /// Resolves all engine, host, and custom extension artifacts declared on
@@ -333,19 +341,22 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
         platform: targetPlatform,
         mode: buildMode,
       );
-    } else if (extensionArtifacts[artifact.name] case final ResolvedExtensionArtifact custom) {
-      resolvedArtifacts[artifact.name] = custom.path;
     } else {
-      throwToolExit('Unsupported artifact "${artifact.name}" requested by a tool extension.');
+      resolvedArtifacts[artifact.name] = _requireCustomArtifact(
+        artifact.name,
+        extensionArtifacts,
+      ).path;
     }
   }
   for (final ExtensionHostArtifact artifact in target.hostArtifacts) {
     if (_builtInHostArtifacts[artifact.name] case final HostArtifact builtIn) {
       resolvedArtifacts[artifact.name] = artifacts.getHostArtifact(builtIn).path;
-    } else if (extensionArtifacts[artifact.name] case final ResolvedExtensionArtifact custom) {
-      resolvedArtifacts.putIfAbsent(artifact.name, () => custom.path);
     } else {
-      throwToolExit('Unsupported host artifact "${artifact.name}" requested by a tool extension.');
+      resolvedArtifacts[artifact.name] = _requireCustomArtifact(
+        artifact.name,
+        extensionArtifacts,
+        kind: 'host artifact',
+      ).path;
     }
   }
   return resolvedArtifacts;
@@ -391,10 +402,8 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
             platform: resolvedPlatform,
             mode: mode ?? buildMode,
           );
-        } else if (extensionArtifacts[artifact.name] case final ResolvedExtensionArtifact custom) {
-          path = custom.path;
         } else {
-          throwToolExit('Unsupported artifact "${artifact.name}" requested by a tool extension.');
+          path = _requireCustomArtifact(artifact.name, extensionArtifacts).path;
         }
         final String? existingPath = resolvedArtifacts[artifact.name];
         if (existingPath != null && existingPath != path) {
@@ -407,12 +416,12 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
       case ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact):
         if (_builtInHostArtifacts[artifact.name] case final HostArtifact hostArtifact) {
           resolvedArtifacts[artifact.name] = artifacts.getHostArtifact(hostArtifact).path;
-        } else if (extensionArtifacts[artifact.name] case final ResolvedExtensionArtifact custom) {
-          resolvedArtifacts.putIfAbsent(artifact.name, () => custom.path);
         } else {
-          throwToolExit(
-            'Unsupported host artifact "${artifact.name}" requested by a tool extension.',
-          );
+          resolvedArtifacts[artifact.name] = _requireCustomArtifact(
+            artifact.name,
+            extensionArtifacts,
+            kind: 'host artifact',
+          ).path;
         }
     }
   }
@@ -487,22 +496,16 @@ Source _toHostSource(
         ),
         mode: mode ?? defaultBuildMode,
       ),
-      null => switch (extensionArtifacts[artifact.name]) {
-        final ResolvedExtensionArtifact custom => _ExtensionArtifactInputSource(custom),
-        null => throwToolExit(
-          'Unsupported artifact "${artifact.name}" requested by a tool extension.',
-        ),
-      },
+      null => _ExtensionArtifactInputSource(
+        _requireCustomArtifact(artifact.name, extensionArtifacts),
+      ),
     },
   ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact) =>
     switch (_builtInHostArtifacts[artifact.name]) {
       final HostArtifact builtIn => Source.hostArtifact(builtIn),
-      null => switch (extensionArtifacts[artifact.name]) {
-        final ResolvedExtensionArtifact custom => _ExtensionArtifactInputSource(custom),
-        null => throwToolExit(
-          'Unsupported host artifact "${artifact.name}" requested by a tool extension.',
-        ),
-      },
+      null => _ExtensionArtifactInputSource(
+        _requireCustomArtifact(artifact.name, extensionArtifacts, kind: 'host artifact'),
+      ),
     },
 };
 

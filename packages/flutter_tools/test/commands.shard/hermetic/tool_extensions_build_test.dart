@@ -26,7 +26,6 @@ import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
-import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
@@ -441,7 +440,6 @@ void main() {
         androidContext: FakeAndroidContext(),
         appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionArtifactManager: _FakeExtensionArtifactManager(),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
@@ -802,7 +800,7 @@ void main() {
           featureFlags: featureFlags,
           logger: logger,
         );
-        final fakeArtifactManager = _FakeExtensionArtifactManager();
+        final fakeArtifactManager = FakeExtensionArtifactManager();
 
         final command = BuildCommand(
           androidContext: FakeAndroidContext(),
@@ -979,7 +977,7 @@ void main() {
 
     test('ExtensionBuildSubCommand forwards flutterRoot, outputDir, and resolvedArtifacts in build parameters', () async {
       final fakeBuildManager = _RecordingExtensionBuildManager();
-      final fakeArtifactManager = _FakeExtensionArtifactManager(
+      final fakeArtifactManager = FakeExtensionArtifactManager(
         downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
           'custom-ext-artifact': ResolvedExtensionArtifact(path: '/cache/custom-ext-artifact'),
           'genSnapshot': ResolvedExtensionArtifact(path: '/cache/shadowed-gen-snapshot'),
@@ -1043,7 +1041,6 @@ void main() {
       );
       final config = Config.test()..setValue('build-dir', 'custom_build_root');
       final subCommand = ExtensionBuildSubCommand(
-        artifactManager: _FakeExtensionArtifactManager(),
         buildManager: buildManager,
         target: target,
         toolContext: FakeToolContext(
@@ -1074,7 +1071,6 @@ void main() {
           targetPlatform: 'linux-x64',
         );
         final subCommand = ExtensionBuildSubCommand(
-          artifactManager: _FakeExtensionArtifactManager(),
           buildManager: buildManager,
           target: target,
           toolContext: FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test()),
@@ -1109,7 +1105,6 @@ void main() {
         androidContext: FakeAndroidContext(),
         appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionArtifactManager: _FakeExtensionArtifactManager(),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
@@ -1237,7 +1232,6 @@ void main() {
         androidContext: FakeAndroidContext(),
         appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionArtifactManager: _FakeExtensionArtifactManager(),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
         templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
@@ -1264,6 +1258,53 @@ void main() {
 
       await manager.dispose();
     });
+
+    test(
+      'BuildCommand registers and runs extension subcommand when extensionArtifactManager is null',
+      () async {
+        final logger = BufferLogger.test();
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final manager = ExtensionManager(
+          hostPlatform: HostPlatform.linux_x64,
+          logger: logger,
+          entryPoints: <ExtensionEntryPoint>[_succeedingBuildExtensionEntryPoint],
+          featureFlags: featureFlags,
+        );
+        addTearDown(manager.dispose);
+        final buildManager = ExtensionBuildManager(
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          logger: logger,
+        );
+
+        final command = BuildCommand(
+          androidContext: FakeAndroidContext(),
+          appleContext: FakeAppleContext(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: cache,
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
+        );
+
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          command,
+          null,
+          null,
+          featureFlags,
+        );
+
+        await commandRunner.run(<String>['build', 'custom-hermetic-build', '--no-pub']);
+        expect(command.subcommands.containsKey('custom-hermetic-build'), isTrue);
+      },
+    );
 
     test('ExtensionBuildManager.build returns failed ExtensionBuildResult when build target throws ToolExtensionException', () async {
       final logger = BufferLogger.test();
@@ -1483,30 +1524,4 @@ ExtensionEntryPoint _createAssembleArtifactEntryPoint({
       supportedPlatforms: const <String>{'linux'},
     );
   };
-}
-
-class _FakeExtensionArtifactManager extends Fake implements ExtensionArtifactManager {
-  _FakeExtensionArtifactManager({
-    this.downloadedArtifacts = const <String, ResolvedExtensionArtifact>{},
-  });
-
-  final Map<String, ResolvedExtensionArtifact> downloadedArtifacts;
-  bool ensureArtifactsDownloadedCalled = false;
-  Set<String>? requestedArtifactNames;
-  String? requestedExtensionName;
-  Set<String>? requestedTargetPlatforms;
-
-  @override
-  Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
-    Set<String>? artifactNames,
-    String? extensionName,
-    bool force = false,
-    Set<String>? targetPlatforms,
-  }) async {
-    ensureArtifactsDownloadedCalled = true;
-    requestedArtifactNames = artifactNames;
-    requestedExtensionName = extensionName;
-    requestedTargetPlatforms = targetPlatforms;
-    return downloadedArtifacts;
-  }
 }

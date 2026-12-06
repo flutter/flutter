@@ -231,7 +231,16 @@ void main() {
         ),
         returnsNormally,
       );
-      for (final invalidName in <String>['../evil', 'foo.', 'foo ', '.', '..']) {
+      for (final invalidName in <String>[
+        '../evil',
+        'foo.',
+        '.foo',
+        '.foo.sha256',
+        '.tmp_foo_abc',
+        'foo ',
+        '.',
+        '..',
+      ]) {
         expect(
           () => ArtifactDependency.remote(
             name: invalidName,
@@ -292,14 +301,22 @@ void main() {
         ),
         throwsFormatException,
       );
-      expect(
-        () => ArtifactDependency.remote(
-          name: 'custom-engine-bin',
-          sha256: validSha256,
-          url: Uri.parse('file:///etc/passwd'),
-        ),
-        throwsFormatException,
-      );
+      for (final invalidUrl in <String>[
+        'file:///etc/passwd',
+        'https://',
+        'https:///a.zip',
+        'http:foo.zip',
+      ]) {
+        expect(
+          () => ArtifactDependency.remote(
+            name: 'custom-engine-bin',
+            sha256: validSha256,
+            url: Uri.parse(invalidUrl),
+          ),
+          throwsFormatException,
+          reason: 'Expected "$invalidUrl" to fail remote URL validation',
+        );
+      }
       expect(
         () => ArtifactDependency.remote(
           name: 'custom-engine-bin',
@@ -495,240 +512,76 @@ void main() {
     );
 
     test('throws FormatException on invalid JSON', () {
-      expect(() => ArtifactDependency.fromJson(const <String, Object?>{}), throwsFormatException);
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'name': 'missing-type',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'missing-archive-format',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': ':::not_a_valid_uri:::',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'relative/path/without/scheme.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'file:///etc/passwd',
-          'sha256': validSha256,
-          'archiveFormat': 'none',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-          'hostPlatform': 'invalid/host',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-          'targetPlatform': 42,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': '',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': '../evil',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'sub/bin',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'sha256': '../badsha',
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'sha256': 'deadbeef',
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'archiveFormat': 'zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () =>
-            ArtifactDependency.fromJson(const <String, Object?>{'type': 'unknown', 'name': 'test'}),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'tar.gz',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-          'executables': <String>['../escape'],
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-          'executables': <Object?>[42],
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
+      const validRemote = <String, Object?>{
+        'type': 'remote',
+        'name': 'test',
+        'url': 'https://example.com/a.zip',
+        'sha256': validSha256,
+        'archiveFormat': 'zip',
+      };
+      const validLocal = <String, Object?>{
+        'type': 'local',
+        'name': 'test',
+        'localUri': 'file:///path/to/local',
+      };
+      final invalidPayloads = <Map<String, Object?>>[
+        const <String, Object?>{},
+        <String, Object?>{...validRemote}..remove('type'),
+        <String, Object?>{...validRemote}..remove('archiveFormat'),
+        <String, Object?>{...validRemote}..remove('sha256'),
+        const <String, Object?>{'type': 'unknown', 'name': 'test'},
+        <String, Object?>{...validRemote, 'url': ':::not_a_valid_uri:::'},
+        <String, Object?>{...validRemote, 'url': 'relative/path/without/scheme.zip'},
+        <String, Object?>{...validRemote, 'url': 'file:///etc/passwd', 'archiveFormat': 'none'},
+        <String, Object?>{...validRemote, 'url': 'https://'},
+        <String, Object?>{...validRemote, 'url': 'https:///a.zip'},
+        <String, Object?>{...validRemote, 'url': 'http:foo.zip'},
+        <String, Object?>{...validRemote, 'hostPlatform': 'invalid/host'},
+        <String, Object?>{...validRemote, 'targetPlatform': 42},
+        <String, Object?>{...validRemote, 'name': ''},
+        <String, Object?>{...validRemote, 'name': '../evil'},
+        <String, Object?>{...validRemote, 'name': 'sub/bin'},
+        <String, Object?>{...validRemote, 'name': '.foo.sha256'},
+        <String, Object?>{...validRemote, 'sha256': '../badsha'},
+        <String, Object?>{...validRemote, 'sha256': 'deadbeef'},
+        <String, Object?>{...validRemote, 'archiveFormat': 'tar.gz'},
+        <String, Object?>{
+          ...validRemote,
+          'executables': const <String>['../escape'],
+        },
+        <String, Object?>{
+          ...validRemote,
+          'executables': const <Object?>[42],
+        },
+        <String, Object?>{
+          ...validRemote,
           'url': 'https://example.com/a.bin',
-          'sha256': validSha256,
           'archiveFormat': 'none',
-          'executables': <String>['gen_snapshot'],
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
-          'url': 'https://example.com/a.zip',
-          'sha256': validSha256,
-          'archiveFormat': 'zip',
-          'isExecutable': true,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'remote',
-          'name': 'test',
+          'executables': const <String>['gen_snapshot'],
+        },
+        <String, Object?>{...validRemote, 'isExecutable': true},
+        <String, Object?>{
+          ...validRemote,
           'url': 'https://example.com/a.bin',
-          'sha256': validSha256,
           'archiveFormat': 'none',
           'isExecutable': 'yes',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'local',
-          'name': 'test',
-          'localUri': 'https://example.com/a.zip',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'local',
-          'name': 'test',
-          'localUri': 'relative/path',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'local',
-          'name': 'test',
-          'localUri': 'file:///path/to/local',
-          'stampUri': 'https://example.com/stamp',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ArtifactDependency.fromJson(const <String, Object?>{
-          'type': 'local',
-          'name': 'test',
+        },
+        <String, Object?>{...validLocal, 'localUri': 'https://example.com/a.zip'},
+        <String, Object?>{...validLocal, 'localUri': 'relative/path'},
+        <String, Object?>{...validLocal, 'stampUri': 'https://example.com/stamp'},
+        <String, Object?>{
+          ...validLocal,
           'localUri': 'file:///path/to/local/',
           'stampUri': 'file:///path/to/stamp_dir/',
-        }),
-        throwsFormatException,
-      );
+        },
+      ];
+      for (final payload in invalidPayloads) {
+        expect(
+          () => ArtifactDependency.fromJson(payload),
+          throwsFormatException,
+          reason: 'Expected invalid JSON payload to throw FormatException: $payload',
+        );
+      }
     });
   });
 }

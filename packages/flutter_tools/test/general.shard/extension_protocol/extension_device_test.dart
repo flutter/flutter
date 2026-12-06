@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/emulator.dart';
-import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
@@ -421,7 +420,7 @@ void main() {
       expect(targetDevices, hasLength(2));
 
       final device = ExtensionBackedDevice(
-        artifactManager: _NoOpExtensionArtifactManager(),
+        artifactManager: FakeExtensionArtifactManager(),
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: client,
@@ -487,7 +486,7 @@ void main() {
         final client = ExtensionDeviceClient(conn, logger: logger);
         final List<TargetDevice> targetDevices = await client.getDevices();
         final device = ExtensionBackedDevice(
-          artifactManager: _NoOpExtensionArtifactManager(),
+          artifactManager: FakeExtensionArtifactManager(),
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
@@ -739,7 +738,7 @@ void main() {
         final List<TargetDevice> targetDevices = await client.getDevices();
 
         final deviceWithAppId = ExtensionBackedDevice(
-          artifactManager: _NoOpExtensionArtifactManager(),
+          artifactManager: FakeExtensionArtifactManager(),
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
@@ -763,7 +762,7 @@ void main() {
         expect(appIdStart[DeviceService.appIdParam], equals(_testAppId));
 
         final deviceWithEmptyAppId = ExtensionBackedDevice(
-          artifactManager: _NoOpExtensionArtifactManager(),
+          artifactManager: FakeExtensionArtifactManager(),
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
@@ -821,7 +820,7 @@ void main() {
       final client = ExtensionDeviceClient(conn, logger: logger);
       final List<TargetDevice> targetDevices = await client.getDevices();
       final device = ExtensionBackedDevice(
-        artifactManager: _NoOpExtensionArtifactManager(),
+        artifactManager: FakeExtensionArtifactManager(),
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: client,
@@ -879,7 +878,7 @@ void main() {
       addTearDown(manager.dispose);
 
       final discovery = ExtensionDevices(
-        extensionArtifactManager: _NoOpExtensionArtifactManager(),
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: _createBuildManager(extensionManager: manager, logger: logger),
         extensionManager: manager,
         fileSystem: MemoryFileSystem.test(),
@@ -940,7 +939,7 @@ void main() {
 
       final client = ExtensionDeviceClient(conn, logger: logger);
       final device = ExtensionBackedDevice(
-        artifactManager: _NoOpExtensionArtifactManager(),
+        artifactManager: FakeExtensionArtifactManager(),
         buildManager: _createBuildManager(logger: logger, targets: const <ExtensionBuildTarget>[]),
         connection: conn,
         deviceService: client,
@@ -1023,7 +1022,7 @@ void main() {
       addTearDown(manager.dispose);
 
       final discovery = ExtensionDevices(
-        extensionArtifactManager: _NoOpExtensionArtifactManager(),
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: _createBuildManager(extensionManager: manager, logger: logger),
         extensionManager: manager,
         fileSystem: MemoryFileSystem.test(),
@@ -1928,7 +1927,7 @@ void main() {
       final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
       addTearDown(conn.dispose);
       final device = ExtensionBackedDevice(
-        artifactManager: _NoOpExtensionArtifactManager(),
+        artifactManager: FakeExtensionArtifactManager(),
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: ExtensionDeviceClient(conn, logger: logger),
@@ -2139,7 +2138,7 @@ void main() {
         );
 
         final unsupportedDevice = ExtensionBackedDevice(
-          artifactManager: _NoOpExtensionArtifactManager(),
+          artifactManager: FakeExtensionArtifactManager(),
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: _TestDeviceService(
@@ -2195,16 +2194,6 @@ final class _DomainErrorDeviceService extends DeviceService {
 
   @override
   Future<void> stopLogStream({required String deviceId}) async {}
-}
-
-class _NoOpExtensionArtifactManager extends Fake implements ExtensionArtifactManager {
-  @override
-  Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
-    Set<String>? artifactNames,
-    String? extensionName,
-    bool force = false,
-    Set<String>? targetPlatforms,
-  }) async => const <String, ResolvedExtensionArtifact>{};
 }
 
 final class _FakeApplicationPackage extends Fake implements ApplicationPackage {

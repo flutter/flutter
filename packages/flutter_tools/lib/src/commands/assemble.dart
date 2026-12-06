@@ -277,7 +277,7 @@ class AssembleCommand extends FlutterCommand {
       for (final targetName in reachableNames) {
         final (ExtensionAssembleTarget target, String extensionName) =
             extensionTargets[targetName]!;
-        final (:Set<String> artifactNames, :Set<String> targetPlatforms) =
+        final (:Set<String> artifactNames, :Set<String>? targetPlatforms) =
             customArtifactRequestsForAssembleTarget(target);
         final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
             artifactManager != null && artifactNames.isNotEmpty

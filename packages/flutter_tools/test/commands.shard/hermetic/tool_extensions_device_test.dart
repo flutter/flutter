@@ -473,7 +473,7 @@ void main() {
         featureFlags: featureFlags,
       );
       final discovery = ExtensionDevices(
-        extensionArtifactManager: _NoOpExtensionArtifactManager(),
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
@@ -505,7 +505,7 @@ void main() {
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
-              extensionArtifactManager: _NoOpExtensionArtifactManager(),
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,
@@ -603,7 +603,7 @@ flutter:
         featureFlags: featureFlags,
       );
       final discovery = ExtensionDevices(
-        extensionArtifactManager: _NoOpExtensionArtifactManager(),
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
@@ -647,7 +647,7 @@ flutter:
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
-              extensionArtifactManager: _NoOpExtensionArtifactManager(),
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,
@@ -694,7 +694,7 @@ flutter:
           logger: extensionLogger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
-              extensionArtifactManager: _NoOpExtensionArtifactManager(),
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: logsExtensionManager!,
                 featureFlags: featureFlags,
@@ -755,7 +755,7 @@ flutter:
         addTearDown(manager.dispose);
 
         final discovery = ExtensionDevices(
-          extensionArtifactManager: _NoOpExtensionArtifactManager(),
+          extensionArtifactManager: FakeExtensionArtifactManager(),
           extensionBuildManager: ExtensionBuildManager(
             extensionManager: manager,
             featureFlags: featureFlags,
@@ -982,7 +982,7 @@ flutter:
             ExtensionDevices(
               cache: cache,
               config: config,
-              extensionArtifactManager: _NoOpExtensionArtifactManager(),
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: extensionManager,
                 featureFlags: featureFlags,
@@ -1352,14 +1352,4 @@ class _FakeProcessSignal extends Fake implements ProcessSignal {
     _controller.add(this);
     return true;
   }
-}
-
-class _NoOpExtensionArtifactManager extends Fake implements ExtensionArtifactManager {
-  @override
-  Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
-    Set<String>? artifactNames,
-    String? extensionName,
-    bool force = false,
-    Set<String>? targetPlatforms,
-  }) async => const <String, ResolvedExtensionArtifact>{};
 }

@@ -1105,6 +1105,42 @@ void main() {
     expect(BuiltInTargets.copyAssets, equals(const CopyAssets().name));
     expect(BuiltInTargets.kernelSnapshot, equals(const KernelSnapshot().name));
   });
+
+  test('customArtifactRequestsForAssembleTarget returns null targetPlatforms when empty and filters all built-in names', () {
+    final emptyPlatformTarget = ExtensionAssembleTarget(
+      description: 'Platform-agnostic assemble target',
+      name: 'agnostic-assemble',
+      targetPlatform: '',
+      inputs: const <ExtensionSource>[
+        ExtensionSource.artifact(ExtensionArtifact('custom_sdk')),
+        ExtensionSource.artifact(ExtensionArtifact('impellerc')),
+        ExtensionSource.hostArtifact(ExtensionHostArtifact('icuData')),
+        ExtensionSource.hostArtifact(ExtensionHostArtifact('custom_host_tool')),
+      ],
+    );
+    final (:Set<String> artifactNames, :Set<String>? targetPlatforms) =
+        customArtifactRequestsForAssembleTarget(emptyPlatformTarget);
+    expect(artifactNames, equals(const <String>{'custom_sdk', 'custom_host_tool'}));
+    expect(targetPlatforms, isNull);
+
+    final buildTarget = ExtensionBuildTarget(
+      description: 'Build target with misplaced built-in names',
+      name: 'misplaced-builtins',
+      outputDir: '{OUTPUT_DIR}/out',
+      artifacts: const <ExtensionArtifact>{
+        ExtensionArtifact('impellerc'),
+        ExtensionArtifact('custom_engine_bin'),
+      },
+      hostArtifacts: const <ExtensionHostArtifact>{
+        ExtensionHostArtifact('icuData'),
+        ExtensionHostArtifact('custom_host_bin'),
+      },
+    );
+    expect(
+      customArtifactNamesForBuildTarget(buildTarget),
+      equals(const <String>{'custom_engine_bin', 'custom_host_bin'}),
+    );
+  });
 }
 
 final class _StampTrackingExtensionTarget extends ExtensionTarget {

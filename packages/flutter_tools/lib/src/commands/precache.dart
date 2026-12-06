@@ -211,11 +211,11 @@ class PrecacheCommand extends FlutterCommand {
         requiredArtifacts.add(artifact);
       }
     }
-    if (!await _cache.isUpToDate()) {
+    final bool cacheUpToDate = await _cache.isUpToDate();
+    if (!cacheUpToDate) {
       await _cache.updateAll(requiredArtifacts);
-    } else {
-      _logger.printStatus('Already up-to-date.');
     }
+    var resolvedExtensionArtifacts = false;
     if (_extensionArtifactManager != null) {
       final Set<String>? targetPlatforms;
       if (includeAllPlatforms || downloadDefaultArtifacts) {
@@ -228,15 +228,20 @@ class PrecacheCommand extends FlutterCommand {
           for (final DevelopmentArtifact artifact in requiredArtifacts)
             if (artifact != DevelopmentArtifact.universal &&
                 artifact != DevelopmentArtifact.informative)
-              umbrellaForArtifact[artifact.name] ?? artifact.name,
+              switch (umbrellaForArtifact[artifact.name] ?? artifact.name) {
+                'macos' => 'darwin',
+                final String platform => platform,
+              },
         };
       }
       if (targetPlatforms == null || targetPlatforms.isNotEmpty) {
-        await _extensionArtifactManager.ensureArtifactsDownloaded(
-          targetPlatforms: targetPlatforms,
-          force: force,
-        );
+        final Map<String, ResolvedExtensionArtifact> resolved = await _extensionArtifactManager
+            .ensureArtifactsDownloaded(targetPlatforms: targetPlatforms, force: force);
+        resolvedExtensionArtifacts = resolved.isNotEmpty;
       }
+    }
+    if (cacheUpToDate && !resolvedExtensionArtifacts) {
+      _logger.printStatus('Already up-to-date.');
     }
     return FlutterCommandResult.success();
   }

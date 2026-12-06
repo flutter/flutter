@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'package:convert/convert.dart';
 import 'package:crypto/crypto.dart';
-import 'package:flutter_tools_core/flutter_tools_core.dart' hide HostPlatform;
+import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
@@ -75,6 +75,7 @@ class ExtensionArtifactManager {
   static const String _extractedDirName = 'extracted';
   static const String _sha256StampSuffix = '.sha256';
   static const String _lockFileSuffix = '.lock';
+  static const int _ownerExecuteModeBit = 0x40; // POSIX 0100 (u+x)
 
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
@@ -111,61 +112,24 @@ class ExtensionArtifactManager {
       return dir;
     }
     final ToolContext(:FileSystem fs, :Platform platform) = _toolContext;
-    final String? dartDataHome = platform.environment[_dartDataHomeEnvKey];
-    if (dartDataHome != null && dartDataHome.trim().isNotEmpty) {
-      return fs.directory(
-        fs.path.join(dartDataHome.trim(), _extensionsCacheDirName, _artifactsCacheSubdirName),
-      );
-    }
-    if (platform.isWindows) {
-      final String? localAppData = platform.environment[_localAppDataEnvKey];
-      if (localAppData != null && localAppData.trim().isNotEmpty) {
-        return fs.directory(
-          fs.path.join(localAppData.trim(), _extensionsCacheDirName, _artifactsCacheSubdirName),
-        );
+    final candidates = <(String, String)>[
+      (_dartDataHomeEnvKey, _extensionsCacheDirName),
+      if (platform.isWindows) ...<(String, String)>[
+        (_localAppDataEnvKey, _extensionsCacheDirName),
+        (_userProfileEnvKey, _hiddenExtensionsCacheDirName),
+      ],
+      (_homeEnvKey, _hiddenExtensionsCacheDirName),
+    ];
+    for (final (String envKey, String dirName) in candidates) {
+      final String? value = platform.environment[envKey]?.trim();
+      if (value != null && value.isNotEmpty) {
+        return fs.directory(fs.path.join(value, dirName, _artifactsCacheSubdirName));
       }
-      final String? userProfile = platform.environment[_userProfileEnvKey];
-      if (userProfile != null && userProfile.trim().isNotEmpty) {
-        return fs.directory(
-          fs.path.join(
-            userProfile.trim(),
-            _hiddenExtensionsCacheDirName,
-            _artifactsCacheSubdirName,
-          ),
-        );
-      }
-    }
-    final String? home = platform.environment[_homeEnvKey];
-    if (home != null && home.trim().isNotEmpty) {
-      return fs.directory(
-        fs.path.join(home.trim(), _hiddenExtensionsCacheDirName, _artifactsCacheSubdirName),
-      );
     }
     throwToolExit(
       'Unable to determine shared cache directory for tool extension artifacts: '
       'none of $_dartDataHomeEnvKey, $_homeEnvKey, $_localAppDataEnvKey, or $_userProfileEnvKey are set.',
     );
-  }
-
-  /// Returns the content-addressed cache directory
-  /// `<cacheDir>/<extensionName>/<sha256>` for the given [extensionName] and
-  /// lowercase [sha256] digest.
-  ///
-  /// Throws an [ArgumentError] if [extensionName] or [sha256] is not a valid
-  /// single path segment.
-  Directory artifactDirectory({required String extensionName, required String sha256}) {
-    if (!ArtifactDependency.isValidSinglePathSegment(extensionName)) {
-      throw ArgumentError.value(
-        extensionName,
-        'extensionName',
-        'Must be a valid single path segment.',
-      );
-    }
-    final String normalizedSha256 = sha256.toLowerCase();
-    if (!ArtifactDependency.isValidSinglePathSegment(normalizedSha256)) {
-      throw ArgumentError.value(sha256, 'sha256', 'Must be a valid single path segment.');
-    }
-    return artifactsCacheDirectory.childDirectory(extensionName).childDirectory(normalizedSha256);
   }
 
   /// Queries active extensions implementing [ArtifactService] (or only the
@@ -263,7 +227,7 @@ class ExtensionArtifactManager {
         if (isBuiltInArtifactName(dep.name)) {
           logger.printWarning(
             'Skipping custom artifact "${dep.name}" from extension '
-            '(package:${ext.extensionName}) because it collides with a built-in engine artifact.',
+            '(package:${ext.extensionName}) because it collides with a built-in artifact.',
           );
           continue;
         }
@@ -345,47 +309,151 @@ class ExtensionArtifactManager {
     final FileSystem fs = _toolContext.fs;
     File? stampFile;
     if (dep.stampUri case final Uri stampUri) {
-      final File resolvedStamp = fs.file(stampUri);
+      final String stampPath = _fromLocalFileUri(
+        fs,
+        stampUri,
+        description: 'stampUri for local artifact "${dep.name}" for extension "$extensionName"',
+      );
+      final File resolvedStamp = fs.file(stampPath);
       if (!resolvedStamp.existsSync()) {
         throwToolExit(
-          'Stamp file for local artifact "${dep.name}" for extension "$extensionName" was not found at "${fs.path.fromUri(stampUri)}".',
+          'Stamp file for local artifact "${dep.name}" for extension "$extensionName" was not found at "$stampPath".',
         );
       }
       stampFile = resolvedStamp;
     }
-    final File file = fs.file(dep.localUri);
-    if (file.existsSync()) {
-      return ResolvedExtensionArtifact(path: fs.path.normalize(file.path), stampFile: stampFile);
-    }
-    final Directory dir = fs.directory(dep.localUri);
-    if (dir.existsSync()) {
-      return ResolvedExtensionArtifact(path: fs.path.normalize(dir.path), stampFile: stampFile);
-    }
-    throwToolExit(
-      'Local artifact "${dep.name}" for extension "$extensionName" was not found at "${fs.path.fromUri(dep.localUri)}".',
+    final String localPath = _fromLocalFileUri(
+      fs,
+      dep.localUri,
+      description: 'localUri for local artifact "${dep.name}" for extension "$extensionName"',
     );
+    final String normalizedPath = fs.path.normalize(localPath);
+    final FileSystemEntityType entityType = fs.typeSync(normalizedPath);
+    if (entityType != FileSystemEntityType.file && entityType != FileSystemEntityType.directory) {
+      throwToolExit(
+        'Local artifact "${dep.name}" for extension "$extensionName" was not found at "$localPath".',
+      );
+    }
+    return ResolvedExtensionArtifact(path: normalizedPath, stampFile: stampFile);
+  }
+
+  String _fromLocalFileUri(FileSystem fs, Uri uri, {required String description}) {
+    if (uri.host.isNotEmpty && fs.path.style.name != 'windows') {
+      throwToolExit(
+        'Invalid $description "$uri": host-bearing file URIs are only supported on Windows.',
+      );
+    }
+    return fs.path.fromUri(uri);
   }
 
   /// Ensures [dep] is present and verified in the local cache under
   /// `<cacheDir>/<extensionName>/<sha256>/<dep.name>`, deduplicating
   /// concurrent in-process requests per destination via [_inFlightDownloads].
+  ///
+  /// Because the parent directory is keyed by [RemoteArtifactDependency.sha256],
+  /// single-file artifacts are complete once atomically renamed into place,
+  /// while extracted `.zip` archives also write a `.sha256` completion stamp
+  /// file encoding the digest and declared [RemoteArtifactDependency.executables].
   Future<ResolvedExtensionArtifact> _ensureRemoteArtifactCached(
     String extensionName,
     RemoteArtifactDependency dep, {
     required bool force,
   }) async {
-    final Directory destDir = artifactDirectory(extensionName: extensionName, sha256: dep.sha256);
+    final String expectedSha = dep.sha256.toLowerCase();
+    final Directory destDir = artifactsCacheDirectory
+        .childDirectory(extensionName)
+        .childDirectory(expectedSha);
     final String destinationPath = destDir.fileSystem.path.join(destDir.path, dep.name);
     if (_inFlightDownloads[destinationPath] case final Future<ResolvedExtensionArtifact> existing) {
       return existing;
     }
 
-    final Future<ResolvedExtensionArtifact> downloadFuture = _downloadAndVerifyArtifact(
-      dep: dep,
-      destDir: destDir,
-      extensionName: extensionName,
-      force: force,
+    final ToolContext(
+      :FileSystem fs,
+      :Logger logger,
+      :OperatingSystemUtils os,
+      :Platform platform,
+    ) = _toolContext;
+    final File artifactFile = destDir.childFile(dep.name);
+    final Directory artifactDir = destDir.childDirectory(dep.name);
+    final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
+    final bool isZip = dep.isZipArchive;
+    final String expectedStamp = _expectedStampContent(dep, expectedSha);
+    final resolved = ResolvedExtensionArtifact(
+      path: isZip ? artifactDir.path : artifactFile.path,
+      stampFile: isZip ? stampFile : null,
     );
+
+    bool isArtifactCached() {
+      if (isZip) {
+        if (!artifactDir.existsSync() || !stampFile.existsSync()) {
+          return false;
+        }
+        try {
+          if (stampFile.readAsStringSync() != expectedStamp) {
+            return false;
+          }
+        } on FileSystemException {
+          return false;
+        }
+      } else {
+        final FileStat stat = artifactFile.statSync();
+        if (stat.type != FileSystemEntityType.file) {
+          return false;
+        }
+        if (dep.isExecutable && !platform.isWindows && (stat.mode & _ownerExecuteModeBit) == 0) {
+          os.makeExecutable(artifactFile);
+        }
+      }
+      logger.printTrace('Artifact "${dep.name}" for extension "$extensionName" already cached.');
+      return true;
+    }
+
+    if (!force && isArtifactCached()) {
+      return resolved;
+    }
+
+    final Future<ResolvedExtensionArtifact> downloadFuture = () async {
+      destDir.createSync(recursive: true);
+      final File lockFile = fs.file('${destDir.path}$_lockFileSuffix');
+      await fs.runLocked<void>(
+        lockPath: lockFile.path,
+        logger: logger,
+        scope: () async {
+          if (!force && isArtifactCached()) {
+            return;
+          }
+
+          final Directory stagingDir = destDir.createTempSync('.tmp_${dep.name}_');
+          final File stagingFile = stagingDir.childFile(dep.name);
+
+          final Status status = logger.startProgress(
+            'Downloading artifact "${dep.name}" for extension "$extensionName"...',
+          );
+          try {
+            await _downloadAndVerifyToStagingFile(
+              dep: dep,
+              expectedSha: expectedSha,
+              stagingFile: stagingFile,
+            );
+            _installStagedArtifact(
+              dep: dep,
+              destDir: destDir,
+              extensionName: extensionName,
+              stagingDir: stagingDir,
+              stagingFile: stagingFile,
+            );
+          } finally {
+            status.stop();
+            if (stagingDir.existsSync()) {
+              stagingDir.deleteSync(recursive: true);
+            }
+          }
+        },
+      );
+      return resolved;
+    }();
+
     _inFlightDownloads[destinationPath] = downloadFuture;
     try {
       return await downloadFuture;
@@ -394,114 +462,12 @@ class ExtensionArtifactManager {
     }
   }
 
-  /// Downloads, verifies, and installs [dep] into [destDir]
-  /// (`<cacheDir>/<extensionName>/<sha256>`), returning the
-  /// [ResolvedExtensionArtifact] for the cached file or extracted directory.
-  ///
-  /// Because [destDir] is keyed by [RemoteArtifactDependency.sha256], single-file
-  /// artifacts are complete once atomically renamed into [destDir], while
-  /// extracted `.zip` archives also write a `.sha256` completion stamp file.
-  Future<ResolvedExtensionArtifact> _downloadAndVerifyArtifact({
-    required RemoteArtifactDependency dep,
-    required Directory destDir,
-    required String extensionName,
-    required bool force,
-  }) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :OperatingSystemUtils os) = _toolContext;
-    final File artifactFile = destDir.childFile(dep.name);
-    final Directory artifactDir = destDir.childDirectory(dep.name);
-    final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
-    final File lockFile = fs.file('${destDir.path}$_lockFileSuffix');
-    final bool isZip = dep.isZipArchive;
-    final resolved = ResolvedExtensionArtifact(
-      path: isZip ? artifactDir.path : artifactFile.path,
-      stampFile: isZip ? stampFile : null,
-    );
-
-    if (!force &&
-        _isArtifactCached(
-          artifactDir: artifactDir,
-          artifactFile: artifactFile,
-          artifactName: dep.name,
-          extensionName: extensionName,
-          isZip: isZip,
-          logger: logger,
-          stampFile: stampFile,
-        )) {
-      return resolved;
+  String _expectedStampContent(RemoteArtifactDependency dep, String expectedSha) {
+    if (dep.executables.isEmpty) {
+      return expectedSha;
     }
-
-    destDir.createSync(recursive: true);
-    await fs.runLocked<void>(
-      lockPath: lockFile.path,
-      logger: logger,
-      scope: () async {
-        if (!force &&
-            _isArtifactCached(
-              artifactDir: artifactDir,
-              artifactFile: artifactFile,
-              artifactName: dep.name,
-              extensionName: extensionName,
-              isZip: isZip,
-              logger: logger,
-              stampFile: stampFile,
-            )) {
-          return;
-        }
-
-        final Directory stagingDir = destDir.createTempSync('.tmp_${dep.name}_');
-        final File stagingFile = stagingDir.childFile(dep.name);
-
-        final Status status = logger.startProgress(
-          'Downloading artifact "${dep.name}" for extension "$extensionName"...',
-        );
-        try {
-          final String expectedSha = dep.sha256.toLowerCase();
-          await _downloadAndVerifyToStagingFile(
-            dep: dep,
-            expectedSha: expectedSha,
-            stagingFile: stagingFile,
-          );
-          _installStagedArtifact(
-            artifactDir: artifactDir,
-            artifactFile: artifactFile,
-            dep: dep,
-            expectedSha: expectedSha,
-            extensionName: extensionName,
-            fs: fs,
-            isZip: isZip,
-            os: os,
-            stagingDir: stagingDir,
-            stagingFile: stagingFile,
-            stampFile: stampFile,
-          );
-        } finally {
-          status.stop();
-          if (stagingDir.existsSync()) {
-            stagingDir.deleteSync(recursive: true);
-          }
-        }
-      },
-    );
-    return resolved;
-  }
-
-  bool _isArtifactCached({
-    required Directory artifactDir,
-    required File artifactFile,
-    required String artifactName,
-    required String extensionName,
-    required bool isZip,
-    required Logger logger,
-    required File stampFile,
-  }) {
-    final bool cached = isZip
-        ? artifactDir.existsSync() && stampFile.existsSync()
-        : artifactFile.existsSync();
-    if (cached) {
-      logger.printTrace('Artifact "$artifactName" for extension "$extensionName" already cached.');
-    }
-    return cached;
+    final List<String> sortedExecutables = dep.executables.toList()..sort();
+    return '$expectedSha\n${sortedExecutables.join('\n')}';
   }
 
   /// Streams the artifact from [RemoteArtifactDependency.url] into [stagingFile]
@@ -526,16 +492,15 @@ class ExtensionArtifactManager {
         );
       }
 
-      final IOSink sink = stagingFile.openWrite();
+      final RandomAccessFile randomAccessFile = stagingFile.openSync(mode: FileMode.writeOnly);
       final ByteConversionSink hashSink = sha256.startChunkedConversion(digestSink);
       try {
         await for (final List<int> chunk in response) {
-          sink.add(chunk);
+          randomAccessFile.writeFromSync(chunk);
           hashSink.add(chunk);
         }
-        await sink.flush();
       } finally {
-        await sink.close();
+        randomAccessFile.closeSync();
         hashSink.close();
       }
     } on IOException catch (e) {
@@ -545,7 +510,7 @@ class ExtensionArtifactManager {
     }
 
     final Digest actualDigest = digestSink.events.single;
-    if (actualDigest.toString().toLowerCase() != expectedSha) {
+    if (actualDigest.toString() != expectedSha) {
       throwToolExit('''
 SHA-256 checksum mismatch for artifact "${dep.name}" from ${dep.url}.
 Expected: $expectedSha
@@ -553,30 +518,27 @@ Actual:   $actualDigest''');
     }
   }
 
-  /// Installs a verified [stagingFile] into its final cache destination
-  /// ([artifactDir] with [stampFile] when [isZip] is `true`, or [artifactFile]
-  /// otherwise) and applies declared POSIX executable permissions.
+  /// Installs a verified [stagingFile] into its final cache destination under
+  /// [destDir] and applies declared POSIX executable permissions.
   void _installStagedArtifact({
-    required Directory artifactDir,
-    required File artifactFile,
     required RemoteArtifactDependency dep,
-    required String expectedSha,
+    required Directory destDir,
     required String extensionName,
-    required FileSystem fs,
-    required bool isZip,
-    required OperatingSystemUtils os,
     required Directory stagingDir,
     required File stagingFile,
-    required File stampFile,
   }) {
-    if (isZip) {
-      if (stampFile.existsSync()) {
-        stampFile.deleteSync();
-      }
+    final ToolContext(:FileSystem fs, :OperatingSystemUtils os) = _toolContext;
+    final String targetPath = fs.path.join(destDir.path, dep.name);
+    final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
+    final FileSystemEntity stagedEntity;
+    File? stagingStamp;
+    if (dep.isZipArchive) {
       final Directory extractedDir = stagingDir.childDirectory(_extractedDirName)
         ..createSync(recursive: true);
       try {
         os.unzip(stagingFile, extractedDir);
+      } on ToolExit {
+        rethrow;
       } on Object catch (e) {
         throwToolExit('Failed to extract artifact "${dep.name}" from ${dep.url}: $e');
       }
@@ -587,21 +549,38 @@ Actual:   $actualDigest''');
         fs: fs,
         os: os,
       );
-      if (artifactDir.existsSync()) {
-        artifactDir.deleteSync(recursive: true);
-      }
-      extractedDir.renameSync(artifactDir.path);
-      final File stagingStamp = stagingDir.childFile(_sha256StampSuffix)
-        ..writeAsStringSync(expectedSha);
-      stagingStamp.renameSync(stampFile.path);
+      stagingStamp = stagingDir.childFile(_sha256StampSuffix)
+        ..writeAsStringSync(_expectedStampContent(dep, dep.sha256.toLowerCase()));
+      stagedEntity = extractedDir;
     } else {
       if (dep.isExecutable) {
         os.makeExecutable(stagingFile);
       }
-      if (artifactFile.existsSync()) {
-        artifactFile.deleteSync();
-      }
-      stagingFile.renameSync(artifactFile.path);
+      stagedEntity = stagingFile;
+    }
+    if (stampFile.existsSync()) {
+      stampFile.deleteSync();
+    }
+    if (dep.isZipArchive ||
+        fs.typeSync(targetPath, followLinks: false) != FileSystemEntityType.file) {
+      _deleteEntityIfExists(fs, targetPath);
+    }
+    stagedEntity.renameSync(targetPath);
+    stagingStamp?.renameSync(stampFile.path);
+  }
+
+  void _deleteEntityIfExists(FileSystem fs, String path) {
+    switch (fs.typeSync(path, followLinks: false)) {
+      case FileSystemEntityType.directory:
+        fs.directory(path).deleteSync(recursive: true);
+      case FileSystemEntityType.file:
+        fs.file(path).deleteSync();
+      case FileSystemEntityType.link:
+        fs.link(path).deleteSync();
+      case FileSystemEntityType.notFound:
+      case FileSystemEntityType.pipe:
+      case FileSystemEntityType.unixDomainSock:
+        break;
     }
   }
 
@@ -616,7 +595,6 @@ Actual:   $actualDigest''');
     required OperatingSystemUtils os,
   }) {
     for (final String relativePath in dep.executables) {
-      assert(ArtifactDependency.isValidExecutableSubpath(relativePath));
       final List<String> segments = relativePath.split('/');
       String currentPath = extractedDir.path;
       for (var i = 0; i < segments.length - 1; i++) {

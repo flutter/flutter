@@ -202,15 +202,13 @@ class BuildCommand extends FlutterCommand {
 
   @override
   Future<void> initializeDynamicOptions() async {
-    final ExtensionBuildManager? extensionBuildManager = _extensionBuildManager;
-    final ExtensionArtifactManager? extensionArtifactManager = _extensionArtifactManager;
-    if (extensionBuildManager != null && extensionArtifactManager != null) {
+    if (_extensionBuildManager case final extensionBuildManager?) {
       final List<ExtensionBuildTarget> targets = await extensionBuildManager.getBuildTargets();
       for (final target in targets) {
         if (!subcommands.containsKey(target.name)) {
           _addSubcommand(
             ExtensionBuildSubCommand(
-              artifactManager: extensionArtifactManager,
+              artifactManager: _extensionArtifactManager,
               buildManager: extensionBuildManager,
               target: target,
               toolContext: toolContext,
@@ -275,11 +273,11 @@ abstract class BuildSubCommand extends FlutterCommand with PubAndToolingCommandM
 /// A dynamically registered `flutter build` subcommand backed by a tool extension.
 class ExtensionBuildSubCommand extends BuildSubCommand {
   ExtensionBuildSubCommand({
-    required this._artifactManager,
     required this._buildManager,
     required this.target,
     required super.toolContext,
     required super.verboseHelp,
+    this._artifactManager,
   }) : super(logger: toolContext.logger) {
     registerOptionBundle(const BuildModeOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
@@ -288,7 +286,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
     ], verboseHelp: verboseHelp);
   }
 
-  final ExtensionArtifactManager _artifactManager;
+  final ExtensionArtifactManager? _artifactManager;
   final ExtensionBuildManager _buildManager;
 
   /// The custom build target definition provided by the tool extension.
@@ -303,12 +301,14 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
   @override
   Future<FlutterCommandResult> runCommand() async {
     final String? targetPlatform = target.targetPlatform;
-    final Map<String, ResolvedExtensionArtifact> extensionArtifacts = await _artifactManager
-        .ensureArtifactsDownloaded(
-          artifactNames: customArtifactNamesForBuildTarget(target),
-          extensionName: _buildManager.extensionNameForBuildTarget(target.name),
-          targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
-        );
+    final ExtensionArtifactManager? artifactManager = _artifactManager;
+    final Map<String, ResolvedExtensionArtifact> extensionArtifacts = artifactManager != null
+        ? await artifactManager.ensureArtifactsDownloaded(
+            artifactNames: customArtifactNamesForBuildTarget(target),
+            extensionName: _buildManager.extensionNameForBuildTarget(target.name),
+            targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+          )
+        : const <String, ResolvedExtensionArtifact>{};
     final ToolContext(:Artifacts artifacts, :Cache cache, :Config config, :FileSystem fs) =
         toolContext;
     final Directory projectDir = fs.currentDirectory;
