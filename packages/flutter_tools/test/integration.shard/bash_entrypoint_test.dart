@@ -136,6 +136,8 @@ echo executed dart binary
     }
   });
 
+  test('shared.sh rebuilds the tool using the offline pub cache', expectOfflineToolBootstrap);
+
   // Regresion test for https://github.com/flutter/flutter/issues/171024.
   test('shared.sh does not rebuild the flutter tool on a no-op pub upgrade', () async {
     setupToolsEntrypointNewerPubpsec();

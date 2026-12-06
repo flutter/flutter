@@ -20,6 +20,11 @@ rather than `flutter upgrade`.
 The `flutter` tool itself is built when you run `flutter` for the first time and each time
 you run `git pull --rebase` (or `flutter upgrade`, or anything that changes the current commit).
 
+If the Dart SDK and all of the tool's dependencies are already cached, set
+`FLUTTER_TOOL_PUB_OFFLINE=true` to build the tool from the local pub cache.
+Run `flutter pub get --offline` with the variable set to resolve both the
+tool's dependencies and the application's dependencies offline.
+
 ## Documentation
 
 The rest of this document assumes that `flutter` and `dart` on your path resolve
