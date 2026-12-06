@@ -117,6 +117,11 @@ void SurfaceContextVK::MarkFrameEnd() {
 }
 
 void SurfaceContextVK::UpdateSurfaceSize(const ISize& size) const {
+  // The swapchain is null after |TeardownSwapchain| until a later
+  // |SetSwapchain| succeeds. A resize in that window has nothing to resize.
+  if (!swapchain_) {
+    return;
+  }
   swapchain_->UpdateSurfaceSize(size);
 }
 
