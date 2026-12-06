@@ -31,7 +31,8 @@ static const constexpr size_t kHostBufferArenaSize = 4u;
 /// after they were written. Nothing guarantees that few frames are in
 /// flight, so with a [GpuSubmissionTracker] the reuse is made safe. Entries
 /// whose GPU work has not completed by the time they come up for reuse are
-/// kept alive off to the side and replaced with fresh allocations.
+/// kept alive off to the side and replaced with fresh allocations on the next
+/// Emplace.
 class HostBuffer {
  public:
   static std::shared_ptr<HostBuffer> Create(
@@ -163,7 +164,7 @@ class HostBuffer {
   /// A false return value indicates an unrecoverable allocation failure.
   [[nodiscard]] bool MaybeCreateNewBuffer();
 
-  const std::shared_ptr<DeviceBuffer>& GetCurrentBuffer() const;
+  DeviceBuffer* GetCurrentBuffer();
 
   [[nodiscard]] BufferView Emplace(const void* buffer, size_t length);
 
