@@ -2,19 +2,28 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <functional>
+#include <initializer_list>
+#include <string>
 #include <unordered_map>
+#include <vector>
+#include "flutter/display_list/dl_builder.h"
 #include "flutter/display_list/dl_tile_mode.h"
 #include "flutter/testing/testing.h"
 #include "gtest/gtest.h"
+#include "impeller/base/validation.h"
 #include "impeller/display_list/aiks_unittests.h"
 #include "impeller/display_list/canvas.h"
+#include "impeller/display_list/dl_dispatcher.h"
 #include "impeller/display_list/dl_image_impeller.h"
 #include "impeller/display_list/dl_runtime_effect_impeller.h"
 #include "impeller/display_list/dl_vertices_geometry.h"
+#include "impeller/entity/render_target_cache.h"
 #include "impeller/geometry/geometry_asserts.h"
 #include "impeller/playground/playground.h"
 #include "impeller/playground/widgets.h"
 #include "impeller/renderer/render_target.h"
+#include "impeller/typographer/backends/skia/typographer_context_skia.h"
 #include "third_party/abseil-cpp/absl/status/status_matchers.h"
 
 namespace impeller {
@@ -625,6 +634,466 @@ TEST(CanvasTest, NonAntialiasedPaintIncompatibleWithSDFRendering) {
 TEST(CanvasTest, AntialiasedPaintCompatibleWithSDFRendering) {
   Paint paint;
   EXPECT_TRUE(Canvas::IsCompatibleWithSDFRendering(paint));
+}
+
+namespace {
+
+class ScopedValidationCapture {
+ public:
+  ScopedValidationCapture() {
+    ImpellerValidationErrorsSetCallback(
+        [this](const char* message, const char* file, int line) -> bool {
+          messages_.emplace_back(message);
+          return true;
+        });
+  }
+
+  ~ScopedValidationCapture() { ImpellerValidationErrorsSetCallback(nullptr); }
+
+  const std::vector<std::string>& messages() const { return messages_; }
+
+  bool HasMessageContaining(std::string_view substring) const {
+    for (const auto& message : messages_) {
+      if (message.find(substring) != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool AllMessagesMatchAny(
+      std::initializer_list<std::string_view> allowed_substrings) const {
+    for (const auto& message : messages_) {
+      bool matched = false;
+      for (std::string_view allowed : allowed_substrings) {
+        if (message.find(allowed) != std::string::npos) {
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void Clear() { messages_.clear(); }
+
+ private:
+  std::vector<std::string> messages_;
+};
+
+class FailingRenderTargetAllocator : public RenderTargetCache {
+ public:
+  explicit FailingRenderTargetAllocator(std::shared_ptr<Allocator> allocator)
+      : RenderTargetCache(std::move(allocator)) {}
+
+  RenderTarget CreateOffscreen(
+      const Context& context,
+      ISize size,
+      int mip_count,
+      std::string_view label,
+      RenderTarget::AttachmentConfig color_attachment_config,
+      std::optional<RenderTarget::AttachmentConfig> stencil_attachment_config,
+      const std::shared_ptr<Texture>& existing_color_texture,
+      const std::shared_ptr<Texture>& existing_depth_stencil_texture,
+      std::optional<PixelFormat> target_pixel_format) override {
+    const size_t call = call_count_++;
+    if (should_fail_ && should_fail_(call)) {
+      return {};
+    }
+    return RenderTargetCache::CreateOffscreen(
+        context, size, mip_count, label, color_attachment_config,
+        stencil_attachment_config, existing_color_texture,
+        existing_depth_stencil_texture, target_pixel_format);
+  }
+
+  RenderTarget CreateOffscreenMSAA(
+      const Context& context,
+      ISize size,
+      int mip_count,
+      std::string_view label,
+      RenderTarget::AttachmentConfigMSAA color_attachment_config,
+      std::optional<RenderTarget::AttachmentConfig> stencil_attachment_config,
+      const std::shared_ptr<Texture>& existing_color_msaa_texture,
+      const std::shared_ptr<Texture>& existing_color_resolve_texture,
+      const std::shared_ptr<Texture>& existing_depth_stencil_texture,
+      std::optional<PixelFormat> target_pixel_format) override {
+    const size_t call = call_count_++;
+    if (should_fail_ && should_fail_(call)) {
+      return {};
+    }
+    return RenderTargetCache::CreateOffscreenMSAA(
+        context, size, mip_count, label, color_attachment_config,
+        stencil_attachment_config, existing_color_msaa_texture,
+        existing_color_resolve_texture, existing_depth_stencil_texture,
+        target_pixel_format);
+  }
+
+  void SetShouldFail(std::function<bool(size_t)> should_fail) {
+    should_fail_ = std::move(should_fail);
+  }
+
+  size_t CallCount() const { return call_count_; }
+
+ private:
+  std::function<bool(size_t)> should_fail_;
+  size_t call_count_ = 0u;
+};
+
+class DepthStencilFailingAllocator : public Allocator {
+ public:
+  DepthStencilFailingAllocator(std::shared_ptr<Allocator> delegate,
+                               PixelFormat depth_stencil_format)
+      : delegate_(std::move(delegate)),
+        depth_stencil_format_(depth_stencil_format) {}
+
+  ISize GetMaxTextureSizeSupported() const override {
+    return delegate_->GetMaxTextureSizeSupported();
+  }
+
+  std::shared_ptr<DeviceBuffer> OnCreateBuffer(
+      const DeviceBufferDescriptor& desc) override {
+    return delegate_->CreateBuffer(desc);
+  }
+
+  std::shared_ptr<Texture> OnCreateTexture(const TextureDescriptor& desc,
+                                           bool threadsafe) override {
+    if (desc.format == depth_stencil_format_) {
+      depth_stencil_failures++;
+      return nullptr;
+    }
+    auto texture = delegate_->CreateTexture(desc);
+    if (texture) {
+      color_allocations++;
+    }
+    return texture;
+  }
+
+  size_t color_allocations = 0u;
+  size_t depth_stencil_failures = 0u;
+
+ private:
+  std::shared_ptr<Allocator> delegate_;
+  PixelFormat depth_stencil_format_;
+};
+
+RenderTarget CreateValidRootRenderTarget(ContentContext& context,
+                                         ISize size = {100, 100}) {
+  TextureDescriptor desc;
+  desc.size = size;
+  desc.format = context.GetDeviceCapabilities().GetDefaultColorFormat();
+  desc.usage = TextureUsage::kRenderTarget | TextureUsage::kShaderRead;
+  desc.storage_mode = StorageMode::kDevicePrivate;
+  desc.sample_count = SampleCount::kCount1;
+  std::shared_ptr<Texture> color_tex =
+      context.GetContext()->GetResourceAllocator()->CreateTexture(desc);
+
+  ColorAttachment color0;
+  color0.load_action = LoadAction::kClear;
+  color0.store_action = StoreAction::kStore;
+  color0.texture = color_tex;
+
+  RenderTarget render_target;
+  render_target.SetColorAttachment(color0, 0);
+  return render_target;
+}
+
+}  // namespace
+
+TEST_P(AiksTest, SaveLayerAllocationFailureSkipsCleanly) {
+  ScopedValidationCapture capture;
+  auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
+      GetContext()->GetResourceAllocator());
+  rt_allocator->SetShouldFail([](size_t) { return true; });
+  ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
+                                 rt_allocator);
+  ASSERT_TRUE(content_context.IsValid());
+  auto canvas = CreateTestCanvas(content_context);
+  ASSERT_TRUE(canvas->IsValid());
+  ASSERT_EQ(canvas->GetSaveCount(), 1u);
+
+  // Failing the outer SaveLayer enters skipping mode without aborting.
+  canvas->SaveLayer({.color = Color::White().WithAlpha(0.5f)},
+                    Rect::MakeWH(100, 100), /*backdrop_filter=*/nullptr,
+                    ContentBoundsPromise::kContainsContents,
+                    /*total_content_depth=*/4,
+                    /*can_distribute_opacity=*/false);
+  EXPECT_EQ(canvas->GetSaveCount(), 2u);
+  EXPECT_FALSE(canvas->GetLocalCoverageLimit().has_value());
+
+  // Nested SaveLayer, clip, and draw calls stay balanced while skipping.
+  canvas->SaveLayer({.color = Color::White().WithAlpha(0.5f)},
+                    Rect::MakeWH(50, 50), /*backdrop_filter=*/nullptr,
+                    ContentBoundsPromise::kContainsContents,
+                    /*total_content_depth=*/2,
+                    /*can_distribute_opacity=*/false);
+  EXPECT_EQ(canvas->GetSaveCount(), 3u);
+  FillRectGeometry clip_geom(Rect::MakeWH(25, 25));
+  canvas->ClipGeometry(clip_geom, Entity::ClipOperation::kIntersect);
+  canvas->DrawRect(Rect::MakeWH(25, 25), {.color = Color::Red()});
+
+  EXPECT_TRUE(canvas->Restore());
+  EXPECT_EQ(canvas->GetSaveCount(), 2u);
+  EXPECT_TRUE(canvas->Restore());
+  EXPECT_EQ(canvas->GetSaveCount(), 1u);
+  EXPECT_TRUE(canvas->GetLocalCoverageLimit().has_value());
+
+  canvas->EndReplay();
+  EXPECT_EQ(canvas->GetSaveCount(), 1u);
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Failed to allocate render target for SaveLayer"));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0.",
+       "Failed to allocate render target for SaveLayer"}));
+}
+
+TEST_P(AiksTest, SaveLayerDepthStencilAllocationFailureSkipsCleanly) {
+  ScopedValidationCapture capture;
+  auto ds_failing_allocator = std::make_shared<DepthStencilFailingAllocator>(
+      GetContext()->GetResourceAllocator(),
+      GetContext()->GetCapabilities()->GetDefaultDepthStencilFormat());
+  auto rt_cache = std::make_shared<RenderTargetCache>(ds_failing_allocator);
+  ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
+                                 rt_cache);
+  ASSERT_TRUE(content_context.IsValid());
+  auto canvas = CreateTestCanvas(content_context);
+  ASSERT_TRUE(canvas->IsValid());
+  ASSERT_EQ(canvas->GetSaveCount(), 1u);
+
+  // Color allocation succeeds while depth/stencil fails; the subpass must be
+  // rejected and skipped without caching the incomplete target.
+  canvas->SaveLayer({.color = Color::White().WithAlpha(0.5f)},
+                    Rect::MakeWH(100, 100), /*backdrop_filter=*/nullptr,
+                    ContentBoundsPromise::kContainsContents,
+                    /*total_content_depth=*/4,
+                    /*can_distribute_opacity=*/false);
+  EXPECT_EQ(canvas->GetSaveCount(), 2u);
+  EXPECT_EQ(rt_cache->CachedTextureCount(), 0u);
+  EXPECT_FALSE(canvas->GetLocalCoverageLimit().has_value());
+  EXPECT_GT(ds_failing_allocator->color_allocations, 0u);
+  EXPECT_EQ(ds_failing_allocator->depth_stencil_failures, 1u);
+
+  FillRectGeometry clip_geom(Rect::MakeWH(50, 50));
+  canvas->ClipGeometry(clip_geom, Entity::ClipOperation::kIntersect);
+  canvas->DrawRect(Rect::MakeWH(50, 50), {.color = Color::Red()});
+  EXPECT_TRUE(canvas->Restore());
+  EXPECT_EQ(canvas->GetSaveCount(), 1u);
+
+  canvas->EndReplay();
+  EXPECT_EQ(canvas->GetSaveCount(), 1u);
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Failed to allocate render target for SaveLayer"));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0.",
+       "Failed to allocate render target for SaveLayer"}));
+}
+
+TEST_P(AiksTest, DrawDisplayListOpacityWithRTreeAllocationFailure) {
+  ScopedValidationCapture capture;
+  auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
+      GetContext()->GetResourceAllocator());
+  rt_allocator->SetShouldFail([](size_t) { return true; });
+  ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
+                                 rt_allocator);
+  ASSERT_TRUE(content_context.IsValid());
+
+  // Build a child DisplayList with an r-tree and overlapping draws so
+  // can_apply_group_opacity() is false, forcing SaveLayer allocation in
+  // DlDispatcherBase::drawDisplayList().
+  flutter::DisplayListBuilder child_builder(flutter::DlRect::MakeWH(100, 100),
+                                            /*prepare_rtree=*/true);
+  flutter::DlPaint paint;
+  paint.setColor(flutter::DlColor::kRed());
+  child_builder.DrawRect(flutter::DlRect::MakeXYWH(0, 0, 80, 80), paint);
+  paint.setColor(flutter::DlColor::kBlue());
+  child_builder.DrawRect(flutter::DlRect::MakeXYWH(20, 20, 80, 80), paint);
+  sk_sp<flutter::DisplayList> child_dl = child_builder.Build();
+  ASSERT_TRUE(child_dl->has_rtree());
+  ASSERT_FALSE(child_dl->can_apply_group_opacity());
+
+  flutter::DisplayListBuilder parent_builder(flutter::DlRect::MakeWH(100, 100));
+  parent_builder.DrawDisplayList(child_dl, /*opacity=*/0.5f);
+  sk_sp<flutter::DisplayList> parent_dl = parent_builder.Build();
+  RenderTarget root_target = CreateValidRootRenderTarget(content_context);
+
+  const bool rendered = RenderToTarget(content_context, root_target, parent_dl,
+                                       Rect::MakeWH(100, 100),
+                                       /*reset_host_buffer=*/true,
+                                       /*is_onscreen=*/false);
+
+  EXPECT_TRUE(rendered);
+  EXPECT_EQ(rt_allocator->CallCount(), 1u);
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Failed to allocate render target for SaveLayer"));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0.",
+       "Failed to allocate render target for SaveLayer"}));
+}
+
+TEST_P(AiksTest, FailedSaveLayerPreservesParentDistributedOpacity) {
+  ScopedValidationCapture capture;
+  auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
+      GetContext()->GetResourceAllocator());
+  rt_allocator->SetShouldFail([](size_t) { return true; });
+  ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
+                                 rt_allocator);
+  ASSERT_TRUE(content_context.IsValid());
+  auto canvas = CreateTestCanvas(content_context);
+  ASSERT_TRUE(canvas->IsValid());
+
+  // Enter a peephole distributed-opacity SaveLayer (no offscreen allocation).
+  canvas->SaveLayer({.color = Color::White().WithAlpha(0.5f)},
+                    Rect::MakeWH(100, 100), /*backdrop_filter=*/nullptr,
+                    ContentBoundsPromise::kContainsContents,
+                    /*total_content_depth=*/4,
+                    /*can_distribute_opacity=*/true);
+  EXPECT_FLOAT_EQ(canvas->GetDistributedOpacity(), 0.5f);
+
+  // Nested SaveLayer fails offscreen allocation and must not clobber the
+  // parent's distributed_opacity.
+  canvas->SaveLayer({.color = Color::White().WithAlpha(0.5f)},
+                    Rect::MakeWH(50, 50), /*backdrop_filter=*/nullptr,
+                    ContentBoundsPromise::kContainsContents,
+                    /*total_content_depth=*/2,
+                    /*can_distribute_opacity=*/false);
+  EXPECT_TRUE(canvas->Restore());
+  EXPECT_FLOAT_EQ(canvas->GetDistributedOpacity(), 0.5f);
+
+  canvas->DrawRect(Rect::MakeWH(10, 10), {.color = Color::Green()});
+  EXPECT_TRUE(canvas->Restore());
+  EXPECT_EQ(canvas->GetSaveCount(), 1u);
+  EXPECT_FLOAT_EQ(canvas->GetDistributedOpacity(), 1.0f);
+
+  canvas->EndReplay();
+  EXPECT_EQ(canvas->GetSaveCount(), 1u);
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Failed to allocate render target for SaveLayer"));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0.",
+       "Failed to allocate render target for SaveLayer"}));
+}
+
+TEST_P(AiksTest, BackdropFilterSaveLayerAllocationFailureKeepsStackBalanced) {
+  ScopedValidationCapture capture;
+  auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
+      GetContext()->GetResourceAllocator());
+  // Allow call 0 (root requires_readback offscreen target), then fail all
+  // subsequent allocations (secondary flip texture and/or subpass target).
+  rt_allocator->SetShouldFail([](size_t call) { return call >= 1u; });
+  ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
+                                 rt_allocator);
+  ASSERT_TRUE(content_context.IsValid());
+  auto canvas = CreateTestCanvas(content_context, Rect::MakeWH(100, 100),
+                                 /*requires_readback=*/true);
+  ASSERT_TRUE(canvas->IsValid());
+  canvas->SetBackdropData({}, 1);
+  canvas->DrawRect(Rect::MakeWH(50, 50), {.color = Color::Azure()});
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(4, 4, flutter::DlTileMode::kClamp);
+
+  canvas->SaveLayer({}, Rect::MakeWH(50, 50), blur.get(),
+                    ContentBoundsPromise::kContainsContents,
+                    /*total_content_depth=*/2,
+                    /*can_distribute_opacity=*/false);
+  EXPECT_EQ(canvas->GetSaveCount(), 2u);
+  canvas->DrawRect(Rect::MakeWH(20, 20), {.color = Color::Red()});
+  EXPECT_TRUE(canvas->Restore());
+  EXPECT_EQ(canvas->GetSaveCount(), 1u);
+
+  canvas->EndReplay();
+  EXPECT_EQ(canvas->GetSaveCount(), 1u);
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Failed to allocate render target for SaveLayer"));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0.",
+       "Failed to allocate render target for SaveLayer"}));
+}
+
+TEST_P(AiksTest, InvalidRootRenderTargetSkipsDrawsAndEndReplay) {
+  ScopedValidationCapture capture;
+  ContentContext& context = GetContentContext();
+  RenderTarget empty_target;
+
+  Canvas canvas(context, empty_target, /*is_onscreen=*/false,
+                /*requires_readback=*/false);
+  EXPECT_FALSE(canvas.IsValid());
+  EXPECT_FALSE(canvas.GetLocalCoverageLimit().has_value());
+
+  canvas.DrawPaint({.color = Color::Red()});
+  canvas.DrawRect(Rect::MakeWH(100, 100), {.color = Color::Blue()});
+  canvas.Save(1);
+  EXPECT_EQ(canvas.GetSaveCount(), 2u);
+  EXPECT_TRUE(canvas.Restore());
+  EXPECT_EQ(canvas.GetSaveCount(), 1u);
+
+  // EndReplay() must be a safe no-op that leaves the canvas invalid and in
+  // skipping mode.
+  canvas.EndReplay();
+  EXPECT_EQ(canvas.GetSaveCount(), 1u);
+  EXPECT_FALSE(canvas.IsValid());
+  EXPECT_FALSE(canvas.GetLocalCoverageLimit().has_value());
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Cannot setup root render pass with an invalid render target."));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0.",
+       "Cannot setup root render pass with an invalid render target."}));
+}
+
+TEST_P(AiksTest, RenderToTargetAndDisplayListToTextureHandleInvalidRoot) {
+  ScopedValidationCapture capture;
+  auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
+      GetContext()->GetResourceAllocator());
+  rt_allocator->SetShouldFail([](size_t) { return true; });
+  ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
+                                 rt_allocator);
+  ASSERT_TRUE(content_context.IsValid());
+
+  // Build a DisplayList with a root backdrop filter so requires_readback_ is
+  // true in Canvas::SetupRenderPass().
+  flutter::DisplayListBuilder builder(flutter::DlRect::MakeWH(100, 100));
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(4, 4, flutter::DlTileMode::kClamp);
+  builder.SaveLayer(std::nullopt, nullptr, blur.get());
+  flutter::DlPaint paint;
+  paint.setColor(flutter::DlColor::kGreen());
+  builder.DrawRect(flutter::DlRect::MakeWH(50, 50), paint);
+  builder.Restore();
+  sk_sp<flutter::DisplayList> dl = builder.Build();
+  ASSERT_TRUE(dl->root_has_backdrop_filter());
+  RenderTarget valid_root = CreateValidRootRenderTarget(content_context);
+
+  // Passing an invalid root RenderTarget fails before dispatch.
+  EXPECT_FALSE(RenderToTarget(content_context, RenderTarget{}, dl,
+                              Rect::MakeWH(100, 100),
+                              /*reset_host_buffer=*/true,
+                              /*is_onscreen=*/false));
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Render target does not have color attachment at index 0."));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0."}));
+  capture.Clear();
+
+  // Failing the requires_readback_ offscreen root allocation returns false
+  // from RenderToTarget() and nullptr from DisplayListToTexture().
+  EXPECT_FALSE(RenderToTarget(content_context, valid_root, dl,
+                              Rect::MakeWH(100, 100),
+                              /*reset_host_buffer=*/true,
+                              /*is_onscreen=*/false));
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Failed to allocate offscreen root render target for readback."));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0.",
+       "Failed to allocate offscreen root render target for readback."}));
+  capture.Clear();
+
+  EXPECT_EQ(DisplayListToTexture(dl, {100, 100}, content_context), nullptr);
+  EXPECT_TRUE(capture.HasMessageContaining(
+      "Failed to allocate offscreen root render target for readback."));
+  EXPECT_TRUE(capture.AllMessagesMatchAny(
+      {"Render target does not have color attachment at index 0.",
+       "Failed to allocate offscreen root render target for readback."}));
 }
 
 }  // namespace testing
