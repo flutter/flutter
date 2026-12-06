@@ -27,6 +27,29 @@ namespace flutter {
 class PlatformViewIOS;
 
 /**
+ * The numbers behind a spoken scroll status. Compared across frames to skip
+ * repeated announcements without building strings.
+ */
+struct AccessibilityScrollStatus {
+  enum class Form { kNone, kRows, kPage };
+
+  Form form = Form::kNone;
+  int32_t uid = -1;
+  // 1-based first visible row (for kRows) or current page (for kPage).
+  int64_t range_start = 0;
+  // 1-based last visible row (for kRows); unused for kPage.
+  int64_t range_end = 0;
+  // Total rows (for kRows) or total pages (for kPage).
+  int64_t total_count = 0;
+
+  // Renders this status as the string UIAccessibilityPageScrolledNotification
+  // expects, or nil if there is nothing accurate to say.
+  NSString* Format() const;
+
+  bool operator==(const AccessibilityScrollStatus& other) const = default;
+};
+
+/**
  * An accessibility instance is bound to the `FlutterEngine` through
  * `PlatformViewIOS` and can be rebound to one `FlutterViewController` at a
  * time.
@@ -116,6 +139,9 @@ class AccessibilityBridge final : public AccessibilityBridgeIos {
   // (i.e. the status bar or keyboard)
   static constexpr int32_t kSemanticObjectIdInvalid = -1;
   int32_t last_focused_semantics_object_id_ = kSemanticObjectIdInvalid;
+
+  // The last announced scroll status, used to skip repeats.
+  AccessibilityScrollStatus last_scroll_status_;
 
   NSMutableDictionary<NSNumber*, SemanticsObject*>* objects_;
   FlutterBasicMessageChannel* accessibility_channel_;
