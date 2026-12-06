@@ -234,15 +234,8 @@ TEST_F(FlutterViewControllerTest, ReparentsPluginWhenAccessibilityDisabled) {
   NSView* dummyView = [[NSView alloc] initWithFrame:CGRectZero];
   [viewController.view addSubview:dummyView];
 
-  NSDictionary* setClientConfig = @{
-    @"viewId" : @(flutter::kFlutterImplicitViewId),
-  };
-  FlutterMethodCall* methodCall =
-      [FlutterMethodCall methodCallWithMethodName:@"TextInput.setClient"
-                                        arguments:@[ @(1), setClientConfig ]];
-  FlutterResult result = ^(id result) {
-  };
-  [engine.textInputPlugin handleMethodCall:methodCall result:result];
+  InternalFlutter_TextInput_Attach(engine.engineIdentifier, flutter::kFlutterImplicitViewId, false,
+                                   kFlutterTextInputContentTypeNone);
 
   // Attaches FlutterTextInputPlugin to the view;
   [dummyView addSubview:engine.textInputPlugin];
@@ -485,20 +478,10 @@ TEST_F(FlutterViewControllerTest, testViewControllerIsReleased) {
                                                      defer:NO];
   window.contentView = viewController.view;
 
-  NSDictionary* setClientConfig = @{
-    @"viewId" : @(flutter::kFlutterImplicitViewId),
-  };
-  FlutterMethodCall* methodCall =
-      [FlutterMethodCall methodCallWithMethodName:@"TextInput.setClient"
-                                        arguments:@[ @(1), setClientConfig ]];
-  FlutterResult result = ^(id result) {
-  };
-  [viewController.engine.textInputPlugin handleMethodCall:methodCall result:result];
-
-  [viewController.engine.textInputPlugin
-      handleMethodCall:[FlutterMethodCall methodCallWithMethodName:@"TextInput.show" arguments:@[]]
-                result:^(id){
-                }];
+  InternalFlutter_TextInput_Attach(viewController.engine.engineIdentifier,
+                                   flutter::kFlutterImplicitViewId, false,
+                                   kFlutterTextInputContentTypeNone);
+  InternalFlutter_TextInput_Show(viewController.engine.engineIdentifier);
 
   // Make the textInputPlugin first responder. This should still result in
   // view controller reporting the key event.
