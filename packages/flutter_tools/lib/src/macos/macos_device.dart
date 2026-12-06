@@ -134,11 +134,70 @@ class MacOSDevice extends DesktopDevice {
       logger.printError('Failed to foreground app; application bundle not found');
       return;
     }
-    processManager.run(<String>['open', applicationBundle]).then((ProcessResult result) {
-      if (result.exitCode != 0) {
-        logger.printError('Failed to foreground app; open returned ${result.exitCode}');
+    unawaited(
+      _foregroundApp(
+        applicationBundle: applicationBundle,
+        process: process,
+        logger: logger,
+        processManager: processManager,
+      ),
+    );
+  }
+
+  /// How many times [onAttached] runs `open` before reporting a failure.
+  @visibleForTesting
+  static const foregroundAttempts = 10;
+
+  /// The delay between `open` attempts in [onAttached].
+  @visibleForTesting
+  static const foregroundRetryDelay = Duration(milliseconds: 100);
+
+  /// Runs `open` on [applicationBundle] until it succeeds, the app exits, or
+  /// [foregroundAttempts] is reached.
+  ///
+  /// The tool starts the app by executing its binary directly, and
+  /// [onAttached] runs as soon as the VM service is discovered. At that point
+  /// the app has usually not finished registering with LaunchServices, so
+  /// `open` fails with `_LSOpenURLsWithCompletionHandler() failed with error
+  /// -600` (procNotFound) and exits with 1. Registration finishes a fraction
+  /// of a second later, so retrying for a short time brings the app to the
+  /// foreground. See https://github.com/flutter/flutter/issues/176850.
+  ///
+  /// Retrying stops once [process] exits: `open` on a bundle whose app is not
+  /// running would launch a second copy outside the tool's control.
+  Future<void> _foregroundApp({
+    required String applicationBundle,
+    required Process process,
+    required Logger logger,
+    required ProcessManager processManager,
+  }) async {
+    var appExited = false;
+    unawaited(process.exitCode.then((_) => appExited = true));
+    // If the app has already exited, the callback above runs in a microtask.
+    // Let it run before the first attempt, so `open` cannot relaunch the app.
+    await Future<void>.value();
+
+    ProcessResult? result;
+    for (var attempt = 1; attempt <= foregroundAttempts; attempt++) {
+      if (appExited) {
+        return;
       }
-    });
+      result = await processManager.run(<String>['open', applicationBundle]);
+      if (result.exitCode == 0) {
+        return;
+      }
+      if (attempt < foregroundAttempts) {
+        await Future<void>.delayed(foregroundRetryDelay);
+      }
+    }
+    if (appExited) {
+      return;
+    }
+    final String stderr = (result!.stderr as String).trim();
+    logger.printError(
+      'Failed to foreground app; open returned ${result.exitCode}'
+      '${stderr.isEmpty ? '' : ': $stderr'}',
+    );
   }
 
   @override
