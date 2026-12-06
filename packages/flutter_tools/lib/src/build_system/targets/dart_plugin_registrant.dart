@@ -13,6 +13,7 @@ import '../../flutter_plugins.dart';
 import '../../isolated/mustache_template.dart';
 import '../../project.dart';
 import '../build_system.dart';
+import 'extension.dart' show resolveCustomPluginPlatformKey, resolveTargetPlatform;
 
 /// Generates a new `./dart_tool/flutter_build/dart_plugin_registrant.dart`
 /// based on the current dependency map in `pubspec.lock`.
@@ -51,6 +52,7 @@ class DartPluginRegistrantTarget extends Target {
       project,
       packageConfig,
       mainFile,
+      customPlatformKey: resolveCustomPluginPlatformKey(environment.defines),
       flutterRoot: environment.flutterRootDir.path,
       logger: environment.logger,
       templateRenderer: templateRenderer,
@@ -62,16 +64,13 @@ class DartPluginRegistrantTarget extends Target {
     if (!environment.generateDartPluginRegistry) {
       return true;
     }
-    final String? platformName = environment.defines[kTargetPlatform];
-    final TargetPlatform? targetPlatform = platformName == null
-        ? null
-        : TargetPlatform.fromName(platformName);
+    final (:TargetPlatform? builtIn, custom: _) = resolveTargetPlatform(environment.defines);
     // TODO(stuartmorgan): Investigate removing this check entirely; ideally the
     // source generation step shouldn't be platform dependent, and the generated
     // code should just do the right thing on every platform.
     // Failing that, consider throwing if `targetPlatform` isn't set and finding
     // all violations, as it's not consistently set here.
-    return switch (targetPlatform?.os) {
+    return switch (builtIn?.os) {
       .fuchsia || .web => true,
       _ => false,
     };

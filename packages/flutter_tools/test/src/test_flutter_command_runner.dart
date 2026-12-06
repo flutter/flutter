@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
@@ -99,6 +100,7 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     DeviceManager? deviceManager,
     DevtoolsLauncher? devtoolsLauncher,
     Doctor? doctor,
+    ExtensionBuildManager? extensionBuildManager,
     ExtensionManager? extensionManager,
     FeatureFlags? featureFlags,
     GradleUtils? gradleUtils,
@@ -129,6 +131,7 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
       deviceManager: deviceManager ?? FakeDeviceManager(),
       devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
       doctor: doctor ?? FakeDoctor(),
+      extensionBuildManager: extensionBuildManager,
       extensionManager: extensionManager ?? FakeExtensionManager(),
       featureFlags: featureFlags ?? TestFeatureFlags(),
       plistParser: resolvedPlistParser,
@@ -155,6 +158,7 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     required super.templatePathProvider,
     required super.templateRenderer,
     required super.toolContext,
+    super.extensionBuildManager,
     super.verboseHelp,
   });
 

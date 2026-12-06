@@ -26,6 +26,7 @@ import '../context/apple_context.dart';
 import '../convert.dart';
 import '../dart/pub.dart';
 import '../darwin/darwin.dart';
+import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../flutter_manifest.dart';
 import '../flutter_project_metadata.dart';
@@ -52,6 +53,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
     required this.templatePathProvider,
     required this.templateRenderer,
     required super.toolContext,
+    this.extensionBuildManager,
     this.net,
     super.verboseHelp = false,
   }) {
@@ -175,6 +177,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
 
   final AndroidContext androidContext;
   final AppleContext appleContext;
+  final ExtensionBuildManager? extensionBuildManager;
   final FeatureFlags featureFlags;
   final Net? net;
   final Pub pub;
@@ -600,6 +603,10 @@ class CreateCommand extends FlutterCommand with CreateBase {
     }
 
     _generatePubspecLock(relativeDir, flutterRoot: flutterRoot);
+    if (overwrite) {
+      extensionBuildManager?.deletePluginsStamp(relativeDir);
+      extensionBuildManager?.deletePluginsStamp(relativeDir.childDirectory('example'));
+    }
 
     if (shouldCallPubGet) {
       projectFactory.invalidate(relativeDir);
@@ -624,6 +631,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
         analytics: analytics,
         androidPlatform: includeAndroid,
         cocoaPods: appleContext.cocoaPods,
+        extensionBuildManager: extensionBuildManager,
         featureFlags: featureFlags,
         gradleUtils: androidContext.gradleUtils,
         iosPlatform: includeIos || includeDarwin,
