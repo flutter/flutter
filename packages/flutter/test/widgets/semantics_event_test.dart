@@ -42,13 +42,6 @@ class TestSemanticsEvent extends SemanticsEvent {
 
   @override
   Map<String, dynamic> getDataMap() {
-    final result = <String, dynamic>{};
-    if (text != null) {
-      result['text'] = text;
-    }
-    if (number != null) {
-      result['number'] = number;
-    }
-    return result;
+    return <String, dynamic>{'text': ?text, 'number': ?number};
   }
 }

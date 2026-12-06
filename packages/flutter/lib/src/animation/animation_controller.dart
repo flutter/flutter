@@ -446,7 +446,7 @@ class AnimationController extends Animation<double>
   /// [isAnimating] will return `false` but the [status] will not change,
   /// so the value of [AnimationStatus.isAnimating] might still be `true`.
   @override
-  bool get isAnimating => _ticker != null && _ticker!.isActive;
+  bool get isAnimating => _ticker?.isActive ?? false;
 
   _AnimationDirection _direction = .forward;
 
