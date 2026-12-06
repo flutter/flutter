@@ -109,6 +109,41 @@
   _node->GetDelegate()->AccessibilityPerformAction(data);
 }
 
+- (void)setAccessibilityValue:(id)value {
+  if (![value isKindOfClass:[NSString class]]) {
+    return;
+  }
+  [self performSetText:value];
+}
+
+// An assistive technology that types, such as Voice Control, replaces the selected text, or inserts
+// at the caret when nothing is selected.
+- (void)setAccessibilitySelectedText:(NSString*)text {
+  if (!_node || text == nil) {
+    return;
+  }
+  NSString* value = @(_node->GetStringAttribute(ax::mojom::StringAttribute::kValue).data());
+  int start = _node->GetIntAttribute(ax::mojom::IntAttribute::kTextSelStart);
+  int end = _node->GetIntAttribute(ax::mojom::IntAttribute::kTextSelEnd);
+  NSRange selection = NSMakeRange(value.length, 0);
+  if (start >= 0 && end >= 0 && static_cast<NSUInteger>(MAX(start, end)) <= value.length) {
+    selection = NSMakeRange(MIN(start, end), ABS(end - start));
+  }
+  [self performSetText:[value stringByReplacingCharactersInRange:selection withString:text]];
+}
+
+// Sends |text| to the framework as the field's new value. Setting the native text field's value
+// directly would bypass the framework, which owns the text.
+- (void)performSetText:(NSString*)text {
+  if (!_node) {
+    return;
+  }
+  ui::AXActionData data;
+  data.action = ax::mojom::Action::kSetValue;
+  data.value = text.UTF8String;
+  _node->GetDelegate()->AccessibilityPerformAction(data);
+}
+
 - (void)startEditing {
   if (!_plugin) {
     return;
