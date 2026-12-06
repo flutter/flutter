@@ -2886,7 +2886,7 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// Creates an instance of [SystemContextMenuController].
   ///
   /// Not shown until [show] is called.
-  SystemContextMenuController({this.onSystemHide}) {
+  SystemContextMenuController({this.onSystemHide, this.onSystemAction}) {
     ServicesBinding.systemContextMenuClient = this;
   }
 
@@ -2899,6 +2899,10 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// This is not called when [show]ing a new system context menu causes another
   /// to be hidden.
   final VoidCallback? onSystemHide;
+
+  /// Called when the platform reports a tap on a built-in system context menu
+  /// button whose action is delegated to Flutter.
+  final SystemContextMenuActionCallback? onSystemAction;
 
   static const MethodChannel _channel = SystemChannels.platform;
 
@@ -2954,6 +2958,15 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
       'This may indicate that the menu item was not properly registered.',
     );
     callback?.call();
+  }
+
+  @override
+  void handleSystemContextMenuAction(SystemContextMenuAction action, String? text) {
+    assert(!_isDisposed);
+    if (_isDisposed || !isVisible) {
+      return;
+    }
+    onSystemAction?.call(action, text);
   }
   // End SystemContextMenuClient.
 

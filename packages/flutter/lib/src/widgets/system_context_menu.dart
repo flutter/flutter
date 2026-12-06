@@ -19,8 +19,8 @@ import 'text_selection_toolbar_anchors.dart';
 
 /// Displays the system context menu on top of the Flutter view.
 ///
-/// Currently, only supports iOS 16.0 and above and displays nothing on other
-/// platforms.
+/// Supported on iOS 16.0 and above, and on Android when enabled by the
+/// embedding. Displays nothing on unsupported platforms.
 ///
 /// The context menu is the menu that appears, for example, when doing text
 /// selection. Flutter typically draws this menu itself, but this class deals
@@ -62,6 +62,7 @@ class SystemContextMenu extends StatefulWidget {
     required this.anchor,
     required this.items,
     this.onSystemHide,
+    this.onSystemAction,
   });
 
   /// Creates an instance of [SystemContextMenu] for the field indicated by the
@@ -86,7 +87,33 @@ class SystemContextMenu extends StatefulWidget {
       ),
       items: items ?? getDefaultItems(editableTextState),
       onSystemHide: () => editableTextState.hideToolbar(false),
+      onSystemAction: (SystemContextMenuAction action, String? text) {
+        _performActionOnField(editableTextState, action, text);
+      },
     );
+  }
+
+  static void _performActionOnField(
+    EditableTextState editableTextState,
+    SystemContextMenuAction action,
+    String? text,
+  ) {
+    switch (action) {
+      case SystemContextMenuAction.paste:
+        if (text != null) {
+          editableTextState.pasteProvidedText(SelectionChangedCause.toolbar, text);
+        } else {
+          editableTextState.hideToolbar();
+        }
+      case SystemContextMenuAction.cut:
+        editableTextState.cutSelection(SelectionChangedCause.toolbar);
+      case SystemContextMenuAction.copy:
+        editableTextState.copySelection(SelectionChangedCause.toolbar);
+      case SystemContextMenuAction.selectAll:
+        editableTextState.selectAll(SelectionChangedCause.toolbar);
+      case SystemContextMenuAction.share:
+        editableTextState.shareSelection(SelectionChangedCause.toolbar);
+    }
   }
 
   /// The [Rect] that the context menu should point to.
@@ -119,16 +146,24 @@ class SystemContextMenu extends StatefulWidget {
   /// to be hidden.
   final VoidCallback? onSystemHide;
 
+  /// Called when the platform delegates a built-in system menu action back to
+  /// Flutter.
+  final SystemContextMenuActionCallback? onSystemAction;
+
   /// Whether the current device supports showing the system context menu.
   ///
-  /// Currently, this is only supported on newer versions of iOS.
+  /// Returns true on iOS and Android when the platform embedding reports
+  /// support via [MediaQuery.maybeSupportsShowingSystemContextMenu].
   ///
   /// See also:
   ///
   ///  * [isSupportedByField], which uses this method and determines whether an
   ///    individual [EditableTextState] supports the system context menu.
   static bool isSupported(BuildContext context) {
-    return defaultTargetPlatform == TargetPlatform.iOS &&
+    final bool isSupportedPlatform =
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android;
+    return isSupportedPlatform &&
         (MediaQuery.maybeSupportsShowingSystemContextMenu(context) ?? false);
   }
 
@@ -198,16 +233,28 @@ class SystemContextMenu extends StatefulWidget {
 }
 
 class _SystemContextMenuState extends State<SystemContextMenu> {
+  // Tracks the active widget-managed menu so an incoming OverlayEntry replacement can hide an
+  // outgoing entry synchronously before finalizeTree() runs dispose() on the removed entry.
+  static _SystemContextMenuState? _activeState;
+
   late final SystemContextMenuController _systemContextMenuController;
 
   @override
   void initState() {
     super.initState();
-    _systemContextMenuController = SystemContextMenuController(onSystemHide: widget.onSystemHide);
+    _systemContextMenuController = SystemContextMenuController(
+      onSystemHide: widget.onSystemHide,
+      onSystemAction: (SystemContextMenuAction action, String? text) {
+        widget.onSystemAction?.call(action, text);
+      },
+    );
   }
 
   @override
   void dispose() {
+    if (_activeState == this) {
+      _activeState = null;
+    }
     _systemContextMenuController.dispose();
     super.dispose();
   }
@@ -217,6 +264,10 @@ class _SystemContextMenuState extends State<SystemContextMenu> {
     assert(SystemContextMenu.isSupported(context));
 
     if (widget.items.isNotEmpty) {
+      if (_activeState != null && _activeState != this) {
+        _activeState!._systemContextMenuController.hide();
+      }
+      _activeState = this;
       final WidgetsLocalizations localizations = WidgetsLocalizations.of(context);
       final List<IOSSystemContextMenuItemData> itemDatas = widget.items
           .map((IOSSystemContextMenuItem item) => item.getData(localizations))
