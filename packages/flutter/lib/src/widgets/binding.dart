@@ -2036,6 +2036,23 @@ void debugDumpApp() {
   debugPrint(_debugDumpAppString());
 }
 
+/// Schedule a callback for the end of this frame.
+///
+/// This is a shorthand for `WidgetsBinding.instance.addPostFrameCallback`.
+/// The binding is looked up each time this function is called, so a
+/// [WidgetsBinding] must already be initialized (for example, by [runApp] or
+/// [WidgetsFlutterBinding.ensureInitialized]).
+///
+/// {@macro flutter.scheduler.SchedulerBinding.addPostFrameCallback}
+///
+/// See also:
+///
+///  * [SchedulerBinding.addPostFrameCallback], the method this function
+///    forwards to.
+void addPostFrameCallback(FrameCallback callback, {String debugLabel = 'callback'}) {
+  WidgetsBinding.instance.addPostFrameCallback(callback, debugLabel: debugLabel);
+}
+
 /// A widget for the root of the widget tree.
 ///
 /// Exposes an [attach] method to attach the widget tree to a [BuildOwner]. That

@@ -789,11 +789,12 @@ mixin SchedulerBinding on BindingBase {
 
   /// Schedule a callback for the end of this frame.
   ///
+  /// {@template flutter.scheduler.SchedulerBinding.addPostFrameCallback}
   /// The provided callback is run immediately after a frame, just after the
   /// persistent frame callbacks (which is when the main rendering pipeline has
   /// been flushed).
   ///
-  /// This method does *not* request a new frame. If a frame is already in
+  /// This does *not* request a new frame. If a frame is already in
   /// progress and the execution of post-frame callbacks has not yet begun, then
   /// the registered callback is executed at the end of the current frame.
   /// Otherwise, the registered callback is executed after the next frame
@@ -810,6 +811,7 @@ mixin SchedulerBinding on BindingBase {
   /// In that case, the `debugLabel` argument specifies the name of the callback
   /// as it will appear in the timeline. In profile and release builds,
   /// post-frame are never traced, and the `debugLabel` argument is ignored.
+  /// {@endtemplate}
   ///
   /// See also:
   ///
