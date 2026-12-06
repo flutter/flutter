@@ -96,6 +96,15 @@ class MockGtk {
               (GObject * object, const gchar* property_name, gint value));
   MOCK_METHOD(gint, gtk_widget_get_scale_factor, (GtkWidget * widget));
 
+  // Opt in to widget realization/querying while keeping GL operations mocked.
+  bool realize_widgets = false;
+  MOCK_METHOD(GdkGLContext*,
+              gdk_window_create_gl_context,
+              (GdkWindow * window, GError** error));
+  MOCK_METHOD(gboolean,
+              gdk_gl_context_realize,
+              (GdkGLContext * context, GError** error));
+
   GThread* thread;
 };
 
