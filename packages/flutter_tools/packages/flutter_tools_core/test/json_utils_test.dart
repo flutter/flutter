@@ -316,6 +316,59 @@ void main() {
       });
     });
 
+    group('nullableDirectoryUri and fileUri', () {
+      test(
+        'nullableDirectoryUri extracts valid URI, returns null when absent, and rejects invalid',
+        () {
+          expect(const <String, Object?>{}.nullableDirectoryUri(fieldKey), isNull);
+          expect(const <String, Object?>{fieldKey: null}.nullableDirectoryUri(fieldKey), isNull);
+          expect(
+            const <String, Object?>{fieldKey: 'file:///path/to/dir/'}
+                .nullableDirectoryUri(fieldKey),
+            Uri.parse('file:///path/to/dir/'),
+          );
+          expect(
+            () => const <String, Object?>{
+              fieldKey: 'file:///path/no_slash',
+              secretKey: secretValue,
+            }.nullableDirectoryUri(fieldKey),
+            throwsFormatExceptionWith(
+              'Invalid "$fieldKey": expected trailing-slash-terminated absolute file: URI.',
+            ),
+          );
+        },
+      );
+
+      test(
+        'fileUri extracts valid file URI and rejects invalid URIs without leaking map contents',
+        () {
+          expect(
+            const <String, Object?>{fieldKey: 'file:///path/to/tool'}.fileUri(fieldKey),
+            Uri.parse('file:///path/to/tool'),
+          );
+          expect(() => const <String, Object?>{}.fileUri(fieldKey), throwsFormatException);
+          expect(
+            () => const <String, Object?>{fieldKey: 42, secretKey: secretValue}.fileUri(fieldKey),
+            throwsFormatExceptionWith('Invalid "$fieldKey": expected String, got int.'),
+          );
+          for (final invalid in const <String>[
+            'file:///path/to/dir/',
+            'http://example.com/tool',
+            'relative/tool',
+            'file:///path/to/tool?q=1',
+            'file:///path/to/tool#frag',
+          ]) {
+            expect(
+              () => <String, Object?>{fieldKey: invalid, secretKey: secretValue}.fileUri(fieldKey),
+              throwsFormatExceptionWith(
+                'Invalid "$fieldKey": expected absolute file: URI without trailing slash.',
+              ),
+            );
+          }
+        },
+      );
+    });
+
     group('stringSet', () {
       test('extracts unmodifiable set of unique strings', () {
         const json = <String, Object?>{
