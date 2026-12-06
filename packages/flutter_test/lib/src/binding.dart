@@ -3055,9 +3055,10 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
     if (_expectingFrame) {
       // set during pump
       assert(_pendingFrame != null);
-      _pendingFrame!.complete(); // unlocks the test API
+      final Completer<void> pendingFrame = _pendingFrame!;
       _pendingFrame = null;
       _expectingFrame = false;
+      binding.completeFrameAfterRender(pendingFrame); // unlocks the test API
     } else if (framePolicy != LiveTestWidgetsFlutterBindingFramePolicy.benchmark) {
       platformDispatcher.scheduleFrame();
     }

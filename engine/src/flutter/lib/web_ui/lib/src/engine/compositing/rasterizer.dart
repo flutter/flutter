@@ -284,12 +284,16 @@ abstract class DisplayCanvas {
 }
 
 /// Encapsulates a request to render a [ui.Scene] at a given physical [size].
-/// Contains the scene to render and a [Completer] which completes when the
-/// scene has been rendered.
+/// Contains the scene to render, a [Completer] which completes when the
+/// scene has been rendered (or immediately if dropped from the queue), and a
+/// [settled] [Completer] which completes only when this request—or its
+/// replacement if superseded in [RenderQueue.next]—finishes rasterizing or the
+/// view is disposed.
 typedef RenderRequest = ({
   ui.Scene scene,
   ui.Size size,
   Completer<void> completer,
+  Completer<void> settled,
   FrameTimingRecorder? recorder,
 });
 
