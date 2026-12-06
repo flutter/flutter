@@ -320,6 +320,21 @@ void main() {
         expect(invalidCount, 2);
       },
     );
+
+    test('readNumberedChoiceLine returns defaultChoiceIndex on empty input', () async {
+      final stdio = FakeStdio()
+        .._stdin = Stream<List<int>>.fromIterable(<List<int>>['\n'.codeUnits]);
+      terminalUnderTest = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
+
+      expect(
+        await terminalUnderTest.readNumberedChoiceLine(
+          defaultChoiceIndex: 1,
+          logger: BufferLogger.test(),
+          optionCount: 3,
+        ),
+        '2',
+      );
+    });
   });
 
   test('AnsiTerminal.preferredStyle', () {

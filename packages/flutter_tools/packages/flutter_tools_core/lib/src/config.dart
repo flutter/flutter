@@ -10,6 +10,7 @@ import 'json_utils.dart';
 // Matches characters disallowed by `package:args` in option names, plus `=`
 // which separates `--option=value` tokens on the CLI.
 final _invalidOptionNameChars = RegExp(r'''[ \t\r\n"'\\/=]''');
+const _stringListEquality = ListEquality<String>();
 
 void _validateOptionName(String name, String fieldName) {
   if (name.isEmpty) {
@@ -196,23 +197,17 @@ class ConfigOption {
 
   @override
   bool operator ==(Object other) {
-    const listEquality = ListEquality<String>();
     return other is ConfigOption &&
         other.name == name &&
         other.help == help &&
         other.environmentOverride == environmentOverride &&
         other.value == value &&
-        listEquality.equals(other.aliases, aliases);
+        _stringListEquality.equals(other.aliases, aliases);
   }
 
   @override
-  int get hashCode => Object.hash(
-    name,
-    help,
-    environmentOverride,
-    value,
-    const ListEquality<String>().hash(aliases),
-  );
+  int get hashCode =>
+      Object.hash(name, help, environmentOverride, value, _stringListEquality.hash(aliases));
 }
 
 /// Describes an interactive or multi-setting configuration action registered on
@@ -220,7 +215,6 @@ class ConfigOption {
 /// `--clear-ios-signing-settings`).
 @immutable
 class ConfigAction {
-  /// Creates a configuration action definition for `flutter config`.
   const ConfigAction({
     required this.help,
     required this.name,
@@ -231,14 +225,22 @@ class ConfigAction {
   /// Deserializes a [ConfigAction] from a JSON-serializable map.
   factory ConfigAction.fromJson(Map<String, Object?> json) {
     final String name = json.requiredField<String>(nameKey);
-    if (name.isEmpty) {
-      throw const FormatException('Field "$nameKey" must not be empty.');
+    _validateOptionName(name, nameKey);
+    final aliases = List<String>.unmodifiable(json.stringIterable(aliasesKey));
+    for (final alias in aliases) {
+      _validateOptionName(alias, aliasesKey);
+    }
+    final settingsKeys = List<String>.unmodifiable(json.stringIterable(settingsKeysKey));
+    for (final key in settingsKeys) {
+      if (key.isEmpty) {
+        throw const FormatException('Field "$settingsKeysKey" must not contain empty strings.');
+      }
     }
     return ConfigAction(
       name: name,
       help: json.requiredField<String>(helpKey),
-      aliases: List<String>.unmodifiable(json.stringIterable(aliasesKey)),
-      settingsKeys: List<String>.unmodifiable(json.stringIterable(settingsKeysKey)),
+      aliases: aliases,
+      settingsKeys: settingsKeys,
     );
   }
 
@@ -289,17 +291,18 @@ class ConfigAction {
 
   @override
   bool operator ==(Object other) {
-    const listEquality = ListEquality<String>();
     return other is ConfigAction &&
         other.name == name &&
         other.help == help &&
-        listEquality.equals(other.aliases, aliases) &&
-        listEquality.equals(other.settingsKeys, settingsKeys);
+        _stringListEquality.equals(other.aliases, aliases) &&
+        _stringListEquality.equals(other.settingsKeys, settingsKeys);
   }
 
   @override
-  int get hashCode {
-    const listEquality = ListEquality<String>();
-    return Object.hash(name, help, listEquality.hash(aliases), listEquality.hash(settingsKeys));
-  }
+  int get hashCode => Object.hash(
+    name,
+    help,
+    _stringListEquality.hash(aliases),
+    _stringListEquality.hash(settingsKeys),
+  );
 }

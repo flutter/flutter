@@ -98,21 +98,17 @@ abstract base class ConfigurationExtension extends ToolExtensionService {
     final Map<String, String?> currentSettings;
     try {
       name = params.requiredField<String>(actionNameParam);
-      if (name.isEmpty) {
-        throw const FormatException('Parameter "$actionNameParam" must not be empty.');
-      }
-      final Map<String, Object?>? rawSettings = params.nullableField<Map<String, Object?>>(
+      final Map<String, Object?> rawSettings = params.requiredField<Map<String, Object?>>(
         currentSettingsParam,
       );
       currentSettings = <String, String?>{
-        if (rawSettings != null)
-          for (final MapEntry(:key, :value) in rawSettings.entries)
-            key: switch (value) {
-              final String? s => s,
-              _ => throw FormatException(
-                'Invalid "$currentSettingsParam" entry "$key": expected String?, got ${value.runtimeType}.',
-              ),
-            },
+        for (final MapEntry(:key, :value) in rawSettings.entries)
+          key: switch (value) {
+            final String? s => s,
+            _ => throw FormatException(
+              'Invalid "$currentSettingsParam" entry "$key": expected String?, got ${value.runtimeType}.',
+            ),
+          },
       };
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);

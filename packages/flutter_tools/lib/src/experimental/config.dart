@@ -6,6 +6,7 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:pool/pool.dart';
 
 import '../base/config.dart';
 import '../base/io.dart';
@@ -17,12 +18,12 @@ import 'extension_discovery.dart';
 /// Represents a group of configuration settings provided by a specific extension.
 class ExtensionSettingsGroup {
   const ExtensionSettingsGroup({
+    required this.configActions,
     required this.configOptions,
     required this.extension,
     required this.extensionName,
     required this.featureFlags,
     required this.title,
-    this.configActions = const <ConfigAction>[],
   });
 
   /// The configuration extension that owns these settings.
@@ -265,38 +266,6 @@ class ExtensionConfiguration {
     return const <String, Map<String, Object?>>{};
   }
 
-  static Map<String, String?> _collectActionSettings(
-    Config config, {
-    required ConfigAction action,
-    required List<ConfigOption> configOptions,
-    required String extensionName,
-  }) {
-    final values = <String, String?>{};
-    final seenKeys = <String>{};
-    for (final ConfigOption(:name, :aliases) in configOptions) {
-      seenKeys.add(name);
-      final Object? rawValue = lookupSettingValue(
-        config,
-        name,
-        extensionName: extensionName,
-        aliases: aliases,
-      );
-      if (rawValue != null) {
-        values[name] = rawValue.toString();
-      }
-    }
-    for (final String key in action.settingsKeys) {
-      if (!seenKeys.add(key)) {
-        continue;
-      }
-      final Object? rawValue = lookupSettingValue(config, key, extensionName: extensionName);
-      if (rawValue != null) {
-        values[key] = rawValue.toString();
-      }
-    }
-    return values;
-  }
-
   /// Queries [extension] for its declared feature flags, configuration options,
   /// and configuration actions, and returns a map of its owned keys to their
   /// resolved values (`environmentOverride` > `"extensions"` settings > default
@@ -314,9 +283,6 @@ class ExtensionConfiguration {
     final values = <String, Object?>{};
     for (final ConfigAction(:settingsKeys) in actions) {
       for (final key in settingsKeys) {
-        if (values.containsKey(key)) {
-          continue;
-        }
         final value = lookupSettingValue(config, key, extensionName: extensionName)?.toString();
         if (value != null) {
           values[key] = value;
@@ -346,28 +312,49 @@ class ExtensionConfiguration {
   }
 
   /// Executes [action] on [group]'s extension with its scoped persisted
-  /// settings from [config] and validates that every returned setting key
-  /// belongs to the extension's declared [ConfigOption] names or
+  /// settings from [config] (consulting only accepted [aliasesByOptionName] for
+  /// [ConfigOption]s) and validates that every returned setting key belongs to
+  /// the extension's declared [ConfigOption] names or
   /// [ConfigAction.settingsKeys].
   static Future<Map<String, String?>> runConfigAction({
     required ConfigAction action,
+    required Map<String, List<String>> aliasesByOptionName,
     required Config config,
     required ExtensionSettingsGroup group,
   }) async {
-    final Map<String, String?> currentSettings = _collectActionSettings(
-      config,
-      action: action,
-      configOptions: group.configOptions,
-      extensionName: group.extensionName,
-    );
+    final featureFlagKeys = <String>{
+      for (final FeatureFlag(:settingName) in group.featureFlags) settingName,
+    };
+    final currentSettings = <String, String?>{};
+    final allowedKeys = <String>{};
+    for (final ConfigOption(:name) in group.configOptions) {
+      if (featureFlagKeys.contains(name)) {
+        continue;
+      }
+      allowedKeys.add(name);
+      final Object? rawValue = lookupSettingValue(
+        config,
+        name,
+        extensionName: group.extensionName,
+        aliases: aliasesByOptionName[name] ?? const <String>[],
+      );
+      if (rawValue != null) {
+        currentSettings[name] = rawValue.toString();
+      }
+    }
+    for (final String key in action.settingsKeys) {
+      if (featureFlagKeys.contains(key) || !allowedKeys.add(key)) {
+        continue;
+      }
+      final Object? rawValue = lookupSettingValue(config, key, extensionName: group.extensionName);
+      if (rawValue != null) {
+        currentSettings[key] = rawValue.toString();
+      }
+    }
     final Map<String, String?> updates = await group.extension.runConfigAction(
       action.name,
       currentSettings: currentSettings,
     );
-    final allowedKeys = <String>{
-      for (final ConfigOption(:name) in group.configOptions) name,
-      ...action.settingsKeys,
-    };
     for (final String key in updates.keys) {
       if (!allowedKeys.contains(key)) {
         throw ToolExtensionException(
@@ -423,6 +410,7 @@ class ExtensionTerminalPrompter {
 
   final ToolContext _toolContext;
   bool _isMachineMode = false;
+  final _promptLock = Pool(1);
 
   Logger get _logger => _toolContext.logger;
   Stdio get _stdio => _toolContext.stdio;
@@ -448,15 +436,6 @@ class ExtensionTerminalPrompter {
     }
   }
 
-  Future<String?> _readStdinLine() async {
-    _terminal.usesTerminalUi = true;
-    try {
-      return await _terminal.readLine();
-    } on StateError {
-      return null;
-    }
-  }
-
   /// Handles a `terminal.promptForOption` RPC request from an extension isolate.
   Future<Map<String, Object?>> handlePromptForOption(Map<String, Object?> params) async {
     final String message;
@@ -464,8 +443,6 @@ class ExtensionTerminalPrompter {
     final int? defaultChoiceIndex;
     try {
       message = params.requiredField<String>(ToolExtensionService.promptMessageParam);
-      // Require `options` to be present (`stringIterable` defaults missing keys to `const []`).
-      params.requiredField<List<Object?>>(ToolExtensionService.promptOptionsParam);
       options = params.stringIterable(ToolExtensionService.promptOptionsParam).toList();
       defaultChoiceIndex = params.nullableField<int>(
         ToolExtensionService.promptDefaultChoiceIndexParam,
@@ -473,42 +450,40 @@ class ExtensionTerminalPrompter {
     } on FormatException catch (e) {
       throw json_rpc.RpcException.invalidParams(e.message);
     }
+    if (options.isEmpty) {
+      throw json_rpc.RpcException.invalidParams(
+        'Field "${ToolExtensionService.promptOptionsParam}" must not be empty.',
+      );
+    }
     if (defaultChoiceIndex != null &&
         (defaultChoiceIndex < 0 || defaultChoiceIndex >= options.length)) {
       throw json_rpc.RpcException.invalidParams(
         'Default choice index $defaultChoiceIndex is out of range for ${options.length} option(s).',
       );
     }
-    _ensureInteractiveTerminal();
-    if (options.isEmpty) {
-      return <String, Object?>{ToolExtensionService.promptSelectedIndexKey: null};
-    }
-
-    final int count = options.length;
-    for (var i = 0; i < count; i++) {
-      final defaultSuffix = i == defaultChoiceIndex ? ' (default)' : '';
-      _logger.printStatus('[${i + 1}] ${options[i]}$defaultSuffix');
-    }
-    final promptText = '$message (or "q" to quit)';
-
-    while (true) {
-      _logger.printStatus('$promptText: ', emphasis: true, newline: false);
-      final String? rawLine = await _readStdinLine();
-      if (rawLine == null) {
+    return _promptLock.withResource(() async {
+      _ensureInteractiveTerminal();
+      for (final (int i, String option) in options.indexed) {
+        final defaultSuffix = i == defaultChoiceIndex ? ' (default)' : '';
+        _logger.printStatus('[${i + 1}] $option$defaultSuffix');
+      }
+      final String choice;
+      try {
+        choice = await _terminal.readNumberedChoiceLine(
+          defaultChoiceIndex: defaultChoiceIndex,
+          logger: _logger,
+          onInvalidInput: () => _logger.printStatus(
+            'Please enter a number between 1 and ${options.length}, or "q" to quit.',
+          ),
+          optionCount: options.length,
+          prompt: '$message (or "q" to quit)',
+        );
+      } on StateError {
         return <String, Object?>{ToolExtensionService.promptSelectedIndexKey: null};
       }
-      final String trimmed = rawLine.trim();
-      if (trimmed.isEmpty && defaultChoiceIndex != null) {
-        return <String, Object?>{ToolExtensionService.promptSelectedIndexKey: defaultChoiceIndex};
-      }
-      if (trimmed == 'q') {
-        return <String, Object?>{ToolExtensionService.promptSelectedIndexKey: null};
-      }
-      final int? selectedNumber = int.tryParse(trimmed);
-      if (selectedNumber != null && selectedNumber >= 1 && selectedNumber <= count) {
-        return <String, Object?>{ToolExtensionService.promptSelectedIndexKey: selectedNumber - 1};
-      }
-    }
+      final int? selectedIndex = choice.toLowerCase() == 'q' ? null : int.parse(choice) - 1;
+      return <String, Object?>{ToolExtensionService.promptSelectedIndexKey: selectedIndex};
+    });
   }
 
   /// Handles a `terminal.promptForInput` RPC request from an extension isolate.
@@ -523,45 +498,51 @@ class ExtensionTerminalPrompter {
     } on FormatException catch (e) {
       throw json_rpc.RpcException.invalidParams(e.message);
     }
-    _ensureInteractiveTerminal();
+    return _promptLock.withResource(() async {
+      _ensureInteractiveTerminal();
 
-    final formattedPrompt = defaultValue != null && defaultValue.isNotEmpty
-        ? '$message [$defaultValue]: '
-        : '$message: ';
-    _logger.printStatus(formattedPrompt, emphasis: true, newline: false);
-
-    Stdin? rawStdin;
-    bool? previousEchoMode;
-    if (!echo) {
-      if (_stdio.stdin case final Stdin stdin) {
-        try {
-          previousEchoMode = stdin.echoMode;
-          stdin.echoMode = false;
-          rawStdin = stdin;
-        } on StdinException {
-          // Ignore if stdin does not support changing echoMode.
+      Stdin? rawStdin;
+      bool? previousEchoMode;
+      if (!echo) {
+        if (_stdio.stdin case final Stdin stdin) {
+          try {
+            previousEchoMode = stdin.echoMode;
+            stdin.echoMode = false;
+            rawStdin = stdin;
+          } on StdinException {
+            // Fail closed below.
+          }
+        }
+        if (rawStdin == null) {
+          throw const ToolExtensionException('Cannot disable terminal echo for hidden input.');
         }
       }
-    }
-    String? line;
-    try {
-      line = await _readStdinLine();
-    } finally {
-      if (rawStdin != null && previousEchoMode != null) {
-        try {
-          rawStdin.echoMode = previousEchoMode;
-        } on StdinException {
-          // Ignore if stdin closed before echoMode was restored.
+      final formattedPrompt = defaultValue != null && defaultValue.isNotEmpty
+          ? '$message [$defaultValue]: '
+          : '$message: ';
+      String? line;
+      try {
+        _logger.printStatus(formattedPrompt, emphasis: true, newline: false);
+        line = await _terminal.readLine();
+      } on StateError {
+        line = null;
+      } finally {
+        if (rawStdin != null && previousEchoMode != null) {
+          try {
+            rawStdin.echoMode = previousEchoMode;
+          } on StdinException {
+            // Ignore if stdin closed before echoMode was restored.
+          }
+          _logger.printStatus('');
         }
-        _logger.printStatus('');
       }
-    }
 
-    if (line == null) {
-      return <String, Object?>{ToolExtensionService.promptValueKey: null};
-    }
-    final String resolvedValue = line.isEmpty && defaultValue != null ? defaultValue : line;
-    return <String, Object?>{ToolExtensionService.promptValueKey: resolvedValue};
+      if (line == null) {
+        return <String, Object?>{ToolExtensionService.promptValueKey: null};
+      }
+      final String resolvedValue = line.isEmpty && defaultValue != null ? defaultValue : line;
+      return <String, Object?>{ToolExtensionService.promptValueKey: resolvedValue};
+    });
   }
 }
 
@@ -667,14 +648,25 @@ final class ConfigurationExtensionClient extends ConfigurationExtension {
     _logger.printTrace(
       'ConfigurationExtensionClient running config action "$name" via RPC ("${ConfigurationExtension.runConfigActionMethod}")...',
     );
-    final Object? rawResult = await connection.sendRequest(
-      ConfigurationExtension.runConfigActionMethod,
-      params: <String, Object?>{
-        ConfigurationExtension.actionNameParam: name,
-        ConfigurationExtension.currentSettingsParam: currentSettings,
-      },
-      timeout: null,
-    );
+    final Object? rawResult;
+    try {
+      rawResult = await connection.sendRequest(
+        ConfigurationExtension.runConfigActionMethod,
+        params: <String, Object?>{
+          ConfigurationExtension.actionNameParam: name,
+          ConfigurationExtension.currentSettingsParam: currentSettings,
+        },
+        timeout: null,
+      );
+    } on json_rpc.RpcException catch (error) {
+      throw ToolExtensionException(
+        'Extension "${connection.extensionName}" config action "$name" failed: ${error.message}',
+      );
+    } on StateError catch (error) {
+      throw ToolExtensionException(
+        'Extension "${connection.extensionName}" config action "$name" failed: ${error.message}',
+      );
+    }
     if (rawResult is! Map<String, Object?>) {
       throw ToolExtensionException(
         'Extension "${connection.extensionName}" returned an invalid response for "${ConfigurationExtension.runConfigActionMethod}".',

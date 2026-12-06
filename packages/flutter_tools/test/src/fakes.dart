@@ -320,6 +320,8 @@ class MemoryStdout extends MemoryIOSink implements io.Stdout {
 
 /// A Stdio that collects stdout and supports simulated stdin.
 class FakeStdio extends Stdio {
+  FakeStdio({this.stdinHasTerminal = false});
+
   final _stdout = MemoryStdout()..terminalColumns = 80;
   final _stderr = MemoryIOSink();
   final _stdin = FakeStdin();
@@ -331,7 +333,7 @@ class FakeStdio extends Stdio {
   MemoryIOSink get stderr => _stderr;
 
   @override
-  Stream<List<int>> get stdin => _stdin;
+  FakeStdin get stdin => _stdin;
 
   void simulateStdin(String line) {
     _stdin.controller.add(utf8.encode('$line\n'));
@@ -339,6 +341,9 @@ class FakeStdio extends Stdio {
 
   @override
   bool hasTerminal = false;
+
+  @override
+  bool stdinHasTerminal;
 
   List<String> get writtenToStdout => _stdout.writes.map<String>(_stdout.encoding.decode).toList();
   List<String> get writtenToStderr => _stderr.writes.map<String>(_stderr.encoding.decode).toList();

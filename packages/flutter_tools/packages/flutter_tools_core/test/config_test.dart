@@ -193,10 +193,43 @@ void main() {
         () => ConfigAction.fromJson(const <String, Object?>{ConfigAction.helpKey: 'Missing name'}),
         throwsFormatException,
       );
+      for (final invalidName in const <String>[
+        '',
+        '-leading-dash',
+        '--double-dash',
+        'has space',
+        'has=equals',
+        'has/slash',
+      ]) {
+        expect(
+          () => ConfigAction.fromJson(<String, Object?>{
+            ConfigAction.nameKey: invalidName,
+            ConfigAction.helpKey: 'Help',
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => ConfigAction.fromJson(<String, Object?>{
+            ConfigAction.nameKey: 'valid-action',
+            ConfigAction.helpKey: 'Help',
+            ConfigAction.aliasesKey: <String>[invalidName],
+          }),
+          throwsFormatException,
+        );
+      }
       expect(
         () => ConfigAction.fromJson(const <String, Object?>{
-          ConfigAction.nameKey: '',
-          ConfigAction.helpKey: 'Empty name',
+          ConfigAction.nameKey: 'action',
+          ConfigAction.helpKey: 'Help',
+          ConfigAction.settingsKeysKey: <String>[''],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ConfigAction.fromJson(const <String, Object?>{
+          ConfigAction.nameKey: 'action',
+          ConfigAction.helpKey: 'Help',
+          ConfigAction.aliasesKey: <Object?>[42],
         }),
         throwsFormatException,
       );

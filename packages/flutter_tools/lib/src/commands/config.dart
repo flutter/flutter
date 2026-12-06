@@ -165,17 +165,11 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
     };
     for (final ExtensionSettingsGroup group
         in _extensionSettingsGroups ?? const <ExtensionSettingsGroup>[]) {
-      final ExtensionSettingsGroup(
-        :String extensionName,
-        :String displayTitle,
-        :List<FeatureFlag> featureFlags,
-        :List<ConfigOption> configOptions,
-        :List<ConfigAction> configActions,
-      ) = group;
+      final String extensionName = group.extensionName;
       var addedSeparator = false;
       void ensureSeparator() {
         if (!addedSeparator) {
-          dynamicParser.addSeparator(displayTitle);
+          dynamicParser.addSeparator(group.displayTitle);
           addedSeparator = true;
         }
       }
@@ -204,14 +198,14 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
           if (claimName(kind, alias, aliasFor: parentName)) alias,
       ];
 
-      for (final flag in featureFlags) {
+      for (final FeatureFlag flag in group.featureFlags) {
         if (claimName('feature flag', flag.name)) {
           ensureSeparator();
           dynamicParser.addFlag(flag.name, help: flag.help, defaultsTo: flag.enabledByDefault);
           _acceptedExtensionFlags.add((extensionName: extensionName, flag: flag));
         }
       }
-      for (final option in configOptions) {
+      for (final ConfigOption option in group.configOptions) {
         if (claimName('config option', option.name)) {
           final List<String> availableAliases = claimAliases(
             'config option',
@@ -232,7 +226,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
           ));
         }
       }
-      for (final action in configActions) {
+      for (final ConfigAction action in group.configActions) {
         if (claimName('config action', action.name)) {
           final List<String> availableAliases = claimAliases(
             'config action',
@@ -433,15 +427,18 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
     }
     for (final (:ConfigAction action, :ExtensionSettingsGroup group) in _acceptedExtensionActions) {
       if (argResults!.wasParsed(action.name)) {
+        final aliasesByOptionName = <String, List<String>>{
+          for (final (:String extensionName, :ConfigOption option, :List<String> aliases)
+              in _acceptedExtensionOptions)
+            if (extensionName == group.extensionName) option.name: aliases,
+        };
         try {
           final Map<String, String?> updates = await ExtensionConfiguration.runConfigAction(
             action: action,
+            aliasesByOptionName: aliasesByOptionName,
             config: config,
             group: group,
           );
-          final aliasesByOptionName = <String, List<String>>{
-            for (final ConfigOption(:name, :aliases) in group.configOptions) name: aliases,
-          };
           for (final MapEntry(:key, :value) in updates.entries) {
             _updateExtensionSetting(
               key,

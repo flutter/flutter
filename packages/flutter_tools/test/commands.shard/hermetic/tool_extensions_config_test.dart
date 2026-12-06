@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:async';
-import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:args/args.dart';
@@ -21,7 +19,6 @@ import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
-import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fakes.dart';
@@ -39,6 +36,7 @@ final class _AlphaConfigExtension extends ConfigurationExtension {
   static const kSelectSigningAlias = 'select-alpha-signing-cert';
   static const kClearSigningAction = 'clear-alpha-signing-settings';
   static const kInvalidKeyAction = 'invalid-alpha-action';
+  static const kCrashingAction = 'crashing-alpha-action';
 
   @override
   String get title => 'Alpha Platform Extension';
@@ -86,6 +84,7 @@ final class _AlphaConfigExtension extends ConfigurationExtension {
         help: 'Returns an undeclared key.',
         settingsKeys: <String>[kSigningCert],
       ),
+      ConfigAction(name: kCrashingAction, help: 'Throws an unexpected error.'),
     ];
   }
 
@@ -115,6 +114,8 @@ final class _AlphaConfigExtension extends ConfigurationExtension {
         return <String, String?>{kSigningCert: certIds[chosen], kSigningProfile: profile};
       case kInvalidKeyAction:
         return const <String, String?>{'undeclared-key': 'bad'};
+      case kCrashingAction:
+        throw Exception('Unexpected action failure');
       default:
         throw ToolExtensionException('Unsupported action: $name');
     }
@@ -179,62 +180,27 @@ final class _ZetaCollidingConfigExtension extends ConfigurationExtension {
       ),
     ];
   }
+
+  @override
+  Future<Map<String, String?>> runConfigAction(
+    String name, {
+    required Map<String, String?> currentSettings,
+  }) async {
+    if (name == 'valid-zeta-action') {
+      if (currentSettings['valid-zeta-opt'] == '/opt/android-sdk' ||
+          currentSettings['valid-zeta-opt'] == '/opt/alpha-legacy') {
+        throw const ToolExtensionException('Collided alias value leaked into currentSettings.');
+      }
+      return const <String, String?>{'valid-zeta-opt': '/opt/from-zeta-action'};
+    }
+    throw ToolExtensionException('Unsupported action: $name');
+  }
 }
 
 void _zetaCollidingConfigEntryPoint(SendPort sendPort) {
   ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
     _ZetaCollidingConfigExtension(),
   ], extensionName: 'zeta_colliding_ext');
-}
-
-class _SingleSubscriptionStdin extends Stream<List<int>> with Fake implements Stdin {
-  _SingleSubscriptionStdin(List<String> chunks)
-    : _stream = Stream<List<int>>.fromIterable(chunks.map(utf8.encode));
-
-  final Stream<List<int>> _stream;
-  var _echoMode = true;
-  var _lineMode = true;
-
-  @override
-  bool get echoMode => _echoMode;
-
-  @override
-  set echoMode(bool value) {
-    _echoMode = value;
-  }
-
-  @override
-  bool get lineMode => _lineMode;
-
-  @override
-  set lineMode(bool value) {
-    _lineMode = value;
-  }
-
-  @override
-  bool get hasTerminal => true;
-
-  @override
-  StreamSubscription<List<int>> listen(
-    void Function(List<int> event)? onData, {
-    Function? onError,
-    void Function()? onDone,
-    bool? cancelOnError,
-  }) {
-    return _stream.listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
-  }
-}
-
-class _InteractiveStdio extends FakeStdio {
-  _InteractiveStdio(this._stdin);
-
-  final _SingleSubscriptionStdin _stdin;
-
-  @override
-  bool get stdinHasTerminal => true;
-
-  @override
-  Stream<List<int>> get stdin => _stdin;
 }
 
 void main() {
@@ -285,20 +251,25 @@ void main() {
       Stdio? stdio,
       AnsiTerminal? terminal,
     }) {
+      final toolContext = FakeToolContext(
+        config: hostConfig,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        stdio: stdio,
+        terminal: terminal,
+      );
       final command = ConfigCommand(
         androidContext: FakeAndroidContext(),
         extensionManager: activeManager,
         featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          config: hostConfig,
-          fs: fs,
-          logger: logger,
-          platform: platform,
-          stdio: stdio,
-          terminal: terminal,
-        ),
+        toolContext: toolContext,
       );
-      return createTestCommandRunner(command, null, null, featureFlags);
+      return TestFlutterCommandRunner(
+        extensionManager: activeManager,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      )..addCommand(command);
     }
 
     test('sorts extensions lexicographically, groups --help, and logs deterministic collision warnings', () async {
@@ -435,6 +406,31 @@ void main() {
         ),
         '/opt/alpha-sdk',
       );
+
+      // ConfigAction updates must also preserve collided top-level keys while
+      // cleaning up accepted aliases and never reading collided aliases.
+      hostConfig.setValue('valid-zeta-alias', '/opt/zeta-legacy');
+      await createScopedRunner(activeManager: manager)
+          .run(<String>['config', '--valid-zeta-action']);
+      expect(hostConfig.getValue('android-sdk'), '/opt/android-sdk');
+      expect(hostConfig.getValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias), '/opt/alpha-legacy');
+      expect(hostConfig.containsKey('valid-zeta-alias'), isFalse);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          'valid-zeta-opt',
+          extensionName: 'zeta_colliding_ext',
+        ),
+        '/opt/from-zeta-action',
+      );
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kAlphaSdkPath,
+          extensionName: 'alpha_platform_ext',
+        ),
+        '/opt/alpha-sdk',
+      );
     });
 
     test(
@@ -472,8 +468,11 @@ void main() {
     );
 
     test('runs ConfigAction with host prompts and clears settings', () async {
-      final stdin = _SingleSubscriptionStdin(<String>['2\n', '/profiles/team2.profile\n']);
-      final stdio = _InteractiveStdio(stdin);
+      final echoModeHistory = <bool>[];
+      final stdio = FakeStdio(stdinHasTerminal: true)
+        ..stdin.echoModeCallback = echoModeHistory.add
+        ..simulateStdin('2')
+        ..simulateStdin('/profiles/team2.profile');
       final terminal = AnsiTerminal(stdio: stdio, platform: platform);
       final ExtensionManager manager = createManager(stdio: stdio, terminal: terminal);
 
@@ -483,7 +482,8 @@ void main() {
         terminal: terminal,
       ).run(<String>['config', '--${_AlphaConfigExtension.kSelectSigningAlias}']);
 
-      expect(stdin.echoMode, isTrue);
+      expect(echoModeHistory, const <bool>[false, true]);
+      expect(stdio.stdin.echoMode, isTrue);
       expect(
         ExtensionConfiguration.lookupSettingValue(
           hostConfig,
@@ -527,17 +527,15 @@ void main() {
         throwsToolExit(message: 'non-interactive terminal'),
       );
 
-      final stdin = _SingleSubscriptionStdin(<String>['1\n']);
-      final stdio = _InteractiveStdio(stdin);
+      final stdio = FakeStdio(stdinHasTerminal: true)..simulateStdin('1');
       final terminal = AnsiTerminal(stdio: stdio, platform: platform);
-      final ExtensionManager machineManager = createManager(stdio: stdio, terminal: terminal)
-        ..enableMachineMode();
+      final ExtensionManager machineManager = createManager(stdio: stdio, terminal: terminal);
       await expectLater(
         createScopedRunner(
           activeManager: machineManager,
           stdio: stdio,
           terminal: terminal,
-        ).run(<String>['config', '--${_AlphaConfigExtension.kSelectSigningAction}']),
+        ).run(<String>['--machine', 'config', '--${_AlphaConfigExtension.kSelectSigningAction}']),
         throwsToolExit(message: '--machine'),
       );
 
@@ -545,6 +543,16 @@ void main() {
         createScopedRunner(activeManager: manager)
             .run(<String>['config', '--${_AlphaConfigExtension.kInvalidKeyAction}']),
         throwsToolExit(message: 'undeclared setting key "undeclared-key"'),
+      );
+
+      await expectLater(
+        createScopedRunner(activeManager: manager)
+            .run(<String>['config', '--${_AlphaConfigExtension.kCrashingAction}']),
+        throwsToolExit(
+          message:
+              'Extension "alpha_platform_ext" config action '
+              '"${_AlphaConfigExtension.kCrashingAction}" failed:',
+        ),
       );
     });
 

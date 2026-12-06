@@ -57,6 +57,6 @@ final class LinuxConfigurationExtension extends ConfigurationExtension {
     if (name == kClearLinuxCustomSettings) {
       return const <String, String?>{kLinuxGtkVersion: null};
     }
-    throw ToolExtensionException('Unsupported Linux config action: $name');
+    return super.runConfigAction(name, currentSettings: currentSettings);
   }
 }

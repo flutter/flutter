@@ -42,7 +42,7 @@ void main() {
 
       await expectLater(
         extension.runConfigAction('unknown-action', currentSettings: const <String, String?>{}),
-        throwsA(isA<ToolExtensionException>()),
+        throwsUnsupportedError,
       );
     });
   });

@@ -478,17 +478,28 @@ extension TerminalNumberedChoicePrompt on Terminal {
   }
 
   /// Reads a line-buffered 1-based choice from `1..optionCount` or `'q'` to quit.
+  ///
+  /// When [defaultChoiceIndex] is provided, an empty line returns its 1-based
+  /// choice string (`'${defaultChoiceIndex + 1}'`).
   Future<String> readNumberedChoiceLine({
     required Logger logger,
     required int optionCount,
+    int? defaultChoiceIndex,
     void Function()? onInvalidInput,
     String prompt = defaultNumberedChoicePrompt,
   }) async {
     assert(optionCount > 0, 'optionCount must be positive.');
+    assert(
+      defaultChoiceIndex == null || (defaultChoiceIndex >= 0 && defaultChoiceIndex < optionCount),
+      'defaultChoiceIndex must be in range 0..${optionCount - 1}.',
+    );
     while (true) {
       logger.printStatus(prompt, emphasis: true, newline: false);
       logger.printStatus(': ', emphasis: true, newline: false);
       final String choice = (await readLine()).trim();
+      if (choice.isEmpty && defaultChoiceIndex != null) {
+        return '${defaultChoiceIndex + 1}';
+      }
       final int? number = int.tryParse(choice);
       if (choice.toLowerCase() == 'q' || (number != null && number >= 1 && number <= optionCount)) {
         return choice;
