@@ -2048,6 +2048,107 @@ void main() {
     );
     expect(tester.getSize(find.byType(InteractiveViewer)), Size.zero);
   });
+
+  // Regression tests for https://github.com/flutter/flutter/issues/197984.
+  group('Regression tests for #197984', () {
+    test('getNearestPointInside handles non-finite point without throwing', () {
+      final quad = Quad.points(
+        Vector3(0.0, 0.0, 0.0),
+        Vector3(10.0, 0.0, 0.0),
+        Vector3(10.0, 10.0, 0.0),
+        Vector3(0.0, 10.0, 0.0),
+      );
+
+      for (final badPoint in <Vector3>[
+        Vector3(double.nan, 0.0, 0.0),
+        Vector3(0.0, double.nan, 0.0),
+        Vector3(double.nan, double.nan, 0.0),
+        Vector3(double.infinity, 0.0, 0.0),
+        Vector3(0.0, double.negativeInfinity, 0.0),
+      ]) {
+        expect(InteractiveViewer.getNearestPointInside(badPoint, quad), quad.point0);
+      }
+    });
+
+    test('getNearestPointInside handles non-finite quad vertex without throwing', () {
+      final quad = Quad.points(
+        Vector3(0.0, 0.0, 0.0),
+        Vector3(10.0, 0.0, 0.0),
+        Vector3(double.nan, 10.0, 0.0),
+        Vector3(0.0, 10.0, 0.0),
+      );
+
+      final Vector3 nearestPoint = InteractiveViewer.getNearestPointInside(
+        Vector3(5.0, -5.0, 0.0),
+        quad,
+      );
+      expect(nearestPoint, Vector3(5.0, 0.0, 0.0));
+    });
+
+    testWidgets('negative or non-finite scale pointer event does not corrupt matrix', (
+      WidgetTester tester,
+    ) async {
+      final transformationController = TransformationController();
+      addTearDown(transformationController.dispose);
+      await tester.pumpWidget(
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            boundaryMargin: const EdgeInsets.all(double.infinity),
+            minScale: 0.1,
+            child: const SizedBox(width: 200.0, height: 200.0),
+          ),
+        ),
+      );
+
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      await tester.sendEventToBinding(pointer.hover(tester.getCenter(find.byType(SizedBox))));
+      for (final badScale in <double>[-1.0, double.nan, double.infinity, double.negativeInfinity]) {
+        await tester.sendEventToBinding(pointer.scale(badScale));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          transformationController.value.storage.every((double value) => value.isFinite),
+          isTrue,
+        );
+      }
+      expect(transformationController.value, Matrix4.identity());
+    });
+
+    testWidgets('pan after collapsed pinch does not throw', (WidgetTester tester) async {
+      final transformationController = TransformationController();
+      addTearDown(transformationController.dispose);
+      await tester.pumpWidget(
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            minScale: 0.1,
+            child: const SizedBox(width: 200.0, height: 200.0),
+          ),
+        ),
+      );
+
+      final Offset center = tester.getCenter(find.byType(SizedBox));
+      final TestGesture finger1 = await tester.startGesture(center - const Offset(50.0, 0.0));
+      final TestGesture finger2 = await tester.startGesture(center + const Offset(50.0, 0.0));
+      await tester.pump();
+
+      await finger1.moveTo(center);
+      await finger2.moveTo(center);
+      await tester.pump();
+
+      await finger2.up();
+      await finger1.moveBy(const Offset(20.0, 20.0));
+      await tester.pump();
+      await finger1.up();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        transformationController.value.storage.every((double value) => value.isFinite),
+        isTrue,
+      );
+    });
+  });
 }
 
 Rect _axisAlignedBoundingBox(Quad quad) {
