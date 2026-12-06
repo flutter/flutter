@@ -190,6 +190,34 @@ function upgrade_flutter () (
   exit $?
 )
 
+# Follow the unified_analytics semantics for the agent markers reported in
+# https://github.com/flutter/flutter/issues/197138.
+function _is_coding_agent() {
+  if [[ -n "${AI_AGENT:-}" ||
+        -n "${CLAUDECODE+x}" || -n "${CLAUDE_CODE+x}" ||
+        -n "${CODEX_SANDBOX+x}" || -n "${GEMINI_CLI+x}" ||
+        -n "${ANTIGRAVITY_AGENT+x}" ]]; then
+    return 0
+  fi
+
+  local cursor_agent="${CURSOR_AGENT:-}"
+  cursor_agent="${cursor_agent#"${cursor_agent%%[![:space:]]*}"}"
+  cursor_agent="${cursor_agent%"${cursor_agent##*[![:space:]]}"}"
+  case "$cursor_agent" in
+    '' | 0 | [Ff][Aa][Ll][Ss][Ee]) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+# Take the effective UID and marker paths as arguments so tests don't need
+# superuser privileges or depend on the host's container environment.
+function _should_warn_about_root() {
+  [[ "$1" == 0 && "$2" != dart* &&
+     ! -f "$3" && ! -f "$4" && -z "${container:-}" &&
+     "${CI:-}" != true && "${BOT:-}" != true &&
+     "${CONTINUOUS_INTEGRATION:-}" != true ]] && ! _is_coding_agent
+}
+
 # This function is intended to be executed by entrypoints (e.g. `//bin/flutter`
 # and `//bin/dart`). PROG_NAME and BIN_DIR should already be set by those
 # entrypoints.
@@ -218,9 +246,10 @@ function shared::execute() {
       ;;
   esac
 
-  # Warn about running Flutter as superuser, except within Docker or CI.
-  if [[ "${PROG_NAME##*/}" != "dart" && "$EUID" == "0" && ! -f /.dockerenv &&
-        "$CI" != "true" && "$BOT" != "true" && "$CONTINUOUS_INTEGRATION" != "true" ]]; then
+  BIN_NAME="$(basename "$PROG_NAME")"
+
+  # Warn about running Flutter as superuser outside containers, CI, or coding agents.
+  if _should_warn_about_root "$EUID" "$BIN_NAME" /.dockerenv /run/.containerenv; then
     >&2 echo "   Woah! You appear to be trying to run flutter as root."
     >&2 echo "   We strongly recommend running the flutter tool without superuser privileges."
     >&2 echo "  /"
@@ -241,8 +270,6 @@ function shared::execute() {
     >&2 echo "       https://docs.flutter.dev/get-started"
     exit 1
   fi
-
-  BIN_NAME="$(basename "$PROG_NAME")"
 
   # File descriptor 7 is prepared here so that we can use it with
   # flock(1) in _lock() (see above).

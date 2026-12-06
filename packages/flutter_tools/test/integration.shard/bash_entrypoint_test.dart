@@ -19,6 +19,97 @@ final String flutterRootPath = getFlutterRoot();
 final Directory flutterRoot = fileSystem.directory(flutterRootPath);
 
 Future<void> main() async {
+  group('shared.sh root warning', () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = fileSystem.systemTempDirectory.createTempSync('bash_root_warning_test');
+    });
+
+    tearDown(() {
+      tryToDelete(tempDir);
+    });
+
+    Future<void> expectRootWarning(
+      bool warns, {
+      String uid = '0',
+      String executable = 'flutter',
+      Map<String, String> environment = const <String, String>{},
+    }) async {
+      final ProcessResult result = await processManager.run(
+        <String>[
+          'bash',
+          '-c',
+          r'source "$1"; _should_warn_about_root "$2" "$3" "$4" "$5"',
+          'root-warning-test',
+          flutterRoot.childDirectory('bin').childDirectory('internal').childFile('shared.sh').path,
+          uid,
+          executable,
+          tempDir.childFile('.dockerenv').path,
+          tempDir.childFile('.containerenv').path,
+        ],
+        environment: <String, String>{'PATH': platform.environment['PATH'] ?? '', ...environment},
+        includeParentEnvironment: false,
+      );
+      expect(result, ProcessResultMatcher(exitCode: warns ? 0 : 1));
+      expect(result.stderr, isEmpty);
+    }
+
+    test('warns for Flutter as root but not as a normal user or for Dart', () async {
+      await expectRootWarning(true);
+      await expectRootWarning(true, executable: 'flutter-dev');
+      await expectRootWarning(false, uid: '1000');
+      await expectRootWarning(false, executable: 'dart');
+      await expectRootWarning(false, executable: 'dart-test');
+    });
+
+    for (final marker in <String>['.dockerenv', '.containerenv']) {
+      test('suppresses with a $marker marker', () async {
+        tempDir.childFile(marker).createSync();
+        await expectRootWarning(false);
+      });
+    }
+
+    test('suppresses with a nonempty container variable', () async {
+      await expectRootWarning(false, environment: <String, String>{'container': 'podman'});
+      await expectRootWarning(true, environment: <String, String>{'container': ''});
+    });
+
+    for (final variable in <String>['CI', 'BOT', 'CONTINUOUS_INTEGRATION']) {
+      test('only suppresses when $variable is true', () async {
+        await expectRootWarning(false, environment: <String, String>{variable: 'true'});
+        await expectRootWarning(true, environment: <String, String>{variable: '1'});
+      });
+    }
+
+    for (final variable in <String>[
+      'CLAUDECODE',
+      'CLAUDE_CODE',
+      'CODEX_SANDBOX',
+      'GEMINI_CLI',
+      'ANTIGRAVITY_AGENT',
+    ]) {
+      test('suppresses when the $variable marker is present', () async {
+        await expectRootWarning(false, environment: <String, String>{variable: '1'});
+        await expectRootWarning(false, environment: <String, String>{variable: ''});
+      });
+    }
+
+    test('requires a nonempty AI_AGENT', () async {
+      await expectRootWarning(false, environment: <String, String>{'AI_AGENT': 'claude-code'});
+      // unified_analytics checks isNotEmpty without trimming AI_AGENT.
+      await expectRootWarning(false, environment: <String, String>{'AI_AGENT': '  '});
+      await expectRootWarning(true, environment: <String, String>{'AI_AGENT': ''});
+    });
+
+    test('does not suppress for disabled or blank Cursor markers', () async {
+      await expectRootWarning(false, environment: <String, String>{'CURSOR_AGENT': ' 1 '});
+      for (final value in <String>['', '  ', '0', ' FaLsE ']) {
+        await expectRootWarning(true, environment: <String, String>{'CURSOR_AGENT': value});
+      }
+    });
+  });
+
   test('verify terminating flutter/bin/dart terminates the underlying dart process', () async {
     final childReadyCompleter = Completer<void>();
     var stdout = '';
