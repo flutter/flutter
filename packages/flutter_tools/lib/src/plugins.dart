@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionBuildTarget;
 import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
@@ -23,7 +22,7 @@ class Plugin {
     required this.isDirectDependency,
     required this.isDevDependency,
     this.implementsPackage,
-    this.rawPlatformConfigurations = const <String, Map<String, Object?>>{},
+    this.rawPlatformConfigurations = const <String, YamlMap>{},
   });
 
   /// Parses [Plugin] specification from the provided pluginYaml.
@@ -180,7 +179,7 @@ class Plugin {
     final Set<String> extraKeys = extraPlatformKeys.toSet();
     final errors = <String>[];
     final platforms = <String, PluginPlatform>{};
-    final rawPlatformConfigurations = <String, Map<String, Object?>>{};
+    final rawPlatformConfigurations = <String, YamlMap>{};
     // TODO(stuartmorgan): Consider merging web into this common handling; the
     //  fact that its implementation of Dart-only plugins and default packages
     //  are separate is legacy.
@@ -221,7 +220,7 @@ class Plugin {
               defaultPackages[platformKey] = defaultPackage;
             } else if (parsed != null) {
               platforms[platformKey] = parsed;
-              rawPlatformConfigurations[platformKey] = yamlMapToPlatformConfiguration(yamlValue);
+              rawPlatformConfigurations[platformKey] = yamlValue;
             } else {
               return .fail(<String>['Invalid "$platformKey" plugin specification.']);
             }
@@ -256,10 +255,6 @@ class Plugin {
     );
     for (final key in extraKeys) {
       if (builtInPlatformKeys.contains(key) || !platformsYaml.containsKey(key)) {
-        continue;
-      }
-      if (!ExtensionBuildTarget.isValidPluginPlatformKey(key)) {
-        errors.add('Invalid "$key" plugin specification.');
         continue;
       }
       parsePlatform(key, (YamlMap yaml) => CustomPlatformPlugin.parseFromYaml(name, key, yaml));
@@ -402,11 +397,7 @@ class Plugin {
     WindowsPlugin.kConfigKey,
   };
 
-  static List<String> validatePluginYaml(
-    YamlMap? yaml, {
-    required String packageName,
-    Iterable<String> extraPlatformKeys = const <String>[],
-  }) {
+  static List<String> validatePluginYaml(YamlMap? yaml, {required String packageName}) {
     final ParseResult<Plugin> result = _parseFromYaml(
       packageName,
       '',
@@ -414,7 +405,6 @@ class Plugin {
       null,
       const <String>[],
       isDevDependency: false,
-      extraPlatformKeys: extraPlatformKeys,
     );
     return switch (result) {
       ParseResultFail(:final List<String> errors) => errors,
@@ -438,8 +428,9 @@ class Plugin {
   /// This is a mapping from platform config key to the plugin platform spec.
   final Map<String, PluginPlatform> platforms;
 
-  /// Raw parsed `pubspec.yaml` platform configuration maps keyed by platform.
-  final Map<String, Map<String, Object?>> rawPlatformConfigurations;
+  /// Raw `pubspec.yaml` platform configuration maps keyed by platform,
+  /// converted lazily when serializing plugins for tool extensions.
+  final Map<String, YamlMap> rawPlatformConfigurations;
 
   /// This is a mapping from platform config key to the default package implementation.
   final Map<String, String> defaultPackagePlatforms;

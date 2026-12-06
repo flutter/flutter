@@ -5,7 +5,6 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
@@ -25,7 +24,6 @@ import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_plugins.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/platform_plugins.dart';
@@ -35,6 +33,7 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide Category;
 import 'package:flutter_tools_core/flutter_tools_core.dart' as core show Category;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+import 'package:package_config/package_config.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../src/common.dart';
@@ -49,7 +48,7 @@ final class _PluginCapturingBuildTarget extends BuildTarget {
     : super(
         description: 'Custom package build target.',
         outputDir: '{OUTPUT_DIR}/custom_pkg',
-        targetPlatform: 'custom-arm64',
+        targetPlatforms: const <String>{'custom-arm64'},
       );
 
   final SendPort _pluginsPort;
@@ -63,31 +62,27 @@ final class _PluginCapturingBuildTarget extends BuildTarget {
   @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
     _pluginsPort.send(context.plugins);
-    return ExtensionBuildResult(
-      success: true,
-      executableUri: Uri.parse('file:///tmp/custom_pkg/app'),
-    );
+    return ExtensionBuildResult(executableUri: Uri.parse('file:///tmp/custom_pkg/app'));
   }
 }
 
-final class _CustomAssembleTarget extends AssembleTarget {
-  const _CustomAssembleTarget(this._eventsPort)
-    : super(description: 'Custom assemble target.', targetPlatform: 'custom-arm64');
-
-  final SendPort _eventsPort;
+final class _BuiltInPlatformBuildTarget extends BuildTarget {
+  const _BuiltInPlatformBuildTarget()
+    : super(
+        description: 'Custom Linux build target.',
+        outputDir: '{OUTPUT_DIR}/custom_linux',
+        targetPlatforms: const <String>{'linux-x64'},
+      );
 
   @override
-  String get name => 'custom-assemble';
+  String get name => 'custom-linux';
 
   @override
-  Future<ExtensionBuildResult> build(ExtensionAssembleContext context) async {
-    _eventsPort.send(<String, Object?>{
-      'buildDir': context.buildDir.toString(),
-      'buildMode': context.buildMode.cliName,
-      'outputDir': context.outputDir.toString(),
-    });
-    return const ExtensionBuildResult(success: true);
-  }
+  String? get pluginPlatformKey => 'linux';
+
+  @override
+  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async =>
+      const ExtensionBuildResult();
 }
 
 final class _PluginCapturingBuildService extends BuildService {
@@ -96,10 +91,10 @@ final class _PluginCapturingBuildService extends BuildService {
   final SendPort _eventsPort;
 
   @override
-  List<BuildTarget> get buildTargets => <BuildTarget>[_PluginCapturingBuildTarget(_eventsPort)];
-
-  @override
-  List<AssembleTarget> get assembleTargets => <AssembleTarget>[_CustomAssembleTarget(_eventsPort)];
+  List<BuildTarget> get buildTargets => <BuildTarget>[
+    _PluginCapturingBuildTarget(_eventsPort),
+    const _BuiltInPlatformBuildTarget(),
+  ];
 }
 
 final class _CustomDeviceService extends DeviceService {
@@ -183,6 +178,39 @@ final class _TrackingExtensionManager extends ExtensionManager {
   }
 }
 
+typedef _CustomPluginProject = ({
+  ExtensionBuildManager buildManager,
+  List<ExtensionPlugin> expectedCustomPlugins,
+  _TrackingExtensionManager extensionManager,
+  StreamIterator<Object?> events,
+  Directory projectDir,
+  FlutterProjectFactory projectFactory,
+});
+
+typedef _AssembleHarness = ({
+  AssembleCommand command,
+  Environment? Function() capturedEnvironment,
+  _TrackingExtensionManager extensionManager,
+});
+
+Plugin _parsePlugin(
+  String name,
+  String yaml, {
+  Set<String>? appDependencies,
+  List<String> dependencies = const <String>[],
+  Iterable<String> extraPlatformKeys = const <String>[],
+  bool isDevDependency = false,
+}) => Plugin.fromYaml(
+  name,
+  '/pub/$name',
+  loadYaml(yaml) as YamlMap,
+  null,
+  dependencies,
+  appDependencies: appDependencies,
+  extraPlatformKeys: extraPlatformKeys,
+  isDevDependency: isDevDependency,
+);
+
 void main() {
   late MemoryFileSystem fileSystem;
   late BufferLogger logger;
@@ -194,14 +222,25 @@ void main() {
     artifacts = Artifacts.test();
   });
 
+  void writePluginPubspec(String name, String body) {
+    fileSystem.directory('/$name').childFile('pubspec.yaml')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('''
+name: $name
+$body
+environment:
+  sdk: ^3.7.0-0
+  flutter: ">=3.0.0"
+''');
+  }
+
   group('CustomPlatformPlugin and plugin discovery', () {
     test(
       'parses custom platform keys including null pluginClass, none, and C++ qualified names',
       () {
-        final plugin = Plugin.fromYaml(
+        final Plugin plugin = _parsePlugin(
           'camera_custom',
-          '/pub/camera_custom',
-          loadYaml('''
+          '''
 platforms:
   custom_os:
     pluginClass: my_ns::sub_ns::CameraCustomPlugin
@@ -212,11 +251,8 @@ platforms:
       nestedList:
         - alpha
         - 42
-''') as YamlMap,
-          null,
-          const <String>[],
+''',
           extraPlatformKeys: const <String>{'custom_os'},
-          isDevDependency: false,
         );
 
         final PluginPlatform? platform = plugin.platforms['custom_os'];
@@ -232,152 +268,108 @@ platforms:
           dartClass: 'CameraCustomDart',
           dartFileName: 'src/camera_custom.dart',
         ));
-        expect(
-          plugin.rawPlatformConfigurations['custom_os'],
-          equals(const <String, Object?>{
-            'pluginClass': 'my_ns::sub_ns::CameraCustomPlugin',
-            'dartPluginClass': 'CameraCustomDart',
-            'dartFileName': 'src/camera_custom.dart',
-            'ffiPlugin': true,
-            'customMetadata': <String, Object?>{
-              'nestedList': <Object?>['alpha', 42],
-            },
-          }),
-        );
 
-        final nullPluginClassPlugin = Plugin.fromYaml(
+        final Plugin nullPlugin = _parsePlugin(
           'dart_only_custom',
-          '/pub/dart_only_custom',
-          loadYaml('''
+          '''
 platforms:
   custom_os:
     pluginClass: null
     dartPluginClass: DartOnlyCustom
-''') as YamlMap,
-          null,
-          const <String>[],
+''',
           extraPlatformKeys: const <String>{'custom_os'},
-          isDevDependency: false,
         );
-        final nullCustom = nullPluginClassPlugin.platforms['custom_os']! as CustomPlatformPlugin;
+        final nullCustom = nullPlugin.platforms['custom_os']! as CustomPlatformPlugin;
         expect(nullCustom.hasMethodChannel(), isFalse);
         expect(nullCustom.dartPluginClass, 'DartOnlyCustom');
 
-        final nonePluginClassPlugin = Plugin.fromYaml(
+        final Plugin nonePlugin = _parsePlugin(
           'none_custom',
-          '/pub/none_custom',
-          loadYaml('''
+          '''
 platforms:
   custom_os:
     pluginClass: none
     dartPluginClass: NoneCustom
-''') as YamlMap,
-          null,
-          const <String>[],
+''',
           extraPlatformKeys: const <String>{'custom_os'},
-          isDevDependency: false,
         );
-        final noneCustom = nonePluginClassPlugin.platforms['custom_os']! as CustomPlatformPlugin;
+        final noneCustom = nonePlugin.platforms['custom_os']! as CustomPlatformPlugin;
         expect(noneCustom.dartPluginClass, 'NoneCustom');
       },
     );
 
     test('ignores non-built-in platform entries when extraPlatformKeys is omitted', () {
-      final plugin = Plugin.fromYaml(
-        'hybrid_plugin',
-        '/pub/hybrid_plugin',
-        loadYaml('''
+      final Plugin plugin = _parsePlugin('hybrid_plugin', '''
 platforms:
   linux:
     pluginClass: HybridLinuxPlugin
   custom_os:
     pluginClass: HybridCustomPlugin
-''') as YamlMap,
-        null,
-        const <String>[],
-        isDevDependency: false,
-      );
+''');
 
       expect(plugin.platforms.keys, equals(<String>['linux']));
       expect(plugin.platforms.containsKey('custom_os'), isFalse);
     });
 
-    test('rejects malformed pluginClass values, empty entries, and invalid platform keys', () {
-      const invalidPluginClasses = <Object?>[
-        '::Foo',
-        'Foo::',
-        'Foo:::Bar',
-        'Foo::123',
-        'Foo Bar',
-        '123',
-        '',
-        'a.b::c',
-        123,
-      ];
-      for (final badClass in invalidPluginClasses) {
-        final String yamlValue = switch (badClass) {
-          final String s => "'$s'",
-          final Object? other => '$other',
-        };
-        expect(
-          () => Plugin.fromYaml(
-            'bad_plugin',
-            '/pub/bad_plugin',
-            loadYaml('''
+    test('CustomPlatformPlugin rejects non-String pluginClass and empty entries', () {
+      expect(
+        () => _parsePlugin(
+          'bad_plugin',
+          '''
 platforms:
   custom_os:
-    pluginClass: $yamlValue
-''') as YamlMap,
-            null,
-            const <String>[],
-            extraPlatformKeys: const <String>{'custom_os'},
-            isDevDependency: false,
-          ),
-          throwsToolExit(message: 'Invalid "custom_os" plugin specification'),
-          reason: 'Expected pluginClass=$badClass to be rejected.',
-        );
-      }
+    pluginClass: 123
+''',
+          extraPlatformKeys: const <String>{'custom_os'},
+        ),
+        throwsToolExit(message: 'Invalid "custom_os" plugin specification'),
+      );
 
       expect(
-        () => Plugin.fromYaml(
+        () => _parsePlugin(
           'empty_custom',
-          '/pub/empty_custom',
-          loadYaml('''
+          '''
 platforms:
   custom_os: {}
-''') as YamlMap,
-          null,
-          const <String>[],
+''',
           extraPlatformKeys: const <String>{'custom_os'},
-          isDevDependency: false,
         ),
         throwsToolExit(message: 'Invalid "custom_os" plugin specification.'),
       );
+    });
 
+    test('yamlMapToPlatformConfiguration rejects non-String keys lazily', () {
       expect(
-        () => Plugin.fromYaml(
-          'bad_key_plugin',
-          '/pub/bad_key_plugin',
-          loadYaml('''
+        () => yamlMapToPlatformConfiguration(loadYaml('28: non_string_key') as YamlMap),
+        throwsFormatException,
+      );
+
+      // Plain Plugin.fromYaml does not eagerly convert or reject built-in platform YAML;
+      // conversion fails only lazily when resolved for an extension.
+      final Plugin builtInWithNonStringKey = _parsePlugin('non_string_key_linux_plugin', '''
 platforms:
-  bad-hyphen-key:
+  linux:
     pluginClass: ValidPlugin
-''') as YamlMap,
-          null,
-          const <String>[],
-          extraPlatformKeys: const <String>{'bad-hyphen-key'},
-          isDevDependency: false,
+    28: non_string_key
+''');
+      expect(builtInWithNonStringKey.platforms['linux'], isNotNull);
+      expect(
+        () => resolveExtensionPluginsForPlatform(
+          <Plugin>[builtInWithNonStringKey],
+          'linux',
+          fileSystem: fileSystem,
+          logger: logger,
         ),
-        throwsToolExit(message: 'Invalid "bad-hyphen-key" plugin specification.'),
+        throwsToolExit(
+          message: 'Invalid "linux" plugin specification in "non_string_key_linux_plugin"',
+        ),
       );
     });
 
-    test('resolveExtensionPluginsForPlatform returns consistent raw YAML for both built-in and custom keys and filters dev dependencies', () {
-      // Parse built-in platform WITHOUT passing extraPlatformKeys.
-      final builtInPlugin = Plugin.fromYaml(
-        'url_launcher_linux',
-        '/pub/url_launcher_linux',
-        loadYaml('''
+    test(
+      'resolveExtensionPluginsForPlatform returns raw YAML for built-in and custom platforms',
+      () {
+        final Plugin builtInPlugin = _parsePlugin('url_launcher_linux', '''
 platforms:
   android:
     package: io.flutter.plugins.urllauncher
@@ -385,119 +377,162 @@ platforms:
   linux:
     pluginClass: UrlLauncherPlugin
     ffiPlugin: false
-''') as YamlMap,
-        null,
-        const <String>[],
-        isDevDependency: false,
-      );
-      expect(
-        builtInPlugin.rawPlatformConfigurations['linux'],
-        equals(const <String, Object?>{'pluginClass': 'UrlLauncherPlugin', 'ffiPlugin': false}),
-      );
-      expect(
-        builtInPlugin.rawPlatformConfigurations['android'],
-        equals(const <String, Object?>{
-          'package': 'io.flutter.plugins.urllauncher',
-          'pluginClass': 'UrlLauncherAndroidPlugin',
-        }),
-      );
-
-      final devPlugin = Plugin.fromYaml(
-        'integration_test',
-        '/pub/integration_test',
-        loadYaml('''
+''');
+        final Plugin customPlugin = _parsePlugin(
+          'url_launcher_custom',
+          '''
 platforms:
-  linux:
-    pluginClass: IntegrationTestPlugin
+  custom_os:
+    pluginClass: UrlLauncherCustomPlugin
+    customMetadata:
+      nestedList:
+        - alpha
+        - 42
+''',
+          extraPlatformKeys: const <String>{'custom_os'},
+        );
+
+        // Built-in android/linux resolution uses raw YAML without inspecting disk.
+        expect(
+          resolveExtensionPluginsForPlatform(
+            <Plugin>[builtInPlugin],
+            'android',
+            fileSystem: fileSystem,
+            logger: logger,
+          ).single.configuration,
+          equals(const <String, Object?>{
+            'package': 'io.flutter.plugins.urllauncher',
+            'pluginClass': 'UrlLauncherAndroidPlugin',
+          }),
+        );
+        expect(
+          resolveExtensionPluginsForPlatform(
+            <Plugin>[builtInPlugin],
+            'linux',
+            fileSystem: fileSystem,
+            logger: logger,
+          ).single.configuration,
+          equals(const <String, Object?>{'pluginClass': 'UrlLauncherPlugin', 'ffiPlugin': false}),
+        );
+        expect(
+          resolveExtensionPluginsForPlatform(
+            <Plugin>[customPlugin],
+            'custom_os',
+            fileSystem: fileSystem,
+            logger: logger,
+          ),
+          equals(<ExtensionPlugin>[
+            ExtensionPlugin(
+              name: 'url_launcher_custom',
+              path: fileSystem.directory('/pub/url_launcher_custom').absolute.uri,
+              configuration: const <String, Object?>{
+                'pluginClass': 'UrlLauncherCustomPlugin',
+                'customMetadata': <String, Object?>{
+                  'nestedList': <Object?>['alpha', 42],
+                },
+              },
+            ),
+          ]),
+        );
+      },
+    );
+
+    test('resolveExtensionPluginsForPlatform excludes dev_dependencies when includeDevDependencies is false', () {
+      final Plugin prodPlugin = _parsePlugin(
+        'url_launcher_custom',
+        '''
+platforms:
+  custom_os:
+    pluginClass: UrlLauncherCustomPlugin
+''',
+        extraPlatformKeys: const <String>{'custom_os'},
+      );
+      final Plugin devPlugin = _parsePlugin(
+        'integration_test',
+        '''
+platforms:
   custom_os:
     pluginClass: IntegrationTestCustomPlugin
-''') as YamlMap,
-        null,
-        const <String>[],
+''',
         extraPlatformKeys: const <String>{'custom_os'},
         isDevDependency: true,
       );
 
-      final customProdPlugin = Plugin.fromYaml(
-        'url_launcher_custom',
-        '/pub/url_launcher_custom',
-        loadYaml('''
+      expect(
+        resolveExtensionPluginsForPlatform(
+          <Plugin>[prodPlugin, devPlugin],
+          'custom_os',
+          fileSystem: fileSystem,
+          logger: logger,
+        ).map((ExtensionPlugin p) => p.name),
+        unorderedEquals(<String>['url_launcher_custom', 'integration_test']),
+      );
+      expect(
+        resolveExtensionPluginsForPlatform(
+          <Plugin>[prodPlugin, devPlugin],
+          'custom_os',
+          fileSystem: fileSystem,
+          includeDevDependencies: false,
+          logger: logger,
+        ).map((ExtensionPlugin p) => p.name),
+        <String>['url_launcher_custom'],
+      );
+    });
+
+    test('resolves federated custom platform plugins using default_package, implements, and direct-dependency override', () {
+      final Plugin appFacing = _parsePlugin(
+        'camera',
+        '''
 platforms:
   custom_os:
-    pluginClass: UrlLauncherCustomPlugin
-    extraFlag: true
-''') as YamlMap,
-        null,
-        const <String>[],
+    default_package: camera_custom_default
+''',
+        appDependencies: const <String>{'camera'},
+        dependencies: const <String>['camera_custom_default'],
         extraPlatformKeys: const <String>{'custom_os'},
-        isDevDependency: false,
+      );
+      final Plugin defaultImpl = _parsePlugin(
+        'camera_custom_default',
+        '''
+implements: camera
+platforms:
+  custom_os:
+    pluginClass: CameraCustomDefaultPlugin
+    dartPluginClass: CameraCustomDefaultDart
+''',
+        appDependencies: const <String>{'camera'},
+        extraPlatformKeys: const <String>{'custom_os'},
+      );
+      final Plugin directOverrideImpl = _parsePlugin(
+        'camera_custom_override',
+        '''
+implements: camera
+platforms:
+  custom_os:
+    pluginClass: CameraCustomOverridePlugin
+    dartPluginClass: CameraCustomOverrideDart
+''',
+        appDependencies: const <String>{'camera', 'camera_custom_override'},
+        extraPlatformKeys: const <String>{'custom_os'},
       );
 
-      // Built-in linux resolution returns raw pubspec YAML keys (not PluginPlatform.toMap()).
-      final List<ExtensionPlugin> linuxReleasePlugins = resolveExtensionPluginsForPlatform(
-        <Plugin>[builtInPlugin, devPlugin],
-        'linux',
-        fileSystem: fileSystem,
-        includeDevDependencies: false,
-        logger: logger,
+      expect(
+        resolveExtensionPluginsForPlatform(
+          <Plugin>[appFacing, defaultImpl],
+          'custom_os',
+          fileSystem: fileSystem,
+          logger: logger,
+        ).map((ExtensionPlugin p) => p.name),
+        <String>['camera_custom_default'],
       );
       expect(
-        linuxReleasePlugins,
-        equals(<ExtensionPlugin>[
-          ExtensionPlugin(
-            name: 'url_launcher_linux',
-            path: fileSystem.directory('/pub/url_launcher_linux').absolute.uri,
-            configuration: const <String, Object?>{
-              'pluginClass': 'UrlLauncherPlugin',
-              'ffiPlugin': false,
-            },
-          ),
-        ]),
-      );
-
-      // Built-in android resolution also uses raw YAML without inspecting disk for Java/Kotlin files.
-      final List<ExtensionPlugin> androidPlugins = resolveExtensionPluginsForPlatform(
-        <Plugin>[builtInPlugin],
-        'android',
-        fileSystem: fileSystem,
-        logger: logger,
-      );
-      expect(
-        androidPlugins.single.configuration,
-        equals(const <String, Object?>{
-          'package': 'io.flutter.plugins.urllauncher',
-          'pluginClass': 'UrlLauncherAndroidPlugin',
-        }),
-      );
-
-      // Custom platform resolution returns matching raw YAML and filters dev dependencies in release.
-      final List<ExtensionPlugin> customDebugPlugins = resolveExtensionPluginsForPlatform(
-        <Plugin>[customProdPlugin, devPlugin],
-        'custom_os',
-        fileSystem: fileSystem,
-        logger: logger,
-      );
-      expect(customDebugPlugins, hasLength(2));
-
-      final List<ExtensionPlugin> customReleasePlugins = resolveExtensionPluginsForPlatform(
-        <Plugin>[customProdPlugin, devPlugin],
-        'custom_os',
-        fileSystem: fileSystem,
-        includeDevDependencies: false,
-        logger: logger,
-      );
-      expect(
-        customReleasePlugins,
-        equals(<ExtensionPlugin>[
-          ExtensionPlugin(
-            name: 'url_launcher_custom',
-            path: fileSystem.directory('/pub/url_launcher_custom').absolute.uri,
-            configuration: const <String, Object?>{
-              'pluginClass': 'UrlLauncherCustomPlugin',
-              'extraFlag': true,
-            },
-          ),
-        ]),
+        resolveExtensionPluginsForPlatform(
+          <Plugin>[appFacing, defaultImpl, directOverrideImpl],
+          'custom_os',
+          fileSystem: fileSystem,
+          logger: logger,
+        ).map((ExtensionPlugin p) => p.name),
+        <String>['camera_custom_override'],
       );
     });
 
@@ -558,20 +593,13 @@ dependencies:
   path_provider_linux: 1.0.0
 ''');
       projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
-      fileSystem.directory('/path_provider_linux').childFile('pubspec.yaml')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('''
-name: path_provider_linux
+      writePluginPubspec('path_provider_linux', '''
 flutter:
   plugin:
     implements: path_provider
     platforms:
       linux:
-        dartPluginClass: PathProviderLinux
-environment:
-  sdk: ^3.7.0-0
-  flutter: ">=1.20.0"
-''');
+        dartPluginClass: PathProviderLinux''');
 
       final FlutterProject testProject = FlutterProject.fromDirectoryTest(projectDir, logger);
       await DartPluginRegistrantTarget.test(testProject).build(environment);
@@ -591,15 +619,14 @@ environment:
       expect(content, contains('path_provider_linux.PathProviderLinux.registerWith();'));
     });
 
-    test('deduplicates identical imports and disambiguates colliding dartFileName import aliases', () async {
+    test('generates FLUTTER_CUSTOM_PLATFORM branch for federated custom Dart plugin', () async {
       final Directory projectDir = fileSystem.directory('/project')..createSync(recursive: true);
       writePackageConfigFiles(
         directory: projectDir,
         mainLibName: 'my_app',
         packages: <String, String>{
-          'multi_file_plugin': '/multi_file_plugin',
-          'multi_file_plugin_custom_os': '/multi_file_plugin_custom_os',
-          'shared_file_plugin': '/shared_file_plugin',
+          'camera': '/camera',
+          'camera_custom_default': '/camera_custom_default',
         },
       );
       projectDir.childFile('pubspec.yaml').writeAsStringSync('''
@@ -607,174 +634,128 @@ name: my_app
 dependencies:
   flutter:
     sdk: flutter
-  multi_file_plugin: 1.0.0
-  multi_file_plugin_custom_os: 1.0.0
-  shared_file_plugin: 1.0.0
+  camera: 1.0.0
 ''');
       final File mainFile = projectDir.childDirectory('lib').childFile('main.dart')
         ..createSync(recursive: true);
 
-      // Single package with DIFFERENT dartFileNames for linux vs custom_os.
-      fileSystem.directory('/multi_file_plugin').childFile('pubspec.yaml')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('''
-name: multi_file_plugin
-flutter:
-  plugin:
-    platforms:
-      linux:
-        dartPluginClass: MultiFileLinux
-        dartFileName: src/linux_impl.dart
-      custom_os:
-        dartPluginClass: MultiFileCustom
-        dartFileName: src/custom_impl.dart
-environment:
-  sdk: ^3.7.0-0
-  flutter: ">=3.0.0"
-''');
-      // Another package literally named `multi_file_plugin_custom_os` to test collision avoidance.
-      fileSystem.directory('/multi_file_plugin_custom_os').childFile('pubspec.yaml')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('''
-name: multi_file_plugin_custom_os
+      writePluginPubspec('camera', '''
+dependencies:
+  camera_custom_default: 1.0.0
 flutter:
   plugin:
     platforms:
       custom_os:
-        dartPluginClass: CollidingPackageCustom
-environment:
-  sdk: ^3.7.0-0
-  flutter: ">=3.0.0"
-''');
-      // Single package with SAME dartFileName for linux and custom_os.
-      fileSystem.directory('/shared_file_plugin').childFile('pubspec.yaml')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('''
-name: shared_file_plugin
+        default_package: camera_custom_default''');
+      writePluginPubspec('camera_custom_default', '''
 flutter:
   plugin:
+    implements: camera
     platforms:
-      linux:
-        dartPluginClass: SharedFileLinux
       custom_os:
-        dartPluginClass: SharedFileCustom
-environment:
-  sdk: ^3.7.0-0
-  flutter: ">=3.0.0"
-''');
+        dartPluginClass: CameraCustomDefaultDart''');
 
       final FlutterProject testProject = FlutterProject.fromDirectoryTest(projectDir, logger);
+      final PackageConfig packageConfig = await loadPackageConfigWithLogging(
+        projectDir.childDirectory('.dart_tool').childFile('package_config.json'),
+        logger: logger,
+      );
       await generateMainDartWithPluginRegistrant(
         testProject,
-        await loadPackageConfigWithLogging(
-          projectDir.childDirectory('.dart_tool').childFile('package_config.json'),
-          logger: logger,
-        ),
+        packageConfig,
         mainFile,
-        extraPlatformKeys: const <String>{'custom_os'},
+        customPlatformKey: 'custom_os',
         flutterRoot: '',
         logger: logger,
         templateRenderer: const MustacheTemplateRenderer(),
       );
 
       final String content = testProject.dartPluginRegistrant.readAsStringSync();
-      // Same (package, dartFileName) is imported only once.
-      expect(
-        "import 'package:shared_file_plugin/shared_file_plugin.dart' as shared_file_plugin;"
-            .allMatches(content)
-            .length,
-        1,
-      );
-      expect(content, contains('shared_file_plugin.SharedFileLinux.registerWith();'));
-      expect(content, contains('shared_file_plugin.SharedFileCustom.registerWith();'));
-
-      // Different dartFileNames for multi_file_plugin get distinct aliases without colliding
-      // with the real `multi_file_plugin_custom_os` package.
-      expect(
-        content,
-        contains("import 'package:multi_file_plugin/src/linux_impl.dart' as multi_file_plugin;"),
-      );
       expect(
         content,
         contains(
-          "import 'package:multi_file_plugin/src/custom_impl.dart' as multi_file_plugin_custom_os_1;",
+          "import 'package:camera_custom_default/camera_custom_default.dart' as camera_custom_default;",
         ),
       );
       expect(
         content,
         contains(
-          "import 'package:multi_file_plugin_custom_os/multi_file_plugin_custom_os.dart' as multi_file_plugin_custom_os;",
+          "if (const String.fromEnvironment('$kFlutterCustomPlatformDartDefine') == 'custom_os') {",
         ),
       );
-      expect(content, contains('multi_file_plugin.MultiFileLinux.registerWith();'));
-      expect(content, contains('multi_file_plugin_custom_os_1.MultiFileCustom.registerWith();'));
-      expect(
-        content,
-        contains('multi_file_plugin_custom_os.CollidingPackageCustom.registerWith();'),
-      );
+      expect(content, contains('camera_custom_default.CameraCustomDefaultDart.registerWith();'));
     });
   });
 
   group('KernelSnapshot and FlutterCommand FLUTTER_CUSTOM_PLATFORM handling', () {
-    test('KernelSnapshot injects FLUTTER_CUSTOM_PLATFORM and omits --target-os for custom kTargetPlatform', () async {
-      const boundaryKey = '4d2d9609-c662-4571-afde-31410f96caa6';
-      writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
-      final processManager = FakeProcessManager.empty();
-      final environment = Environment.test(
-        fileSystem.currentDirectory,
-        artifacts: artifacts,
-        defines: <String, String>{
-          kBuildMode: BuildMode.profile.cliName,
-          kTargetPlatform: 'custom-embedder-arm64',
-          kExtensionPluginPlatformKey: 'custom_embedder',
-        },
-        featureFlags: TestFeatureFlags(),
-        fileSystem: fileSystem,
-        inputs: <String, String>{},
-        logger: logger,
-        processManager: processManager,
-      );
-      environment.buildDir.createSync(recursive: true);
-      final String build = environment.buildDir.path;
-      final String flutterPatchedSdkPath = artifacts.getArtifactPath(
-        Artifact.flutterPatchedSdkPath,
-        mode: BuildMode.profile,
-      );
-      processManager.addCommand(
-        FakeCommand(
-          command: <String>[
-            artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
-            artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
-            '--sdk-root',
-            '$flutterPatchedSdkPath/',
-            '--target=flutter',
-            '--no-print-incremental-dependencies',
-            '-DFLUTTER_CUSTOM_PLATFORM=custom_embedder',
-            ...buildModeOptions(BuildMode.profile, <String>[]),
-            '--track-creation-locations',
-            '--aot',
-            '--tfa',
-            '--packages',
-            '/.dart_tool/package_config.json',
-            '--output-dill',
-            '$build/app.dill',
-            '--depfile',
-            '$build/kernel_snapshot_program.d',
-            '--verbosity=error',
-            '--recorded-uses=$build/recorded_uses.json',
-            'package:my_app/main.dart',
-          ],
-          stdout: 'result $boundaryKey\n$boundaryKey\n$boundaryKey $build/app.dill 0\n',
-          onRun: (_) {
-            fileSystem.file('$build/recorded_uses.json').createSync();
+    test(
+      'KernelSnapshot strips bare and assigned FLUTTER_CUSTOM_PLATFORM and injects resolved key',
+      () async {
+        const boundaryKey = '4d2d9609-c662-4571-afde-31410f96caa6';
+        writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
+        final processManager = FakeProcessManager.empty();
+        final environment = Environment.test(
+          fileSystem.currentDirectory,
+          artifacts: artifacts,
+          defines: <String, String>{
+            kBuildMode: BuildMode.profile.cliName,
+            kTargetPlatform: 'custom-embedder-arm64',
+            kExtensionPluginPlatformKey: 'custom_embedder',
+            kDartDefines: encodeDartDefines(<String>[
+              kFlutterCustomPlatformDartDefine,
+              '$kFlutterCustomPlatformDartDefine=stale',
+              'OTHER_FLAG=1',
+            ]),
           },
-        ),
-      );
+          featureFlags: TestFeatureFlags(),
+          fileSystem: fileSystem,
+          inputs: <String, String>{},
+          logger: logger,
+          processManager: processManager,
+        );
+        environment.buildDir.createSync(recursive: true);
+        final String build = environment.buildDir.path;
+        final String flutterPatchedSdkPath = artifacts.getArtifactPath(
+          Artifact.flutterPatchedSdkPath,
+          mode: BuildMode.profile,
+        );
+        processManager.addCommand(
+          FakeCommand(
+            command: <String>[
+              artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+              artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+              '--sdk-root',
+              '$flutterPatchedSdkPath/',
+              '--target=flutter',
+              '--no-print-incremental-dependencies',
+              '-DOTHER_FLAG=1',
+              '-DFLUTTER_CUSTOM_PLATFORM=custom_embedder',
+              ...buildModeOptions(BuildMode.profile, <String>[]),
+              '--track-creation-locations',
+              '--aot',
+              '--tfa',
+              '--packages',
+              '/.dart_tool/package_config.json',
+              '--output-dill',
+              '$build/app.dill',
+              '--depfile',
+              '$build/kernel_snapshot_program.d',
+              '--verbosity=error',
+              '--recorded-uses=$build/recorded_uses.json',
+              'package:my_app/main.dart',
+            ],
+            stdout: 'result $boundaryKey\n$boundaryKey\n$boundaryKey $build/app.dill 0\n',
+            onRun: (_) {
+              fileSystem.file('$build/recorded_uses.json').createSync();
+            },
+          ),
+        );
 
-      await const KernelSnapshot().build(environment);
+        await const KernelSnapshot().build(environment);
 
-      expect(processManager, hasNoRemainingExpectations);
-    });
+        expect(processManager, hasNoRemainingExpectations);
+      },
+    );
 
     test('unknown kTargetPlatform without extension defines throws in KernelSnapshot and DartPluginRegistrantTarget', () async {
       final environment = Environment.test(
@@ -821,18 +802,16 @@ flutter:
 ''');
         writePackageConfigFiles(directory: projectDir, mainLibName: 'my_app');
 
-        final cache = FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter');
         final command = _TestBuildInfoCommand(
           toolContext: FakeToolContext(
-            cache: cache,
+            cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter'),
             fs: fileSystem,
             logger: logger,
             signals: FakeSignals(),
           ),
         );
-        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
-          () => runner.run(<String>[
+          () => createTestCommandRunner(command).run(<String>[
             'test-build-info',
             '--dart-define=$kFlutterCustomPlatformDartDefine=custom_os',
           ]),
@@ -843,24 +822,20 @@ flutter:
   });
 
   group('ExtensionBuildManager and AssembleCommand integration', () {
-    ({
-      ExtensionBuildManager buildManager,
-      List<ExtensionPlugin> expectedCustomPlugins,
-      _TrackingExtensionManager extensionManager,
-      FeatureFlags featureFlags,
-      StreamIterator<Object?> events,
-      Directory projectDir,
-      FlutterProjectFactory projectFactory,
-    })
-    setUpCustomPluginProject({bool isToolExtensionsEnabled = true}) {
+    _CustomPluginProject setUpCustomPluginProject({
+      bool includeDevPlugin = false,
+      bool isToolExtensionsEnabled = true,
+    }) {
       final Directory projectDir = fileSystem.directory('/project')..createSync(recursive: true);
       fileSystem.directory('/flutter').createSync(recursive: true);
       fileSystem.currentDirectory = projectDir;
       writePackageConfigFiles(
         directory: projectDir,
         mainLibName: 'my_app',
+        devDependencies: includeDevPlugin ? <String>['integration_test_custom'] : const <String>[],
         packages: <String, String>{
           'camera_custom': '/camera_custom',
+          if (includeDevPlugin) 'integration_test_custom': '/integration_test_custom',
           'url_launcher_linux': '/url_launcher_linux',
         },
       );
@@ -871,35 +846,29 @@ dependencies:
     sdk: flutter
   camera_custom: 1.0.0
   url_launcher_linux: 1.0.0
-''');
+${includeDevPlugin ? 'dev_dependencies:\n  integration_test_custom: 1.0.0\n' : ''}''');
       projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
-      fileSystem.directory('/camera_custom').childFile('pubspec.yaml')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('''
-name: camera_custom
+      writePluginPubspec('camera_custom', '''
 flutter:
   plugin:
     platforms:
       custom_os:
         pluginClass: CameraCustomPlugin
-        archivePath: pkg/camera.pkg
-environment:
-  sdk: ^3.7.0-0
-  flutter: ">=1.20.0"
-''');
-      fileSystem.directory('/url_launcher_linux').childFile('pubspec.yaml')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('''
-name: url_launcher_linux
+        archivePath: pkg/camera.pkg''');
+      if (includeDevPlugin) {
+        writePluginPubspec('integration_test_custom', '''
+flutter:
+  plugin:
+    platforms:
+      custom_os:
+        pluginClass: IntegrationTestCustomPlugin''');
+      }
+      writePluginPubspec('url_launcher_linux', '''
 flutter:
   plugin:
     platforms:
       linux:
-        pluginClass: UrlLauncherPlugin
-environment:
-  sdk: ^3.7.0-0
-  flutter: ">=1.20.0"
-''');
+        pluginClass: UrlLauncherPlugin''');
 
       final expectedCustomPlugins = <ExtensionPlugin>[
         ExtensionPlugin(
@@ -939,86 +908,79 @@ environment:
         buildManager: buildManager,
         expectedCustomPlugins: expectedCustomPlugins,
         extensionManager: extensionManager,
-        featureFlags: featureFlags,
         events: events,
         projectDir: projectDir,
         projectFactory: projectFactory,
       );
     }
 
-    test('resolveExtensionBuildTargetPlugins and ExtensionBuildManager.build forward filtered plugins, strip dev_dependencies in release, and assemble does not send plugins', () async {
-      final (
-        :ExtensionBuildManager buildManager,
-        :List<ExtensionPlugin> expectedCustomPlugins,
-        extensionManager: _,
-        featureFlags: _,
-        :StreamIterator<Object?> events,
-        :Directory projectDir,
-        :FlutterProjectFactory projectFactory,
-      ) = setUpCustomPluginProject();
-
-      fileSystem.directory('/integration_test_custom').childFile('pubspec.yaml')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('''
-name: integration_test_custom
-flutter:
-  plugin:
-    platforms:
-      custom_os:
-        pluginClass: IntegrationTestCustomPlugin
-environment:
-  sdk: ^3.7.0-0
-  flutter: ">=1.20.0"
-''');
-      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
-name: my_app
-dependencies:
-  flutter:
-    sdk: flutter
-  camera_custom: 1.0.0
-  url_launcher_linux: 1.0.0
-dev_dependencies:
-  integration_test_custom: 1.0.0
-''');
-      writePackageConfigFiles(
-        directory: projectDir,
-        mainLibName: 'my_app',
-        devDependencies: <String>['integration_test_custom'],
-        packages: <String, String>{
-          'camera_custom': '/camera_custom',
-          'integration_test_custom': '/integration_test_custom',
-          'url_launcher_linux': '/url_launcher_linux',
-        },
+    _AssembleHarness createAssembleHarness({
+      bool includeBuildManager = true,
+      bool isLinuxEnabled = false,
+      bool isToolExtensionsEnabled = true,
+    }) {
+      final _CustomPluginProject project = setUpCustomPluginProject(
+        isToolExtensionsEnabled: isToolExtensionsEnabled,
       );
+      Environment? capturedEnv;
+      final command = AssembleCommand(
+        androidContext: FakeAndroidContext(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true), (Target _, Environment env) {
+          capturedEnv = env;
+        }),
+        extensionBuildManager: includeBuildManager ? project.buildManager : null,
+        featureFlags: TestFeatureFlags(
+          isLinuxEnabled: isLinuxEnabled,
+          isToolExtensionsEnabled: isToolExtensionsEnabled,
+        ),
+        toolContext: FakeToolContext(
+          cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter'),
+          fs: fileSystem,
+          logger: logger,
+          signals: FakeSignals(),
+        ),
+        xcode: null,
+      );
+      return (
+        command: command,
+        capturedEnvironment: () => capturedEnv,
+        extensionManager: project.extensionManager,
+      );
+    }
 
-      final List<ExtensionBuildTarget> targets = await buildManager.getBuildTargets();
+    Future<void> runAssemble(AssembleCommand command, List<String> defines) =>
+        createTestCommandRunner(command).run(<String>[
+          'assemble',
+          '--output=/project/build/out',
+          ...defines,
+          '-dBuildMode=debug',
+          'copy_assets',
+        ]);
+
+    test('ExtensionBuildSubCommand forwards resolved custom plugins including dev_dependencies in debug', () async {
+      final _CustomPluginProject setup = setUpCustomPluginProject(includeDevPlugin: true);
+      final List<ExtensionBuildTarget> targets = await setup.buildManager.getBuildTargets();
       final ExtensionBuildTarget customPkgTarget = targets.singleWhere(
         (ExtensionBuildTarget target) => target.name == 'custom-pkg',
       );
-      final FlutterProject project = projectFactory.fromDirectory(projectDir);
 
-      final List<ExtensionPlugin> debugPlugins = await resolveExtensionBuildTargetPlugins(
-        logger: logger,
-        project: project,
-        releaseMode: false,
+      final subCommand = ExtensionBuildSubCommand(
+        buildManager: setup.buildManager,
         target: customPkgTarget,
+        toolContext: FakeToolContext(
+          cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter'),
+          fs: fileSystem,
+          logger: logger,
+          signals: FakeSignals(),
+        ),
+        verboseHelp: false,
       );
-      final ExtensionBuildResult debugResult = await buildManager.build(
-        buildMode: BuildMode.debug,
-        flutterRoot: fileSystem.directory('/flutter').uri,
-        mainPath: 'lib/main.dart',
-        outputDir: fileSystem.directory('/project/build/custom_pkg').uri,
-        plugins: debugPlugins,
-        projectRoot: projectDir.uri,
-        resolvedArtifacts: const <String, String>{},
-        targetName: 'custom-pkg',
-      );
-      expect(debugResult.success, isTrue);
-      expect(await events.moveNext(), isTrue);
+      await createTestCommandRunner(subCommand).run(<String>['custom-pkg', '--debug', '--no-pub']);
+      expect(await setup.events.moveNext(), isTrue);
       expect(
-        events.current,
+        setup.events.current,
         equals(<ExtensionPlugin>[
-          ...expectedCustomPlugins,
+          ...setup.expectedCustomPlugins,
           ExtensionPlugin(
             name: 'integration_test_custom',
             path: fileSystem.directory('/integration_test_custom').uri,
@@ -1026,279 +988,130 @@ dev_dependencies:
           ),
         ]),
       );
-
-      final List<ExtensionPlugin> releasePlugins = await resolveExtensionBuildTargetPlugins(
-        logger: logger,
-        project: project,
-        releaseMode: true,
-        target: customPkgTarget,
-      );
-      final ExtensionBuildResult releaseResult = await buildManager.build(
-        buildMode: BuildMode.release,
-        flutterRoot: fileSystem.directory('/flutter').uri,
-        mainPath: 'lib/main.dart',
-        outputDir: fileSystem.directory('/project/build/custom_pkg').uri,
-        plugins: releasePlugins,
-        projectRoot: projectDir.uri,
-        resolvedArtifacts: const <String, String>{},
-        targetName: 'custom-pkg',
-      );
-      expect(releaseResult.success, isTrue);
-      expect(await events.moveNext(), isTrue);
-      expect(events.current, equals(expectedCustomPlugins));
-
-      // AssembleTarget RPC succeeds without receiving `plugins` (BuildService rejects `plugins` on assemble).
-      final ExtensionBuildResult assembleResult = await buildManager.assemble(
-        buildDir: fileSystem.directory('/project/.dart_tool/flutter_build').uri,
-        buildMode: BuildMode.debug,
-        flutterRoot: fileSystem.directory('/flutter').uri,
-        mainPath: 'lib/main.dart',
-        outputDir: fileSystem.directory('/project/build/custom_pkg').uri,
-        projectRoot: projectDir.uri,
-        resolvedArtifacts: const <String, String>{},
-        targetName: 'custom-assemble',
-      );
-      expect(assembleResult.success, isTrue);
-      expect(await events.moveNext(), isTrue);
-      expect(
-        events.current,
-        equals(<String, Object?>{
-          'buildDir': 'file:///project/.dart_tool/flutter_build/',
-          'buildMode': 'debug',
-          'outputDir': 'file:///project/build/custom_pkg/',
-        }),
-      );
     });
 
-    test('ExtensionBuildSubCommand and ExtensionBackedDevice forward filtered plugins to BuildTarget.build', () async {
-      final (
-        :ExtensionBuildManager buildManager,
-        :List<ExtensionPlugin> expectedCustomPlugins,
-        :ExtensionManager extensionManager,
-        featureFlags: _,
-        :StreamIterator<Object?> events,
-        projectDir: _,
-        :FlutterProjectFactory projectFactory,
-      ) = setUpCustomPluginProject();
-
-      final List<ExtensionBuildTarget> targets = await buildManager.getBuildTargets();
-      final ExtensionBuildTarget customPkgTarget = targets.singleWhere(
-        (ExtensionBuildTarget target) => target.name == 'custom-pkg',
-      );
-
-      final cache = FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter');
-      final subCommand = ExtensionBuildSubCommand(
-        buildManager: buildManager,
-        target: customPkgTarget,
-        toolContext: FakeToolContext(
-          cache: cache,
-          fs: fileSystem,
-          logger: logger,
-          signals: FakeSignals(),
-        ),
-        verboseHelp: false,
-      );
-      final FlutterCommandResult subCommandResult = await subCommand.runCommand();
-      expect(subCommandResult.exitStatus, ExitStatus.success);
-      expect(await events.moveNext(), isTrue);
-      expect(events.current, equals(expectedCustomPlugins));
-
+    test('ExtensionBackedDevice.startApp forwards resolved custom plugins and strips dev_dependencies in release', () async {
+      final _CustomPluginProject setup = setUpCustomPluginProject(includeDevPlugin: true);
       final discovery = ExtensionDevices(
-        extensionBuildManager: buildManager,
-        extensionManager: extensionManager,
+        extensionBuildManager: setup.buildManager,
+        extensionManager: setup.extensionManager,
         fileSystem: fileSystem,
         logger: logger,
-        projectFactory: projectFactory,
+        projectFactory: setup.projectFactory,
       );
       final List<Device> devices = await discovery.devices();
-      expect(devices, hasLength(1));
       final LaunchResult launchResult = await devices.single.startApp(
         null,
         mainPath: 'lib/main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
       );
       expect(launchResult.started, isTrue);
-      expect(await events.moveNext(), isTrue);
-      expect(events.current, equals(expectedCustomPlugins));
+      expect(await setup.events.moveNext(), isTrue);
+      expect(setup.events.current, equals(setup.expectedCustomPlugins));
     });
-
-    ({AssembleCommand command, Environment? Function() capturedEnvironment}) createAssembleHarness({
-      required ExtensionBuildManager buildManager,
-      required FeatureFlags featureFlags,
-    }) {
-      Environment? capturedEnv;
-      final cache = FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter');
-      final command = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (Target _, Environment env) {
-          capturedEnv = env;
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          cache: cache,
-          fs: fileSystem,
-          logger: logger,
-          signals: FakeSignals(),
-        ),
-        xcode: null,
-      );
-      return (command: command, capturedEnvironment: () => capturedEnv);
-    }
 
     test(
       'AssembleCommand avoids spawning extension isolates when ExtensionBuildTarget is omitted',
       () async {
-        final (
-          :ExtensionBuildManager buildManager,
-          expectedCustomPlugins: _,
-          :_TrackingExtensionManager extensionManager,
-          :FeatureFlags featureFlags,
-          events: _,
-          projectDir: _,
-          projectFactory: _,
-        ) = setUpCustomPluginProject();
-        final (:AssembleCommand command, :Environment? Function() capturedEnvironment) =
-            createAssembleHarness(buildManager: buildManager, featureFlags: featureFlags);
-
-        await createTestCommandRunner(command).run(<String>[
-          'assemble',
-          '--output=/project/build/no_target',
+        final _AssembleHarness harness = createAssembleHarness();
+        await runAssemble(harness.command, <String>[
           '-dTargetPlatform=custom-arm64',
           '-d$kExtensionPluginPlatformKey=custom_os',
-          '-dBuildMode=debug',
-          'copy_assets',
         ]);
 
-        expect(extensionManager.ensureInitializedCalls, 0);
-        expect(capturedEnvironment()!.defines[kExtensionPluginPlatformKey], 'custom_os');
-        expect(await command.requiredArtifacts, isEmpty);
-        expect(extensionManager.ensureInitializedCalls, 0);
+        expect(harness.extensionManager.ensureInitializedCalls, 0);
+        expect(harness.capturedEnvironment()!.defines[kExtensionPluginPlatformKey], 'custom_os');
+        expect(await harness.command.requiredArtifacts, isEmpty);
+        expect(harness.extensionManager.ensureInitializedCalls, 0);
       },
     );
 
-    test('AssembleCommand resolves targetPlatform and pluginPlatformKey from explicit ExtensionBuildTarget', () async {
-      final (
-        :ExtensionBuildManager buildManager,
-        expectedCustomPlugins: _,
-        extensionManager: _,
-        :FeatureFlags featureFlags,
-        events: _,
-        projectDir: _,
-        projectFactory: _,
-      ) = setUpCustomPluginProject();
-      final (:AssembleCommand command, :Environment? Function() capturedEnvironment) =
-          createAssembleHarness(buildManager: buildManager, featureFlags: featureFlags);
-
-      await createTestCommandRunner(command).run(<String>[
-        'assemble',
-        '--output=/project/build/custom',
+    test('AssembleCommand resolves targetPlatform and pluginPlatformKey from ExtensionBuildTarget over blank CLI defines', () async {
+      final _AssembleHarness harness = createAssembleHarness();
+      await runAssemble(harness.command, <String>[
+        '-dTargetPlatform=',
+        '-d$kExtensionPluginPlatformKey=   ',
         '-d$kExtensionBuildTarget=custom-pkg',
-        '-dBuildMode=debug',
-        'copy_assets',
       ]);
 
-      expect(capturedEnvironment()!.defines[kTargetPlatform], 'custom-arm64');
-      expect(capturedEnvironment()!.defines[kExtensionPluginPlatformKey], 'custom_os');
+      expect(harness.capturedEnvironment()!.defines[kTargetPlatform], 'custom-arm64');
+      expect(harness.capturedEnvironment()!.defines[kExtensionPluginPlatformKey], 'custom_os');
+    });
+
+    test('AssembleCommand populates requiredArtifacts and analytics from built-in ExtensionBuildTarget platform', () async {
+      final _AssembleHarness linuxHarness = createAssembleHarness(isLinuxEnabled: true);
+      await runAssemble(linuxHarness.command, <String>['-d$kExtensionBuildTarget=custom-linux']);
+
+      expect(await linuxHarness.command.requiredArtifacts, <DevelopmentArtifact>{
+        DevelopmentArtifact.linux,
+      });
+      expect(
+        (await linuxHarness.command.unifiedAnalyticsUsageValues('assemble'))
+            .eventData['buildBundleTargetPlatform'],
+        'linux-x64',
+      );
+      expect(linuxHarness.extensionManager.ensureInitializedCalls, 1);
     });
 
     test(
       'AssembleCommand preserves explicit CLI targetPlatform and pluginPlatformKey overrides',
       () async {
-        final (
-          :ExtensionBuildManager buildManager,
-          expectedCustomPlugins: _,
-          extensionManager: _,
-          :FeatureFlags featureFlags,
-          events: _,
-          projectDir: _,
-          projectFactory: _,
-        ) = setUpCustomPluginProject();
-        final (:AssembleCommand command, :Environment? Function() capturedEnvironment) =
-            createAssembleHarness(buildManager: buildManager, featureFlags: featureFlags);
-
-        await createTestCommandRunner(command).run(<String>[
-          'assemble',
-          '--output=/project/build/override',
+        final _AssembleHarness harness = createAssembleHarness();
+        await runAssemble(harness.command, <String>[
           '-dTargetPlatform=custom-override-arm64',
           '-d$kExtensionBuildTarget=custom-pkg',
           '-d$kExtensionPluginPlatformKey=override_os',
-          '-dBuildMode=debug',
-          'copy_assets',
         ]);
 
-        expect(capturedEnvironment()!.defines[kTargetPlatform], 'custom-override-arm64');
-        expect(capturedEnvironment()!.defines[kExtensionPluginPlatformKey], 'override_os');
+        expect(harness.capturedEnvironment()!.defines[kTargetPlatform], 'custom-override-arm64');
+        expect(harness.capturedEnvironment()!.defines[kExtensionPluginPlatformKey], 'override_os');
       },
     );
 
-    test('AssembleCommand throws ToolExit for unknown ExtensionBuildTarget', () async {
-      final (
-        :ExtensionBuildManager buildManager,
-        expectedCustomPlugins: _,
-        extensionManager: _,
-        :FeatureFlags featureFlags,
-        events: _,
-        projectDir: _,
-        projectFactory: _,
-      ) = setUpCustomPluginProject();
-      final (:AssembleCommand command, capturedEnvironment: _) = createAssembleHarness(
-        buildManager: buildManager,
-        featureFlags: featureFlags,
-      );
-
+    test('AssembleCommand rejects unknown ExtensionBuildTarget', () async {
       await expectLater(
-        () => createTestCommandRunner(command).run(<String>[
-          'assemble',
-          '--output=/project/build/unknown',
+        () => runAssemble(createAssembleHarness().command, <String>[
           '-d$kExtensionBuildTarget=does-not-exist',
-          '-dBuildMode=debug',
-          'copy_assets',
         ]),
         throwsToolExit(message: 'Unknown extension build target "does-not-exist"'),
       );
     });
 
-    test('AssembleCommand rejects ExtensionBuildTarget and ExtensionPluginPlatformKey when tool extensions are disabled', () async {
-      final (
-        :ExtensionBuildManager buildManager,
-        expectedCustomPlugins: _,
-        :_TrackingExtensionManager extensionManager,
-        featureFlags: _,
-        events: _,
-        projectDir: _,
-        projectFactory: _,
-      ) = setUpCustomPluginProject(
-        isToolExtensionsEnabled: false,
-      );
+    test(
+      'AssembleCommand rejects invalid ExtensionPluginPlatformKey on non-kernel targets',
+      () async {
+        await expectLater(
+          () => runAssemble(createAssembleHarness().command, <String>[
+            '-dTargetPlatform=typo',
+            '-d$kExtensionPluginPlatformKey=bad-key',
+          ]),
+          throwsToolExit(message: 'Invalid "$kExtensionPluginPlatformKey" define "bad-key"'),
+        );
+      },
+    );
 
-      final (command: AssembleCommand targetDisabledCommand, capturedEnvironment: _) =
-          createAssembleHarness(buildManager: buildManager, featureFlags: TestFeatureFlags());
+    test('AssembleCommand rejects ExtensionBuildTarget when build manager is null', () async {
       await expectLater(
-        () => createTestCommandRunner(targetDisabledCommand).run(<String>[
-          'assemble',
-          '--output=/project/build/disabled_target',
+        () => runAssemble(createAssembleHarness(includeBuildManager: false).command, <String>[
           '-d$kExtensionBuildTarget=custom-pkg',
-          '-dBuildMode=debug',
-          'copy_assets',
         ]),
-        throwsToolExit(message: 'require the tool extensions feature to be enabled'),
+        throwsToolExit(message: 'no extension build manager is configured'),
       );
+    });
 
-      final (command: AssembleCommand pluginKeyDisabledCommand, capturedEnvironment: _) =
-          createAssembleHarness(buildManager: buildManager, featureFlags: TestFeatureFlags());
-      await expectLater(
-        () => createTestCommandRunner(pluginKeyDisabledCommand).run(<String>[
-          'assemble',
-          '--output=/project/build/disabled_plugin_key',
-          '-dTargetPlatform=custom-arm64',
-          '-d$kExtensionPluginPlatformKey=custom_os',
-          '-dBuildMode=debug',
-          'copy_assets',
-        ]),
-        throwsToolExit(message: 'require the tool extensions feature to be enabled'),
-      );
-      expect(extensionManager.ensureInitializedCalls, 0);
+    test('AssembleCommand rejects ExtensionBuildTarget and ExtensionPluginPlatformKey when tool extensions are disabled', () async {
+      final disabledCases = <List<String>>[
+        <String>['-d$kExtensionBuildTarget=custom-pkg'],
+        <String>['-dTargetPlatform=custom-arm64', '-d$kExtensionPluginPlatformKey=custom_os'],
+      ];
+      for (final extraDefines in disabledCases) {
+        final _AssembleHarness harness = createAssembleHarness(isToolExtensionsEnabled: false);
+        await expectLater(
+          () => runAssemble(harness.command, extraDefines),
+          throwsToolExit(message: 'require the tool extensions feature to be enabled'),
+        );
+        expect(harness.extensionManager.ensureInitializedCalls, 0);
+      }
     });
   });
 }
