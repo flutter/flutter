@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/command_help.dart';
@@ -22,15 +23,18 @@ import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
+import 'package:flutter_tools/src/run_cold.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
+import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
@@ -1232,12 +1236,12 @@ flutter:
   });
 
   test('ResidentRunner printHelpDetails hides v on web in profile mode', () async {
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      FakeDevice(targetPlatform: TargetPlatform.web_javascript),
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
-      buildInfo: BuildInfo.profile,
-      target: 'lib/main.dart',
-    );
+    final FlutterDevice flutterDevice =
+        await FakeDevice(targetPlatform: TargetPlatform.web_javascript).createFlutterDevice(
+          buildInfo: BuildInfo.profile,
+          flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+          toolContext: FakeToolContext(artifacts: Artifacts.test()),
+        );
 
     final ResidentRunner residentRunner = createHotRunner(
       <FlutterDevice>[flutterDevice],
@@ -1593,16 +1597,15 @@ flutter:
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
     final device = FakeDevice(targetPlatform: TargetPlatform.web_javascript);
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: toolContext,
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
                 treeShakeIcons: false,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: toolContext,
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1635,9 +1638,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1645,7 +1646,8 @@ flutter:
                 extraFrontEndOptions: <String>[],
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1660,9 +1662,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1671,7 +1671,8 @@ flutter:
                 initializeFromDill: '/foo/bar.dill',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1684,9 +1685,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1695,7 +1694,8 @@ flutter:
                 assumeInitializeFromDillUpToDate: true,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1707,9 +1707,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1717,7 +1715,8 @@ flutter:
                 frontendServerStarterPath: '/foo/bar/frontend_server_starter.dart',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -2188,11 +2187,11 @@ flutter:
     });
   });
 
-  test('FlutterDevice.create uses provided ResidentCompilerFactory', () async {
+  test('FlutterDevice.createDefault uses provided ResidentCompilerFactory', () async {
     final expectedCompiler = FakeResidentCompiler();
     final compilerFactory = _FakeResidentCompilerFactory(expectedCompiler);
     final device = FakeDevice();
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
+    final FlutterDevice flutterDevice = await FlutterDevice.createDefault(
       device,
       toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
@@ -2201,7 +2200,6 @@ flutter:
         processManager: FakeProcessManager.any(),
       ),
       buildInfo: BuildInfo.debug,
-      target: null,
       residentCompilerFactory: compilerFactory,
       targetModelOverride: TargetModel.flutterRunner,
     );
@@ -2210,6 +2208,54 @@ flutter:
     expect(compilerFactory.lastTargetPlatform, TargetPlatform.android_arm);
     expect(compilerFactory.lastTargetModelOverride, TargetModel.flutterRunner);
   });
+
+  test('FlutterDevice.runHot and runCold report targetPlatformDisplayName when ExtensionBackedDevice package is null', () async {
+    final extensionDevice = _FakeExtensionBackedDevice();
+    final extensionFlutterDevice = FlutterDevice(
+      extensionDevice,
+      buildInfo: BuildInfo.debug,
+      developmentShaderCompiler: const FakeShaderCompiler(),
+      generator: FakeResidentCompiler(),
+      targetPlatform: TargetPlatform.unsupported,
+      toolContext: toolContext,
+    );
+    final HotRunner hotRunner = createHotRunner(
+      <FlutterDevice>[extensionFlutterDevice],
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      target: 'lib/main.dart',
+      toolContext: toolContext,
+    );
+    final ColdRunner coldRunner = createColdRunner(
+      <FlutterDevice>[extensionFlutterDevice],
+      debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+      target: 'lib/main.dart',
+      toolContext: toolContext,
+    );
+
+    expect(await extensionFlutterDevice.runHot(hotRunner: hotRunner), 1);
+    expect(logger.errorText, 'No application found for custom-embedder-arm64.\n');
+
+    logger.clear();
+    expect(await extensionFlutterDevice.runCold(coldRunner: coldRunner), 1);
+    expect(logger.errorText, 'No application found for custom-embedder-arm64.\n');
+  });
+}
+
+class _FakeExtensionBackedDevice extends Fake implements ExtensionBackedDevice {
+  @override
+  String get displayName => 'Custom Extension Device';
+
+  @override
+  Future<TargetPlatform> get targetPlatform async => TargetPlatform.unsupported;
+
+  @override
+  Future<String> get targetPlatformDisplayName async => 'custom-embedder-arm64';
+
+  @override
+  Future<ApplicationPackage?> resolveApplicationPackage({
+    File? applicationBinary,
+    BuildInfo? buildInfo,
+  }) async => null;
 }
 
 class _FakeResidentCompilerFactory implements ResidentCompilerFactory {

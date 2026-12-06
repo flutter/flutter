@@ -8,6 +8,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Category;
 import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:meta/meta.dart';
 
@@ -28,6 +29,38 @@ import '../vmservice.dart';
 import 'extension_build_manager.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
+
+/// An [ApplicationPackage] representing an application targeting a custom tool
+/// extension device.
+class ExtensionBackedApplicationPackage extends ApplicationPackage {
+  ExtensionBackedApplicationPackage({required super.id, this.bundleUri});
+
+  /// Expected application bundle `file:` [Uri] resolved by the owning
+  /// extension, or `null` when the bundle location cannot be determined without
+  /// building.
+  final Uri? bundleUri;
+
+  @override
+  String get name => id;
+}
+
+/// A prebuilt [ExtensionBackedApplicationPackage] supplied via
+/// `--use-application-binary`.
+class PrebuiltExtensionBackedApplicationPackage extends ExtensionBackedApplicationPackage
+    implements PrebuiltApplicationPackage {
+  PrebuiltExtensionBackedApplicationPackage({
+    required this.applicationPackage,
+    required super.id,
+    required Uri super.bundleUri,
+    required this.name,
+  });
+
+  @override
+  final FileSystemEntity applicationPackage;
+
+  @override
+  final String name;
+}
 
 /// A host-side [DeviceService] client adapter delegating RPC queries to an [ExtensionConnection].
 final class ExtensionDeviceClient extends DeviceService {
@@ -157,6 +190,96 @@ final class ExtensionDeviceClient extends DeviceService {
       );
     }
     return TargetEmulator.fromJson(rawResult);
+  }
+
+  @override
+  Future<ExtensionApplicationPackage?> resolveApplication(
+    ExtensionApplicationResolutionContext context,
+  ) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient resolving application for "${context.deviceId}" via RPC '
+      '("${DeviceService.resolveApplicationMethod}")...',
+    );
+    final Object? rawResult = await connection.sendRequest(
+      DeviceService.resolveApplicationMethod,
+      params: context.toMap(),
+    );
+    if (rawResult == null) {
+      return null;
+    }
+    if (rawResult case final Map<String, Object?> map) {
+      return ExtensionApplicationPackage.fromJson(map);
+    }
+    throw FormatException(
+      'ExtensionDeviceClient received invalid response for '
+      '"${DeviceService.resolveApplicationMethod}": expected Map<String, Object?> or null, '
+      'got ${rawResult.runtimeType}.',
+    );
+  }
+
+  @override
+  Future<void> installApp({
+    required Uri bundleUri,
+    required String deviceId,
+    bool prebuiltApplication = false,
+  }) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient installing app "$bundleUri" on "$deviceId" via RPC '
+      '("${DeviceService.installAppMethod}")...',
+    );
+    await connection.sendRequest(
+      DeviceService.installAppMethod,
+      params: <String, Object?>{
+        DeviceService.bundleUriParam: bundleUri.toString(),
+        DeviceService.deviceIdParam: deviceId,
+        if (prebuiltApplication) DeviceService.prebuiltApplicationParam: prebuiltApplication,
+      },
+      // Installing an application bundle on a target device can take arbitrarily
+      // long depending on bundle size and transport speed, so do not apply a
+      // fixed timeout.
+      timeout: null,
+    );
+  }
+
+  @override
+  Future<void> uninstallApp({required String appId, required String deviceId}) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient uninstalling app "$appId" from "$deviceId" via RPC '
+      '("${DeviceService.uninstallAppMethod}")...',
+    );
+    await connection.sendRequest(
+      DeviceService.uninstallAppMethod,
+      params: <String, Object?>{
+        DeviceService.appIdParam: appId,
+        DeviceService.deviceIdParam: deviceId,
+      },
+      // Uninstalling an application on a target device can take arbitrarily long
+      // depending on device state and transport speed, so do not apply a fixed
+      // timeout.
+      timeout: null,
+    );
+  }
+
+  @override
+  Future<bool> isAppInstalled({required String appId, required String deviceId}) async {
+    _logger.printTrace(
+      'ExtensionDeviceClient checking if app "$appId" is installed on "$deviceId" via RPC '
+      '("${DeviceService.isAppInstalledMethod}")...',
+    );
+    final Object? rawResult = await connection.sendRequest(
+      DeviceService.isAppInstalledMethod,
+      params: <String, Object?>{
+        DeviceService.appIdParam: appId,
+        DeviceService.deviceIdParam: deviceId,
+      },
+    );
+    if (rawResult case final bool installed) {
+      return installed;
+    }
+    throw FormatException(
+      'ExtensionDeviceClient received invalid response for '
+      '"${DeviceService.isAppInstalledMethod}": expected bool, got ${rawResult.runtimeType}.',
+    );
   }
 
   @override
@@ -635,6 +758,10 @@ class ExtensionBackedDevice extends Device {
   @override
   String get name => _targetDevice.name;
 
+  /// Whether the target device supports standalone application installation
+  /// management.
+  bool get supportsInstall => _targetDevice.supportsInstall;
+
   @override
   Future<bool> isSupported() async => _targetDevice.isSupported;
 
@@ -674,6 +801,74 @@ class ExtensionBackedDevice extends Device {
   @override
   DevicePortForwarder? get portForwarder => null;
 
+  /// Resolves an [ApplicationPackage] for this device via
+  /// [DeviceService.resolveApplication].
+  ///
+  /// Falls back to the project's `pubspec.yaml` `name` as `id` and
+  /// [applicationBinary] as `bundleUri` when `resolveApplication` returns `null`
+  /// or fails with JSON-RPC `-32601` (`METHOD_NOT_FOUND`).
+  Future<ApplicationPackage?> resolveApplicationPackage({
+    File? applicationBinary,
+    BuildInfo? buildInfo,
+  }) async {
+    final FlutterProject project = FlutterProject.current(
+      _fileSystem,
+      config: _config,
+      logger: logger,
+    );
+
+    final Uri? applicationBinaryUri = applicationBinary != null
+        ? _resolveArtifactUri(_fileSystem, applicationBinary)
+        : null;
+    final BuildMode buildMode = buildInfo?.mode ?? BuildMode.debug;
+    final String? rawFlavor = buildInfo?.flavor;
+    final String? flavor = rawFlavor != null && rawFlavor.isNotEmpty ? rawFlavor : null;
+
+    ExtensionApplicationPackage? resolved;
+    try {
+      final context = ExtensionApplicationResolutionContext(
+        applicationBinaryUri: applicationBinaryUri,
+        buildMode: buildMode,
+        deviceId: id,
+        flavor: flavor,
+        project: project.toExtensionProject(),
+      );
+      resolved = await _deviceService.resolveApplication(context);
+    } on Object catch (err, stack) {
+      if (err is json_rpc.RpcException && err.code == error_code.METHOD_NOT_FOUND) {
+        logger.printTrace(
+          'Extension "${connection.extensionName}" does not implement '
+          '"${DeviceService.resolveApplicationMethod}"; falling back to pubspec app name.',
+        );
+      } else {
+        logger.printError(_formatDeviceError('Failed to resolve application for "$id"', err));
+        logger.printTrace('$stack');
+        return null;
+      }
+    }
+
+    final String appId = resolved?.appId ?? project.manifest.appName;
+    if (appId.isEmpty) {
+      logger.printError(
+        'Could not determine application ID for "$id": extension "${connection.extensionName}" '
+        'did not return an appId and pubspec.yaml has an empty "name".',
+      );
+      return null;
+    }
+    final Uri? bundleUri = resolved?.bundleUri ?? applicationBinaryUri;
+
+    if (applicationBinary != null) {
+      final Uri resolvedBundleUri = bundleUri!;
+      return PrebuiltExtensionBackedApplicationPackage(
+        applicationPackage: _resolveArtifactEntity(_fileSystem, resolvedBundleUri),
+        bundleUri: resolvedBundleUri,
+        id: appId,
+        name: applicationBinary.basename,
+      );
+    }
+    return ExtensionBackedApplicationPackage(bundleUri: bundleUri, id: appId);
+  }
+
   /// Returns the cached log reader for this device, keeping its initial [app]
   /// ID scope for the lifetime of the reader.
   @override
@@ -710,8 +905,77 @@ class ExtensionBackedDevice extends Device {
   @override
   Future<bool> isLatestBuildInstalled(ApplicationPackage app) async => false;
 
+  /// Returns the existing application bundle `file:` [Uri] for [app], or logs
+  /// an actionable error and returns `null` if the bundle does not exist on
+  /// disk.
+  Uri? installBundleUri(ApplicationPackage app) {
+    final Uri? bundleUri = app is ExtensionBackedApplicationPackage ? app.bundleUri : null;
+    final String? bundlePath = bundleUri != null && bundleUri.isValidArtifactUri
+        ? _fileSystem.path.fromUri(bundleUri)
+        : null;
+    if (bundlePath != null &&
+        (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath))) {
+      return bundleUri;
+    }
+    final String? buildTarget = _targetDevice.buildTarget;
+    final buildHint = buildTarget != null
+        ? 'Run "flutter build $buildTarget" first, or pass "--use-application-binary".'
+        : 'Build the application first, or pass "--use-application-binary".';
+    logger.printError(
+      'Application bundle for "${app.id}" was not found'
+      '${bundlePath != null ? ' at $bundlePath' : ''}. $buildHint',
+    );
+    return null;
+  }
+
+  static Uri _resolveArtifactUri(FileSystem fs, File entity) {
+    final String normalizedPath = fs.path.normalize(entity.absolute.path);
+    return fs.isDirectorySync(normalizedPath)
+        ? fs.directory(normalizedPath).uri
+        : fs.file(normalizedPath).uri;
+  }
+
+  static FileSystemEntity _resolveArtifactEntity(FileSystem fs, Uri uri) {
+    final String path = fs.path.fromUri(uri);
+    if (uri.path.endsWith('/') || fs.isDirectorySync(path)) {
+      return fs.directory(path);
+    }
+    return fs.file(path);
+  }
+
+  String _formatDeviceError(String summary, Object error) {
+    final String detail = switch (error) {
+      ToolExtensionException(:final String message) ||
+      json_rpc.RpcException(:final String message) => message,
+      _ => '$error',
+    };
+    return '$summary ("${connection.extensionName}"): $detail';
+  }
+
   @override
-  Future<bool> installApp(ApplicationPackage app, {String? userIdentifier}) async => true;
+  Future<bool> installApp(ApplicationPackage app, {String? userIdentifier}) async {
+    if (!supportsInstall) {
+      return true;
+    }
+    final Uri? bundleUri = installBundleUri(app);
+    if (bundleUri == null) {
+      return false;
+    }
+    try {
+      await _deviceService.installApp(
+        bundleUri: bundleUri,
+        deviceId: id,
+        prebuiltApplication: app is PrebuiltApplicationPackage,
+      );
+      return true;
+    } on Object catch (err, stack) {
+      logger.printError(
+        _formatDeviceError('Failed to install application "${app.id}" on "$id"', err),
+      );
+      logger.printTrace('$stack');
+      return false;
+    }
+  }
 
   @override
   Future<LaunchResult> startApp(
@@ -855,10 +1119,37 @@ class ExtensionBackedDevice extends Device {
   }
 
   @override
-  Future<bool> uninstallApp(ApplicationPackage app, {String? userIdentifier}) async => true;
+  Future<bool> uninstallApp(ApplicationPackage app, {String? userIdentifier}) async {
+    if (!supportsInstall) {
+      return true;
+    }
+    try {
+      await _deviceService.uninstallApp(appId: app.id, deviceId: id);
+      return true;
+    } on Object catch (err, stack) {
+      logger.printError(
+        _formatDeviceError('Failed to uninstall application "${app.id}" from "$id"', err),
+      );
+      logger.printTrace('$stack');
+      return false;
+    }
+  }
 
   @override
-  Future<bool> isAppInstalled(ApplicationPackage app, {String? userIdentifier}) async => false;
+  Future<bool> isAppInstalled(ApplicationPackage app, {String? userIdentifier}) async {
+    if (!supportsInstall) {
+      return false;
+    }
+    try {
+      return await _deviceService.isAppInstalled(appId: app.id, deviceId: id);
+    } on Object catch (err, stack) {
+      logger.printError(
+        _formatDeviceError('Failed to check if application "${app.id}" is installed on "$id"', err),
+      );
+      logger.printTrace('$stack');
+      return false;
+    }
+  }
 }
 
 /// A host-side [Emulator] wrapper representing a target emulator backed by a tool extension.
