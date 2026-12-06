@@ -1462,6 +1462,22 @@ mixin SchedulerBinding on BindingBase {
   }
 }
 
+/// Schedule a callback for the end of this frame.
+///
+/// This is a shorthand for `SchedulerBinding.instance.addPostFrameCallback`.
+/// The binding is looked up each time this function is called, so a
+/// [SchedulerBinding] must already be initialized.
+///
+/// {@macro flutter.scheduler.SchedulerBinding.addPostFrameCallback}
+///
+/// See also:
+///
+///  * [SchedulerBinding.addPostFrameCallback], the method this function
+///    forwards to.
+void addPostFrameCallback(FrameCallback callback, {String debugLabel = 'callback'}) {
+  SchedulerBinding.instance.addPostFrameCallback(callback, debugLabel: debugLabel);
+}
+
 /// The default [SchedulingStrategy] for [SchedulerBinding.schedulingStrategy].
 ///
 /// If there are any frame callbacks registered, only runs tasks with

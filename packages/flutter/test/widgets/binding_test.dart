@@ -773,7 +773,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('addPostFrameCallback forwards to WidgetsBinding.instance', (
+  testWidgets('addPostFrameCallback is exported by the widgets library', (
     WidgetTester tester,
   ) async {
     var called = false;

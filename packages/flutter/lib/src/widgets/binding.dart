@@ -52,6 +52,8 @@ import 'widget_inspector.dart';
 
 export 'dart:ui' show AppLifecycleState, Locale;
 
+export 'package:flutter/scheduler.dart' show addPostFrameCallback;
+
 // Examples can assume:
 // late FlutterView myFlutterView;
 // class MyApp extends StatelessWidget { const MyApp({super.key}); @override Widget build(BuildContext context) => const Placeholder(); }
@@ -2034,23 +2036,6 @@ String _debugDumpAppString() {
 /// Print a string representation of the currently running app.
 void debugDumpApp() {
   debugPrint(_debugDumpAppString());
-}
-
-/// Schedule a callback for the end of this frame.
-///
-/// This is a shorthand for `WidgetsBinding.instance.addPostFrameCallback`.
-/// The binding is looked up each time this function is called, so a
-/// [WidgetsBinding] must already be initialized (for example, by [runApp] or
-/// [WidgetsFlutterBinding.ensureInitialized]).
-///
-/// {@macro flutter.scheduler.SchedulerBinding.addPostFrameCallback}
-///
-/// See also:
-///
-///  * [SchedulerBinding.addPostFrameCallback], the method this function
-///    forwards to.
-void addPostFrameCallback(FrameCallback callback, {String debugLabel = 'callback'}) {
-  WidgetsBinding.instance.addPostFrameCallback(callback, debugLabel: debugLabel);
 }
 
 /// A widget for the root of the widget tree.
