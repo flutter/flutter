@@ -7,6 +7,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/precache.dart';
+import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
@@ -504,6 +505,68 @@ void main() {
 
     expect(cache.osUtils.hostPlatformOverride, HostPlatform.darwin_x64);
   });
+
+  test('precache invokes ExtensionArtifactManager with explicit platform filter when flags are provided and normalizes macos to darwin', () async {
+    final fakeArtifactManager = FakeExtensionArtifactManager();
+    final toolContext = FakeToolContext(cache: cache);
+    final command = PrecacheCommand(
+      cache: cache,
+      logger: BufferLogger.test(),
+      featureFlags: TestFeatureFlags(
+        isLinuxEnabled: true,
+        isMacOSEnabled: true,
+        isToolExtensionsEnabled: true,
+      ),
+      platform: FakePlatform(),
+      extensionArtifactManager: fakeArtifactManager,
+      toolContext: toolContext,
+    );
+    await createTestCommandRunner(command)
+        .run(const <String>['precache', '--linux', '--macos', '--android']);
+
+    expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
+    expect(
+      fakeArtifactManager.requestedTargetPlatforms,
+      equals(const <String>{'linux', 'darwin', 'android'}),
+    );
+    expect(fakeArtifactManager.requestedForce, isFalse);
+  });
+
+  test('precache passes null targetPlatforms, forwards --force, and defers Already up-to-date until extension artifacts finish', () async {
+    cache.isUpToDateValue = true;
+    final loggerWithDownloads = BufferLogger.test();
+    final fakeArtifactManager = FakeExtensionArtifactManager(
+      downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
+        'custom_bin': ResolvedExtensionArtifact(path: '/cache/custom_bin'),
+      },
+    );
+    final commandWithDownloads = PrecacheCommand(
+      cache: cache,
+      logger: loggerWithDownloads,
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true, isToolExtensionsEnabled: true),
+      platform: FakePlatform(),
+      extensionArtifactManager: fakeArtifactManager,
+      toolContext: FakeToolContext(cache: cache),
+    );
+    await createTestCommandRunner(commandWithDownloads).run(const <String>['precache', '--force']);
+
+    expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
+    expect(fakeArtifactManager.requestedTargetPlatforms, isNull);
+    expect(fakeArtifactManager.requestedForce, isTrue);
+    expect(loggerWithDownloads.statusText, isNot(contains('Already up-to-date.')));
+
+    final loggerUpToDate = BufferLogger.test();
+    final commandUpToDate = PrecacheCommand(
+      cache: cache,
+      logger: loggerUpToDate,
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true, isToolExtensionsEnabled: true),
+      platform: FakePlatform(),
+      extensionArtifactManager: FakeExtensionArtifactManager(),
+      toolContext: FakeToolContext(cache: cache),
+    );
+    await createTestCommandRunner(commandUpToDate).run(const <String>['precache']);
+    expect(loggerUpToDate.statusText, contains('Already up-to-date.'));
+  });
 }
 
 class FakeCache extends Fake implements Cache {
@@ -540,6 +603,14 @@ class FakeCache extends Fake implements Cache {
 
   @override
   bool includeAllPlatforms = false;
+
+  String? _flutterRoot;
+
+  @override
+  String get flutterRoot => _flutterRoot ?? '';
+
+  @override
+  set flutterRoot(String? value) => _flutterRoot = value;
 
   @override
   late final OperatingSystemUtils osUtils = FakeOperatingSystemUtils();
