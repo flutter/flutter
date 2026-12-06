@@ -508,7 +508,8 @@
             "--suite=firefox-coi-dart2wasm-skwasm-ui",
             "--suite=firefox-coi-dart2wasm-skwasm-skwasm",
             "--suite=firefox-dart2wasm-canvaskit-engine",
-            "--suite=firefox-fallbacks"
+            "--suite=firefox-fallbacks",
+            "--suite=firefox-no-wasm-fallbacks"
           ],
           "script": "flutter/lib/web_ui/dev/felt"
         },
@@ -581,6 +582,15 @@
             "test",
             "--run",
             "--suite=firefox-fallbacks"
+          ],
+          "script": "flutter/lib/web_ui/dev/felt"
+        },
+        {
+          "name": "run suite firefox-no-wasm-fallbacks",
+          "parameters": [
+            "test",
+            "--run",
+            "--suite=firefox-no-wasm-fallbacks"
           ],
           "script": "flutter/lib/web_ui/dev/felt"
         }

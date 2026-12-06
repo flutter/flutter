@@ -284,8 +284,6 @@ abstract class FlutterCommand extends Command<void> {
 
   DeprecationBehavior get deprecationBehavior => DeprecationBehavior.none;
 
-  bool get shouldRunPub => hasOption(CommonOptions.pub) && getValue(CommonOptions.pub);
-
   bool get outputMachineFormat => getValue(CommonOptions.machine);
 
   bool get shouldUpdateCache => true;
@@ -472,9 +470,6 @@ abstract class FlutterCommand extends Command<void> {
 
   bool? get ipv6 =>
       hasOption(DebuggingOptionDescriptors.ipv6) ? getValue(DebuggingOptionDescriptors.ipv6) : null;
-
-  /// Whether it is safe for this command to use a cached pub invocation.
-  bool get cachePubGet => true;
 
   late final Duration? deviceDiscoveryTimeout = () {
     if (wasParsed(CommonOptions.deviceTimeout)) {
@@ -1181,17 +1176,13 @@ abstract class FlutterCommand extends Command<void> {
 
     final FlutterProject project;
     try {
-      project = await _updateCacheAndRunPubGet();
+      project = await _updateCacheAndValidate();
+      await afterCacheUpdateInsideLock(project);
     } finally {
       _cache.releaseLock();
     }
 
-    if (regeneratePlatformSpecificToolingDuringVerify) {
-      await regeneratePlatformSpecificToolingIfApplicable(
-        project,
-        releaseMode: getBuildMode().isRelease,
-      );
-    }
+    await afterCacheLockReleased(project);
 
     if (commandPath != null) {
       _analytics.send(await unifiedAnalyticsUsageValues(commandPath));
@@ -1200,8 +1191,21 @@ abstract class FlutterCommand extends Command<void> {
     return runCommand();
   }
 
-  Future<FlutterProject> _updateCacheAndRunPubGet() async {
-    // Populate the cache. We call this before pub get below so that the
+  /// Hook called after the cache is updated and [validateCommand] succeeds,
+  /// while the cache lock is still held.
+  @protected
+  @mustCallSuper
+  Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {}
+
+  /// Hook called after the cache lock has been released, before analytics are
+  /// sent and [runCommand] executes.
+  @protected
+  @mustCallSuper
+  Future<void> afterCacheLockReleased(FlutterProject project) async {}
+
+  Future<FlutterProject> _updateCacheAndValidate() async {
+    // Populate the cache before pub get runs in
+    // PubAndToolingCommandMixin.afterCacheUpdateInsideLock so that the
     // sky_engine package is available in the flutter cache for pub to find.
     if (shouldUpdateCache) {
       // First always update universal artifacts, as some of these (e.g.
@@ -1217,75 +1221,7 @@ abstract class FlutterCommand extends Command<void> {
     final FlutterProject project = _projectFactory.fromDirectory(_fs.currentDirectory);
     project.checkForDeprecation(deprecationBehavior: deprecationBehavior);
 
-    if (shouldRunPub) {
-      await runner!.pub.get(
-        context: PubContext.getVerifyContext(name),
-        project: project,
-        checkUpToDate: cachePubGet,
-      );
-    }
     return project;
-  }
-
-  /// Whether to run [FlutterProject.regeneratePlatformSpecificTooling] in [verifyThenRunCommand].
-  ///
-  /// By default `true`, but sub-commands that do _meta_ builds (make multiple different
-  /// builds sequentially in one-go) may choose to override this and provide `false`, instead
-  /// calling [FlutterProject.regeneratePlatformSpecificTooling] manually when applicable.
-  @visibleForOverriding
-  bool get regeneratePlatformSpecificToolingDuringVerify => true;
-
-  /// Runs [FlutterProject.regeneratePlatformSpecificTooling] for [project] with appropriate configuration.
-  ///
-  /// This method should only be called when [shouldRunPub] is `true`:
-  /// ```dart
-  /// if (shouldRunPub) {
-  ///   await regeneratePlatformSpecificTooling(project);
-  /// }
-  /// ```
-  ///
-  /// See also:
-  ///
-  /// - <https://github.com/flutter/flutter/issues/162649>.
-  @protected
-  @nonVirtual
-  Future<void> regeneratePlatformSpecificToolingIfApplicable(
-    FlutterProject project, {
-    required bool releaseMode,
-  }) async {
-    if (!shouldRunPub) {
-      return;
-    }
-    await regeneratePlatformSpecificTooling(project, releaseMode: releaseMode);
-  }
-
-  /// Runs [FlutterProject.regeneratePlatformSpecificTooling] for [project] using
-  /// this command's dependencies.
-  @protected
-  Future<void> regeneratePlatformSpecificTooling(
-    FlutterProject project, {
-    DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
-    required bool releaseMode,
-    PubspecCache? pubspecCache,
-    PackageGraph? packageGraph,
-    PackageConfig? packageConfig,
-  }) {
-    final FlutterCommandRunner commandRunner = runner!;
-    return project.regeneratePlatformSpecificTooling(
-      toolContext: toolContext,
-      analytics: commandRunner.analytics,
-      cocoaPods: commandRunner.cocoaPods,
-      deprecationBehavior: deprecationBehavior,
-      featureFlags: commandRunner.featureFlags,
-      gradleUtils: commandRunner.gradleUtils,
-      plistParser: commandRunner.plistParser,
-      releaseMode: releaseMode,
-      pubspecCache: pubspecCache,
-      packageGraph: packageGraph,
-      packageConfig: packageConfig,
-      templatePathProvider: commandRunner.templatePathProvider,
-      templateRenderer: commandRunner.templateRenderer,
-    );
   }
 
   /// The set of development artifacts required for this command.
@@ -1415,6 +1351,102 @@ abstract class FlutterCommand extends Command<void> {
   /// Gets the parsed command-line option named [name] as `List<String>`.
   List<String> stringsArg(String name, {bool global = false}) {
     return (global ? globalResults : argResults)!.multiOption(name);
+  }
+}
+
+/// A mixin for [FlutterCommand]s that run `pub get` and regenerate
+/// platform-specific project tooling during [verifyThenRunCommand].
+///
+/// Any command registering [CommonOptions.pub] must mix this in; otherwise
+/// `--pub` will be silently ignored.
+mixin PubAndToolingCommandMixin on FlutterCommand {
+  bool get shouldRunPub => hasOption(CommonOptions.pub) && getValue(CommonOptions.pub);
+
+  /// Whether it is safe for this command to use a cached pub invocation.
+  bool get cachePubGet => true;
+
+  /// Whether to run [FlutterProject.regeneratePlatformSpecificTooling] in [verifyThenRunCommand].
+  ///
+  /// By default `true`, but sub-commands that do _meta_ builds (make multiple different
+  /// builds sequentially in one-go) may choose to override this and provide `false`, instead
+  /// calling [FlutterProject.regeneratePlatformSpecificTooling] manually when applicable.
+  @visibleForOverriding
+  bool get regeneratePlatformSpecificToolingDuringVerify => true;
+
+  @override
+  Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {
+    await super.afterCacheUpdateInsideLock(project);
+    if (shouldRunPub) {
+      await runner!.pub.get(
+        context: PubContext.getVerifyContext(name),
+        project: project,
+        checkUpToDate: cachePubGet,
+      );
+    }
+  }
+
+  @override
+  Future<void> afterCacheLockReleased(FlutterProject project) async {
+    await super.afterCacheLockReleased(project);
+    if (regeneratePlatformSpecificToolingDuringVerify) {
+      await regeneratePlatformSpecificToolingIfApplicable(
+        project,
+        releaseMode: getBuildMode().isRelease,
+      );
+    }
+  }
+
+  /// Runs [FlutterProject.regeneratePlatformSpecificTooling] for [project] with appropriate configuration.
+  ///
+  /// This method should only be called when [shouldRunPub] is `true`:
+  /// ```dart
+  /// if (shouldRunPub) {
+  ///   await regeneratePlatformSpecificTooling(project);
+  /// }
+  /// ```
+  ///
+  /// See also:
+  ///
+  /// - <https://github.com/flutter/flutter/issues/162649>.
+  @protected
+  @nonVirtual
+  Future<void> regeneratePlatformSpecificToolingIfApplicable(
+    FlutterProject project, {
+    required bool releaseMode,
+  }) async {
+    if (!shouldRunPub) {
+      return;
+    }
+    await regeneratePlatformSpecificTooling(project, releaseMode: releaseMode);
+  }
+
+  /// Runs [FlutterProject.regeneratePlatformSpecificTooling] for [project] using
+  /// this command's dependencies.
+  @protected
+  Future<void> regeneratePlatformSpecificTooling(
+    FlutterProject project, {
+    DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
+    required bool releaseMode,
+    PubspecCache? pubspecCache,
+    PackageGraph? packageGraph,
+    PackageConfig? packageConfig,
+  }) {
+    final FlutterCommandRunner commandRunner = runner!;
+    return project.regeneratePlatformSpecificTooling(
+      toolContext: toolContext,
+      analytics: commandRunner.analytics,
+      cocoaPods: commandRunner.cocoaPods,
+      deprecationBehavior: deprecationBehavior,
+      featureFlags: commandRunner.featureFlags,
+      gradleUtils: commandRunner.gradleUtils,
+      plistParser: commandRunner.plistParser,
+      releaseMode: releaseMode,
+      pubspecCache: pubspecCache,
+      packageGraph: packageGraph,
+      packageConfig: packageConfig,
+      templatePathProvider: commandRunner.templatePathProvider,
+      templateRenderer: commandRunner.templateRenderer,
+    );
   }
 }
 
