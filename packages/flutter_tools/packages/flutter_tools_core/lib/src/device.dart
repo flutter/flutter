@@ -222,23 +222,15 @@ class ExtensionDebuggingOptions {
   ///
   /// Throws a [FormatException] if required fields are missing or invalid.
   factory ExtensionDebuggingOptions.fromJson(Map<String, Object?> json) {
-    final BuildMode buildMode = _parseBuildMode(json.requiredField<String>(buildModeKey), json);
-    final bool debuggingEnabled = json.requiredField<bool>(debuggingEnabledKey);
-    final List<String> dartEntrypointArgs = json.stringIterable(dartEntrypointArgsKey).toList();
-    final int? deviceVmServicePort = json.nullableField<int>(deviceVmServicePortKey);
-    final List<String> engineSwitches = json.stringIterable(engineSwitchesKey).toList();
-    final int? hostVmServicePort = json.nullableField<int>(hostVmServicePortKey);
-    final String? route = json.nullableField<String>(routeKey);
-    final bool uninstallFirst = json.optionalField<bool>(uninstallFirstKey, defaultValue: false);
     return ExtensionDebuggingOptions(
-      buildMode: buildMode,
-      dartEntrypointArgs: dartEntrypointArgs,
-      debuggingEnabled: debuggingEnabled,
-      deviceVmServicePort: deviceVmServicePort,
-      engineSwitches: engineSwitches,
-      hostVmServicePort: hostVmServicePort,
-      route: route,
-      uninstallFirst: uninstallFirst,
+      buildMode: _parseBuildMode(json.requiredField<String>(buildModeKey), json),
+      dartEntrypointArgs: json.stringIterable(dartEntrypointArgsKey).toList(),
+      debuggingEnabled: json.requiredField<bool>(debuggingEnabledKey),
+      deviceVmServicePort: json.nullableField<int>(deviceVmServicePortKey),
+      engineSwitches: json.stringIterable(engineSwitchesKey).toList(),
+      hostVmServicePort: json.nullableField<int>(hostVmServicePortKey),
+      route: json.nullableField<String>(routeKey),
+      uninstallFirst: json.optionalField<bool>(uninstallFirstKey, defaultValue: false),
     );
   }
 

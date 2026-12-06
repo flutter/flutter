@@ -432,14 +432,27 @@ abstract base class DeviceService extends ToolExtensionService {
     return value;
   }
 
+  static String? _parseOptionalNonEmptyString(Map<String, Object?> params, String key) {
+    final String? value;
+    try {
+      value = params.nullableField<String>(key);
+    } on FormatException catch (e) {
+      throw RpcException.invalidParams(e.message);
+    }
+    if (value != null && value.isEmpty) {
+      throw RpcException.invalidParams('Parameter "$key" must not be empty.');
+    }
+    return value;
+  }
+
   Future<Object?> _launchAppRpc(Map<String, Object?> params) async {
     final String deviceId = _parseNonEmptyString(params, deviceIdParam);
     final String appId = _parseNonEmptyString(params, appIdParam);
-    final String executableUriStr;
+    final Uri executableUri;
     final Map<String, Object?> optionsMap;
     final bool prebuiltApplication;
     try {
-      executableUriStr = params.requiredField<String>(executableUriParam);
+      executableUri = params.artifactUri(executableUriParam);
       optionsMap = params.requiredField<Map<String, Object?>>(debuggingOptionsParam);
       prebuiltApplication = params.optionalField<bool>(
         prebuiltApplicationParam,
@@ -448,7 +461,6 @@ abstract base class DeviceService extends ToolExtensionService {
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);
     }
-    final Uri executableUri = _parseExecutableUri(executableUriStr);
     final ExtensionDebuggingOptions debuggingOptions = _parseDebuggingOptions(optionsMap);
     await launchApp(
       appId: appId,
@@ -458,16 +470,6 @@ abstract base class DeviceService extends ToolExtensionService {
       prebuiltApplication: prebuiltApplication,
     );
     return null;
-  }
-
-  static Uri _parseExecutableUri(String executableUriStr) {
-    final Uri? uri = Uri.tryParse(executableUriStr);
-    if (uri == null || !uri.isValidArtifactUri) {
-      throw RpcException.invalidParams(
-        'Invalid "$executableUriParam" parameter for $launchAppMethod: must be a non-root absolute "file:" URI.',
-      );
-    }
-    return uri;
   }
 
   static ExtensionDebuggingOptions _parseDebuggingOptions(Map<String, Object?> options) {
@@ -487,32 +489,18 @@ abstract base class DeviceService extends ToolExtensionService {
   }
 
   Future<Object?> _stopAppRpc(Map<String, Object?> params) async {
-    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
-    final String? appId;
-    try {
-      appId = params.nullableField<String>(appIdParam);
-    } on FormatException catch (e) {
-      throw RpcException.invalidParams(e.message);
-    }
-    if (appId != null && appId.isEmpty) {
-      throw RpcException.invalidParams('Parameter "$appIdParam" must not be empty.');
-    }
-    await stopApp(appId: appId, deviceId: deviceId);
+    await stopApp(
+      appId: _parseOptionalNonEmptyString(params, appIdParam),
+      deviceId: _parseNonEmptyString(params, deviceIdParam),
+    );
     return null;
   }
 
   Future<Object?> _startLogStreamRpc(Map<String, Object?> params) async {
-    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
-    final String? appId;
-    try {
-      appId = params.nullableField<String>(appIdParam);
-    } on FormatException catch (e) {
-      throw RpcException.invalidParams(e.message);
-    }
-    if (appId != null && appId.isEmpty) {
-      throw RpcException.invalidParams('Parameter "$appIdParam" must not be empty.');
-    }
-    await startLogStream(deviceId: deviceId, appId: appId);
+    await startLogStream(
+      deviceId: _parseNonEmptyString(params, deviceIdParam),
+      appId: _parseOptionalNonEmptyString(params, appIdParam),
+    );
     return null;
   }
 

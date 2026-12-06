@@ -169,80 +169,25 @@ void main() {
     });
 
     test('validates fields and throws FormatException when missing or invalid', () {
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{'debuggingEnabled': true}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{'buildMode': 'release'}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'invalid_mode',
-          'debuggingEnabled': true,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'debug',
-          'debuggingEnabled': 'not_a_bool',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'debug',
-          'debuggingEnabled': true,
+      const base = <String, Object?>{'buildMode': 'debug', 'debuggingEnabled': true};
+      for (final invalid in <Map<String, Object?>>[
+        const <String, Object?>{'debuggingEnabled': true},
+        const <String, Object?>{'buildMode': 'release'},
+        const <String, Object?>{},
+        <String, Object?>{...base, 'buildMode': 'invalid_mode'},
+        <String, Object?>{...base, 'debuggingEnabled': 'not_a_bool'},
+        <String, Object?>{
+          ...base,
           'engineSwitches': <Object?>[123],
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'debug',
-          'debuggingEnabled': true,
-          'dartEntrypointArgs': 'not_a_list',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'debug',
-          'debuggingEnabled': true,
-          'deviceVmServicePort': '8181',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'debug',
-          'debuggingEnabled': true,
-          'hostVmServicePort': '8282',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'debug',
-          'debuggingEnabled': true,
-          'route': 42,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'debug',
-          'debuggingEnabled': true,
-          'uninstallFirst': 'yes',
-        }),
-        throwsFormatException,
-      );
+        },
+        <String, Object?>{...base, 'dartEntrypointArgs': 'not_a_list'},
+        <String, Object?>{...base, 'deviceVmServicePort': '8181'},
+        <String, Object?>{...base, 'hostVmServicePort': '8282'},
+        <String, Object?>{...base, 'route': 42},
+        <String, Object?>{...base, 'uninstallFirst': 'yes'},
+      ]) {
+        expect(() => ExtensionDebuggingOptions.fromJson(invalid), throwsFormatException);
+      }
     });
   });
 

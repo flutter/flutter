@@ -129,6 +129,9 @@ final class LinuxDeviceService extends DeviceService {
     if (deviceId != customLinuxDeviceId) {
       throw ToolExtensionException('Unknown device "$deviceId".');
     }
+    if (!Platform.isWindows && executableUri.host.isNotEmpty) {
+      throw ToolExtensionException('Invalid executable URI "$executableUri".');
+    }
     final String artifactPath = executableUri.toFilePath();
     final File executable;
     if (FileSystemEntity.isDirectorySync(artifactPath)) {
@@ -137,7 +140,7 @@ final class LinuxDeviceService extends DeviceService {
           'Invalid application identifier "$appId" for bundle directory "$artifactPath".',
         );
       }
-      executable = File('${Directory(artifactPath).path}${Platform.pathSeparator}$appId');
+      executable = File.fromUri(Directory(artifactPath).uri.resolve(Uri.encodeComponent(appId)));
     } else {
       executable = File(artifactPath);
     }
@@ -149,20 +152,18 @@ final class LinuxDeviceService extends DeviceService {
     await stopApp(deviceId: deviceId);
 
     final uriCompleter = Completer<Uri?>();
-    final environment = <String, String>{};
     final List<String> engineSwitches = debuggingOptions.engineSwitches;
-    for (var i = 0; i < engineSwitches.length; i++) {
-      environment['FLUTTER_ENGINE_SWITCH_${i + 1}'] = engineSwitches[i];
-    }
-    if (engineSwitches.isNotEmpty) {
-      environment['FLUTTER_ENGINE_SWITCHES'] = engineSwitches.length.toString();
-    }
+    final environment = <String, String>{
+      for (var i = 0; i < engineSwitches.length; i++)
+        'FLUTTER_ENGINE_SWITCH_${i + 1}': engineSwitches[i],
+      'FLUTTER_ENGINE_SWITCHES': '${engineSwitches.length}',
+    };
 
     try {
       final Process process = await Process.start(
         executable.path,
         debuggingOptions.dartEntrypointArgs,
-        environment: environment.isEmpty ? null : environment,
+        environment: environment,
         workingDirectory: executable.parent.path,
       );
       final runningApp = _RunningApp(
@@ -227,15 +228,12 @@ final class LinuxDeviceService extends DeviceService {
     if (runningApp == null || (appId != null && runningApp.appId != appId)) {
       return;
     }
-    if (!runningApp.process.kill()) {
-      throw ToolExtensionException(
-        'Failed to stop application "${runningApp.appId}" on "$deviceId".',
-      );
-    }
     _runningApps.remove(deviceId);
     if (!runningApp.vmServiceCompleter.isCompleted) {
       runningApp.vmServiceCompleter.complete();
     }
+    // kill() returns false if the process already exited before exitCode ran.
+    runningApp.process.kill();
     await runningApp.process.exitCode;
   }
 

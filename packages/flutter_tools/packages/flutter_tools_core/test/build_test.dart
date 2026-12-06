@@ -652,41 +652,21 @@ void main() {
         });
         expect(parsedBundleDir.executableUri, Uri.parse('file:///path/to/MyApp.app/'));
 
-        expect(
-          () => ExtensionBuildResult.fromJson(const <String, Object?>{
-            'success': true,
-            'executableUri': 'file:///',
-          }),
-          throwsA(isA<FormatException>()),
-        );
-        expect(
-          () => ExtensionBuildResult.fromJson(const <String, Object?>{
-            'success': true,
-            'executableUri': 'file:///C:/',
-          }),
-          throwsA(isA<FormatException>()),
-        );
-        expect(
-          () => ExtensionBuildResult.fromJson(const <String, Object?>{
-            'success': true,
-            'executableUri': 'relative/path/app',
-          }),
-          throwsA(isA<FormatException>()),
-        );
-        expect(
-          () => ExtensionBuildResult.fromJson(const <String, Object?>{
-            'success': true,
-            'executableUri': 'https://example.com/app',
-          }),
-          throwsA(isA<FormatException>()),
-        );
-        expect(
-          () => ExtensionBuildResult.fromJson(const <String, Object?>{
-            'success': true,
-            'executableUri': 123,
-          }),
-          throwsA(isA<FormatException>()),
-        );
+        for (final invalid in const <Object>[
+          'file:///',
+          'file:///C:/',
+          'relative/path/app',
+          'https://example.com/app',
+          123,
+        ]) {
+          expect(
+            () => ExtensionBuildResult.fromJson(<String, Object?>{
+              'success': true,
+              'executableUri': invalid,
+            }),
+            throwsFormatException,
+          );
+        }
       },
     );
 

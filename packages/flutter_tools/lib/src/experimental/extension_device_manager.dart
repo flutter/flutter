@@ -303,6 +303,8 @@ final class ExtensionDeviceClient extends DeviceService {
         DeviceService.executableUriParam: executableUri.toString(),
         if (prebuiltApplication) DeviceService.prebuiltApplicationParam: prebuiltApplication,
       },
+      // Launching an application may install a bundle or wait on target
+      // startup, so do not apply a fixed timeout.
       timeout: null,
     );
   }
@@ -317,6 +319,8 @@ final class ExtensionDeviceClient extends DeviceService {
       final Object? rawResult = await connection.sendRequest(
         DeviceService.getVmServiceUriMethod,
         params: <String, Object?>{DeviceService.deviceIdParam: deviceId},
+        // TODO(bkonyi): Support heartbeat / liveness monitoring for long-running RPCs,
+        // https://github.com/flutter/flutter/issues/193955.
         timeout: null,
       );
       if (rawResult case {DeviceService.vmServiceUriKey: final String uriStr}) {
@@ -359,6 +363,9 @@ final class ExtensionDeviceClient extends DeviceService {
         DeviceService.appIdParam: ?appId,
         DeviceService.deviceIdParam: deviceId,
       },
+      // Stopping an application may await process shutdown and port forwarding
+      // teardown, so do not apply a fixed timeout.
+      timeout: null,
     );
   }
 
@@ -816,8 +823,19 @@ class ExtensionBackedDevice extends Device {
 
     if (applicationBinary != null) {
       final Uri resolvedBundleUri = bundleUri!;
+      final FileSystemEntity? artifactEntity = _resolveArtifactEntity(
+        _fileSystem,
+        resolvedBundleUri,
+      );
+      if (artifactEntity == null) {
+        logger.printError(
+          'Invalid application bundle URI returned by extension "${connection.extensionName}": '
+          '$resolvedBundleUri',
+        );
+        return null;
+      }
       return PrebuiltExtensionBackedApplicationPackage(
-        applicationPackage: _resolveArtifactEntity(_fileSystem, resolvedBundleUri),
+        applicationPackage: artifactEntity,
         bundleUri: resolvedBundleUri,
         id: appId,
         name: applicationBinary.basename,
@@ -868,7 +886,7 @@ class ExtensionBackedDevice extends Device {
   Uri? installBundleUri(ApplicationPackage app) {
     final Uri? bundleUri = app is ExtensionBackedApplicationPackage ? app.bundleUri : null;
     final String? bundlePath = bundleUri != null && bundleUri.isValidArtifactUri
-        ? _fileSystem.path.fromUri(bundleUri)
+        ? _tryFromFileUri(_fileSystem, bundleUri)
         : null;
     if (bundlePath != null &&
         (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath))) {
@@ -885,6 +903,9 @@ class ExtensionBackedDevice extends Device {
     return null;
   }
 
+  static String? _tryFromFileUri(FileSystem fs, Uri uri) =>
+      fs.path.style.name != 'windows' && uri.host.isNotEmpty ? null : fs.path.fromUri(uri);
+
   static Uri _resolveArtifactUri(FileSystem fs, File entity) {
     final String normalizedPath = fs.path.normalize(entity.absolute.path);
     return fs.isDirectorySync(normalizedPath)
@@ -892,8 +913,11 @@ class ExtensionBackedDevice extends Device {
         : fs.file(normalizedPath).uri;
   }
 
-  static FileSystemEntity _resolveArtifactEntity(FileSystem fs, Uri uri) {
-    final String path = fs.path.fromUri(uri);
+  static FileSystemEntity? _resolveArtifactEntity(FileSystem fs, Uri uri) {
+    final String? path = _tryFromFileUri(fs, uri);
+    if (path == null) {
+      return null;
+    }
     if (uri.path.endsWith('/') || fs.isDirectorySync(path)) {
       return fs.directory(path);
     }
@@ -948,26 +972,17 @@ class ExtensionBackedDevice extends Device {
     if (package == null) {
       throw StateError('Cannot start an application on $name without an ApplicationPackage.');
     }
-    final isPrebuilt = package is PrebuiltApplicationPackage;
-    final Uri? executableUri;
-    if (isPrebuilt) {
-      final FileSystemEntity binaryEntity = package.applicationPackage;
-      if (!binaryEntity.existsSync()) {
-        logger.printError('Prebuilt application binary does not exist: ${binaryEntity.path}');
-        return LaunchResult.failed();
-      }
-      final Uri resolvedUri = binaryEntity.absolute.uri;
-      if (!resolvedUri.isValidArtifactUri) {
-        logger.printError('Invalid prebuilt application binary URI: $resolvedUri');
-        return LaunchResult.failed();
-      }
-      executableUri = resolvedUri;
-    } else {
-      executableUri = await _buildApplicationExecutableUri(
-        buildMode: debuggingOptions.buildInfo.mode,
-        mainPath: mainPath,
-      );
+    if (package.id.isEmpty) {
+      logger.printError('Cannot launch an application with an empty ID on $name.');
+      return LaunchResult.failed();
     }
+    final isPrebuilt = package is PrebuiltExtensionBackedApplicationPackage;
+    final Uri? executableUri = isPrebuilt
+        ? installBundleUri(package)
+        : await _buildApplicationExecutableUri(
+            buildMode: debuggingOptions.buildInfo.mode,
+            mainPath: mainPath,
+          );
     if (executableUri == null) {
       return LaunchResult.failed();
     }
@@ -995,10 +1010,7 @@ class ExtensionBackedDevice extends Device {
         prebuiltApplication: isPrebuilt,
       );
     } on Object catch (e, stack) {
-      logger.printError(
-        'Failed to launch application on $name ("${connection.extensionName}"): '
-        '${e is ToolExtensionException ? e.message : e}',
-      );
+      logger.printError(_formatDeviceError('Failed to launch application on $name', e));
       logger.printTrace('$stack');
       return LaunchResult.failed();
     }
@@ -1099,10 +1111,7 @@ class ExtensionBackedDevice extends Device {
       await _deviceService.stopApp(appId: appId, deviceId: id);
       return true;
     } on Object catch (e, stack) {
-      logger.printError(
-        'Failed to stop application on $name ("${connection.extensionName}"): '
-        '${e is ToolExtensionException ? e.message : e}',
-      );
+      logger.printError(_formatDeviceError('Failed to stop application on $name', e));
       logger.printTrace('$stack');
       return false;
     }

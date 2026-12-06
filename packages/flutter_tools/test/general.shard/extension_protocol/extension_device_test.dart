@@ -42,6 +42,19 @@ const _launchEventType = 'launch';
 const _appStopEventType = 'app_stop';
 const _eventTypeKey = 'type';
 
+ExtensionEntryPoint _createLaunchTestEntryPoint(SendPort eventSendPort) {
+  return (SendPort sendPort) {
+    unawaited(
+      ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+        _StreamingTestDeviceService(
+          eventSendPort: eventSendPort,
+          vmServiceUri: Uri.parse('http://127.0.0.1:9191/ws=/'),
+        ),
+      ]),
+    );
+  };
+}
+
 final class _StreamingTestDeviceService extends DeviceService {
   _StreamingTestDeviceService({
     required this.eventSendPort,
@@ -1008,195 +1021,209 @@ void main() {
       );
     });
 
-    test('ExtensionBackedDevice.startApp and stopApp forward appId, directory bundle URIs, ExtensionDebuggingOptions, and prebuilt launches', () async {
-      final eventPort = ReceivePort();
-      addTearDown(eventPort.close);
-      final Stream<Map<String, Object?>> events = eventPort
-          .cast<Map<String, Object?>>()
-          .asBroadcastStream();
-      final SendPort eventSendPort = eventPort.sendPort;
+    group('ExtensionBackedDevice startApp and stopApp', () {
+      late _FakeExtensionBuildManager buildManager;
+      late ExtensionBackedDevice device;
+      late MemoryFileSystem fileSystem;
+      late List<Map<String, Object?>> launchEvents;
+      late List<Map<String, Object?>> stopEvents;
 
-      void entryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-            _StreamingTestDeviceService(
-              eventSendPort: eventSendPort,
-              vmServiceUri: Uri.parse('http://127.0.0.1:9191/ws=/'),
-            ),
-          ]),
+      setUp(() async {
+        final eventPort = ReceivePort();
+        addTearDown(eventPort.close);
+        final Stream<Map<String, Object?>> events = eventPort
+            .cast<Map<String, Object?>>()
+            .asBroadcastStream();
+        final ExtensionConnection conn = await ExtensionConnection.spawn(
+          _createLaunchTestEntryPoint(eventPort.sendPort),
+          logger: logger,
         );
-      }
+        addTearDown(conn.dispose);
 
-      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
-      addTearDown(conn.dispose);
+        fileSystem = MemoryFileSystem.test();
+        fileSystem.currentDirectory = fileSystem.directory('/project')..createSync(recursive: true);
+        final client = ExtensionDeviceClient(conn, logger: logger);
+        final List<TargetDevice> targetDevices = await client.getDevices();
+        buildManager = _createBuildManager(
+          buildResult: ExtensionBuildResult(
+            executableUri: fileSystem.directory('/build/custom/MyApp.app').uri,
+            success: true,
+          ),
+          logger: logger,
+        );
+        device = ExtensionBackedDevice(
+          artifacts: Artifacts.test(fileSystem: fileSystem),
+          buildManager: buildManager,
+          connection: conn,
+          deviceService: client,
+          fileSystem: fileSystem,
+          logger: logger,
+          targetDevice: targetDevices.first,
+        );
+        addTearDown(device.dispose);
 
-      final fileSystem = MemoryFileSystem.test();
-      fileSystem.currentDirectory = fileSystem.directory('/project')..createSync(recursive: true);
-      final client = ExtensionDeviceClient(conn, logger: logger);
-      final List<TargetDevice> targetDevices = await client.getDevices();
-      final _FakeExtensionBuildManager buildManager = _createBuildManager(
-        buildResult: ExtensionBuildResult(
-          executableUri: fileSystem.directory('/build/custom/MyApp.app').uri,
-          success: true,
-        ),
-        logger: logger,
+        launchEvents = <Map<String, Object?>>[];
+        final StreamSubscription<Map<String, Object?>> launchSub = events
+            .where((Map<String, Object?> event) => event[_eventTypeKey] == _launchEventType)
+            .listen(launchEvents.add);
+        addTearDown(launchSub.cancel);
+
+        stopEvents = <Map<String, Object?>>[];
+        final StreamSubscription<Map<String, Object?>> stopSub = events
+            .where((Map<String, Object?> event) => event[_eventTypeKey] == _appStopEventType)
+            .listen(stopEvents.add);
+        addTearDown(stopSub.cancel);
+      });
+
+      test(
+        'builds and forwards appId, directory bundle URI, debugging options, and stopApp',
+        () async {
+          final debuggingOptions = DebuggingOptions.enabled(
+            BuildInfo.debug,
+            dartEntrypointArgs: <String>['--arg1', 'val1'],
+            deviceVmServicePort: 8181,
+            hostVmServicePort: 8282,
+            startPaused: true,
+            uninstallFirst: true,
+            verboseSystemLogs: true,
+          );
+          final appPackage = ExtensionBackedApplicationPackage(id: 'com.example.test_app');
+
+          final LaunchResult result = await device.startApp(
+            appPackage,
+            debuggingOptions: debuggingOptions,
+            mainPath: 'lib/custom_main.dart',
+            platformArgs: <String, Object?>{'trace-startup': true},
+            route: '/initial',
+          );
+          expect(result.started, isTrue);
+          expect(result.vmServiceUri, Uri.parse('http://127.0.0.1:9191/ws=/'));
+
+          expect(buildManager.buildCalls, hasLength(1));
+          final Map<String, Object?> buildCall = buildManager.buildCalls.single;
+          expect(buildCall['buildMode'], BuildMode.debug);
+          expect(buildCall['mainPath'], fileSystem.file('/project/lib/custom_main.dart').path);
+          expect((buildCall['outputDir']! as Uri).path, endsWith('/build/linux/linux-x64/debug/'));
+          expect(
+            (buildCall['resolvedArtifacts']! as Map<String, String>).keys,
+            contains(BuiltInArtifacts.genSnapshot.name),
+          );
+
+          expect(launchEvents, hasLength(1));
+          final Map<String, Object?> firstLaunch = launchEvents.first;
+          expect(firstLaunch[DeviceService.appIdParam], 'com.example.test_app');
+          expect(firstLaunch[DeviceService.prebuiltApplicationParam], isFalse);
+          expect(firstLaunch[DeviceService.executableUriParam], 'file:///build/custom/MyApp.app/');
+          final parsedOptions = ExtensionDebuggingOptions.fromJson(
+            firstLaunch[DeviceService.debuggingOptionsParam]! as Map<String, Object?>,
+          );
+          expect(parsedOptions.buildMode, equals(BuildMode.debug));
+          expect(parsedOptions.debuggingEnabled, isTrue);
+          expect(parsedOptions.dartEntrypointArgs, equals(<String>['--arg1', 'val1']));
+          expect(parsedOptions.deviceVmServicePort, 8181);
+          expect(parsedOptions.hostVmServicePort, 8282);
+          expect(parsedOptions.route, '/initial');
+          expect(parsedOptions.uninstallFirst, isTrue);
+          expect(
+            parsedOptions.engineSwitches,
+            containsAll(<String>[
+              'enable-dart-profiling=true',
+              'trace-startup=true',
+              'route=/initial',
+              'vm-service-port=8181',
+              'enable-checked-mode=true',
+              'verify-entry-points=true',
+              'start-paused=true',
+              'verbose-logging=true',
+            ]),
+          );
+
+          expect(await device.stopApp(appPackage), isTrue);
+          expect(await device.stopApp(null), isTrue);
+          expect(stopEvents, hasLength(2));
+          expect(stopEvents[0][DeviceService.appIdParam], 'com.example.test_app');
+          expect(stopEvents[1][DeviceService.appIdParam], isNull);
+        },
       );
-      final device = ExtensionBackedDevice(
-        artifacts: Artifacts.test(fileSystem: fileSystem),
-        buildManager: buildManager,
-        connection: conn,
-        deviceService: client,
-        fileSystem: fileSystem,
-        logger: logger,
-        targetDevice: targetDevices.first,
-      );
-      addTearDown(device.dispose);
 
-      final launchEvents = <Map<String, Object?>>[];
-      final StreamSubscription<Map<String, Object?>> launchSub = events
-          .where((Map<String, Object?> event) => event[_eventTypeKey] == _launchEventType)
-          .listen(launchEvents.add);
-      addTearDown(launchSub.cancel);
+      test('skips build for PrebuiltExtensionBackedApplicationPackage files and bundles', () async {
+        final debuggingOptions = DebuggingOptions.enabled(BuildInfo.debug);
 
-      final stopEvents = <Map<String, Object?>>[];
-      final StreamSubscription<Map<String, Object?>> stopSub = events
-          .where((Map<String, Object?> event) => event[_eventTypeKey] == _appStopEventType)
-          .listen(stopEvents.add);
-      addTearDown(stopSub.cancel);
+        final File prebuiltFile = fileSystem.file('/prebuilt/app.bundle')
+          ..createSync(recursive: true);
+        final LaunchResult fileResult = await device.startApp(
+          PrebuiltExtensionBackedApplicationPackage(
+            applicationPackage: prebuiltFile,
+            bundleUri: prebuiltFile.uri,
+            id: 'com.example.prebuilt_app',
+            name: prebuiltFile.basename,
+          ),
+          debuggingOptions: debuggingOptions,
+          prebuiltApplication: true,
+        );
+        expect(fileResult.started, isTrue);
 
-      final debuggingOptions = DebuggingOptions.enabled(
-        BuildInfo.debug,
-        dartEntrypointArgs: <String>['--arg1', 'val1'],
-        deviceVmServicePort: 8181,
-        hostVmServicePort: 8282,
-        startPaused: true,
-        uninstallFirst: true,
-        verboseSystemLogs: true,
-      );
+        final Directory prebuiltBundleDir = fileSystem.directory('/prebuilt/Bundle.app')
+          ..createSync(recursive: true);
+        final LaunchResult dirResult = await device.startApp(
+          PrebuiltExtensionBackedApplicationPackage(
+            applicationPackage: prebuiltBundleDir,
+            bundleUri: prebuiltBundleDir.uri,
+            id: 'com.example.prebuilt_bundle',
+            name: prebuiltBundleDir.basename,
+          ),
+          debuggingOptions: debuggingOptions,
+          prebuiltApplication: true,
+        );
+        expect(dirResult.started, isTrue);
 
-      final appPackage = ExtensionBackedApplicationPackage(id: 'com.example.test_app');
-      final LaunchResult buildLaunchResult = await device.startApp(
-        appPackage,
-        debuggingOptions: debuggingOptions,
-        mainPath: 'lib/custom_main.dart',
-        platformArgs: <String, Object?>{'trace-startup': true},
-        route: '/initial',
-      );
-      expect(buildLaunchResult.started, isTrue);
-      expect(buildLaunchResult.vmServiceUri, Uri.parse('http://127.0.0.1:9191/ws=/'));
+        expect(buildManager.buildCalls, isEmpty);
+        expect(launchEvents, hasLength(2));
+        expect(launchEvents[0][DeviceService.appIdParam], 'com.example.prebuilt_app');
+        expect(launchEvents[0][DeviceService.prebuiltApplicationParam], isTrue);
+        expect(launchEvents[0][DeviceService.executableUriParam], 'file:///prebuilt/app.bundle');
+        expect(launchEvents[1][DeviceService.appIdParam], 'com.example.prebuilt_bundle');
+        expect(launchEvents[1][DeviceService.prebuiltApplicationParam], isTrue);
+        expect(launchEvents[1][DeviceService.executableUriParam], 'file:///prebuilt/Bundle.app/');
+      });
 
-      expect(buildManager.buildCalls, hasLength(1));
-      final Map<String, Object?> buildCall = buildManager.buildCalls.single;
-      expect(buildCall['buildMode'], BuildMode.debug);
-      expect(buildCall['mainPath'], fileSystem.file('/project/lib/custom_main.dart').path);
-      expect((buildCall['outputDir']! as Uri).path, endsWith('/build/linux/linux-x64/debug/'));
-      expect(
-        (buildCall['resolvedArtifacts']! as Map<String, String>).keys,
-        contains(BuiltInArtifacts.genSnapshot.name),
-      );
+      test(
+        'rebuilds non-prebuilt package and aborts on empty package ID or failed build',
+        () async {
+          final debuggingOptions = DebuggingOptions.enabled(BuildInfo.debug);
+          final appPackage = ExtensionBackedApplicationPackage(id: 'com.example.test_app');
 
-      expect(launchEvents, hasLength(1));
-      final Map<String, Object?> firstLaunch = launchEvents.first;
-      expect(firstLaunch[DeviceService.appIdParam], 'com.example.test_app');
-      expect(firstLaunch[DeviceService.prebuiltApplicationParam], isFalse);
-      expect(firstLaunch[DeviceService.executableUriParam], 'file:///build/custom/MyApp.app/');
-      final parsedOptions = ExtensionDebuggingOptions.fromJson(
-        firstLaunch[DeviceService.debuggingOptionsParam]! as Map<String, Object?>,
-      );
-      expect(parsedOptions.buildMode, equals(BuildMode.debug));
-      expect(parsedOptions.debuggingEnabled, isTrue);
-      expect(parsedOptions.dartEntrypointArgs, equals(<String>['--arg1', 'val1']));
-      expect(parsedOptions.deviceVmServicePort, 8181);
-      expect(parsedOptions.hostVmServicePort, 8282);
-      expect(parsedOptions.route, '/initial');
-      expect(parsedOptions.uninstallFirst, isTrue);
-      expect(
-        parsedOptions.engineSwitches,
-        containsAll(<String>[
-          'enable-dart-profiling=true',
-          'trace-startup=true',
-          'route=/initial',
-          'vm-service-port=8181',
-          'enable-checked-mode=true',
-          'verify-entry-points=true',
-          'start-paused=true',
-          'verbose-logging=true',
-        ]),
-      );
+          final LaunchResult retryResult = await device.startApp(
+            appPackage,
+            debuggingOptions: debuggingOptions,
+            prebuiltApplication: true,
+          );
+          expect(retryResult.started, isTrue);
+          expect(buildManager.buildCalls, hasLength(1));
+          expect(launchEvents, hasLength(1));
+          expect(launchEvents.single[DeviceService.prebuiltApplicationParam], isFalse);
 
-      // Stopping with an ApplicationPackage forwards appId; stopping with null omits appId.
-      expect(await device.stopApp(appPackage), isTrue);
-      expect(await device.stopApp(null), isTrue);
-      expect(stopEvents, hasLength(2));
-      expect(stopEvents[0][DeviceService.appIdParam], 'com.example.test_app');
-      expect(stopEvents[1][DeviceService.appIdParam], isNull);
+          final LaunchResult emptyIdResult = await device.startApp(
+            ExtensionBackedApplicationPackage(id: ''),
+            debuggingOptions: debuggingOptions,
+          );
+          expect(emptyIdResult.started, isFalse);
+          expect(logger.errorText, contains('Cannot launch an application with an empty ID'));
 
-      // Retry with prebuiltApplication: true on a non-prebuilt package rebuilds rather than
-      // reusing stale state across launches, and keeps prebuiltApplication: false on the wire.
-      final LaunchResult retryLaunchResult = await device.startApp(
-        appPackage,
-        debuggingOptions: debuggingOptions,
-        prebuiltApplication: true,
+          buildManager.buildResult = const ExtensionBuildResult(
+            errorMessage: 'Simulated build failure',
+            success: false,
+          );
+          final LaunchResult failedBuildResult = await device.startApp(
+            appPackage,
+            debuggingOptions: debuggingOptions,
+            prebuiltApplication: true,
+          );
+          expect(failedBuildResult.started, isFalse);
+          expect(buildManager.buildCalls, hasLength(2));
+          expect(launchEvents, hasLength(1));
+        },
       );
-      expect(retryLaunchResult.started, isTrue);
-      expect(buildManager.buildCalls, hasLength(2));
-      expect(launchEvents, hasLength(2));
-      expect(launchEvents[1][DeviceService.appIdParam], 'com.example.test_app');
-      expect(launchEvents[1][DeviceService.prebuiltApplicationParam], isFalse);
-      expect(launchEvents[1][DeviceService.executableUriParam], 'file:///build/custom/MyApp.app/');
-
-      // Launching a PrebuiltExtensionBackedApplicationPackage skips build and sets
-      // prebuiltApplication: true for both single-file binaries and directory bundles.
-      final File prebuiltFile = fileSystem.file('/prebuilt/app.bundle')
-        ..createSync(recursive: true);
-      final LaunchResult prebuiltLaunchResult = await device.startApp(
-        PrebuiltExtensionBackedApplicationPackage(
-          applicationPackage: prebuiltFile,
-          bundleUri: prebuiltFile.uri,
-          id: 'com.example.prebuilt_app',
-          name: prebuiltFile.basename,
-        ),
-        debuggingOptions: debuggingOptions,
-        prebuiltApplication: true,
-      );
-      expect(prebuiltLaunchResult.started, isTrue);
-      expect(buildManager.buildCalls, hasLength(2));
-      expect(launchEvents, hasLength(3));
-      expect(launchEvents[2][DeviceService.appIdParam], 'com.example.prebuilt_app');
-      expect(launchEvents[2][DeviceService.prebuiltApplicationParam], isTrue);
-      expect(launchEvents[2][DeviceService.executableUriParam], 'file:///prebuilt/app.bundle');
-
-      final Directory prebuiltBundleDir = fileSystem.directory('/prebuilt/Bundle.app')
-        ..createSync(recursive: true);
-      final LaunchResult prebuiltDirLaunchResult = await device.startApp(
-        PrebuiltExtensionBackedApplicationPackage(
-          applicationPackage: prebuiltBundleDir,
-          bundleUri: prebuiltBundleDir.uri,
-          id: 'com.example.prebuilt_bundle',
-          name: prebuiltBundleDir.basename,
-        ),
-        debuggingOptions: debuggingOptions,
-        prebuiltApplication: true,
-      );
-      expect(prebuiltDirLaunchResult.started, isTrue);
-      expect(launchEvents, hasLength(4));
-      expect(launchEvents[3][DeviceService.appIdParam], 'com.example.prebuilt_bundle');
-      expect(launchEvents[3][DeviceService.prebuiltApplicationParam], isTrue);
-      expect(launchEvents[3][DeviceService.executableUriParam], 'file:///prebuilt/Bundle.app/');
-
-      // A failed build aborts launch without invoking DeviceService.launchApp.
-      buildManager.buildResult = const ExtensionBuildResult(
-        errorMessage: 'Simulated build failure',
-        success: false,
-      );
-      final LaunchResult failedBuildResult = await device.startApp(
-        appPackage,
-        debuggingOptions: debuggingOptions,
-        prebuiltApplication: true,
-      );
-      expect(failedBuildResult.started, isFalse);
-      expect(buildManager.buildCalls, hasLength(3));
-      expect(launchEvents, hasLength(4));
     });
 
     test('ExtensionDeviceClient rethrows ToolExtensionException and ExtensionBackedDevice logs clean error and returns failure', () async {
@@ -1306,7 +1333,10 @@ void main() {
           logger: logger,
         ),
         connection: conn,
-        deviceService: _TimeoutDeviceService(),
+        deviceService: _DomainErrorDeviceService(
+          launchError: TimeoutException('RPC request "device.launchApp" timed out.'),
+          stopError: TimeoutException('RPC request "device.stopApp" timed out.'),
+        ),
         fileSystem: fileSystem,
         logger: logger,
         targetDevice: const TargetDevice(
@@ -2425,6 +2455,40 @@ void main() {
         '"ext-device-1" ("domain_error_extension"): App is system-protected.',
       );
 
+      // Host-bearing UNC file URIs fail cleanly on POSIX hosts instead of throwing UnsupportedError.
+      void uncBundleEntryPoint(SendPort sendPort) {
+        unawaited(
+          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+            _TestDeviceService(
+              onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
+                  ExtensionApplicationPackage(
+                    appId: 'com.example.unc',
+                    bundleUri: Uri.parse('file://server/share/app.pkg'),
+                  ),
+            ),
+          ], extensionName: 'unc_extension'),
+        );
+      }
+
+      final (_, ExtensionBackedDevice uncDevice) = await spawnDevice(uncBundleEntryPoint);
+      logger.clear();
+      expect(
+        await uncDevice.resolveApplicationPackage(
+          applicationBinary: bundleFile,
+          buildInfo: BuildInfo.debug,
+        ),
+        isNull,
+      );
+      expect(logger.errorText, contains('Invalid application bundle URI'));
+
+      logger.clear();
+      final uncPkg = ExtensionBackedApplicationPackage(
+        bundleUri: Uri.parse('file://server/share/app.pkg'),
+        id: 'com.example.unc',
+      );
+      expect(uncDevice.installBundleUri(uncPkg), isNull);
+      expect(logger.errorText, contains('Application bundle for "com.example.unc" was not found'));
+
       // Default DeviceService throws UnsupportedError across the real isolate RPC boundary.
       void defaultEntryPoint(SendPort sendPort) {
         unawaited(
@@ -2500,6 +2564,14 @@ void main() {
 }
 
 final class _DomainErrorDeviceService extends DeviceService {
+  _DomainErrorDeviceService({
+    this.launchError = const ToolExtensionException('Launch failed: device disconnected.'),
+    this.stopError = const ToolExtensionException('Stop failed: app not running.'),
+  });
+
+  final Exception launchError;
+  final Exception stopError;
+
   @override
   Future<List<TargetDevice>> getDevices() async {
     throw const ToolExtensionException('Device discovery failed: daemon not running.');
@@ -2519,7 +2591,7 @@ final class _DomainErrorDeviceService extends DeviceService {
     required Uri executableUri,
     bool prebuiltApplication = false,
   }) async {
-    throw const ToolExtensionException('Launch failed: device disconnected.');
+    throw launchError;
   }
 
   @override
@@ -2527,43 +2599,7 @@ final class _DomainErrorDeviceService extends DeviceService {
 
   @override
   Future<void> stopApp({required String deviceId, String? appId}) async {
-    throw const ToolExtensionException('Stop failed: app not running.');
-  }
-
-  @override
-  Future<void> startLogStream({required String deviceId, String? appId}) async {}
-
-  @override
-  Future<void> stopLogStream({required String deviceId}) async {}
-}
-
-final class _TimeoutDeviceService extends DeviceService {
-  @override
-  Future<List<TargetDevice>> getDevices() async => const <TargetDevice>[];
-
-  @override
-  Future<bool> isSupportedForProject({
-    required String deviceId,
-    required ExtensionFlutterProject project,
-  }) async => true;
-
-  @override
-  Future<void> launchApp({
-    required String appId,
-    required ExtensionDebuggingOptions debuggingOptions,
-    required String deviceId,
-    required Uri executableUri,
-    bool prebuiltApplication = false,
-  }) async {
-    throw TimeoutException('RPC request "device.launchApp" timed out.');
-  }
-
-  @override
-  Future<Uri?> getVmServiceUri({required String deviceId}) async => null;
-
-  @override
-  Future<void> stopApp({required String deviceId, String? appId}) async {
-    throw TimeoutException('RPC request "device.stopApp" timed out.');
+    throw stopError;
   }
 
   @override

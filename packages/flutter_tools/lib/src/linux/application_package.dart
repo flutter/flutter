@@ -21,7 +21,7 @@ abstract class LinuxApp extends ApplicationPackage {
   ///
   /// `applicationBinary` is the path to the executable.
   factory LinuxApp.fromPrebuiltApp(FileSystemEntity applicationBinary) {
-    return PrebuiltLinuxApp(applicationPackage: applicationBinary);
+    return PrebuiltLinuxApp(executable: applicationBinary.path);
   }
 
   @override
@@ -30,18 +30,18 @@ abstract class LinuxApp extends ApplicationPackage {
   String executable(BuildMode buildMode, [String? flavor]);
 }
 
-class PrebuiltLinuxApp extends LinuxApp implements PrebuiltApplicationPackage {
-  PrebuiltLinuxApp({required this.applicationPackage})
-    : super(projectBundleId: applicationPackage.path);
+class PrebuiltLinuxApp extends LinuxApp {
+  PrebuiltLinuxApp({required String executable})
+    : _executable = executable,
+      super(projectBundleId: executable);
+
+  final String _executable;
 
   @override
-  final FileSystemEntity applicationPackage;
+  String executable(BuildMode buildMode, [String? flavor]) => _executable;
 
   @override
-  String executable(BuildMode buildMode, [String? flavor]) => applicationPackage.path;
-
-  @override
-  String get name => applicationPackage.path;
+  String get name => _executable;
 }
 
 class BuildableLinuxApp extends LinuxApp {

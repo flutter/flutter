@@ -118,7 +118,7 @@ void main() {
       ),
     );
 
-    final linuxApp = PrebuiltLinuxApp(applicationPackage: MemoryFileSystem.test().file('foo'));
+    final linuxApp = PrebuiltLinuxApp(executable: 'foo');
 
     expect(device.id, 'testid');
     expect(device.name, 'testlabel');
@@ -428,12 +428,7 @@ void main() {
       ),
     );
 
-    expect(
-      await device.installApp(
-        PrebuiltLinuxApp(applicationPackage: MemoryFileSystem.test().file('exe')),
-      ),
-      true,
-    );
+    expect(await device.installApp(PrebuiltLinuxApp(executable: 'exe')), true);
     expect(bothCommandsWereExecuted, true);
   });
 
@@ -494,9 +489,7 @@ void main() {
           buildTargets: const NoOpBuildTargets(),
           toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
         ),
-        appPackage: PrebuiltLinuxApp(
-          applicationPackage: MemoryFileSystem.test().file('testexecutable'),
-        ),
+        appPackage: PrebuiltLinuxApp(executable: 'testexecutable'),
         logger: BufferLogger.test(),
         processManager: processManager,
       );
@@ -537,9 +530,7 @@ void main() {
         buildTargets: const NoOpBuildTargets(),
         toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
       ),
-      appPackage: PrebuiltLinuxApp(
-        applicationPackage: MemoryFileSystem.test().file('testexecutable'),
-      ),
+      appPackage: PrebuiltLinuxApp(executable: 'testexecutable'),
       logger: BufferLogger.test(),
       processManager: processManager,
     );
@@ -581,9 +572,7 @@ void main() {
 
     // CustomDevice.startApp doesn't care whether we pass a prebuilt app or
     // buildable app as long as we pass prebuiltApplication as false
-    final app = PrebuiltLinuxApp(
-      applicationPackage: MemoryFileSystem.test().file('testexecutable'),
-    );
+    final app = PrebuiltLinuxApp(executable: 'testexecutable');
 
     final Directory configFileDir = fs.directory('custom_devices_config_dir');
     _writeCustomDevicesConfigFile(configFileDir, <CustomDeviceConfig>[testConfig]);
@@ -692,9 +681,7 @@ void main() {
 
     // CustomDevice.startApp doesn't care whether we pass a prebuilt app or
     // buildable app as long as we pass prebuiltApplication as false
-    final app = PrebuiltLinuxApp(
-      applicationPackage: MemoryFileSystem.test().file('testexecutable'),
-    );
+    final app = PrebuiltLinuxApp(executable: 'testexecutable');
 
     // finally start actually testing things
     final device = CustomDevice(
