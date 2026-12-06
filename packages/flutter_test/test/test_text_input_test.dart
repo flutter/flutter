@@ -41,6 +41,75 @@ void main() {
     expect(state.textEditingValue.selection.baseOffset, 17);
   });
 
+  group('unregistered, with assertions disabled', () {
+    late _AssertionsDisabledTestTextInput textInput;
+
+    setUp(() {
+      textInput = _AssertionsDisabledTestTextInput();
+    });
+
+    test('is not registered', () {
+      expect(textInput.isRegistered, isFalse);
+    });
+
+    void expectUnregisteredError(VoidCallback callback, String method) {
+      expect(
+        callback,
+        throwsA(
+          isA<FlutterError>()
+              .having(
+                (FlutterError error) => error.message,
+                'message',
+                contains('TestTextInput.$method was called while TestTextInput is not registered.'),
+              )
+              .having(
+                (FlutterError error) => error.message,
+                'message',
+                contains('binding.testTextInput.register()'),
+              ),
+        ),
+      );
+    }
+
+    test('updateEditingValue and enterText throw', () {
+      expectUnregisteredError(
+        () => textInput.updateEditingValue(const TextEditingValue(text: 'text')),
+        'updateEditingValue',
+      );
+      expectUnregisteredError(() => textInput.enterText('text'), 'updateEditingValue');
+    });
+
+    test('receiveAction throws', () {
+      expectUnregisteredError(() => textInput.receiveAction(TextInputAction.done), 'receiveAction');
+    });
+
+    test('closeConnection throws', () {
+      expectUnregisteredError(textInput.closeConnection, 'closeConnection');
+    });
+
+    testWidgets('a registered instance still enters text', (WidgetTester tester) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      await tester.pumpWidget(buildTestApp(controller: controller, focusNode: focusNode));
+      await tester.showKeyboard(find.byType(EditableText));
+
+      textInput.register();
+      addTearDown(textInput.unregister);
+      // Registering replaces the binding's instance as the channel handler;
+      // focus again so the new instance learns the client ID.
+      focusNode.unfocus();
+      await tester.pump();
+      focusNode.requestFocus();
+      await tester.pump();
+
+      textInput.enterText('entered');
+      await tester.pump();
+      expect(controller.text, 'entered');
+    });
+  });
+
   group('method call handler', () {
     tearDown(() {
       // Since all of these tests call setMethodCallHandler, reset the default
@@ -198,4 +267,9 @@ class _PerformSelectorInputClient with TextInputClient {
 
   @override
   void updateFloatingCursor(RawFloatingCursorPoint point) {}
+}
+
+class _AssertionsDisabledTestTextInput extends TestTextInput {
+  @override
+  bool get assertionsEnabled => false;
 }
