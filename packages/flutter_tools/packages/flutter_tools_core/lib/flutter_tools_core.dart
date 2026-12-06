@@ -10,6 +10,7 @@ library flutter_tools_core;
 
 export 'src/artifacts.dart';
 export 'src/build.dart';
+export 'src/build_system/native_assets.dart';
 export 'src/clean.dart';
 export 'src/config.dart';
 export 'src/device.dart';
@@ -17,6 +18,7 @@ export 'src/diagnostics.dart';
 export 'src/exception.dart';
 export 'src/extension_package_config.dart';
 export 'src/log.dart';
+export 'src/options.dart';
 export 'src/project.dart';
 export 'src/rpc_methods.dart';
 export 'src/templates.dart';

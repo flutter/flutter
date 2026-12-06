@@ -3,7 +3,13 @@
 // found in the LICENSE file.
 
 import 'package:args/args.dart';
-import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionAssembleTarget;
+import 'package:flutter_tools_core/flutter_tools_core.dart'
+    show
+        ExtensionAssembleTarget,
+        ExtensionBuildContext,
+        ExtensionBuildTarget,
+        ExtensionNativeAssetsConfig,
+        ToolExtensionException;
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -24,6 +30,7 @@ import '../build_system/targets/extension.dart';
 import '../build_system/targets/ios.dart';
 import '../build_system/targets/linux.dart';
 import '../build_system/targets/macos.dart';
+import '../build_system/targets/native_assets.dart';
 import '../build_system/targets/windows.dart';
 import '../cache.dart';
 import '../context/android_context.dart';
@@ -41,6 +48,7 @@ import '../windows/visual_studio.dart';
 var _kDefaultTargets = <Target>[
   // Shared targets
   const CopyAssets(),
+  const InstallCodeAssets(),
   const KernelSnapshot(),
   const AotElfProfile(TargetPlatform.android_arm),
   const AotElfRelease(TargetPlatform.android_arm),
@@ -211,22 +219,53 @@ class AssembleCommand extends FlutterCommand {
   String get category => FlutterCommandCategory.project;
 
   @override
-  Future<Event> unifiedAnalyticsUsageValues(String commandPath) async => Event.commandUsageValues(
-    workflow: commandPath,
-    commandHasTerminal: hasTerminal,
-    buildBundleTargetPlatform: _environment.defines[kTargetPlatform],
-    buildBundleIsModule: project.isModule,
-  );
+  Future<Event> unifiedAnalyticsUsageValues(String commandPath) async {
+    final Map<String, String> defines = await _assembleDefines;
+    return Event.commandUsageValues(
+      workflow: commandPath,
+      commandHasTerminal: hasTerminal,
+      buildBundleTargetPlatform: defines[kTargetPlatform],
+      buildBundleIsModule: project.isModule,
+    );
+  }
+
+  late final Future<Map<String, String>> _assembleDefines = _resolveAssembleDefines();
+
+  Future<Map<String, String>> _resolveAssembleDefines() async {
+    if (hasExtensionPlatformDefines(_cliDefines) && !_featureFlags.isToolExtensionsEnabled) {
+      throwToolExit(
+        'Extension platform defines ("$kExtensionBuildTarget", "$kExtensionNativeAssetsConfigs", '
+        '"$kExtensionPluginPlatformKey") require the tool extensions feature to be enabled '
+        '(set FLUTTER_TOOL_EXTENSIONS=true or run "flutter config --enable-tool-extensions").',
+      );
+    }
+    // Validate early so malformed plugin keys fail even on non-kernel targets
+    // like copy_assets.
+    resolveCustomPluginPlatformKey(_cliDefines);
+    final String? buildTargetName = _cliDefines[kExtensionBuildTarget]?.trim();
+    if (buildTargetName == null || buildTargetName.isEmpty) {
+      return _cliDefines;
+    }
+    final ExtensionBuildManager? extensionBuildManager = _extensionBuildManager;
+    if (extensionBuildManager == null) {
+      throwToolExit(
+        'Extension build target "$buildTargetName" specified in "$kExtensionBuildTarget" '
+        'cannot be resolved because no extension build manager is configured.',
+      );
+    }
+    final Map<String, String> extensionDefines = await extensionBuildManager
+        .resolveAssembleEnvironmentDefines(buildTargetName, _cliDefines);
+    return <String, String>{..._cliDefines, ...extensionDefines};
+  }
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
-    final String? platform = _environment.defines[kTargetPlatform];
-    if (platform == null) {
+    final Map<String, String> defines = await _assembleDefines;
+    final (:TargetPlatform? builtIn, custom: _) = resolveTargetPlatform(defines);
+    if (builtIn == null) {
       return super.requiredArtifacts;
     }
-
-    final targetPlatform = TargetPlatform.fromName(platform);
-    final DevelopmentArtifact? artifact = artifactFromTargetPlatform(targetPlatform, _featureFlags);
+    final DevelopmentArtifact? artifact = artifactFromTargetPlatform(builtIn, _featureFlags);
     if (artifact != null) {
       return <DevelopmentArtifact>{artifact};
     }
@@ -299,10 +338,121 @@ class AssembleCommand extends FlutterCommand {
     return false;
   }
 
-  late final Environment _environment = _createEnvironment();
+  late final Map<String, String> _cliDefines = _parseCliDefines();
+
+  Map<String, String> _parseCliDefines() {
+    List<String> decodedDefines;
+    try {
+      decodedDefines = decodeDartDefines(<String, String>{
+        'dart-define': getValue(CommonOptions.dartDefines).join(','),
+      }, 'dart-define');
+    } on FormatException {
+      throwToolExit(
+        'Error parsing assemble command: The -Pdart-defines argument contains non-base64 encoded data. '
+        'Check your build command and try again.',
+      );
+    }
+    return _parseDefines(<String>[...getValue(_define), ...decodedDefines]);
+  }
+
+  Directory _resolveOutputDirectory() {
+    final FileSystem fs = toolContext.fs;
+    String? output = getValue(_output);
+    if (output == null) {
+      throwToolExit('--output directory is required for assemble.');
+    }
+    // If path is relative, make it absolute from flutter project.
+    if (fs.path.isRelative(output)) {
+      output = fs.path.join(project.directory.path, output);
+    }
+    return fs.directory(output);
+  }
+
+  bool _hasNativeAssetsTarget(List<Target> targets) {
+    final visited = <String>{};
+    final queue = List<Target>.of(targets);
+    while (queue.isNotEmpty) {
+      final Target current = queue.removeLast();
+      if (!visited.add(current.name)) {
+        continue;
+      }
+      if (current is BuildHooks) {
+        return true;
+      }
+      queue.addAll(current.dependencies);
+    }
+    return false;
+  }
+
+  Future<Map<String, String>> _resolveNativeAssetsDefines({
+    required Map<String, String> assembleDefines,
+    required ExtensionBuildManager extensionBuildManager,
+    required Directory outputDir,
+    required List<Target> targets,
+  }) async {
+    final String? buildTargetName = assembleDefines[kExtensionBuildTarget]?.trim();
+    if (!_featureFlags.isNativeAssetsEnabled ||
+        buildTargetName == null ||
+        buildTargetName.isEmpty ||
+        (assembleDefines[kExtensionNativeAssetsConfigs]?.trim().isNotEmpty ?? false) ||
+        !_hasNativeAssetsTarget(targets)) {
+      return const <String, String>{};
+    }
+    final ExtensionBuildTarget matchedTarget = extensionBuildManager.cachedTargets.firstWhere(
+      (ExtensionBuildTarget t) => t.name == buildTargetName,
+    );
+    final ToolContext(:Artifacts artifacts, :Cache cache, :FileSystem fs) = toolContext;
+    final ParsedAssembleContextDefines parsed = parseAssembleContextDefines(
+      assembleDefines,
+      fileSystem: fs,
+      projectDir: project.directory,
+    );
+    final String? rawTargetPlatform = assembleDefines[kTargetPlatform]?.trim();
+    final String? targetPlatform = (rawTargetPlatform != null && rawTargetPlatform.isNotEmpty)
+        ? rawTargetPlatform
+        : null;
+    final List<ExtensionNativeAssetsConfig> configs = await extensionBuildManager
+        .resolveNativeAssetsConfig(
+          context: ExtensionBuildContext(
+            buildMode: parsed.buildMode,
+            buildName: parsed.buildName,
+            buildNumber: parsed.buildNumber,
+            codeSizeDirectory: parsed.codeSizeDirectory,
+            dartDefines: parsed.dartDefines,
+            dartObfuscation: parsed.dartObfuscation,
+            extraFrontEndOptions: parsed.extraFrontEndOptions,
+            extraGenSnapshotOptions: parsed.extraGenSnapshotOptions,
+            flavor: parsed.flavor,
+            flutterRoot: fs.directory(cache.flutterRoot).uri,
+            mainPath: parsed.mainPath,
+            outputDir: outputDir.uri,
+            projectRoot: project.directory.uri,
+            resolvedArtifacts: resolveExtensionBuildTargetArtifacts(
+              artifacts: artifacts,
+              buildMode: parsed.buildMode,
+              target: matchedTarget,
+              targetPlatform: targetPlatform,
+            ),
+            splitDebugInfo: parsed.splitDebugInfo,
+            targetPlatform: targetPlatform,
+            trackWidgetCreation: parsed.trackWidgetCreation,
+            treeShakeIcons: parsed.treeShakeIcons,
+          ),
+          targetName: matchedTarget.name,
+        );
+    if (configs.isEmpty) {
+      return const <String, String>{};
+    }
+    return <String, String>{
+      kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(configs),
+    };
+  }
 
   /// The environmental configuration for a build invocation.
-  Environment _createEnvironment() {
+  Environment _createEnvironment({
+    required Map<String, String> defines,
+    required Directory outputDir,
+  }) {
     final ToolContext(
       :Artifacts artifacts,
       :Cache cache,
@@ -314,33 +464,13 @@ class AssembleCommand extends FlutterCommand {
       :FlutterProjectFactory projectFactory,
     ) = toolContext;
     final FlutterProject project = this.project;
-    String? output = getValue(_output);
-    if (output == null) {
-      throwToolExit('--output directory is required for assemble.');
-    }
-    // If path is relative, make it absolute from flutter project.
-    if (fs.path.isRelative(output)) {
-      output = fs.path.join(project.directory.path, output);
-    }
-
-    List<String> decodedDefines;
-    try {
-      decodedDefines = decodeDartDefines({
-        'dart-define': getValue(CommonOptions.dartDefines).join(','),
-      }, 'dart-define');
-    } on FormatException {
-      throwToolExit(
-        'Error parsing assemble command: The -Pdart-defines argument contains non-base64 encoded data. '
-        'Check your build command and try again.',
-      );
-    }
 
     return Environment(
-      outputDir: fs.directory(output),
+      outputDir: outputDir,
       buildDir: project.directory.childDirectory('.dart_tool').childDirectory('flutter_build'),
       projectDir: project.directory,
       packageConfigPath: packageConfigPath(),
-      defines: _parseDefines([...getValue(_define), ...decodedDefines]),
+      defines: defines,
       inputs: _parseDefines(getValue(_input)),
       cacheDir: cache.getRoot(),
       flutterRootDir: fs.directory(cache.flutterRoot),
@@ -397,10 +527,72 @@ class AssembleCommand extends FlutterCommand {
     return results;
   }
 
+  static void _collectExtensionTargets(
+    Target root,
+    Set<String> visited,
+    List<ExtensionTarget> out,
+  ) {
+    if (!visited.add(root.name)) {
+      return;
+    }
+    if (root is ExtensionTarget) {
+      out.add(root);
+    }
+    for (final Target dep in root.dependencies) {
+      _collectExtensionTargets(dep, visited, out);
+    }
+  }
+
   @override
   Future<FlutterCommandResult> runCommand() async {
     final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final Map<String, String> assembleDefines = await _assembleDefines;
     final List<Target> targets = await createTargets();
+    final Directory outputDir = _resolveOutputDirectory();
+    final extraDefines = <String, String>{};
+    if (_extensionBuildManager case final ExtensionBuildManager extensionBuildManager?) {
+      final visited = <String>{
+        for (final Target defaultTarget in _kDefaultTargets) defaultTarget.name,
+      };
+      final extensionTargets = <ExtensionTarget>[];
+      for (final target in targets) {
+        _collectExtensionTargets(target, visited, extensionTargets);
+      }
+      if (extensionTargets.isNotEmpty) {
+        final targetConfigs = <String, Map<String, Object?>>{};
+        for (final extTarget in extensionTargets) {
+          try {
+            final Map<String, Object?> config = await extensionBuildManager
+                .getAssembleTargetConfiguration(extTarget.name);
+            if (config.isNotEmpty) {
+              targetConfigs[extTarget.name] = config;
+            }
+          } on ToolExtensionException catch (e) {
+            throwToolExit(
+              e.message.isNotEmpty
+                  ? 'Failed to resolve configuration for assemble target "${extTarget.name}": ${e.message}'
+                  : 'Failed to resolve configuration for assemble target "${extTarget.name}".',
+            );
+          }
+        }
+        if (targetConfigs.isNotEmpty) {
+          extraDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(targetConfigs);
+        }
+      }
+
+      extraDefines.addAll(
+        await _resolveNativeAssetsDefines(
+          assembleDefines: assembleDefines,
+          extensionBuildManager: extensionBuildManager,
+          outputDir: outputDir,
+          targets: targets,
+        ),
+      );
+    }
+    final Environment environment = _createEnvironment(
+      defines: <String, String>{...assembleDefines, ...extraDefines},
+      outputDir: outputDir,
+    );
     final nonDeferredTargets = <Target>[];
     final List<Target> deferredTargets = <AndroidAotDeferredComponentsBundle>[];
     for (final target in targets) {
@@ -422,7 +614,7 @@ class AssembleCommand extends FlutterCommand {
       );
     }
     if (project.manifest.deferredComponents != null &&
-        _environment.defines['validate-deferred-components'] == 'true' &&
+        environment.defines['validate-deferred-components'] == 'true' &&
         deferredTargets.isNotEmpty &&
         !isDebug()) {
       // Add deferred components validation target that require loading units.
@@ -438,7 +630,7 @@ class AssembleCommand extends FlutterCommand {
     }
     final BuildResult result = await _buildSystem.build(
       target!,
-      _environment,
+      environment,
       buildSystemConfig: BuildSystemConfig(
         resourcePoolSize: wasParsed(_resourcePoolSize)
             ? int.tryParse(getValue(_resourcePoolSize)!)
@@ -471,7 +663,7 @@ class AssembleCommand extends FlutterCommand {
     if (wasParsed(_depfile)) {
       final File depfileFile = fs.file(getValue(_depfile));
       final depfile = Depfile(result.inputFiles, result.outputFiles);
-      _environment.depFileService.writeToFile(depfile, depfileFile);
+      environment.depFileService.writeToFile(depfile, depfileFile);
     }
     return FlutterCommandResult.success();
   }
