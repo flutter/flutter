@@ -843,8 +843,19 @@ class ExtensionBackedDevice extends Device {
 
     if (applicationBinary != null) {
       final Uri resolvedBundleUri = bundleUri!;
+      final FileSystemEntity? artifactEntity = _resolveArtifactEntity(
+        _fileSystem,
+        resolvedBundleUri,
+      );
+      if (artifactEntity == null) {
+        logger.printError(
+          'Extension "${connection.extensionName}" returned an unsupported bundle URI '
+          'for "$id": $resolvedBundleUri',
+        );
+        return null;
+      }
       return PrebuiltExtensionBackedApplicationPackage(
-        applicationPackage: _resolveArtifactEntity(_fileSystem, resolvedBundleUri),
+        applicationPackage: artifactEntity,
         bundleUri: resolvedBundleUri,
         id: appId,
         name: applicationBinary.basename,
@@ -895,7 +906,7 @@ class ExtensionBackedDevice extends Device {
   Uri? installBundleUri(ApplicationPackage app) {
     final Uri? bundleUri = app is ExtensionBackedApplicationPackage ? app.bundleUri : null;
     final String? bundlePath = bundleUri != null && bundleUri.isValidArtifactUri
-        ? _fileSystem.path.fromUri(bundleUri)
+        ? _tryFromFileUri(_fileSystem, bundleUri)
         : null;
     if (bundlePath != null &&
         (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath))) {
@@ -912,6 +923,9 @@ class ExtensionBackedDevice extends Device {
     return null;
   }
 
+  static String? _tryFromFileUri(FileSystem fs, Uri uri) =>
+      uri.host.isNotEmpty && fs.path.separator != r'\' ? null : fs.path.fromUri(uri);
+
   static Uri _resolveArtifactUri(FileSystem fs, File entity) {
     final String normalizedPath = fs.path.normalize(entity.absolute.path);
     return fs.isDirectorySync(normalizedPath)
@@ -919,8 +933,11 @@ class ExtensionBackedDevice extends Device {
         : fs.file(normalizedPath).uri;
   }
 
-  static FileSystemEntity _resolveArtifactEntity(FileSystem fs, Uri uri) {
-    final String path = fs.path.fromUri(uri);
+  static FileSystemEntity? _resolveArtifactEntity(FileSystem fs, Uri uri) {
+    final String? path = _tryFromFileUri(fs, uri);
+    if (path == null) {
+      return null;
+    }
     if (uri.path.endsWith('/') || fs.isDirectorySync(path)) {
       return fs.directory(path);
     }
@@ -928,12 +945,10 @@ class ExtensionBackedDevice extends Device {
   }
 
   String _formatDeviceError(String summary, Object error) {
-    final String detail = switch (error) {
-      ToolExtensionException(:final String message) ||
-      json_rpc.RpcException(:final String message) => message,
-      _ => '$error',
-    };
-    return '$summary ("${connection.extensionName}"): $detail';
+    final String detail = _extractErrorDetail(error);
+    return detail.isEmpty
+        ? '$summary ("${connection.extensionName}").'
+        : '$summary ("${connection.extensionName}"): $detail';
   }
 
   @override
@@ -1153,7 +1168,7 @@ class ExtensionEmulator extends Emulator {
     } on Object catch (err, stack) {
       _logger.printTrace('$stack');
       final String prefix = ExtensionEmulators._extensionErrorPrefix(_deviceService);
-      final String detail = ExtensionEmulators._extractErrorDetail(err);
+      final String detail = _extractErrorDetail(err);
       throwToolExit(
         detail.isEmpty
             ? '${prefix}Failed to launch emulator "$id".'
@@ -1185,13 +1200,6 @@ class ExtensionEmulators extends EmulatorDiscovery {
   static String _extensionErrorPrefix(DeviceService service) => switch (_extensionNameOf(service)) {
     final String extensionName => 'Extension "$extensionName": ',
     null => '',
-  };
-
-  static String _extractErrorDetail(Object error) => switch (error) {
-    ToolExtensionException(:final String message) ||
-    json_rpc.RpcException(:final String message) => message.trim(),
-    UnsupportedError(:final String? message) => (message ?? '').trim(),
-    _ => '$error'.trim(),
   };
 
   List<DeviceService> _sortedDeviceServices() => _extensionManager.deviceExtensions.sortedBy(
@@ -1360,3 +1368,9 @@ class ExtensionEmulators extends EmulatorDiscovery {
     return providers;
   }
 }
+
+String _extractErrorDetail(Object error) => switch (error) {
+  ToolExtensionException(:final String message) ||
+  json_rpc.RpcException(:final String message) => message.trim(),
+  _ => '$error'.trim(),
+};

@@ -129,14 +129,18 @@ final class _StreamingTestDeviceService extends DeviceService {
   }
 }
 
-final class _TestEmulatorDeviceService extends DeviceService {
-  _TestEmulatorDeviceService({
+final class _TestDeviceService extends DeviceService {
+  _TestDeviceService({
     this.emulatorPlatform,
     this.emulators = const <TargetEmulator>[],
     this.onCreateEmulator,
     this.onGetEmulatorPlatform,
     this.onGetEmulators,
+    this.onInstallApp,
+    this.onIsAppInstalled,
     this.onLaunchEmulator,
+    this.onResolveApplication,
+    this.onUninstallApp,
   });
 
   final String? emulatorPlatform;
@@ -144,7 +148,15 @@ final class _TestEmulatorDeviceService extends DeviceService {
   final FutureOr<TargetEmulator> Function(String? name)? onCreateEmulator;
   final FutureOr<String?> Function()? onGetEmulatorPlatform;
   final FutureOr<List<TargetEmulator>> Function()? onGetEmulators;
+  final FutureOr<void> Function(String deviceId, Uri bundleUri, bool prebuiltApplication)?
+  onInstallApp;
+  final FutureOr<bool> Function(String deviceId, String appId)? onIsAppInstalled;
   final FutureOr<void> Function(String emulatorId, bool coldBoot)? onLaunchEmulator;
+  final FutureOr<ExtensionApplicationPackage?> Function(
+    ExtensionApplicationResolutionContext context,
+  )?
+  onResolveApplication;
+  final FutureOr<void> Function(String deviceId, String appId)? onUninstallApp;
 
   @override
   Future<List<TargetDevice>> getDevices() async => const <TargetDevice>[];
@@ -185,88 +197,38 @@ final class _TestEmulatorDeviceService extends DeviceService {
   @override
   Future<TargetEmulator> createEmulator({String? name}) async =>
       onCreateEmulator != null ? await onCreateEmulator!(name) : super.createEmulator(name: name);
-}
-
-final class _TestDeviceService extends DeviceService {
-  _TestDeviceService({
-    this.onInstallApp,
-    this.onIsAppInstalled,
-    this.onResolveApplication,
-    this.onUninstallApp,
-  });
-
-  final Future<void> Function(String deviceId, Uri bundleUri, bool prebuiltApplication)?
-  onInstallApp;
-  final Future<bool> Function(String deviceId, String appId)? onIsAppInstalled;
-  final Future<ExtensionApplicationPackage?> Function(
-    ExtensionApplicationResolutionContext context,
-  )?
-  onResolveApplication;
-  final Future<void> Function(String deviceId, String appId)? onUninstallApp;
-
-  @override
-  Future<List<TargetDevice>> getDevices() async => const <TargetDevice>[];
-
-  @override
-  Future<bool> isSupportedForProject({
-    required String deviceId,
-    required ExtensionFlutterProject project,
-  }) async => true;
 
   @override
   Future<ExtensionApplicationPackage?> resolveApplication(
     ExtensionApplicationResolutionContext context,
-  ) async {
-    if (onResolveApplication case final callback?) {
-      return callback(context);
-    }
-    return super.resolveApplication(context);
-  }
-
-  @override
-  Future<bool> launchApp({
-    required ExtensionDebuggingOptions debuggingOptions,
-    required String deviceId,
-    required Uri executableUri,
-  }) async => false;
-
-  @override
-  Future<Uri?> getVmServiceUri({required String deviceId}) async => null;
-
-  @override
-  Future<bool> stopApp({required String deviceId}) async => false;
+  ) async => onResolveApplication != null
+      ? await onResolveApplication!(context)
+      : super.resolveApplication(context);
 
   @override
   Future<void> installApp({
     required Uri bundleUri,
     required String deviceId,
     bool prebuiltApplication = false,
-  }) async {
-    if (onInstallApp case final callback?) {
-      return callback(deviceId, bundleUri, prebuiltApplication);
-    }
-    return super.installApp(
-      bundleUri: bundleUri,
-      deviceId: deviceId,
-      prebuiltApplication: prebuiltApplication,
-    );
-  }
+  }) async => onInstallApp != null
+      ? await onInstallApp!(deviceId, bundleUri, prebuiltApplication)
+      : super.installApp(
+          bundleUri: bundleUri,
+          deviceId: deviceId,
+          prebuiltApplication: prebuiltApplication,
+        );
 
   @override
-  Future<void> uninstallApp({required String appId, required String deviceId}) async {
-    if (onUninstallApp case final callback?) {
-      return callback(deviceId, appId);
-    }
-    return super.uninstallApp(appId: appId, deviceId: deviceId);
-  }
+  Future<void> uninstallApp({required String appId, required String deviceId}) async =>
+      onUninstallApp != null
+      ? await onUninstallApp!(deviceId, appId)
+      : super.uninstallApp(appId: appId, deviceId: deviceId);
 
   @override
-  Future<bool> isAppInstalled({required String appId, required String deviceId}) async {
-    if (onIsAppInstalled case final callback?) {
-      return callback(deviceId, appId);
-    }
-    return super.isAppInstalled(appId: appId, deviceId: deviceId);
-  }
+  Future<bool> isAppInstalled({required String appId, required String deviceId}) async =>
+      onIsAppInstalled != null
+      ? await onIsAppInstalled!(deviceId, appId)
+      : super.isAppInstalled(appId: appId, deviceId: deviceId);
 }
 
 ExtensionEntryPoint _deviceEntryPoint(DeviceService service, {String extensionName = 'test_ext'}) {
@@ -1048,7 +1010,7 @@ void main() {
 
     test('default DeviceService returns null platform, empty emulators, and unsupported capability error (-32002) or INVALID_PARAMS', () async {
       final ExtensionConnection conn = await ExtensionConnection.spawn(
-        _deviceEntryPoint(_TestEmulatorDeviceService()),
+        _deviceEntryPoint(_TestDeviceService()),
         logger: logger,
       );
       addTearDown(conn.dispose);
@@ -1135,7 +1097,7 @@ void main() {
 
         final ExtensionConnection conn = await ExtensionConnection.spawn(
           _deviceEntryPoint(
-            _TestEmulatorDeviceService(
+            _TestDeviceService(
               emulatorPlatform: 'custom_sim',
               emulators: const <TargetEmulator>[
                 TargetEmulator(
@@ -1245,14 +1207,14 @@ void main() {
         logger: logger,
         entryPoints: <ExtensionEntryPoint>[
           _deviceEntryPoint(
-            _TestEmulatorDeviceService(
+            _TestDeviceService(
               onGetEmulatorPlatform: () => throw StateError('Platform query failed'),
               onGetEmulators: () => throw StateError('Discovery failed'),
             ),
             extensionName: 'failing_device_ext',
           ),
           _deviceEntryPoint(
-            _TestEmulatorDeviceService(
+            _TestDeviceService(
               onGetEmulators: () {
                 querySendPort.send(null);
                 return const <TargetEmulator>[
@@ -1295,7 +1257,7 @@ void main() {
       'ExtensionEmulator.launch forwards coldBoot and formats RPC, domain, and local errors',
       () async {
         final launchedCalls = <(String, bool)>[];
-        final service = _TestEmulatorDeviceService(
+        final service = _TestDeviceService(
           onLaunchEmulator: (String emulatorId, bool coldBoot) {
             launchedCalls.add((emulatorId, coldBoot));
             if (emulatorId == 'empty_err_emu') {
@@ -1350,7 +1312,7 @@ void main() {
           logger: logger,
           entryPoints: <ExtensionEntryPoint>[
             _deviceEntryPoint(
-              _TestEmulatorDeviceService(
+              _TestDeviceService(
                 emulatorPlatform: 'readonly_os',
                 emulators: const <TargetEmulator>[
                   TargetEmulator(id: 'unsupported_emu', name: 'Unsupported Emulator'),
@@ -1393,17 +1355,17 @@ void main() {
       final ExtensionManager manager = _createExtensionManager(
         logger: logger,
         entryPoints: <ExtensionEntryPoint>[
-          _deviceEntryPoint(_TestEmulatorDeviceService(), extensionName: 'default_device_ext'),
+          _deviceEntryPoint(_TestDeviceService(), extensionName: 'default_device_ext'),
           _deviceEntryPoint(
-            _TestEmulatorDeviceService(emulatorPlatform: 'android'),
+            _TestDeviceService(emulatorPlatform: 'android'),
             extensionName: 'android_collision_ext',
           ),
           _deviceEntryPoint(
-            _TestEmulatorDeviceService(emulatorPlatform: 'Invalid Name!'),
+            _TestDeviceService(emulatorPlatform: 'Invalid Name!'),
             extensionName: 'invalid_name_ext',
           ),
           _deviceEntryPoint(
-            _TestEmulatorDeviceService(
+            _TestDeviceService(
               onGetEmulatorPlatform: () =>
                   throw const ToolExtensionException('Emulator SDK is not configured.'),
               onGetEmulators: () =>
@@ -1412,7 +1374,7 @@ void main() {
             extensionName: 'domain_error_ext',
           ),
           _deviceEntryPoint(
-            _TestEmulatorDeviceService(
+            _TestDeviceService(
               emulatorPlatform: 'custom_os',
               emulators: const <TargetEmulator>[
                 TargetEmulator(id: 'shared_emu', name: 'Zeta Shared Emulator'),
@@ -1426,7 +1388,7 @@ void main() {
             extensionName: 'zeta_custom_ext',
           ),
           _deviceEntryPoint(
-            _TestEmulatorDeviceService(
+            _TestDeviceService(
               emulatorPlatform: 'custom_os',
               emulators: const <TargetEmulator>[
                 TargetEmulator(id: 'shared_emu', name: 'Alpha Shared Emulator'),
@@ -1579,7 +1541,7 @@ void main() {
           logger: logger,
           entryPoints: <ExtensionEntryPoint>[
             _deviceEntryPoint(
-              _TestEmulatorDeviceService(
+              _TestDeviceService(
                 emulatorPlatform: 'custom_os',
                 emulators: const <TargetEmulator>[
                   TargetEmulator(id: 'ext_emu', name: 'Extension Emulator'),
@@ -1817,13 +1779,10 @@ void main() {
     );
 
     test('returns INVALID_PARAMS (-32602) on missing or invalid RPC parameters', () async {
-      void entryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_TestDeviceService()]),
-        );
-      }
-
-      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
+      final ExtensionConnection conn = await ExtensionConnection.spawn(
+        _deviceEntryPoint(_TestDeviceService()),
+        logger: logger,
+      );
       addTearDown(conn.dispose);
 
       const validProjectMap = <String, Object?>{
@@ -1933,13 +1892,9 @@ void main() {
     test(
       'falls back to pubspec appName on null or -32601 and rejects empty appName or root binary',
       () async {
-        void nullEntryPoint(SendPort sendPort) {
-          unawaited(
-            ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_TestDeviceService()]),
-          );
-        }
-
-        final (_, ExtensionBackedDevice nullDevice) = await spawnDevice(nullEntryPoint);
+        final (_, ExtensionBackedDevice nullDevice) = await spawnDevice(
+          _deviceEntryPoint(_TestDeviceService()),
+        );
         final ApplicationPackage? fallbackPkg = await nullDevice.resolveApplicationPackage(
           buildInfo: BuildInfo.debug,
         );
@@ -1993,20 +1948,19 @@ void main() {
     );
 
     test('treats !supportsInstall as no-op', () async {
-      void entryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_TestDeviceService()]),
-        );
-      }
-
-      final (_, ExtensionBackedDevice noInstallDevice) = await spawnDevice(
-        entryPoint,
-        target: const TargetDevice(
+      final noInstallDevice = ExtensionBackedDevice(
+        buildManager: _createBuildManager(logger: logger),
+        connection: _FakeExtensionConnection(),
+        deviceService: _TestDeviceService(),
+        fileSystem: fs,
+        logger: logger,
+        targetDevice: const TargetDevice(
           category: Category.desktop,
           id: 'ext-device-no-install',
           name: 'No Install Extension Device',
         ),
       );
+      addTearDown(noInstallDevice.dispose);
       final File bundleFile = fs.file('/build/app.pkg')..createSync(recursive: true);
       final app = PrebuiltExtensionBackedApplicationPackage(
         applicationPackage: bundleFile,
@@ -2021,24 +1975,47 @@ void main() {
       expect(logger.errorText, isEmpty);
     });
 
-    test('formats ToolExtensionException (-32001) and default DeviceService UnsupportedError over real RPC', () async {
-      void domainErrorEntryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-            _TestDeviceService(
-              onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
-                  throw const ToolExtensionException('Manifest missing appId.'),
-              onInstallApp: (String _, Uri _, bool _) async =>
-                  throw const ToolExtensionException('Device storage full.'),
-              onIsAppInstalled: (String _, String _) async =>
-                  throw const ToolExtensionException('Device offline.'),
-              onUninstallApp: (String _, String _) async =>
-                  throw const ToolExtensionException('App is system-protected.'),
-            ),
-          ], extensionName: 'domain_error_extension'),
+    test(
+      'handles host-bearing UNC file URIs on POSIX without unhandled UnsupportedError',
+      () async {
+        final File prebuiltFile = fs.file('/prebuilt/app.pkg')..createSync(recursive: true);
+        final Uri uncUri = Uri.parse('file://server/share/app.pkg');
+        final device = ExtensionBackedDevice(
+          buildManager: _createBuildManager(logger: logger),
+          connection: _FakeExtensionConnection(extensionName: 'unc_ext'),
+          deviceService: _TestDeviceService(
+            onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
+                ExtensionApplicationPackage(appId: 'com.example.app', bundleUri: uncUri),
+          ),
+          fileSystem: fs,
+          logger: logger,
+          targetDevice: targetDevice,
         );
-      }
+        addTearDown(device.dispose);
 
+        expect(
+          await device.resolveApplicationPackage(
+            applicationBinary: prebuiltFile,
+            buildInfo: BuildInfo.debug,
+          ),
+          isNull,
+        );
+        expect(
+          logger.errorText,
+          contains('Extension "unc_ext" returned an unsupported bundle URI for "ext-device-1"'),
+        );
+
+        logger.clear();
+        final app = ExtensionBackedApplicationPackage(bundleUri: uncUri, id: 'com.example.app');
+        expect(device.installBundleUri(app), isNull);
+        expect(
+          logger.errorText,
+          contains('Application bundle for "com.example.app" was not found.'),
+        );
+      },
+    );
+
+    test('formats ToolExtensionException (-32001) and default DeviceService UnsupportedError over real RPC', () async {
       final File bundleFile = fs.file('/build/app.pkg')..createSync(recursive: true);
       final app = PrebuiltExtensionBackedApplicationPackage(
         applicationPackage: bundleFile,
@@ -2047,7 +2024,21 @@ void main() {
         name: 'app.pkg',
       );
 
-      final (_, ExtensionBackedDevice domainDevice) = await spawnDevice(domainErrorEntryPoint);
+      final (_, ExtensionBackedDevice domainDevice) = await spawnDevice(
+        _deviceEntryPoint(
+          _TestDeviceService(
+            onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
+                throw const ToolExtensionException('Manifest missing appId.'),
+            onInstallApp: (String _, Uri _, bool _) async =>
+                throw const ToolExtensionException('Device storage full.'),
+            onIsAppInstalled: (String _, String _) async =>
+                throw const ToolExtensionException('Device offline.'),
+            onUninstallApp: (String _, String _) async =>
+                throw const ToolExtensionException('App is system-protected.'),
+          ),
+          extensionName: 'domain_error_extension',
+        ),
+      );
       expect(await domainDevice.resolveApplicationPackage(buildInfo: BuildInfo.debug), isNull);
       expect(
         logger.errorText.trim(),
@@ -2077,15 +2068,9 @@ void main() {
       );
 
       // Default DeviceService throws UnsupportedError across the real isolate RPC boundary.
-      void defaultEntryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-            _TestDeviceService(),
-          ], extensionName: 'default_device_extension'),
-        );
-      }
-
-      final (_, ExtensionBackedDevice defaultDevice) = await spawnDevice(defaultEntryPoint);
+      final (_, ExtensionBackedDevice defaultDevice) = await spawnDevice(
+        _deviceEntryPoint(_TestDeviceService(), extensionName: 'default_device_extension'),
+      );
       logger.clear();
       expect(await defaultDevice.installApp(app), isFalse);
       expect(logger.errorText, contains('App installation is not supported on ext-device-1.'));
@@ -2103,12 +2088,6 @@ void main() {
     test(
       'catches raw UnsupportedError and disposed ExtensionConnection StateError via on Object',
       () async {
-        void entryPoint(SendPort sendPort) {
-          unawaited(
-            ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_TestDeviceService()]),
-          );
-        }
-
         final File bundleFile = fs.file('/build/app.pkg')..createSync(recursive: true);
         final app = PrebuiltExtensionBackedApplicationPackage(
           applicationPackage: bundleFile,
@@ -2118,7 +2097,7 @@ void main() {
         );
 
         final (ExtensionConnection conn, ExtensionBackedDevice device) = await spawnDevice(
-          entryPoint,
+          _deviceEntryPoint(_TestDeviceService()),
         );
         await conn.dispose();
         logger.clear();
@@ -2184,6 +2163,13 @@ final class _DomainErrorDeviceService extends DeviceService {
 
   @override
   Future<void> stopLogStream({required String deviceId}) async {}
+}
+
+final class _FakeExtensionConnection extends Fake implements ExtensionConnection {
+  _FakeExtensionConnection({this.extensionName = 'fake_ext'});
+
+  @override
+  final String extensionName;
 }
 
 final class _FakeApplicationPackage extends Fake implements ApplicationPackage {

@@ -14,13 +14,13 @@ typedef ExtensionRecordedNotification = ({String method, Map<String, Object?> pa
 
 /// In-process test harness for a [ToolExtensionService].
 ///
-/// Wires [ToolExtensionService.notificationSender] so unit tests can invoke
-/// service methods directly without spawning an isolate while capturing
+/// Attaches in-memory notification capture so unit tests can invoke service
+/// methods directly without spawning an isolate while capturing
 /// `'extension.log'` and custom notifications.
 final class ServiceTestHarness<T extends ToolExtensionService> {
   ServiceTestHarness(this.service) {
     if (service.notificationSender != null) {
-      throw StateError('Service "${service.namespace}" already has a notificationSender attached.');
+      throw StateError('Service "${service.namespace}" is already attached.');
     }
     service.notificationSender = _handleNotification;
   }
@@ -30,13 +30,13 @@ final class ServiceTestHarness<T extends ToolExtensionService> {
 
   final _logs = <ExtensionLogMessage>[];
   final _notifications = <ExtensionRecordedNotification>[];
+  bool _disposed = false;
 
   /// All `'extension.log'` notifications emitted by [service] in order.
-  late final UnmodifiableListView<ExtensionLogMessage> logs =
-      UnmodifiableListView<ExtensionLogMessage>(_logs);
+  late final List<ExtensionLogMessage> logs = UnmodifiableListView<ExtensionLogMessage>(_logs);
 
   /// All non-log JSON-RPC notifications emitted by [service] in order.
-  late final UnmodifiableListView<ExtensionRecordedNotification> notifications =
+  late final List<ExtensionRecordedNotification> notifications =
       UnmodifiableListView<ExtensionRecordedNotification>(_notifications);
 
   void _handleNotification(String method, Map<String, Object?> params) {
@@ -47,9 +47,16 @@ final class ServiceTestHarness<T extends ToolExtensionService> {
     _notifications.add((method: method, params: Map<String, Object?>.unmodifiable(params)));
   }
 
-  /// Detaches from [service] and awaits [ToolExtensionService.shutdown].
+  /// Awaits [ToolExtensionService.shutdown] and detaches from [service].
   Future<void> dispose() async {
-    service.notificationSender = null;
-    await service.shutdown();
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    try {
+      await service.shutdown();
+    } finally {
+      service.notificationSender = null;
+    }
   }
 }

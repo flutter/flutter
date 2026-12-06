@@ -280,64 +280,38 @@ void main() {
     });
 
     test('validates fields and throws FormatException when missing or invalid', () {
-      final Map<String, Object?> validProjectMap = testProject.toMap();
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.deviceIdKey: '',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.buildModeKey: 'invalid_mode',
-          ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'relative/prebuilt.bin',
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'file:///',
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      final dirBinaryContext = ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-        ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'file:///tmp/MyApp.app/',
+      final baseMap = <String, Object?>{
         ExtensionApplicationResolutionContext.buildModeKey: 'debug',
         ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-        ExtensionApplicationResolutionContext.projectKey: validProjectMap,
+        ExtensionApplicationResolutionContext.projectKey: testProject.toMap(),
+      };
+      final invalidOverrides = <Map<String, Object?>>[
+        <String, Object?>{ExtensionApplicationResolutionContext.deviceIdKey: null},
+        <String, Object?>{ExtensionApplicationResolutionContext.deviceIdKey: ''},
+        <String, Object?>{ExtensionApplicationResolutionContext.buildModeKey: 'invalid_mode'},
+        <String, Object?>{
+          ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'relative/prebuilt.bin',
+        },
+        <String, Object?>{
+          ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'file:///',
+        },
+        <String, Object?>{ExtensionApplicationResolutionContext.flavorKey: ''},
+      ];
+      for (final overrides in invalidOverrides) {
+        final map = <String, Object?>{...baseMap, ...overrides}
+          ..removeWhere((String _, Object? value) => value == null);
+        expect(
+          () => ExtensionApplicationResolutionContext.fromJson(map),
+          throwsFormatException,
+          reason: 'Expected FormatException for $overrides',
+        );
+      }
+
+      final dirBinaryContext = ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
+        ...baseMap,
+        ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'file:///tmp/MyApp.app/',
       });
       expect(dirBinaryContext.applicationBinaryUri, Uri.parse('file:///tmp/MyApp.app/'));
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-          ExtensionApplicationResolutionContext.flavorKey: '',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
     });
   });
 

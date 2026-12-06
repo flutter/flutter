@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_tools_core/json.dart';
@@ -451,6 +452,17 @@ void main() {
     });
 
     group('artifactUri and nullableArtifactUri', () {
+      const invalidArtifactUris = <String>[
+        'file:///',
+        'file:///C:/',
+        'file:///C:',
+        'file:///c:/',
+        'http://example.com/app.pkg',
+        'relative/app.pkg',
+        'file:///path/to/app.pkg?query=1',
+        'file:///path/to/app.pkg#frag',
+      ];
+
       test('extracts non-root absolute file and directory URIs', () {
         const fileJson = <String, Object?>{fieldKey: 'file:///path/to/app.pkg'};
         const dirJson = <String, Object?>{fieldKey: 'file:///path/to/bundle/'};
@@ -480,16 +492,7 @@ void main() {
           throwsFormatExceptionWith('Invalid "$fieldKey": expected String?, got int.'),
         );
 
-        for (final invalid in const <String>[
-          'file:///',
-          'file:///C:/',
-          'file:///C:',
-          'file:///c:/',
-          'http://example.com/app.pkg',
-          'relative/app.pkg',
-          'file:///path/to/app.pkg?query=1',
-          'file:///path/to/app.pkg#frag',
-        ]) {
+        for (final invalid in invalidArtifactUris) {
           final json = <String, Object?>{fieldKey: invalid, secretKey: secretValue};
           expect(
             () => json.artifactUri(fieldKey),
@@ -503,27 +506,71 @@ void main() {
               'Invalid "$fieldKey": must be a non-root absolute "file:" URI.',
             ),
           );
+          expect(Uri.parse(invalid).isValidArtifactUri, isFalse, reason: invalid);
+        }
+      });
+
+      test('isValidArtifactUri accepts non-root file, directory, and UNC URIs', () {
+        for (final valid in const <String>[
+          'file:///path/to/app.pkg',
+          'file:///path/to/bundle/',
+          'file:///C:/app',
+          'file:///C:/app/',
+          'file://server/share/app.pkg',
+        ]) {
+          expect(Uri.parse(valid).isValidArtifactUri, isTrue, reason: valid);
         }
       });
     });
+  });
 
-    test(
-      'isValidArtifactUri accepts non-root file and directory URIs and rejects invalid URIs',
-      () {
-        expect(Uri.parse('file:///path/to/app.pkg').isValidArtifactUri, isTrue);
-        expect(Uri.parse('file:///path/to/bundle/').isValidArtifactUri, isTrue);
-        expect(Uri.parse('file:///C:/app').isValidArtifactUri, isTrue);
-        expect(Uri.parse('file:///C:/app/').isValidArtifactUri, isTrue);
-        expect(Uri.parse('file://server/share/app.pkg').isValidArtifactUri, isTrue);
-        expect(Uri.parse('file:///').isValidArtifactUri, isFalse);
-        expect(Uri.parse('file:///C:/').isValidArtifactUri, isFalse);
-        expect(Uri.parse('file:///C:').isValidArtifactUri, isFalse);
-        expect(Uri.parse('file:///c:/').isValidArtifactUri, isFalse);
-        expect(Uri.parse('http://example.com/app.pkg').isValidArtifactUri, isFalse);
-        expect(Uri.parse('relative/app.pkg').isValidArtifactUri, isFalse);
-        expect(Uri.parse('file:///path/to/app.pkg?query=1').isValidArtifactUri, isFalse);
-        expect(Uri.parse('file:///path/to/app.pkg#frag').isValidArtifactUri, isFalse);
-      },
-    );
+  group('sanitizeIsolateSink', () {
+    test('materializes const maps, CastMaps, and lists into plain mutable collections', () async {
+      final controller = StreamController<Object?>();
+      final StreamSink<Object?> sink = sanitizeIsolateSink(controller.sink);
+
+      final Future<List<Object?>> receivedFuture = controller.stream.toList();
+      final rawCastSource = <Object?, Object?>{'cast': 'value'};
+      sink.add(<String, Object?>{
+        'constMap': const <String, Object?>{
+          'nested': <String, Object?>{'k': 'v'},
+          'list': <Object?>[
+            <String, Object?>{'item': 1},
+          ],
+        },
+        'castMap': rawCastSource.cast<String, Object?>(),
+      });
+      await sink.addStream(
+        Stream<Object?>.fromIterable(const <Object?>[
+          <String, Object?>{'fromStream': true},
+          'primitive',
+        ]),
+      );
+      await sink.close();
+
+      final List<Object?> received = await receivedFuture;
+      expect(received, hasLength(3));
+
+      final first = received[0]! as Map<String, Object?>;
+      final constMap = first['constMap']! as Map<String, Object?>;
+      final nested = constMap['nested']! as Map<String, Object?>;
+      final list = constMap['list']! as List<Object?>;
+      final item = list.first! as Map<String, Object?>;
+      final sanitizedCast = first['castMap']! as Map<String, Object?>;
+
+      // Verify every copied map/list is mutable (not _ImmutableMap / UnmodifiableList / CastMap).
+      constMap['mutated'] = true;
+      nested['mutated'] = true;
+      list.add('added');
+      item['mutated'] = true;
+      sanitizedCast['mutated'] = true;
+
+      expect(sanitizedCast['cast'], 'value');
+
+      final second = received[1]! as Map<String, Object?>;
+      second['mutated'] = true;
+      expect(second['fromStream'], isTrue);
+      expect(received[2], 'primitive');
+    });
   });
 }
