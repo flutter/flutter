@@ -1311,8 +1311,9 @@ class WebReleaseBundle extends Target {
     // Shared-output cleanup runs after the final target, too late for the
     // precache manifest. Remove obsolete copied resources before generating it.
     final File lastBuildIdFile = outputDir.childFile('.last_build_id');
-    final Directory previousBuildDir = lastBuildIdFile.existsSync()
-        ? environment.buildDir.parent.childDirectory(lastBuildIdFile.readAsStringSync().trim())
+    final String lastBuildId = lastBuildIdFile.existsSync() ? lastBuildIdFile.readAsStringSync().trim() : '';
+    final Directory previousBuildDir = lastBuildId.isNotEmpty
+        ? environment.buildDir.parent.childDirectory(lastBuildId)
         : environment.buildDir;
     final File previousResources = previousBuildDir.childFile('web_resources.d');
     if (previousResources.existsSync()) {
