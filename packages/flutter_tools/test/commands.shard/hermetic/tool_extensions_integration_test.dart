@@ -7,7 +7,6 @@ import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -24,6 +23,7 @@ import 'package:flutter_tools/src/flutter_features.dart';
 import 'package:flutter_tools/src/flutter_features_config.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -110,6 +110,7 @@ void main() {
               extensionManager: extensionManager,
               featureFlags: featureFlags,
               toolContext: toolContext,
+              webContext: FakeWebContext(),
               windowsWorkflow: WindowsWorkflow(
                 featureFlags: featureFlags,
                 platform: toolContext.platform,
@@ -200,6 +201,7 @@ void main() {
             extensionManager: extensionManager,
             featureFlags: featureFlags,
             toolContext: toolContext,
+            webContext: FakeWebContext(),
             windowsWorkflow: WindowsWorkflow(
               featureFlags: featureFlags,
               platform: toolContext.platform,
@@ -383,13 +385,17 @@ dev_dependencies:
         await manager.discoverExtensions(startDir: projectDir);
 
         final Directory resolvedDir = templateManager.resolveTemplateDirectory(
-          'package:my_custom_ext/templates/custom-app',
+          ExtensionPlatformTemplate(
+            templateUri: Uri.parse('package:my_custom_ext/templates/custom-app'),
+          ),
         );
         expect(resolvedDir.path, templateSourceDir.path);
         expect(resolvedDir.existsSync(), isTrue);
 
         expect(
-          () => templateManager.resolveTemplateDirectory('package:my_custom_ext/../outside'),
+          () => templateManager.resolveTemplateDirectory(
+            ExtensionPlatformTemplate(templateUri: Uri.parse('package:my_custom_ext/..%2Foutside')),
+          ),
           throwsA(
             isArgumentError.having((ArgumentError e) => e.message, 'message', contains('escapes')),
           ),

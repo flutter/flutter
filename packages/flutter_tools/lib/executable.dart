@@ -3,9 +3,9 @@
 // found in the LICENSE file.
 
 import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart' show AiAgent;
 
 import 'runner.dart' as runner;
-import 'src/base/file_system.dart';
 import 'src/base/io.dart';
 import 'src/base/logger.dart';
 import 'src/base/platform.dart';
@@ -48,8 +48,6 @@ import 'src/commands/upgrade.dart';
 import 'src/commands/widget_preview.dart';
 import 'src/context/tool_context.dart';
 import 'src/context/tool_dependencies.dart';
-import 'src/experimental/extension_manager.dart';
-import 'src/experimental/templates.dart';
 import 'src/features.dart';
 // Files in `isolated` are intentionally excluded from google3 tooling.
 import 'src/isolated/build_targets.dart';
@@ -102,8 +100,10 @@ Future<void> main(List<String> args) async {
     defaultCliAnimationEnabled: false,
     shutdownHooks: shutdownHooks,
   );
+  // Match FlutterCommandRunner.runCommand: don't wrap output for AI coding
+  // agents, so early errors and subcommand help aren't wrapped either.
   final outputPreferences = OutputPreferences(
-    wrapText: stdio.hasTerminal,
+    wrapText: stdio.hasTerminal && AiAgent.detectAgentName(platform.environment) == null,
     showColor: platform.stdoutSupportsAnsi,
     stdio: stdio,
   );
@@ -139,26 +139,11 @@ Future<void> main(List<String> args) async {
 
   await runner.run(
     args,
-    (ToolDependencies toolDependencies) {
-      final ToolDependencies(
-        :ExtensionManager extensionManager,
-        :FeatureFlags featureFlags,
-        toolContext: ToolContext(:Cache cache, :FileSystem fs, :Logger logger),
-      ) = toolDependencies;
-      final templateManager = ExtensionTemplateManager(
-        extensionManager: extensionManager,
-        featureFlags: featureFlags,
-        fileSystem: fs,
-        flutterRoot: cache.flutterRoot,
-        logger: logger,
-      );
-      return generateCommands(
-        toolDependencies: toolDependencies,
-        verboseHelp: verboseHelp,
-        verbose: verbose,
-        extensionTemplateManager: templateManager,
-      );
-    },
+    (ToolDependencies toolDependencies) => generateCommands(
+      toolDependencies: toolDependencies,
+      verboseHelp: verboseHelp,
+      verbose: verbose,
+    ),
     muteCommandLogging: muteCommandLogging,
     toolDependencies: toolDependencies,
     verbose: verbose,
@@ -170,7 +155,6 @@ List<FlutterCommand> generateCommands({
   required ToolDependencies toolDependencies,
   required bool verbose,
   required bool verboseHelp,
-  ExtensionTemplateManager? extensionTemplateManager,
 }) {
   final ToolDependencies(:FeatureFlags featureFlags, :ToolContext toolContext) = toolDependencies;
   final ToolContext(
@@ -251,7 +235,6 @@ List<FlutterCommand> generateCommands({
       templatePathProvider: toolDependencies.templatePathProvider,
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
-      extensionTemplateManager: extensionTemplateManager,
       verboseHelp: verboseHelp,
     ),
     DaemonCommand(
