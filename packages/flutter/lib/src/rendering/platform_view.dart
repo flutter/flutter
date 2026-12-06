@@ -15,6 +15,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import 'box.dart';
+import 'hit_test_regions.dart';
 import 'layer.dart';
 import 'object.dart';
 
@@ -787,6 +788,45 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
   @override
   void paint(PaintingContext context, Offset offset) {
     context.addLayer(PlatformViewLayer(rect: offset & size, viewId: _controller.viewId));
+  }
+
+  bool get _tracksHitTestRegions =>
+      (kIsWeb || kDebugMode) && _hitTestBehavior != PlatformViewHitTestBehavior.transparent;
+
+  @override
+  set hitTestBehavior(PlatformViewHitTestBehavior value) {
+    final bool wasTracked = _tracksHitTestRegions;
+    final bool shouldTrack =
+        (kIsWeb || kDebugMode) && value != PlatformViewHitTestBehavior.transparent;
+    // Constructors and detached callers may assign hitTestBehavior before
+    // attach(), when owner is null and _hitTestBehavior may still be null.
+    // Update owner registration before super.hitTestBehavior triggers
+    // markNeedsPaint() / requestVisualUpdate().
+    if (attached && wasTracked != shouldTrack) {
+      if (shouldTrack) {
+        registerAttachedPlatformView(owner!, this);
+      } else {
+        unregisterAttachedPlatformView(owner!, this);
+      }
+    }
+    super.hitTestBehavior = value;
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    if (_tracksHitTestRegions) {
+      registerAttachedPlatformView(owner, this);
+    }
+  }
+
+  @override
+  void detach() {
+    // Unregister before super.detach() clears owner.
+    if (_tracksHitTestRegions) {
+      unregisterAttachedPlatformView(owner!, this);
+    }
+    super.detach();
   }
 
   @override
