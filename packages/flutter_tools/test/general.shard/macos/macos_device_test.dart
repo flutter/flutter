@@ -724,6 +724,27 @@ void main() {
       });
     });
 
+    test('reports other open failures without retrying', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        const missingExecutable =
+            'The application cannot be opened because its executable is missing.';
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          open(exitCode: 1, stderr: '$missingExecutable\n'),
+        ]);
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(bundle),
+          BuildInfo.debug,
+          FakeProcess(exitCode: Completer<int>().future),
+        );
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, 'Failed to foreground app; open returned 1: $missingExecutable\n');
+      });
+    });
+
     test('stops retrying once the app exits, so open cannot relaunch it', () {
       FakeAsync().run((FakeAsync async) {
         final logger = BufferLogger.test();

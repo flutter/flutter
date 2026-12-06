@@ -152,6 +152,10 @@ class MacOSDevice extends DesktopDevice {
   @visibleForTesting
   static const foregroundRetryDelay = Duration(milliseconds: 100);
 
+  /// The LaunchServices error `open` reports while the app is not yet
+  /// registered: -600 is procNotFound.
+  static const _notRegisteredError = 'failed with error -600.';
+
   /// Runs `open` on [applicationBundle] until it succeeds, the app exits, or
   /// [foregroundAttempts] is reached.
   ///
@@ -162,6 +166,10 @@ class MacOSDevice extends DesktopDevice {
   /// -600` (procNotFound) and exits with 1. Registration finishes a fraction
   /// of a second later, so retrying for a short time brings the app to the
   /// foreground. See https://github.com/flutter/flutter/issues/176850.
+  ///
+  /// Only that error is retried. Other failures, such as a missing or invalid
+  /// executable in the bundle, do not go away by waiting, so they are reported
+  /// right away.
   ///
   /// Retrying stops once [process] exits: `open` on a bundle whose app is not
   /// running would launch a second copy outside the tool's control.
@@ -185,6 +193,9 @@ class MacOSDevice extends DesktopDevice {
       result = await processManager.run(<String>['open', applicationBundle]);
       if (result.exitCode == 0) {
         return;
+      }
+      if (!(result.stderr as String).contains(_notRegisteredError)) {
+        break;
       }
       if (attempt < foregroundAttempts) {
         await Future<void>.delayed(foregroundRetryDelay);
