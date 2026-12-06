@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
+import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:meta/meta.dart';
@@ -145,6 +146,30 @@ class ExtensionConnection {
     return controller.stream;
   }
 
+  /// Registers a host-side JSON-RPC 2.0 request handler for [method] invoked by
+  /// the extension isolate.
+  void registerRequestHandler(String method, ExtensionRpcHandler handler) {
+    if (isDisposed) {
+      throw StateError('ExtensionConnection has been disposed.');
+    }
+    _peer.registerMethod(method, (json_rpc.Parameters params) async {
+      final Object? rawValue = params.value;
+      final Map<String, Object?> paramMap = rawValue is Map<String, Object?>
+          ? rawValue
+          : const <String, Object?>{};
+      try {
+        return await handler(paramMap);
+      } on ToolExtensionException catch (error) {
+        throw json_rpc.RpcException(error.code, error.message, data: error.data);
+      } on Object catch (error, stackTrace) {
+        _logger.printTrace(
+          'ExtensionConnection host RPC handler "$method" failed: $error\n$stackTrace',
+        );
+        rethrow;
+      }
+    });
+  }
+
   /// Sends an RPC request to the extension isolate.
   Future<Object?> sendRequest(
     String method, {
@@ -161,8 +186,9 @@ class ExtensionConnection {
       _logger.printTrace('ExtensionConnection received response for RPC request "$method".');
       return result;
     } on json_rpc.RpcException catch (error) {
-      if (error.code == ToolExtensionException.domainErrorCode) {
-        throw ToolExtensionException(error.message);
+      if (tryParseToolExtensionRpcError(code: error.code, message: error.message, data: error.data)
+          case final ToolExtensionException translated) {
+        throw translated;
       }
       _logger.printTrace('ExtensionConnection RPC request "$method" failed with error: $error');
       rethrow;
@@ -402,7 +428,9 @@ class ExtensionConnection {
 
       logger.printTrace('ExtensionConnection querying extension.getCapabilities...');
       final Object? responseObj = await Future.any<Object?>([
-        peer.sendRequest(ToolExtensionEntryPoint.getCapabilitiesMethod),
+        peer.sendRequest(ToolExtensionEntryPoint.getCapabilitiesMethod, <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
+        }),
         errorCompleter.future,
       ]).timeout(timeout);
       if (responseObj is! Map<String, Object?>) {
@@ -419,6 +447,14 @@ class ExtensionConnection {
           extensionName ?? capabilities.extensionName ?? defaultExtensionName;
       currentExtensionName = resolvedExtensionName;
       flushPendingLogNotifications();
+      if (capabilities.protocolVersion > kExtensionProtocolVersion) {
+        throw StateError(
+          'Extension "$resolvedExtensionName" requires tool extension protocol version '
+          '${capabilities.protocolVersion}, but this Flutter SDK only supports up to '
+          'version $kExtensionProtocolVersion. Upgrade Flutter or pin a compatible version '
+          'of "$resolvedExtensionName".',
+        );
+      }
       if (expectedConfig != null) {
         _validateCapabilitiesMatchConfig(
           capabilities,

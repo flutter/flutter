@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/memory_fs.dart';
 import 'package:flutter_tools/src/web/module_metadata.dart';
+import 'package:package_config/package_config.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test_core/backend.dart';
@@ -165,7 +166,7 @@ void main() {
       platform: platform,
       processManager: processManager,
       operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+      browserFinder: (_, _, _) => 'chrome',
       logger: logger,
     );
     final server = FakeServer();
@@ -267,7 +268,7 @@ void main() {
       platform: platform,
       processManager: processManager,
       operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+      browserFinder: (_, _, _) => 'chrome',
       logger: logger,
     );
     // Generating the bootstrap requires a merged metadata file written during
@@ -375,7 +376,7 @@ void main() {
           platform: testPlatform,
           processManager: processManager,
           operatingSystemUtils: operatingSystemUtils,
-          browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+          browserFinder: (_, _, _) => 'chrome',
           logger: logger,
         );
         final server = FakeServer();
@@ -510,7 +511,7 @@ void main() {
       platform: platform,
       processManager: processManager,
       operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+      browserFinder: (_, _, _) => 'chrome',
       logger: logger,
     );
     final server = FakeServer();
@@ -568,7 +569,7 @@ void main() {
       platform: platform,
       processManager: processManager,
       operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem fileSystem) => 'chrome',
+      browserFinder: (_, _, _) => 'chrome',
       logger: logger,
     );
     final chromium = Chromium(
@@ -685,4 +686,297 @@ void main() {
       expect(logger.errorText, isNot(contains('exited unexpectedly')));
     });
   });
+
+  for (final style in <FileSystemStyle>[FileSystemStyle.posix, FileSystemStyle.windows]) {
+    final styleName = style == FileSystemStyle.windows ? 'Windows' : 'POSIX';
+    test('createDirectoryHandler keeps file resolution within directory ($styleName)', () async {
+      final testFs = MemoryFileSystem.test(style: style);
+      final Directory root = testFs.systemTempDirectory.createTempSync('dir_handler_test.');
+      final Directory servedDir = root.childDirectory('served')..createSync();
+      servedDir.childFile('ok.js').writeAsStringSync('// ok');
+      root.childFile('outside.txt').writeAsStringSync('outside');
+      final File topFile = testFs.file(
+        testFs.path.join(testFs.path.rootPrefix(root.path), 'top.txt'),
+      )..writeAsStringSync('top');
+
+      final shelf.Handler handler = createDirectoryHandler(servedDir, crossOriginIsolated: false);
+
+      final shelf.Response okResp = await handler(
+        shelf.Request('GET', Uri.parse('http://localhost/ok.js')),
+      );
+      expect(okResp.statusCode, HttpStatus.ok);
+      expect(await okResp.readAsString(), '// ok');
+
+      for (final rawUrl in <String>[
+        'http://localhost/',
+        'http://localhost//top.txt',
+        'http://localhost/..%2foutside.txt',
+        'http://localhost/..%5coutside.txt',
+        'http://localhost/ok.js%00.txt',
+        'http://localhost/${Uri.encodeComponent(topFile.path)}',
+        if (style == FileSystemStyle.windows) 'http://localhost/C:/top.txt',
+      ]) {
+        final shelf.Response resp = await handler(shelf.Request('GET', Uri.parse(rawUrl)));
+        expect(resp.statusCode, HttpStatus.notFound, reason: rawUrl);
+      }
+    });
+  }
+
+  test(
+    'FlutterWebPlatform validates hosts, package paths, golden targets, and wrapper selector',
+    () async {
+      final Directory projectDir = tempDir.childDirectory('project')..createSync();
+      // A flutter_test_config.dart above projectDir must not enable custom golden schemes.
+      tempDir.childFile('flutter_test_config.dart').createSync();
+      final Link projectDirAlias = tempDir.childLink('project_alias')..createSync(projectDir.path);
+      final Directory testDir = projectDir.childDirectory('test')..createSync();
+      final File validTestFile = testDir.childFile('widget_test.dart')..createSync();
+      final Directory customGoldensDir = testDir.childDirectory('custom_goldens')..createSync();
+      customGoldensDir.childFile('flutter_test_config.dart').createSync();
+      final File customGoldensTestFile = customGoldensDir.childFile('custom_test.dart')
+        ..createSync();
+      final Directory outsideDir = tempDir.childDirectory('outside_dir')..createSync();
+      final File outsideFile = tempDir.childFile('outside.txt')..writeAsStringSync('outside');
+      testDir.childLink('link_test.dart').createSync(outsideFile.path);
+      testDir.childLink('outside_goldens').createSync(outsideDir.path);
+      testDir.childLink('outside_golden.png').createSync(outsideFile.path);
+      testDir
+          .childLink('dangling_golden.png')
+          .createSync(fileSystem.path.join(outsideDir.path, 'missing.png'));
+      final Directory sharedGoldensDir = projectDir.childDirectory('shared_goldens')..createSync();
+      testDir.childLink('internal_goldens').createSync(sharedGoldensDir.path);
+
+      final Directory pkgRoot = projectDir.childDirectory('my_pkg')..createSync();
+      final Directory pkgLib = pkgRoot.childDirectory('lib')..createSync();
+      pkgLib.childFile('a.js').writeAsStringSync('// a');
+
+      final chromiumLauncher = ChromiumLauncher(
+        fileSystem: fileSystem,
+        platform: platform,
+        processManager: processManager,
+        operatingSystemUtils: operatingSystemUtils,
+        browserFinder: (_, _, _) => 'chrome',
+        logger: logger,
+      );
+      final server = FakeServer();
+      final FlutterWebPlatform webPlatform = await FlutterWebPlatform.start(
+        projectDir.path,
+        buildDirectory: projectDir.childDirectory('build'),
+        buildInfo: BuildInfo(
+          BuildMode.debug,
+          '',
+          packageConfigPath: '.dart_tool/package_config.json',
+          packageConfig: PackageConfig(<Package>[
+            Package('my_pkg', pkgRoot.uri, packageUriRoot: pkgLib.uri),
+          ]),
+          treeShakeIcons: false,
+        ),
+        chromiumLauncher: chromiumLauncher,
+        crossOriginIsolation: false,
+        flutterProject: FlutterProject.fromDirectoryTest(projectDir),
+        flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+        useWasm: false,
+        webMemoryFS: WebMemoryFS(),
+        webRenderer: WebRendererMode.canvaskit,
+        serverFactory: () async => server,
+        testPackageUri: Uri.parse('test'),
+        templateRenderer: const MustacheTemplateRenderer(),
+      );
+      try {
+        final shelf.Handler handler = server.mountedHandler!;
+
+        // Non-loopback or malformed Host or Origin is rejected; loopback hosts succeed.
+        for (final host in <String>[
+          'example.com:8080',
+          'other.example@localhost',
+          'localhost/foo',
+          'localhost:8080?x',
+          'localhost:8080#x',
+        ]) {
+          expect(
+            (await handler(
+              shelf.Request(
+                'GET',
+                Uri.parse('http://localhost/packages/my_pkg/a.js'),
+                headers: <String, String>{HttpHeaders.hostHeader: host},
+              ),
+            )).statusCode,
+            HttpStatus.forbidden,
+            reason: host,
+          );
+        }
+        for (final origin in <String>[
+          'https://example.com',
+          'http://evil.com@localhost',
+          'http://localhost/foo',
+          'http://localhost?x',
+          'http://localhost#x',
+        ]) {
+          expect(
+            (await handler(
+              shelf.Request(
+                'GET',
+                Uri.parse('http://localhost/packages/my_pkg/a.js'),
+                headers: <String, String>{'origin': origin},
+              ),
+            )).statusCode,
+            HttpStatus.forbidden,
+            reason: origin,
+          );
+        }
+        for (final host in <String>[
+          'localhost:8080',
+          '127.0.0.1:8080',
+          '[::1]:8080',
+          'LOCALHOST:8080',
+        ]) {
+          final shelf.Response pkgOk = await handler(
+            shelf.Request(
+              'GET',
+              Uri.parse('http://localhost/packages/my_pkg/a.js'),
+              headers: <String, String>{
+                HttpHeaders.hostHeader: host,
+                'origin': 'http://localhost:8080',
+              },
+            ),
+          );
+          expect(pkgOk.statusCode, HttpStatus.ok, reason: host);
+          expect(await pkgOk.readAsString(), '// a');
+        }
+
+        // Package handler rejects invalid and out-of-root paths.
+        for (final rawUrl in <String>[
+          'http://localhost/',
+          'http://localhost/packages/foo.dart',
+          'http://localhost/packages/my_pkg//outside.txt',
+          'http://localhost/packages/my_pkg/${Uri.encodeComponent(outsideFile.path)}',
+          'http://localhost/packages/my_pkg/..%2f..%2foutside.txt',
+        ]) {
+          final shelf.Response resp = await handler(shelf.Request('GET', Uri.parse(rawUrl)));
+          expect(resp.statusCode, HttpStatus.notFound, reason: rawUrl);
+        }
+
+        // Wrapper handler encodes quotes and `<` (covering both `</script>` and `<!--<script>`).
+        final shelf.Response wrapperResp = await handler(
+          shelf.Request('GET', Uri.parse('http://localhost/a%22%3C!--%3Cscript%3E_test.html')),
+        );
+        expect(wrapperResp.statusCode, HttpStatus.ok);
+        expect(
+          await wrapperResp.readAsString(),
+          contains(r'window.testSelector = "a\"\u003c!--\u003cscript>_test.dart";'),
+        );
+
+        // Golden handler requires POST and targets inside projectDir.
+        expect(
+          (await handler(shelf.Request('GET', Uri.parse('http://localhost/flutter_goldens'))))
+              .statusCode,
+          HttpStatus.notFound,
+        );
+        for (final body in <Map<String, String>>[
+          <String, String>{'testUri': outsideFile.uri.toString(), 'key': 'a.png'},
+          <String, String>{
+            'testUri': outsideFile.uri.toString(),
+            'key': 'gold://screenshots/widget',
+          },
+          <String, String>{
+            'testUri': testDir.childLink('link_test.dart').uri.toString(),
+            'key': 'a.png',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': '/abs.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': '//host/outside.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'file:///outside.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'C:/outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'gold://screenshots/widget',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'gold:///outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'gold://host/../../../outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'file:///outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'C:/outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'gold://host/a%00.png',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'goldens/a%00.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': '../../outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens/widget.png',
+          },
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens/new_sub/widget.png',
+          },
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens%2fwidget.png',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'outside_golden.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'dangling_golden.png'},
+        ]) {
+          final shelf.Response resp = await handler(
+            shelf.Request(
+              'POST',
+              Uri.parse('http://localhost/flutter_goldens'),
+              body: jsonEncode(body),
+            ),
+          );
+          expect(resp.statusCode, HttpStatus.forbidden, reason: body.toString());
+        }
+        // Accepts relative keys (including inside symlinked roots/subdirs) and custom comparator
+        // schemes when a flutter_test_config.dart exists within the project root.
+        final File aliasedTestFile = fileSystem.file(
+          fileSystem.path.join(projectDirAlias.path, 'test', 'widget_test.dart'),
+        );
+        for (final testUri in <Uri>[validTestFile.uri, aliasedTestFile.uri]) {
+          for (final key in <String>['goldens/widget.png', 'internal_goldens/widget.png']) {
+            final shelf.Response validGolden = await handler(
+              shelf.Request(
+                'POST',
+                Uri.parse('http://localhost/flutter_goldens'),
+                body: jsonEncode(<String, String>{'testUri': testUri.toString(), 'key': key}),
+              ),
+            );
+            expect(validGolden.statusCode, HttpStatus.ok, reason: '$testUri $key');
+            expect(await validGolden.readAsString(), 'Request must contain bytes in the body.');
+          }
+        }
+        final File aliasedCustomTestFile = fileSystem.file(
+          fileSystem.path.join(projectDirAlias.path, 'test', 'custom_goldens', 'custom_test.dart'),
+        );
+        for (final testUri in <Uri>[customGoldensTestFile.uri, aliasedCustomTestFile.uri]) {
+          final shelf.Response validCustomGolden = await handler(
+            shelf.Request(
+              'POST',
+              Uri.parse('http://localhost/flutter_goldens'),
+              body: jsonEncode(<String, String>{
+                'testUri': testUri.toString(),
+                'key': 'gold://screenshots/widget',
+              }),
+            ),
+          );
+          expect(validCustomGolden.statusCode, HttpStatus.ok, reason: testUri.toString());
+          expect(await validCustomGolden.readAsString(), 'Request must contain bytes in the body.');
+        }
+      } finally {
+        await webPlatform.close();
+      }
+    },
+  );
 }
