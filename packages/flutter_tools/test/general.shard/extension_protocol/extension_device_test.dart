@@ -1648,7 +1648,7 @@ void main() {
             ),
             const FakeCommand(
               command: <String>['avdmanager', 'create', 'avd', '-n', 'temp'],
-              stderr: 'system-images;android-27;google_apis_playstore;x86\n',
+              stderr: 'system-images;android-27;google_apis_playstore;x86_64\n',
               exitCode: 1,
             ),
             const FakeCommand(
@@ -1659,7 +1659,7 @@ void main() {
                 '-n',
                 'default_android_avd',
                 '-k',
-                'system-images;android-27;google_apis_playstore;x86',
+                'system-images;android-27;google_apis_playstore;x86_64',
                 '-d',
                 'pixel',
               ],
