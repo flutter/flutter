@@ -219,26 +219,34 @@ final class _FakeTestDeviceService extends DeviceService {
   }
 
   @override
-  Future<bool> launchApp({
+  Future<void> launchApp({
+    required String appId,
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
+    bool prebuiltApplication = false,
   }) async {
     if (deviceId == 'fake_test_device') {
+      final validUri = prebuiltApplication
+          ? executableUri == Uri.parse('file:///tmp/prebuilt_bundle/app')
+          : executableUri == Uri.parse('file:///tmp/fake_bundle/debug/app');
       final bool launched =
-          executableUri == Uri.file('/tmp/fake_bundle/debug/app') &&
-          debuggingOptions ==
-              const ExtensionDebuggingOptions(buildMode: .debug, debuggingEnabled: true);
-      if (launched) {
-        _runningDevices.add(deviceId);
+          appId.isNotEmpty &&
+          validUri &&
+          debuggingOptions.buildMode == .debug &&
+          debuggingOptions.debuggingEnabled &&
+          debuggingOptions.engineSwitches.contains('enable-dart-profiling=true');
+      if (!launched) {
+        throw const ToolExtensionException('Invalid launch configuration.');
       }
-      return launched;
+      _runningDevices.add(deviceId);
+      return;
     }
     if (deviceId == 'missing_vm_service_device') {
       _runningDevices.add(deviceId);
-      return true;
+      return;
     }
-    return false;
+    throw const ToolExtensionException('Simulated launch failure.');
   }
 
   @override
@@ -250,9 +258,11 @@ final class _FakeTestDeviceService extends DeviceService {
   }
 
   @override
-  Future<bool> stopApp({required String deviceId}) async {
+  Future<void> stopApp({required String deviceId, String? appId}) async {
     eventSendPort?.send(<String, Object?>{'event': 'stopApp', 'deviceId': deviceId});
-    return _runningDevices.remove(deviceId);
+    if (!_runningDevices.remove(deviceId)) {
+      throw const ToolExtensionException('Application is not running.');
+    }
   }
 }
 
@@ -287,17 +297,21 @@ final class _CustomLogStreamingDeviceService extends DeviceService {
   }) async => true;
 
   @override
-  Future<bool> launchApp({
+  Future<void> launchApp({
+    required String appId,
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
-  }) async => false;
+    bool prebuiltApplication = false,
+  }) async {
+    throw const ToolExtensionException('Launching is not supported.');
+  }
 
   @override
   Future<Uri?> getVmServiceUri({required String deviceId}) async => null;
 
   @override
-  Future<bool> stopApp({required String deviceId}) async => false;
+  Future<void> stopApp({required String deviceId, String? appId}) async {}
 
   @override
   Future<void> startLogStream({required String deviceId, String? appId}) async {
@@ -307,10 +321,13 @@ final class _CustomLogStreamingDeviceService extends DeviceService {
 }
 
 void _fakeAppLaunchExtensionEntryPoint(SendPort sendPort) {
-  ToolExtensionEntryPoint.run(
-    sendPort,
-    <ToolExtensionService>[_FakeTestBuildService(), _FakeTestDeviceService()],
-    supportedPlatforms: const <String>{'linux'},
+  unawaited(
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[_FakeTestBuildService(), _FakeTestDeviceService()],
+      extensionName: 'fake_test_ext',
+      supportedPlatforms: const <String>{'linux'},
+    ),
   );
 }
 
@@ -637,32 +654,62 @@ flutter:
         final (_, _, _, List<Device> devices) = await setUpTestDevices();
         final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
 
+        await expectLater(
+          device.startApp(null, debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug)),
+          throwsStateError,
+        );
+
+        final appPackage = ExtensionBackedApplicationPackage(id: 'test_app');
         final LaunchResult launchResult = await device.startApp(
-          null,
+          appPackage,
           mainPath: 'lib/main.dart',
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
         expect(launchResult.started, isTrue);
         expect(launchResult.vmServiceUri, Uri.parse('http://127.0.0.1:8181/abcd=/'));
-        expect(await device.stopApp(null), isTrue);
+        expect(await device.stopApp(appPackage), isTrue);
       });
 
-      test('fails when prebuiltApplication is true', () async {
-        final (_, BufferLogger logger, _, List<Device> devices) = await setUpTestDevices();
+      test('supports prebuilt application launch when PrebuiltExtensionBackedApplicationPackage is provided and fails when binary is missing', () async {
+        final (_, BufferLogger logger, MemoryFileSystem fileSystem, List<Device> devices) =
+            await setUpTestDevices();
         final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
 
-        final LaunchResult prebuiltResult = await device.startApp(
-          null,
+        final File nonexistentBinary = fileSystem.file('/tmp/prebuilt_bundle/missing');
+        final LaunchResult nonexistentResult = await device.startApp(
+          PrebuiltExtensionBackedApplicationPackage(
+            applicationPackage: nonexistentBinary,
+            bundleUri: nonexistentBinary.uri,
+            id: 'test_app',
+            name: nonexistentBinary.basename,
+          ),
           prebuiltApplication: true,
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
-        expect(prebuiltResult.started, isFalse);
+        expect(nonexistentResult.started, isFalse);
         expect(
           logger.errorText,
           contains(
-            'Prebuilt application bundles are not supported yet for tool extension devices.',
+            'Application bundle for "test_app" was not found at /tmp/prebuilt_bundle/missing',
           ),
         );
+
+        final File prebuiltBinary = fileSystem.file('/tmp/prebuilt_bundle/app')
+          ..createSync(recursive: true);
+        final prebuiltPackage = PrebuiltExtensionBackedApplicationPackage(
+          applicationPackage: prebuiltBinary,
+          bundleUri: prebuiltBinary.uri,
+          id: 'test_app',
+          name: prebuiltBinary.basename,
+        );
+        final LaunchResult prebuiltLaunchResult = await device.startApp(
+          prebuiltPackage,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+        );
+        expect(prebuiltLaunchResult.started, isTrue);
+        expect(prebuiltLaunchResult.vmServiceUri, Uri.parse('http://127.0.0.1:8181/abcd=/'));
+        expect(await device.stopApp(prebuiltPackage), isTrue);
       });
 
       test('fails when device does not specify a buildTarget', () async {
@@ -670,7 +717,7 @@ flutter:
         final Device noTargetDevice = devices.firstWhere((Device d) => d.id == 'no_target_device');
 
         final LaunchResult noTargetResult = await noTargetDevice.startApp(
-          null,
+          ExtensionBackedApplicationPackage(id: 'test_app'),
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
         expect(noTargetResult.started, isFalse);
@@ -687,27 +734,30 @@ flutter:
         );
 
         final LaunchResult failingBuildResult = await failingBuildDevice.startApp(
-          null,
+          ExtensionBackedApplicationPackage(id: 'test_app'),
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
         expect(failingBuildResult.started, isFalse);
         expect(logger.errorText, contains('Build failed: Simulated build error'));
       });
 
-      test('fails when DeviceService.launchApp returns false', () async {
+      test('fails when DeviceService.launchApp throws ToolExtensionException', () async {
         final (_, BufferLogger logger, _, List<Device> devices) = await setUpTestDevices();
         final Device failingLaunchDevice = devices.firstWhere(
           (Device d) => d.id == 'failing_launch_device',
         );
 
         final LaunchResult failingLaunchResult = await failingLaunchDevice.startApp(
-          null,
+          ExtensionBackedApplicationPackage(id: 'test_app'),
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
         expect(failingLaunchResult.started, isFalse);
         expect(
           logger.errorText,
-          contains('Failed to launch application on Failing Launch Device.'),
+          contains(
+            'Failed to launch application on Failing Launch Device ("fake_test_ext"): '
+            'Simulated launch failure.',
+          ),
         );
       });
 
@@ -719,14 +769,23 @@ flutter:
             (Device d) => d.id == 'missing_vm_service_device',
           );
 
+          final appPackage = ExtensionBackedApplicationPackage(id: 'test_app');
           final LaunchResult result = await missingVmServiceDevice.startApp(
-            null,
+            appPackage,
             debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
           );
           expect(result.started, isFalse);
           expect(logger.errorText, contains('Error waiting for a debug connection.'));
-          expect(await missingVmServiceDevice.stopApp(null), isTrue);
-          expect(await missingVmServiceDevice.stopApp(null), isFalse);
+          logger.clear();
+          expect(await missingVmServiceDevice.stopApp(appPackage), isTrue);
+          expect(await missingVmServiceDevice.stopApp(appPackage), isFalse);
+          expect(
+            logger.errorText,
+            contains(
+              'Failed to stop application on Missing VM Service Device ("fake_test_ext"): '
+              'Application is not running.',
+            ),
+          );
         },
       );
     });
