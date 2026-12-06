@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -51,11 +50,10 @@ void main() {
     );
 
     // Hover gesture
-    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer(location: Offset.zero);
+    final TestGesture gesture = await tester.startHover(
+      find.byType(CupertinoDesktopTextSelectionToolbarButton),
+    );
     addTearDown(gesture.removePointer);
-    await tester.pump();
-    await gesture.moveTo(tester.getCenter(find.byType(CupertinoDesktopTextSelectionToolbarButton)));
     await tester.pumpAndSettle();
 
     // The color here should be a standard Color, there's no need to use value.
