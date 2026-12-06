@@ -71,6 +71,9 @@ export interface FlutterConfiguration {
   entryPointBaseUrl?: string;
   entrypointBaseUrl?: string;
   forceSingleThreadedSkwasm?: boolean;
+  /** Enables direct canvas presentation for eligible single-canvas Skwasm
+   *  scenes. Defaults to false. */
+  skwasmUseHybridRasterizer?: boolean;
   /** When true, silences the console warning emitted by skwasm when the
    *  hosting page is not cross-origin isolated. Use this if you are aware
    *  of the multi-threading constraints and cannot enable cross-origin
