@@ -307,6 +307,215 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
+    test('build apk with skipBuildDependencyValidation keeps the AGP, KGP, and Gradle versions from an older template', () async {
+      fileSystem.directory(sdkPath()).createSync(recursive: true);
+      fileSystem.file(sdkManagerPath()).createSync(recursive: true);
+      final sdk = AndroidSdk(
+        fileSystem.directory(sdkPath()),
+        java: FakeJava(),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      );
+      final AndroidGradleBuilder builder = createBuilder(
+        java: FakeJava(),
+        logger: logger,
+        processManager: processManager,
+        artifacts: Artifacts.test(),
+        analytics: fakeAnalytics,
+        gradleUtils: FakeGradleUtils(),
+        platform: FakePlatform(),
+        androidStudio: FakeAndroidStudio(),
+        androidSdk: sdk,
+      );
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            'gradlew',
+            '-q',
+            '-PskipDependencyChecks=true',
+            '-Ptarget-platform=android-arm,android-arm64,android-x64',
+            '-Ptarget=lib/main.dart',
+            '-Pbase-application-name=android.app.Application',
+            '-Pdart-obfuscation=false',
+            '-Ptrack-widget-creation=false',
+            '-Ptree-shake-icons=false',
+            '-Pflutter.androidSdkRoot=${sdkPath()}',
+            '-Pflutter.installedNdkVersions=',
+            'assembleDevRelease',
+          ],
+        ),
+      );
+
+      // Versions that the Flutter 3.47 templates wrote, which the template
+      // dependency version migrations upgrade when validation is not skipped.
+      const settings = '''
+plugins {
+    id("dev.flutter.flutter-plugin-loader") version "1.0.0"
+    id("com.android.application") version "9.1.0" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+}
+''';
+      const wrapper =
+          'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-all.zip\n';
+      final File settingsFile = fileSystem.file('android/settings.gradle.kts')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(settings);
+      final File wrapperFile = fileSystem.file('android/gradle/wrapper/gradle-wrapper.properties')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(wrapper);
+
+      fileSystem.file('android/gradlew').createSync(recursive: true);
+      fileSystem.directory('android').childFile('gradle.properties').createSync(recursive: true);
+      fileSystem.file('android/build.gradle').createSync(recursive: true);
+      fileSystem.directory('android').childDirectory('app').childFile('build.gradle')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('apply from: irrelevant/flutter.gradle');
+      fileSystem
+          .directory('build')
+          .childDirectory('app')
+          .childDirectory('outputs')
+          .childDirectory('flutter-apk')
+          .childFile('app-dev-release.apk')
+          .createSync(recursive: true);
+
+      final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
+      project.android.appManifestFile
+        ..createSync(recursive: true)
+        ..writeAsStringSync(minimalV2EmbeddingManifest);
+
+      await builder.buildGradleApp(
+        project: project,
+        androidBuildInfo: const AndroidBuildInfo(
+          BuildInfo(
+            BuildMode.release,
+            'dev',
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+            androidGradleConfig: AndroidGradleConfig(skipBuildDependencyValidation: true),
+          ),
+        ),
+        target: 'lib/main.dart',
+        isBuildingBundle: false,
+        configOnly: false,
+        localGradleErrors: const <GradleHandledError>[],
+      );
+
+      expect(settingsFile.readAsStringSync(), settings);
+      expect(wrapperFile.readAsStringSync(), wrapper);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('build apk upgrades the AGP, KGP, and Gradle versions from an older template', () async {
+      fileSystem.directory(sdkPath()).createSync(recursive: true);
+      fileSystem.file(sdkManagerPath()).createSync(recursive: true);
+      final sdk = AndroidSdk(
+        fileSystem.directory(sdkPath()),
+        java: FakeJava(),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      );
+      final AndroidGradleBuilder builder = createBuilder(
+        java: FakeJava(),
+        logger: logger,
+        processManager: processManager,
+        artifacts: Artifacts.test(),
+        analytics: fakeAnalytics,
+        gradleUtils: FakeGradleUtils(),
+        platform: FakePlatform(),
+        androidStudio: FakeAndroidStudio(),
+        androidSdk: sdk,
+      );
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            'gradlew',
+            '-q',
+            '-Ptarget-platform=android-arm,android-arm64,android-x64',
+            '-Ptarget=lib/main.dart',
+            '-Pbase-application-name=android.app.Application',
+            '-Pdart-obfuscation=false',
+            '-Ptrack-widget-creation=false',
+            '-Ptree-shake-icons=false',
+            '-Pflutter.androidSdkRoot=${sdkPath()}',
+            '-Pflutter.installedNdkVersions=',
+            'assembleDevRelease',
+          ],
+        ),
+      );
+
+      // Versions that the Flutter 3.47 templates wrote, which
+      // TemplateDependencyVersionMigration upgrades when validation is not skipped.
+      const settings = '''
+plugins {
+    id("dev.flutter.flutter-plugin-loader") version "1.0.0"
+    id("com.android.application") version "9.1.0" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+}
+''';
+      const wrapper =
+          'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-all.zip\n';
+      final File settingsFile = fileSystem.file('android/settings.gradle.kts')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(settings);
+      final File wrapperFile = fileSystem.file('android/gradle/wrapper/gradle-wrapper.properties')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(wrapper);
+
+      fileSystem.file('android/gradlew').createSync(recursive: true);
+      fileSystem.directory('android').childFile('gradle.properties').createSync(recursive: true);
+      fileSystem.file('android/build.gradle').createSync(recursive: true);
+      fileSystem.directory('android').childDirectory('app').childFile('build.gradle')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('apply from: irrelevant/flutter.gradle');
+      fileSystem
+          .directory('build')
+          .childDirectory('app')
+          .childDirectory('outputs')
+          .childDirectory('flutter-apk')
+          .childFile('app-dev-release.apk')
+          .createSync(recursive: true);
+
+      final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
+      project.android.appManifestFile
+        ..createSync(recursive: true)
+        ..writeAsStringSync(minimalV2EmbeddingManifest);
+
+      await builder.buildGradleApp(
+        project: project,
+        androidBuildInfo: const AndroidBuildInfo(
+          BuildInfo(
+            BuildMode.release,
+            'dev',
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+          ),
+        ),
+        target: 'lib/main.dart',
+        isBuildingBundle: false,
+        configOnly: false,
+        localGradleErrors: const <GradleHandledError>[],
+      );
+
+      expect(settingsFile.readAsStringSync(), '''
+plugins {
+    id("dev.flutter.flutter-plugin-loader") version "1.0.0"
+    id("com.android.application") version "9.3.1" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.20" apply false
+}
+''');
+      expect(
+        wrapperFile.readAsStringSync(),
+        'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-all.zip\n',
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
     test(
       'build apk passes releaseManifestEngineShellArgs to gradle as a base64 encoded JSON string',
       () async {

@@ -5,6 +5,9 @@
 import 'dart:io' hide Platform;
 
 import 'package:flutter_tools/src/android/android_builder.dart';
+import 'package:flutter_tools/src/android/gradle_utils.dart' show gradleWrapperUpgradeOptOutFlag;
+import 'package:flutter_tools/src/android/migrations/template_dependency_version_migration.dart'
+    show pluginVersionOptOutFlag;
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart' as file_system;
@@ -191,17 +194,22 @@ Future<ProcessResult> buildFlutterApkWithSpecifiedDependencyVersions({
   final gradleWrapperProperties = File(
     fileSystem.path.join(app.path, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties'),
   );
+  // The opt-out comments stop `flutter build` from migrating template versions,
+  // so the build uses exactly the versions under test.
   final String propertyContent = gradleWrapperPropertiesFileContent.replaceFirst(
     gradleReplacementString,
     versions.gradleVersion,
   );
-  await gradleWrapperProperties.writeAsString(propertyContent, flush: true);
+  await gradleWrapperProperties.writeAsString(
+    '# $gradleWrapperUpgradeOptOutFlag\n$propertyContent',
+    flush: true,
+  );
 
   final gradleSettings = File(fileSystem.path.join(app.path, 'android', 'settings.gradle'));
   final String settingsContent = gradleSettingsFileContent
       .replaceFirst(agpReplacementString, versions.agpVersion)
       .replaceFirst(kgpReplacementString, versions.kotlinVersion);
-  await gradleSettings.writeAsString(settingsContent, flush: true);
+  await gradleSettings.writeAsString('// $pluginVersionOptOutFlag\n$settingsContent', flush: true);
 
   // Ensure that gradle files exists from templates.
   result = await processManager.run(<String>[

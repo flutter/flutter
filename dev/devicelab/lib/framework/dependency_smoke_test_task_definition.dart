@@ -16,7 +16,13 @@ import 'utils.dart';
 
 /// The template settings.gradle content, with AGP and Kotlin versions replaced
 /// by an easily find/replaceable string.
+///
+/// The `NoFlutterAndroidPluginVersionUpgrade` comment stops `flutter build`
+/// from upgrading the AGP and Kotlin versions under test. It must match
+/// `pluginVersionOptOutFlag` in flutter_tools'
+/// `template_dependency_version_migration.dart`.
 const String gradleSettingsFileContent = r'''
+// NoFlutterAndroidPluginVersionUpgrade
 pluginManagement {
     val flutterSdkPath = run {
         val properties = java.util.Properties()
@@ -50,7 +56,12 @@ const String kgpReplacementString = 'KGP_REPLACE_ME';
 
 /// The template gradle-wrapper.properties content, with the Gradle version replaced
 /// by an easily find/replaceable string.
+///
+/// The `NoFlutterGradleWrapperUpgrade` comment stops `flutter build` from
+/// upgrading the Gradle version under test. It must match
+/// `gradleWrapperUpgradeOptOutFlag` in flutter_tools' `gradle_utils.dart`.
 const String gradleWrapperPropertiesFileContent = r'''
+# NoFlutterGradleWrapperUpgrade
 distributionBase=GRADLE_USER_HOME
 distributionPath=wrapper/dists
 zipStoreBase=GRADLE_USER_HOME
