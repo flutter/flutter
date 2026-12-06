@@ -268,7 +268,7 @@ class ResidentWebRunner extends ResidentRunner {
             webConfig.devServerConfig ?? const WebDevServerConfig();
         validatePort(serverConfig.port);
         final ExpressionCompiler? expressionCompiler = webConfig.enableExpressionEvaluation
-            ? WebExpressionCompiler(flutterDevice!.generator!, fileSystem: fileSystem)
+            ? WebExpressionCompiler(flutterDevice!.generator!)
             : null;
 
         flutterDevice!.developmentShaderCompiler.configureCompiler(TargetPlatform.web_javascript);

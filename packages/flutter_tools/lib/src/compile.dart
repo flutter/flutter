@@ -726,8 +726,9 @@ abstract interface class ResidentCompiler {
   /// variable name is the name originally used in JavaScript to contain the
   /// module object, for example:
   /// { 'dart':'dart_sdk', 'main': '/packages/hello_world_main.dart' }
-  /// Returns a [CompilerOutput] including the name of the file containing the
-  /// compilation result and a number of errors.
+  /// Returns a [CompilerOutput] including the compiled JavaScript in
+  /// [CompilerOutput.expressionData], the name of the output file, and the
+  /// number of errors.
   Future<CompilerOutput?> compileExpressionToJs(
     String libraryUri,
     String scriptUri,
@@ -1202,7 +1203,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
   }
 
   Future<CompilerOutput?> _compileExpressionToJs(_CompileExpressionToJsRequest request) async {
-    _stdoutHandler.reset(suppressCompilerMessages: true, expectSources: false);
+    _stdoutHandler.reset(suppressCompilerMessages: true, expectSources: false, readFile: true);
 
     // 'compile-expression-to-js' should be invoked after compiler has been started,
     // program was compiled.
