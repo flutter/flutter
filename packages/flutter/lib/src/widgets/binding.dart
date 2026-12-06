@@ -217,7 +217,7 @@ abstract mixin class WidgetsBindingObserver {
   /// when a phone is rotated.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onMetricsChanged].
+  /// [PlatformDispatcher.onMetricsChanged].
   ///
   /// {@tool snippet}
   ///
@@ -286,7 +286,7 @@ abstract mixin class WidgetsBindingObserver {
   /// application.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onTextScaleFactorChanged].
+  /// [PlatformDispatcher.onTextScaleFactorChanged].
   ///
   /// {@tool snippet}
   ///
@@ -340,7 +340,7 @@ abstract mixin class WidgetsBindingObserver {
   /// Called when the platform brightness changes.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onPlatformBrightnessChanged].
+  /// [PlatformDispatcher.onPlatformBrightnessChanged].
   ///
   /// See also:
   ///
@@ -353,7 +353,7 @@ abstract mixin class WidgetsBindingObserver {
   /// settings.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onLocaleChanged].
+  /// [PlatformDispatcher.onLocaleChanged].
   void didChangeLocales(List<Locale>? locales) {}
 
   /// Called when the system puts the app in the background or returns
@@ -407,13 +407,13 @@ abstract mixin class WidgetsBindingObserver {
   /// features.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onAccessibilityFeaturesChanged].
+  /// [PlatformDispatcher.onAccessibilityFeaturesChanged].
   void didChangeAccessibilityFeatures() {}
 
   /// Called when the [PlatformDispatcher.alwaysUse24HourFormat] setting changes.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onAlwaysUse24HourFormatChanged].
+  /// [PlatformDispatcher.onAlwaysUse24HourFormatChanged].
   ///
   /// See also:
   ///
@@ -1050,7 +1050,7 @@ mixin WidgetsBinding
   ///
   /// Calls [dispatchLocalesChanged] to notify the binding observers.
   ///
-  /// See [dart:ui.PlatformDispatcher.onLocaleChanged].
+  /// See [PlatformDispatcher.onLocaleChanged].
   @protected
   @mustCallSuper
   @visibleForTesting

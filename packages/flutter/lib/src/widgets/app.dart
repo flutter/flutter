@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui';
+///
 /// @docImport 'package:flutter/cupertino.dart';
 /// @docImport 'package:flutter/material.dart';
 ///
@@ -627,7 +629,7 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// If this is not provided, the widgets app will create a
   /// [PlatformRouteInformationProvider] with initial route name equal to the
-  /// [dart:ui.PlatformDispatcher.defaultRouteName] by default.
+  /// [PlatformDispatcher.defaultRouteName] by default.
   ///
   /// See also:
   ///
@@ -744,7 +746,7 @@ class WidgetsApp extends StatefulWidget {
   /// {@template flutter.widgets.widgetsApp.initialRoute}
   /// The name of the first route to show, if a [Navigator] is built.
   ///
-  /// Defaults to [dart:ui.PlatformDispatcher.defaultRouteName], which may be
+  /// Defaults to [PlatformDispatcher.defaultRouteName], which may be
   /// overridden by the code that launched the application.
   ///
   /// If the route name starts with a slash, then it is treated as a "deep link",
