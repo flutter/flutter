@@ -4,7 +4,6 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/src/widgets/_accessibility_evaluations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -241,6 +240,55 @@ void main() {
       violations[0]['message'].toString(),
       contains('expected tap target size of at least Size(50.0, 50.0)'),
     );
+
+    handle.dispose();
+  });
+
+  testWidgets('accessibilityEvaluations service extension honors contrast ratio parameters', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+
+    Future<List<Object?>> violations(String normalRatio, String largeRatio) async {
+      final Map<String, Object?> result = await _runEvaluation(tester, <String, String>{
+        'type': AccessibilityEvaluationType.minimumTextContrast.name,
+        'minNormalTextContrastRatio': normalRatio,
+        'minLargeTextContrastRatio': largeRatio,
+      });
+      return result['result']! as List<Object?>;
+    }
+
+    Widget text(Color color, double fontSize, {FontWeight? fontWeight}) {
+      return TestWidgetsApp(
+        home: ColoredBox(
+          color: const Color(0xFFFFFFFF),
+          child: Center(
+            child: Text(
+              'text',
+              style: TextStyle(color: color, fontSize: fontSize, fontWeight: fontWeight),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Normal text with a contrast ratio of 4.54 only uses the normal ratio.
+    await tester.pumpWidget(text(const Color(0xFF767676), 14));
+    expect(await violations('4.5', '3.0'), isEmpty);
+    expect(await violations('7.0', '3.0'), hasLength(1));
+    expect(await violations('4.5', '9.0'), isEmpty);
+
+    // Large text with a contrast ratio of 3.03 only uses the large ratio.
+    await tester.pumpWidget(text(const Color(0xFF949494), 18));
+    expect(await violations('4.5', '3.0'), isEmpty);
+    expect(await violations('4.5', '4.0'), hasLength(1));
+    expect(await violations('9.0', '3.0'), isEmpty);
+
+    // Bold 14px text is also treated as large text.
+    await tester.pumpWidget(text(const Color(0xFF949494), 14, fontWeight: FontWeight.bold));
+    expect(await violations('4.5', '3.0'), isEmpty);
+    expect(await violations('4.5', '4.0'), hasLength(1));
+    expect(await violations('9.0', '3.0'), isEmpty);
 
     handle.dispose();
   });
