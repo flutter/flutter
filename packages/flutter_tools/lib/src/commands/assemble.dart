@@ -42,8 +42,8 @@ var _kDefaultTargets = <Target>[
   // Shared targets
   const CopyAssets(),
   const KernelSnapshot(),
-  const AotSnapshotProfile(TargetPlatform.android_arm),
-  const AotSnapshotRelease(TargetPlatform.android_arm),
+  const AotElfProfile(TargetPlatform.android_arm),
+  const AotElfRelease(TargetPlatform.android_arm),
   const AotAssemblyProfile(),
   const AotAssemblyRelease(),
   // macOS targets
@@ -54,6 +54,7 @@ var _kDefaultTargets = <Target>[
   const DebugUnpackMacOS(),
   const ProfileUnpackMacOS(),
   const ReleaseUnpackMacOS(),
+  const UnpackMacOSVmService(),
   // Linux targets
   const DebugBundleLinuxAssets(TargetPlatform.linux_x64),
   const DebugBundleLinuxAssets(TargetPlatform.linux_arm64),
@@ -91,6 +92,7 @@ var _kDefaultTargets = <Target>[
   const DebugUnpackIOS(),
   const ProfileUnpackIOS(),
   const ReleaseUnpackIOS(),
+  const UnpackIosVmService(),
   // Windows targets
   const UnpackWindows(TargetPlatform.windows_x64),
   const UnpackWindows(TargetPlatform.windows_arm64),

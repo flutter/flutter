@@ -156,6 +156,7 @@ final class _ZetaCollidingConfigExtension extends ConfigurationExtension {
         aliases: <String>[
           'valid-zeta-opt',
           'android-sdk',
+          'extensions',
           _AlphaConfigExtension.kLegacyAlphaSdkAlias,
           'valid-zeta-alias',
           'valid-zeta-alias',
@@ -300,7 +301,7 @@ void main() {
       return createTestCommandRunner(command, null, null, featureFlags);
     }
 
-    testWithoutContext('sorts extensions lexicographically, groups --help, and logs deterministic collision warnings', () async {
+    test('sorts extensions lexicographically, groups --help, and logs deterministic collision warnings', () async {
       final ExtensionManager manager = createManager(
         entryPoints: const <ExtensionEntryPoint>[
           _zetaCollidingConfigEntryPoint,
@@ -376,24 +377,67 @@ void main() {
       expect(
         logger.warningText,
         contains(
+          'Extension "zeta_colliding_ext" config option alias "--extensions" for "--valid-zeta-opt" '
+          'conflicts with an existing option and was skipped.',
+        ),
+      );
+      expect(
+        logger.warningText,
+        contains(
+          'Extension "zeta_colliding_ext" config option alias "--valid-zeta-alias" for "--valid-zeta-opt" '
+          'conflicts with an existing option in "zeta_colliding_ext" and was skipped.',
+        ),
+      );
+      expect(
+        logger.warningText,
+        contains(
           'Extension "zeta_colliding_ext" config action "--select-alpha-signing-cert" '
           'conflicts with an existing option registered by extension "alpha_platform_ext" and was skipped.',
         ),
       );
 
-      // Even when a legacy alias collided on the CLI parser, setting or
-      // clearing `--valid-zeta-opt` still cleans up that legacy top-level key.
-      hostConfig.setValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias, '/opt/stale-collided');
+      // Collided built-in, reserved, and cross-extension top-level keys must be
+      // preserved when setting or clearing `--valid-zeta-opt`, while accepted
+      // aliases are still migrated and cleaned up.
+      hostConfig.setValue('android-sdk', '/opt/android-sdk');
+      hostConfig.setValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias, '/opt/alpha-legacy');
+      hostConfig.setValue('valid-zeta-alias', '/opt/zeta-legacy');
+      ExtensionConfiguration.setSettingValue(
+        hostConfig,
+        _AlphaConfigExtension.kAlphaSdkPath,
+        '/opt/alpha-sdk',
+        extensionName: 'alpha_platform_ext',
+      );
       await createScopedRunner(activeManager: manager)
           .run(<String>['config', '--valid-zeta-opt=/opt/new-value']);
-      expect(hostConfig.containsKey(_AlphaConfigExtension.kLegacyAlphaSdkAlias), isFalse);
+      expect(hostConfig.getValue('android-sdk'), '/opt/android-sdk');
+      expect(hostConfig.getValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias), '/opt/alpha-legacy');
+      expect(hostConfig.containsKey('valid-zeta-alias'), isFalse);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kAlphaSdkPath,
+          extensionName: 'alpha_platform_ext',
+        ),
+        '/opt/alpha-sdk',
+      );
 
-      hostConfig.setValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias, '/opt/stale-collided');
+      hostConfig.setValue('valid-zeta-alias', '/opt/zeta-legacy');
       await createScopedRunner(activeManager: manager).run(<String>['config', '--valid-zeta-opt=']);
-      expect(hostConfig.containsKey(_AlphaConfigExtension.kLegacyAlphaSdkAlias), isFalse);
+      expect(hostConfig.getValue('android-sdk'), '/opt/android-sdk');
+      expect(hostConfig.getValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias), '/opt/alpha-legacy');
+      expect(hostConfig.containsKey('valid-zeta-alias'), isFalse);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kAlphaSdkPath,
+          extensionName: 'alpha_platform_ext',
+        ),
+        '/opt/alpha-sdk',
+      );
     });
 
-    testWithoutContext(
+    test(
       'persists settings under nested extensions map and migrates/cleans up legacy alias keys',
       () async {
         hostConfig.setValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias, '/opt/legacy-sdk');
@@ -427,7 +471,7 @@ void main() {
       },
     );
 
-    testWithoutContext('runs ConfigAction with host prompts and clears settings', () async {
+    test('runs ConfigAction with host prompts and clears settings', () async {
       final stdin = _SingleSubscriptionStdin(<String>['2\n', '/profiles/team2.profile\n']);
       final stdio = _InteractiveStdio(stdin);
       final terminal = AnsiTerminal(stdio: stdio, platform: platform);
@@ -474,7 +518,7 @@ void main() {
       );
     });
 
-    testWithoutContext('ConfigAction fails on non-TTY, --machine, and undeclared keys', () async {
+    test('ConfigAction fails on non-TTY, --machine, and undeclared keys', () async {
       final ExtensionManager manager = createManager();
 
       await expectLater(
@@ -504,7 +548,7 @@ void main() {
       );
     });
 
-    testWithoutContext('flutter config --list renders environmentOverride, package headers, and inactive saved extension settings', () async {
+    test('flutter config --list renders environmentOverride, package headers, and inactive saved extension settings', () async {
       ExtensionConfiguration.setSettingValue(
         hostConfig,
         'saved-key',
@@ -529,7 +573,7 @@ void main() {
       expect(logger.statusText, contains('  inactive_ext:\n    saved-key: /saved/value'));
     });
 
-    testWithoutContext('unknown flag outside project prints extension project-scope hint when tool extensions are enabled', () async {
+    test('unknown flag outside project prints extension project-scope hint when tool extensions are enabled', () async {
       final CommandRunner<void> runner = createScopedRunner();
 
       await expectLater(

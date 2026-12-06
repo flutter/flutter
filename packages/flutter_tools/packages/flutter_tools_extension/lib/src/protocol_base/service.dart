@@ -9,6 +9,8 @@ import 'package:flutter_tools_core/json.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:meta/meta.dart';
 
+import 'provider.dart';
+
 /// Typedef for an extension RPC handler function.
 typedef ExtensionRpcHandler = FutureOr<Object?> Function(Map<String, Object?> params);
 
@@ -59,8 +61,9 @@ abstract base class ToolExtensionService {
 
   /// Internal JSON-RPC notification sender callback used by [sendNotification].
   ///
-  /// Wired by `ToolExtensionEntryPoint.run` before the extension peer begins
-  /// listening for RPC requests.
+  /// Wired by `ToolExtensionEntryPoint.run` prior to invoking [initialize],
+  /// queuing notifications emitted during [initialize] until the JSON-RPC
+  /// channel connects.
   @internal
   ExtensionNotificationSender? notificationSender;
 
@@ -82,8 +85,10 @@ abstract base class ToolExtensionService {
   /// Sends a fire-and-forget JSON-RPC 2.0 notification with [method] and
   /// [params] to the host tool.
   ///
-  /// Throws a [StateError] if called before this service has been attached to
-  /// an active extension peer by `ToolExtensionEntryPoint.run`.
+  /// Notifications sent during [initialize] are queued until the channel
+  /// connects. Throws a [StateError] if called before this service has been
+  /// attached by `ToolExtensionEntryPoint.run`.
+  @nonVirtual
   void sendNotification(String method, Map<String, Object?> params) {
     final ExtensionNotificationSender? sender = notificationSender;
     if (sender == null) {
@@ -201,6 +206,22 @@ abstract base class ToolExtensionService {
     );
   }
 
+  /// Sends a structured log notification to the host tool over
+  /// [ToolExtensionEntryPoint.logNotificationMethod].
+  ///
+  /// Defaults [timestamp] to the current UTC time when omitted.
+  @nonVirtual
+  void log(String message, {ExtensionLogLevel level = .info, DateTime? timestamp}) {
+    sendNotification(
+      ToolExtensionEntryPoint.logNotificationMethod,
+      ExtensionLogMessage(
+        level: level,
+        message: message,
+        timestamp: (timestamp ?? DateTime.now()).toUtc(),
+      ).toMap(),
+    );
+  }
+
   /// Cleans up resources held by the service when the extension is shut down.
   ///
   /// Invoked by `ToolExtensionEntryPoint.run` when the host tool sends an
@@ -215,17 +236,25 @@ abstract base class ToolExtensionService {
 @immutable
 class ToolExtensionCapabilities {
   /// Creates [ToolExtensionCapabilities] listing supported [services],
-  /// [supportedPlatforms], and optional [extensionName].
+  /// [protocolVersion], [supportedPlatforms], and optional [extensionName].
   const ToolExtensionCapabilities({
     required this.services,
     this.extensionName,
+    this.protocolVersion = kExtensionProtocolVersion,
     this.supportedPlatforms = const <String>{'linux', 'macos', 'windows'},
-  });
+  }) : assert(protocolVersion >= 1, 'protocolVersion must be >= 1');
 
   /// Deserializes [ToolExtensionCapabilities] from a JSON map payload.
   factory ToolExtensionCapabilities.fromJson(Map<String, Object?> json) {
+    final int protocolVersion = json.requiredField<int>(protocolVersionKey);
+    if (protocolVersion < 1) {
+      throw FormatException(
+        'Invalid "$protocolVersionKey": expected a positive integer, got $protocolVersion.',
+      );
+    }
     return ToolExtensionCapabilities(
       extensionName: json.nullableField<String>(extensionNameKey),
+      protocolVersion: protocolVersion,
       services: json.stringIterable(servicesKey).toList(),
       supportedPlatforms: json
           .stringIterable(supportedPlatformsKey)
@@ -236,6 +265,9 @@ class ToolExtensionCapabilities {
 
   /// Map key for [extensionName].
   static const String extensionNameKey = 'extensionName';
+
+  /// Map key for [protocolVersion].
+  static const String protocolVersionKey = 'protocolVersion';
 
   /// Map key for [services].
   static const String servicesKey = 'services';
@@ -248,6 +280,9 @@ class ToolExtensionCapabilities {
   /// When provided, this should match the extension's package name. The host
   /// tool uses this identifier in error messages and artifact cache paths.
   final String? extensionName;
+
+  /// The JSON-RPC wire protocol version supported by this extension.
+  final int protocolVersion;
 
   /// The list of service namespace identifiers supported by the extension.
   final List<String> services;
@@ -263,6 +298,7 @@ class ToolExtensionCapabilities {
   /// Serializes capabilities to a map payload.
   Map<String, Object?> toMap() => <String, Object?>{
     extensionNameKey: ?extensionName,
+    protocolVersionKey: protocolVersion,
     servicesKey: services,
     supportedPlatformsKey: supportedPlatforms.toList(),
   };

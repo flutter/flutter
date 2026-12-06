@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:async';
-
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -98,6 +96,17 @@ class ExtensionConfiguration {
   static String _extensionIdentifier(ConfigurationExtension ext) =>
       ext is ConfigurationExtensionClient ? ext.connection.extensionName : ext.title;
 
+  static void _removeLegacyAliases(Config config, List<String> aliases) {
+    for (final alias in aliases) {
+      if (alias.isEmpty || alias == extensionsSettingsKey) {
+        continue;
+      }
+      if (config.containsKey(alias)) {
+        config.removeValue(alias);
+      }
+    }
+  }
+
   /// Looks up a persisted setting [key] (and optional [aliases]) under
   /// `"extensions"[extensionName]` in [config], falling back to legacy
   /// top-level [aliases].
@@ -115,6 +124,9 @@ class ExtensionConfiguration {
       }
     }
     for (final alias in aliases) {
+      if (alias.isEmpty || alias == extensionsSettingsKey) {
+        continue;
+      }
       if (config.getValue(alias) case final Object aliasValue) {
         return aliasValue;
       }
@@ -130,14 +142,11 @@ class ExtensionConfiguration {
     required String extensionName,
     List<String> aliases = const <String>[],
   }) {
-    for (final alias in aliases) {
-      if (config.containsKey(alias)) {
-        config.removeValue(alias);
-      }
-    }
+    _removeLegacyAliases(config, aliases);
     if (config.getValue(extensionsSettingsKey) case final Map<String, Object?> existing) {
-      final extensionsMap = <String, Object?>{...existing};
-      if (extensionsMap[extensionName] case final Map<String, Object?> existingPkg) {
+      if (existing[extensionName] case final Map<String, Object?> existingPkg
+          when existingPkg.containsKey(key)) {
+        final extensionsMap = <String, Object?>{...existing};
         final pkgMap = <String, Object?>{...existingPkg}..remove(key);
         if (pkgMap.isEmpty) {
           extensionsMap.remove(extensionName);
@@ -162,11 +171,7 @@ class ExtensionConfiguration {
     required String extensionName,
     List<String> aliases = const <String>[],
   }) {
-    for (final alias in aliases) {
-      if (config.containsKey(alias)) {
-        config.removeValue(alias);
-      }
-    }
+    _removeLegacyAliases(config, aliases);
     final extensionsMap = <String, Object?>{
       if (config.getValue(extensionsSettingsKey) case final Map<String, Object?> existing)
         ...existing,
@@ -200,12 +205,7 @@ class ExtensionConfiguration {
       flag.settingName,
       extensionName: extensionName,
     );
-    return switch (rawValue) {
-      final bool b => b,
-      'true' => true,
-      'false' => false,
-      _ => flag.enabledByDefault,
-    };
+    return rawValue is bool ? rawValue : flag.enabledByDefault;
   }
 
   /// Resolves the value of [option] (`environmentOverride` > persisted

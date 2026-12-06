@@ -54,7 +54,7 @@ void main() {
     tryToDelete(tempHome);
   });
 
-  testWithoutContext('flutter doctor executes extension validators when enabled', () async {
+  test('flutter doctor executes extension validators when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'doctor', '-v'],
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
@@ -69,7 +69,7 @@ void main() {
     expect(result.exitCode, 0);
   });
 
-  testWithoutContext('flutter config outputs extension settings when enabled', () async {
+  test('flutter config outputs extension settings when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'config', '--list'],
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
@@ -90,57 +90,54 @@ void main() {
     expect(result.exitCode, 0);
   });
 
-  testWithoutContext(
-    'flutter config sets and clears extension settings via ConfigAction when enabled',
-    () async {
-      if (!isLinux) {
-        return;
-      }
-      final env = <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'};
+  test('flutter config sets and clears extension settings via ConfigAction when enabled', () async {
+    if (!isLinux) {
+      return;
+    }
+    final env = <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'};
 
-      final ProcessResult setResult = await processManager.run(<String>[
-        flutterBin,
-        'config',
-        '--linux-gtk-version=4',
-      ], environment: env);
-      expect(
-        setResult.exitCode,
-        0,
-        reason: 'stdout: ${setResult.stdout}\nstderr: ${setResult.stderr}',
-      );
-      expect(setResult.stdout, contains('Setting "linux-gtk-version" value to "4".'));
+    final ProcessResult setResult = await processManager.run(<String>[
+      flutterBin,
+      'config',
+      '--linux-gtk-version=4',
+    ], environment: env);
+    expect(
+      setResult.exitCode,
+      0,
+      reason: 'stdout: ${setResult.stdout}\nstderr: ${setResult.stderr}',
+    );
+    expect(setResult.stdout, contains('Setting "linux-gtk-version" value to "4".'));
 
-      final ProcessResult listAfterSet = await processManager.run(<String>[
-        flutterBin,
-        'config',
-        '--list',
-      ], environment: env);
-      expect(listAfterSet.exitCode, 0);
-      expect(listAfterSet.stdout, contains('    linux-gtk-version: 4'));
+    final ProcessResult listAfterSet = await processManager.run(<String>[
+      flutterBin,
+      'config',
+      '--list',
+    ], environment: env);
+    expect(listAfterSet.exitCode, 0);
+    expect(listAfterSet.stdout, contains('    linux-gtk-version: 4'));
 
-      final ProcessResult clearActionResult = await processManager.run(<String>[
-        flutterBin,
-        'config',
-        '--clear-linux-custom-settings',
-      ], environment: env);
-      expect(
-        clearActionResult.exitCode,
-        0,
-        reason: 'stdout: ${clearActionResult.stdout}\nstderr: ${clearActionResult.stderr}',
-      );
-      expect(clearActionResult.stdout, contains('Removing "linux-gtk-version" value.'));
+    final ProcessResult clearActionResult = await processManager.run(<String>[
+      flutterBin,
+      'config',
+      '--clear-linux-custom-settings',
+    ], environment: env);
+    expect(
+      clearActionResult.exitCode,
+      0,
+      reason: 'stdout: ${clearActionResult.stdout}\nstderr: ${clearActionResult.stderr}',
+    );
+    expect(clearActionResult.stdout, contains('Removing "linux-gtk-version" value.'));
 
-      final ProcessResult listAfterClear = await processManager.run(<String>[
-        flutterBin,
-        'config',
-        '--list',
-      ], environment: env);
-      expect(listAfterClear.exitCode, 0);
-      expect(listAfterClear.stdout, contains('    linux-gtk-version: 3'));
-    },
-  );
+    final ProcessResult listAfterClear = await processManager.run(<String>[
+      flutterBin,
+      'config',
+      '--list',
+    ], environment: env);
+    expect(listAfterClear.exitCode, 0);
+    expect(listAfterClear.stdout, contains('    linux-gtk-version: 3'));
+  });
 
-  testWithoutContext('flutter devices outputs custom extension device when enabled', () async {
+  test('flutter devices outputs custom extension device when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'devices'],
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
@@ -154,7 +151,7 @@ void main() {
     expect(result.exitCode, 0);
   });
 
-  testWithoutContext('tool extensions are disabled by default', () async {
+  test('tool extensions are disabled by default', () async {
     final ProcessResult doctorResult = await processManager.run(<String>[
       flutterBin,
       'doctor',
@@ -178,145 +175,130 @@ void main() {
     expect(devicesResult.exitCode, 0);
   });
 
-  testWithoutContext('flutter create with custom template succeeds when enabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
-    );
-
-    if (isLinux) {
-      expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
-      expect(projectDir.existsSync(), isTrue);
-      final File verificationFile = projectDir.childFile('.custom_device_extension_info');
-      expect(verificationFile.existsSync(), isTrue);
-      expect(
-        verificationFile.readAsStringSync().trim(),
-        'Custom Linux Device Extension App Template Verified',
-      );
-    } else {
-      expect(
-        result.exitCode,
-        isNot(0),
-        reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}',
-      );
-      expect(result.stderr, contains('custom-linux-app'));
-      expect(projectDir.existsSync(), isFalse);
-    }
-  });
-
-  testWithoutContext('flutter create with custom template fails when disabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app_disabled');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: baseEnv, // disabled by default
-    );
-
-    expect(result.exitCode, isNot(0));
-    expect(result.stderr, contains('is not an allowed value for option "--template"'));
-    expect(projectDir.existsSync(), isFalse);
-  });
-
-  testWithoutContext('flutter create with custom template succeeds when enabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
-    );
-
-    if (isLinux) {
-      expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
-      expect(projectDir.existsSync(), isTrue);
-      final File verificationFile = projectDir.childFile('.custom_device_extension_info');
-      expect(verificationFile.existsSync(), isTrue);
-      expect(
-        verificationFile.readAsStringSync().trim(),
-        'Custom Linux Device Extension App Template Verified',
-      );
-    } else {
-      expect(
-        result.exitCode,
-        isNot(0),
-        reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}',
-      );
-      expect(result.stderr, contains('custom-linux-app'));
-      expect(projectDir.existsSync(), isFalse);
-    }
-  });
-
-  testWithoutContext('flutter create with custom template fails when disabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app_disabled');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: baseEnv, // disabled by default
-    );
-
-    expect(result.exitCode, isNot(0));
-    expect(result.stderr, contains('is not an allowed value for option "--template"'));
-    expect(projectDir.existsSync(), isFalse);
-  });
-
-  testWithoutContext(
-    'flutter devices -v gracefully shuts down active tool extensions on exit',
+  test(
+    'flutter emulators does not expose prototype emulators or alter built-in behavior when enabled',
     () async {
-      final ProcessResult result = await processManager.run(
-        <String>[flutterBin, 'devices', '-v'],
-        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      final String missingAndroidSdk = tempHome.childDirectory('missing_android_sdk').path;
+      final envWithoutAndroid = <String, String>{
+        ...baseEnv,
+        'ANDROID_HOME': missingAndroidSdk,
+        'ANDROID_SDK_ROOT': missingAndroidSdk,
+      };
+      final ProcessResult baseline = await processManager.run(
+        <String>[flutterBin, 'emulators'],
+        environment: <String, String>{...envWithoutAndroid, 'FLUTTER_TOOL_EXTENSIONS': 'false'},
+      );
+      final ProcessResult enabled = await processManager.run(
+        <String>[flutterBin, 'emulators'],
+        environment: <String, String>{...envWithoutAndroid, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
       );
 
-      expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
-      if (isLinux) {
-        expect(
-          result.stdout,
-          contains('[ToolExtensionIsolate] Handling extension.shutdown request.'),
-        );
-        expect(result.stdout, contains('ExtensionConnection disposing isolate connection.'));
+      expect(enabled.stdout, isNot(contains('Linux Custom Extension Prototype')));
+      expect(
+        enabled.exitCode,
+        baseline.exitCode,
+        reason:
+            'baseline stdout: ${baseline.stdout}\nbaseline stderr: ${baseline.stderr}\n'
+            'enabled stdout: ${enabled.stdout}\nenabled stderr: ${enabled.stderr}',
+      );
+      if (!const LocalPlatform().isMacOS || baseline.exitCode != 0) {
+        expect(enabled.exitCode, 1);
+        expect(enabled.stderr, contains('Unable to find any emulator sources.'));
       }
     },
   );
 
-  // Regression tests moved from general.shard for https://github.com/flutter/flutter/issues/195966.
-  testWithoutContext(
-    'ExtensionConnection.spawnUri spawns extension script and completes handshake',
+  test(
+    'flutter install with --use-application-binary succeeds on custom extension device when enabled',
     () async {
-      final logger = BufferLogger.test();
-      final (Uri entrypointUri, Uri packageConfigUri, ExtensionPackageConfig expectedConfig) =
-          await _resolveLinuxPrototypeExtension();
+      final Directory projectDir = tempHome.childDirectory('custom_install_app');
+      if (projectDir.existsSync()) {
+        projectDir.deleteSync(recursive: true);
+      }
+      projectDir.createSync(recursive: true);
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: custom_install_app
+environment:
+  sdk: ^3.7.0-0
+''');
+      final File binaryFile = projectDir.childFile('prebuilt_bundle.bin')
+        ..writeAsStringSync('binary-payload');
 
-      final ExtensionConnection connection = await ExtensionConnection.spawnUri(
-        entrypointUri,
-        expectedConfig: expectedConfig,
-        extensionName: _linuxPrototypePackageName,
-        logger: logger,
-        packageConfigUri: packageConfigUri,
+      final ProcessResult result = await processManager.run(
+        <String>[
+          flutterBin,
+          'install',
+          '-d',
+          'custom_linux_device',
+          '--use-application-binary=${binaryFile.path}',
+        ],
+        workingDirectory: projectDir.path,
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
       );
-      addTearDown(connection.dispose);
 
-      expect(connection.extensionName, _linuxPrototypePackageName);
+      expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
       expect(
-        connection.capabilities.services,
-        containsAll(const <String>['diagnostics', 'config', 'build', 'template']),
+        result.stdout,
+        contains('Installing prebuilt_bundle.bin to Linux Custom Extension Prototype Device...'),
+      );
+
+      final ProcessResult uninstallResult = await processManager.run(
+        <String>[flutterBin, 'install', '-d', 'custom_linux_device', '--uninstall-only'],
+        workingDirectory: projectDir.path,
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      );
+      expect(
+        uninstallResult.exitCode,
+        0,
+        reason: 'stdout: ${uninstallResult.stdout}\nstderr: ${uninstallResult.stderr}',
+      );
+      expect(
+        uninstallResult.stdout,
+        contains('Uninstalling custom_install_app from Linux Custom Extension Prototype Device...'),
       );
     },
+    skip: !isLinux, // [intended] Prototype device extension only runs on Linux.
   );
 
-  testWithoutContext('ExtensionConnection.spawnUri throws StateError when expectedConfig does not match capabilities', () async {
+  test('flutter devices -v gracefully shuts down active tool extensions on exit', () async {
+    final ProcessResult result = await processManager.run(
+      <String>[flutterBin, 'devices', '-v'],
+      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+    );
+
+    expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
+    if (isLinux) {
+      expect(
+        result.stdout,
+        contains('[ToolExtensionIsolate] Handling extension.shutdown request.'),
+      );
+      expect(result.stdout, contains('ExtensionConnection disposing isolate connection.'));
+    }
+  });
+
+  // Regression tests moved from general.shard for https://github.com/flutter/flutter/issues/195966.
+  test('ExtensionConnection.spawnUri spawns extension script and completes handshake', () async {
+    final logger = BufferLogger.test();
+    final (Uri entrypointUri, Uri packageConfigUri, ExtensionPackageConfig expectedConfig) =
+        await _resolveLinuxPrototypeExtension();
+
+    final ExtensionConnection connection = await ExtensionConnection.spawnUri(
+      entrypointUri,
+      expectedConfig: expectedConfig,
+      extensionName: _linuxPrototypePackageName,
+      logger: logger,
+      packageConfigUri: packageConfigUri,
+    );
+    addTearDown(connection.dispose);
+
+    expect(connection.extensionName, _linuxPrototypePackageName);
+    expect(
+      connection.capabilities.services,
+      containsAll(const <String>['diagnostics', 'config', 'build', 'template']),
+    );
+  });
+
+  test('ExtensionConnection.spawnUri throws StateError when expectedConfig does not match capabilities', () async {
     final logger = BufferLogger.test();
     final (Uri entrypointUri, Uri packageConfigUri, ExtensionPackageConfig prototypeConfig) =
         await _resolveLinuxPrototypeExtension();

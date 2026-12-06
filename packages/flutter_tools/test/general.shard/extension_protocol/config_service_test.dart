@@ -149,7 +149,7 @@ void _hostConfigQueryEntryPoint(SendPort sendPort) {
 
 void main() {
   group('ExtensionConfiguration Host Integration', () {
-    testWithoutContext(
+    test(
       'ExtensionConfiguration fetches feature flags and config options from single extension',
       () async {
         final logger = BufferLogger.test();
@@ -180,7 +180,7 @@ void main() {
       },
     );
 
-    testWithoutContext(
+    test(
       'ExtensionConfiguration aggregates and sorts settings lexicographically across extensions',
       () async {
         final logger = BufferLogger.test();
@@ -206,7 +206,7 @@ void main() {
       },
     );
 
-    testWithoutContext('ExtensionConfiguration handles failing extensions gracefully without failing other extensions', () async {
+    test('ExtensionConfiguration handles failing extensions gracefully without failing other extensions', () async {
       final logger = BufferLogger.test();
       final config = ExtensionConfiguration(
         extensions: <ConfigurationExtension>[
@@ -221,33 +221,30 @@ void main() {
       expect(groups.first.title, 'Secondary Configuration Extension');
     });
 
-    testWithoutContext(
-      'ConfigurationExtensionClient warns on invalid and malformed RPC payloads',
-      () async {
-        final logger = BufferLogger.test();
-        final invalidTypeClient = ConfigurationExtensionClient(
-          _FakeExtensionConnection(response: 'not-a-list', extensionName: 'bad_ext'),
-          logger: logger,
-        );
-        expect(await invalidTypeClient.getFeatureFlags(), isEmpty);
-        expect(logger.warningText, contains('Extension "bad_ext" returned an invalid'));
+    test('ConfigurationExtensionClient warns on invalid and malformed RPC payloads', () async {
+      final logger = BufferLogger.test();
+      final invalidTypeClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(response: 'not-a-list', extensionName: 'bad_ext'),
+        logger: logger,
+      );
+      expect(await invalidTypeClient.getFeatureFlags(), isEmpty);
+      expect(logger.warningText, contains('Extension "bad_ext" returned an invalid'));
 
-        logger.clear();
-        final malformedElementClient = ConfigurationExtensionClient(
-          _FakeExtensionConnection(
-            response: const <Object?>[
-              <String, Object?>{'help': 'missing name'},
-            ],
-            extensionName: 'malformed_ext',
-          ),
-          logger: logger,
-        );
-        expect(await malformedElementClient.getConfigurations(), isEmpty);
-        expect(logger.warningText, contains('Extension "malformed_ext" returned malformed'));
-      },
-    );
+      logger.clear();
+      final malformedElementClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(
+          response: const <Object?>[
+            <String, Object?>{'help': 'missing name'},
+          ],
+          extensionName: 'malformed_ext',
+        ),
+        logger: logger,
+      );
+      expect(await malformedElementClient.getConfigurations(), isEmpty);
+      expect(logger.warningText, contains('Extension "malformed_ext" returned malformed'));
+    });
 
-    testWithoutContext('ExtensionConfiguration logs warning with extension name and skips extension on ToolExtensionException', () async {
+    test('ExtensionConfiguration logs warning with extension name and skips extension on ToolExtensionException', () async {
       final logger = BufferLogger.test();
       final manager = ExtensionManager(
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
@@ -275,7 +272,7 @@ void main() {
       );
     });
 
-    testWithoutContext('lookupSettingValue, setSettingValue, removeSettingValue, and inactiveSavedExtensionSettings manage nested extensions map', () {
+    test('lookupSettingValue, setSettingValue, removeSettingValue, and inactiveSavedExtensionSettings manage nested extensions map', () {
       final fs = MemoryFileSystem.test();
       final config = Config.test(directory: fs.directory('/'));
 
@@ -305,6 +302,46 @@ void main() {
 
       ExtensionConfiguration.setSettingValue(config, 'b-key', '2', extensionName: 'ext_b');
       ExtensionConfiguration.setSettingValue(config, 'a-key', '1', extensionName: 'ext_b');
+
+      // Reserved `'extensions'` and empty aliases must never leak or wipe other
+      // extensions' persisted settings.
+      const reservedAliases = <String>['', ExtensionConfiguration.extensionsSettingsKey];
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          config,
+          'unset-key',
+          extensionName: 'ext_a',
+          aliases: reservedAliases,
+        ),
+        isNull,
+      );
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'other-key',
+        'val',
+        extensionName: 'ext_a',
+        aliases: reservedAliases,
+      );
+      expect(
+        ExtensionConfiguration.lookupSettingValue(config, 'a-key', extensionName: 'ext_b'),
+        '1',
+      );
+      ExtensionConfiguration.removeSettingValue(
+        config,
+        'other-key',
+        extensionName: 'ext_a',
+        aliases: reservedAliases,
+      );
+      expect(
+        ExtensionConfiguration.lookupSettingValue(config, 'a-key', extensionName: 'ext_b'),
+        '1',
+      );
+
+      // Removing a key that is not stored under `ext_a` skips rewriting disk.
+      fs.file('/.flutter_test').deleteSync();
+      ExtensionConfiguration.removeSettingValue(config, 'missing-key', extensionName: 'ext_a');
+      expect(fs.file('/.flutter_test').existsSync(), isFalse);
+
       final Map<String, Map<String, Object?>> inactive =
           ExtensionConfiguration.inactiveSavedExtensionSettings(
             config,
@@ -319,7 +356,7 @@ void main() {
       expect(config.containsKey(ExtensionConfiguration.extensionsSettingsKey), isFalse);
     });
 
-    testWithoutContext('resolveFeatureFlagValue and resolveConfigOptionValue honor environmentOverride, persisted settings, aliases, and defaults', () {
+    test('resolveFeatureFlagValue and resolveConfigOptionValue honor environmentOverride, persisted settings, aliases, and defaults', () {
       final fs = MemoryFileSystem.test();
       final config = Config.test(directory: fs.directory('/'));
       const flag = FeatureFlag(
@@ -334,68 +371,34 @@ void main() {
         environmentOverride: 'FLUTTER_CUSTOM_SDK',
         value: '/default/sdk',
       );
+      bool resolveFlag([Map<String, String> env = const <String, String>{}]) =>
+          ExtensionConfiguration.resolveFeatureFlagValue(
+            config,
+            flag,
+            environment: env,
+            extensionName: 'ext_a',
+          );
+      String? resolveOpt([Map<String, String> env = const <String, String>{}]) =>
+          ExtensionConfiguration.resolveConfigOptionValue(
+            config,
+            option,
+            environment: env,
+            extensionName: 'ext_a',
+          );
 
-      expect(
-        ExtensionConfiguration.resolveFeatureFlagValue(
-          config,
-          flag,
-          environment: const <String, String>{},
-          extensionName: 'ext_a',
-        ),
-        isFalse,
-      );
-      expect(
-        ExtensionConfiguration.resolveConfigOptionValue(
-          config,
-          option,
-          environment: const <String, String>{},
-          extensionName: 'ext_a',
-        ),
-        '/default/sdk',
-      );
+      expect(resolveFlag(), isFalse);
+      expect(resolveOpt(), '/default/sdk');
 
       config.setValue('legacy-sdk', '/legacy/sdk');
       ExtensionConfiguration.setSettingValue(config, 'enable-custom', true, extensionName: 'ext_a');
-      expect(
-        ExtensionConfiguration.resolveFeatureFlagValue(
-          config,
-          flag,
-          environment: const <String, String>{},
-          extensionName: 'ext_a',
-        ),
-        isTrue,
-      );
-      expect(
-        ExtensionConfiguration.resolveConfigOptionValue(
-          config,
-          option,
-          environment: const <String, String>{},
-          extensionName: 'ext_a',
-        ),
-        '/legacy/sdk',
-      );
+      expect(resolveFlag(), isTrue);
+      expect(resolveOpt(), '/legacy/sdk');
 
-      expect(
-        ExtensionConfiguration.resolveFeatureFlagValue(
-          config,
-          flag,
-          environment: const <String, String>{'FLUTTER_ENABLE_CUSTOM': 'false'},
-          extensionName: 'ext_a',
-        ),
-        isFalse,
-      );
-      expect(
-        ExtensionConfiguration.resolveConfigOptionValue(
-          config,
-          option,
-          environment: const <String, String>{'FLUTTER_CUSTOM_SDK': '/env/sdk'},
-          extensionName: 'ext_a',
-        ),
-        '/env/sdk',
-      );
+      expect(resolveFlag(const <String, String>{'FLUTTER_ENABLE_CUSTOM': 'false'}), isFalse);
+      expect(resolveOpt(const <String, String>{'FLUTTER_CUSTOM_SDK': '/env/sdk'}), '/env/sdk');
     });
 
-    testWithoutContext('ToolExtensionService.getConfigurationValues queries host-resolved extension settings over RPC', () async {
+    test('ToolExtensionService.getConfigurationValues queries host-resolved extension settings over RPC', () async {
       final fs = MemoryFileSystem.test();
       final hostConfig = Config.test(directory: fs.directory('/'));
       hostConfig.setValue('legacy-host-query-sdk', '/legacy/sdk');

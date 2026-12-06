@@ -8,7 +8,7 @@ import 'package:test/test.dart';
 
 void main() {
   group('ToolExtensionException', () {
-    test('exposes default domainErrorCode (-32001), null data, and formats toString', () {
+    test('exposes default domainErrorCode (-32001), unsupportedCapabilityErrorCode (-32002), null data, and formats toString', () {
       const exception = ToolExtensionException('Custom SDK path does not exist.');
 
       expect(exception.message, 'Custom SDK path does not exist.');

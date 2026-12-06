@@ -134,6 +134,11 @@ class ExtensionManager {
       }
     }
     for (final ExtensionConnection connection in _discovery.connections) {
+      ConfigurationExtensionClient? configClient;
+      if (connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
+        configClient = ConfigurationExtensionClient(connection, logger: _logger);
+      }
+      _registerHostRpcHandlers(connection, configClient: configClient);
       if (connection.capabilities.services.contains(DiagnosticsExtension.serviceNamespace)) {
         final client = DiagnosticsExtensionClient(connection, logger: _logger);
         await client.fetchTitle();
@@ -142,17 +147,13 @@ class ExtensionManager {
         }
         _diagnosticsExtensions.add(client);
       }
-      ConfigurationExtensionClient? configClient;
-      if (connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
-        final client = ConfigurationExtensionClient(connection, logger: _logger);
-        await client.fetchTitle();
+      if (configClient != null) {
+        await configClient.fetchTitle();
         if (_isDisposed) {
           return;
         }
-        _configurationExtensions.add(client);
-        configClient = client;
+        _configurationExtensions.add(configClient);
       }
-      _registerHostRpcHandlers(connection, configClient: configClient);
       if (connection.capabilities.services.contains(DeviceService.serviceNamespace)) {
         _deviceExtensions.add(ExtensionDeviceClient(connection, logger: _logger));
       }
