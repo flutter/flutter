@@ -1129,6 +1129,14 @@ const kBuildSwiftPackage = 'BuildSwiftPackage';
 /// for a custom extension target platform.
 const kFlutterCustomPlatformDartDefine = 'FLUTTER_CUSTOM_PLATFORM';
 
+/// Optional platform key under `flutter.plugin.platforms.<key>` used to resolve
+/// Dart plugins on an extension target.
+const kExtensionPluginPlatformKey = 'ExtensionPluginPlatformKey';
+
+/// Optional explicit `ExtensionBuildTarget.name` used to resolve extension
+/// plugin defines in `flutter assemble`.
+const kExtensionBuildTarget = 'ExtensionBuildTarget';
+
 final Converter<String, String> _defineEncoder = utf8.encoder.fuse(base64.encoder);
 final Converter<String, String> _defineDecoder = base64.decoder.fuse(utf8.decoder);
 

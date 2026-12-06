@@ -180,6 +180,28 @@ const float kFloatCompareEpsilon = 0.001;
 
 @end
 
+// A platform view whose `view` is nil, which plugins aren't supposed to return.
+@interface FlutterPlatformViewsTestNilViewFlutterPlatformView : NSObject <FlutterPlatformView>
+@end
+
+@implementation FlutterPlatformViewsTestNilViewFlutterPlatformView
+- (UIView*)view {
+  return nil;
+}
+@end
+
+@interface FlutterPlatformViewsTestNilViewFlutterPlatformFactory
+    : NSObject <FlutterPlatformViewFactory>
+@end
+
+@implementation FlutterPlatformViewsTestNilViewFlutterPlatformFactory
+- (NSObject<FlutterPlatformView>*)createWithFrame:(CGRect)frame
+                                   viewIdentifier:(int64_t)viewId
+                                        arguments:(id _Nullable)args {
+  return [[FlutterPlatformViewsTestNilViewFlutterPlatformView alloc] init];
+}
+@end
+
 @interface FlutterPlatformViewsTestMockWrapperWebView : NSObject <FlutterPlatformView>
 @property(nonatomic, strong) UIView* view;
 @property(nonatomic, assign) BOOL viewCreated;
@@ -5044,7 +5066,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertNotNil([flutterPlatformViewsController platformViewForId:0]);
 }
 
-- (void)testNilPlatformViewDoesntCrash {
+- (void)testCreateFailsWhenFactoryReturnsNil {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
@@ -5055,7 +5077,9 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
                    registerViewFactory:factory
                                 withId:@"MockFlutterPlatformView"
       gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  __block id createResult = nil;
   FlutterResult result = ^(id result) {
+    createResult = result;
   };
   [flutterPlatformViewsController
       onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
@@ -5065,6 +5089,12 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
                                                        @"gestureBlockingPolicy" : @"eager"
                                                      }]
             result:result];
+
+  // Verify that `create` reports an error, and doesn't create a platform view.
+  XCTAssertTrue([createResult isKindOfClass:[FlutterError class]]);
+  XCTAssertEqualObjects(((FlutterError*)createResult).code, @"invalid_platform_view");
+  XCTAssertNil([flutterPlatformViewsController flutterTouchInterceptingViewForId:2]);
+
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
@@ -5085,11 +5115,41 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams));
 
+  // Verify that a frame that includes the view that failed to be created doesn't crash, and doesn't
+  // add any views to the Flutter view.
   auto mock_surface = CreateTestSurfaceFrame();
   embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
                               std::move(mock_surface));
 
-  XCTAssertEqual(flutterView.subviews.count, 1u);
+  XCTAssertEqual(flutterView.subviews.count, 0u);
+}
+
+- (void)testCreateFailsWhenPlatformViewReturnsNilView {
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+  FlutterPlatformViewsTestNilViewFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestNilViewFlutterPlatformFactory alloc] init];
+  [flutterPlatformViewsController
+                   registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  __block id createResult = nil;
+  FlutterResult result = ^(id result) {
+    createResult = result;
+  };
+  [flutterPlatformViewsController
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @2,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager"
+                                                     }]
+            result:result];
+
+  // Verify that `create` reports an error, and doesn't create a platform view.
+  XCTAssertTrue([createResult isKindOfClass:[FlutterError class]]);
+  XCTAssertEqualObjects(((FlutterError*)createResult).code, @"invalid_platform_view");
+  XCTAssertNil([flutterPlatformViewsController flutterTouchInterceptingViewForId:2]);
 }
 
 - (void)testFlutterTouchInterceptingViewLinksToAccessibilityContainer {

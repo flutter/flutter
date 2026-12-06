@@ -70,7 +70,8 @@ const _testFileSuffix = '_test.dart';
 ///
 /// See:
 /// - https://flutter.dev/to/integration-testing
-class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
+class TestCommand extends FlutterCommand
+    with PubAndToolingCommandMixin, DeviceBasedDevelopmentArtifacts {
   TestCommand({
     required this._assetBundleFactory,
     required this._templateRenderer,

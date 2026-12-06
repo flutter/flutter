@@ -634,22 +634,18 @@ class WebPlugin extends PluginPlatform {
 /// Represents a plugin declaration for a custom or extension-contributed
 /// platform.
 ///
-/// Preserves the full platform configuration map from
-/// `flutter.plugin.platforms.<platformKey>` in `pubspec.yaml` while validating
-/// standard `pluginClass`, `dartPluginClass`, and `dartFileName` entries when
-/// present.
+/// Validates standard `pluginClass`, `ffiPlugin`, `dartPluginClass`, and
+/// `dartFileName` entries when present under
+/// `flutter.plugin.platforms.<platformKey>` in `pubspec.yaml`.
 class CustomPlatformPlugin extends PluginPlatform implements NativePlugin, DartPlugin {
   const CustomPlatformPlugin({
-    required this.configuration,
     required this.name,
     required this.platformKey,
     this.dartFileName,
     this.dartPluginClass,
+    this.ffiPlugin = false,
+    this.pluginClass,
   });
-
-  static final _cppQualifiedIdentifierPattern = RegExp(
-    r'^[a-zA-Z_$][a-zA-Z0-9_$]*(::[a-zA-Z_$][a-zA-Z0-9_$]*)*$',
-  );
 
   static ParseResult<CustomPlatformPlugin?> parseFromYaml(
     String name,
@@ -658,35 +654,32 @@ class CustomPlatformPlugin extends PluginPlatform implements NativePlugin, DartP
   ) {
     final parser = PluginYamlParser(yaml, pluginName: name, configKey: platformKey);
     return (
-      parser.string(kPluginClass).flatMap<String?>((String? pluginClass) {
-        if (pluginClass == null ||
-            isValidPluginIdentifier(pluginClass) ||
-            _cppQualifiedIdentifierPattern.hasMatch(pluginClass)) {
-          return .pass(pluginClass);
-        }
-        return parser.invalid(
-          'the "$kPluginClass" field must be a valid identifier, optionally with dot- or "::"-separated segments.',
-        );
-      }),
+      parser.string(kPluginClass),
       parser.flag(kFfiPlugin),
       parser.parseDartPluginFields(displayName: platformKey),
-    ).map((String? _, bool _, ({String dartPluginClass, String dartFileName})? dartPluginFields) {
+    ).map((
+      String? pluginClass,
+      bool ffiPlugin,
+      ({String dartPluginClass, String dartFileName})? dartPluginFields,
+    ) {
       if (yaml.isEmpty) {
         return null;
       }
       return CustomPlatformPlugin(
-        configuration: yamlMapToPlatformConfiguration(yaml),
         name: name,
         platformKey: platformKey,
         dartFileName: dartPluginFields?.dartFileName,
         dartPluginClass: dartPluginFields?.dartPluginClass,
+        ffiPlugin: ffiPlugin,
+        pluginClass: pluginClass,
       );
     });
   }
 
   final String name;
   final String platformKey;
-  final Map<String, Object?> configuration;
+  final String? pluginClass;
+  final bool ffiPlugin;
 
   @override
   final String? dartPluginClass;
@@ -695,25 +688,37 @@ class CustomPlatformPlugin extends PluginPlatform implements NativePlugin, DartP
   final String? dartFileName;
 
   @override
-  bool hasMethodChannel() => configuration[kPluginClass] is String;
+  bool hasMethodChannel() => pluginClass != null;
 
   @override
-  bool hasFfi() => configuration[kFfiPlugin] == true;
+  bool hasFfi() => ffiPlugin;
 
   @override
   Map<String, Object?> toMap({required FileSystem fileSystem}) => <String, Object?>{
-    ...configuration,
     'name': name,
     'platformKey': platformKey,
+    kPluginClass: ?pluginClass,
+    if (ffiPlugin) kFfiPlugin: ffiPlugin,
+    'dartPluginClass': ?dartPluginClass,
+    'dartFileName': ?dartFileName,
   };
 }
 
-/// Recursively converts a `pubspec.yaml` [YamlMap] into a plain JSON-safe
+/// Recursively converts a `pubspec.yaml` [YamlMap] into a plain typed
 /// `Map<String, Object?>` suitable for crossing isolate boundaries.
+///
+/// Throws a [FormatException] if any map contains a non-[String] key.
 Map<String, Object?> yamlMapToPlatformConfiguration(YamlMap yaml) {
   return <String, Object?>{
     for (final MapEntry(:Object? key, :Object? value) in yaml.entries)
-      if (key is String) key: _convertYamlConfigurationValue(value),
+      switch (key) {
+        final String stringKey => stringKey,
+        _ => throw FormatException(
+          'Non-string key "$key" (${key.runtimeType}) cannot be converted to Map<String, Object?>.',
+        ),
+      }: _convertYamlConfigurationValue(
+        value,
+      ),
   };
 }
 
