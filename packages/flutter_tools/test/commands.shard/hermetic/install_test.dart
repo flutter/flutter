@@ -19,7 +19,6 @@ import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -91,6 +90,15 @@ void main() {
       await expectLater(
         () => createRunner(command).run(<String>['install', '--use-application-binary', 'bogus']),
         throwsToolExit(message: 'Prebuilt binary bogus does not exist'),
+      );
+
+      // Non-extension devices still reject a directory path for --use-application-binary.
+      fileSystem.directory('binary_dir').createSync();
+      await expectLater(
+        () =>
+            createRunner(command)
+                .run(<String>['install', '--use-application-binary', 'binary_dir']),
+        throwsToolExit(message: 'Prebuilt binary binary_dir does not exist'),
       );
     });
 

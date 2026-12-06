@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
@@ -40,14 +41,15 @@ import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_devices.dart';
+import '../../src/fake_process_manager.dart' hide VoidCallback;
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -1435,6 +1437,78 @@ void main() {
       };
       expect(hiddenInVerboseMode, isEmpty);
     });
+
+    test(
+      'passes flutterProject and residentCompilerFactory to device.createFlutterDevice',
+      () async {
+        final device = _RecordingAndroidDevice(id: '1')
+          ..portForwarder = const NoOpDevicePortForwarder()
+          ..onGetLogReader = () => NoOpDeviceLogReader('test');
+        final hotRunner = FakeHotRunner()
+          ..exited = false
+          ..isWaitingForVmService = false
+          ..onAttach = (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async => 0;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        const customCompilerFactory = _CustomResidentCompilerFactory();
+
+        testDeviceManager.devices = <Device>[device];
+
+        final command = _TestAttachCommand(
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: buildSystem,
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          hotRunnerFactory: hotRunnerFactory,
+          residentCompilerFactory: customCompilerFactory,
+          toolContext: createToolContext(),
+          xcode: null,
+        );
+        await createCommandRunner(command).run(<String>['attach']);
+
+        expect(device.capturedFlutterProject?.directory.path, testFileSystem.currentDirectory.path);
+        expect(device.capturedResidentCompilerFactory, same(customCompilerFactory));
+      },
+    );
+
+    test('exits cleanly on web device without --debug-url instead of hanging', () async {
+      testFileSystem.directory('web').createSync();
+      final webDevice = WebServerDevice(logger: logger);
+      addTearDown(webDevice.dispose);
+      final hotRunner = FakeHotRunner();
+      final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+      hotRunner.onAttach =
+          (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async {
+            await hotRunner.flutterDevices.first.vmServiceUri;
+            return 0;
+          };
+
+      testDeviceManager.devices = <Device>[webDevice];
+
+      final command = AttachCommand(
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        buildSystem: buildSystem,
+        buildTargets: const BuildTargetsImpl(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        hotRunnerFactory: hotRunnerFactory,
+        toolContext: createToolContext(processManager: FakeProcessManager.any()),
+        xcode: null,
+      );
+
+      await expectLater(
+        () =>
+            createCommandRunner(command)
+                .run(<String>['attach', '-d', WebServerDevice.kWebServerDeviceId]),
+        throwsToolExit(message: 'Failed to find VM Service URL.'),
+      );
+    });
   });
 }
 
@@ -1707,7 +1781,7 @@ class FakeDartDevelopmentService extends Fake implements DartDevelopmentService 
   Uri get uri => Uri.parse('http://localhost:8181');
 }
 
-class FakeAndroidDevice extends Fake implements AndroidDevice {
+class FakeAndroidDevice extends Fake with DefaultCreateFlutterDevice implements AndroidDevice {
   FakeAndroidDevice({required this.id});
 
   @override
@@ -1803,7 +1877,7 @@ class FakeAndroidDevice extends Fake implements AndroidDevice {
   }
 }
 
-class FakeIOSDevice extends Fake implements IOSDevice {
+class FakeIOSDevice extends Fake with DefaultCreateFlutterDevice implements IOSDevice {
   FakeIOSDevice({
     this._mdnsVmServiceDiscovery,
     this._portForwarder,
@@ -1915,7 +1989,7 @@ class FakeIOSDevice extends Fake implements IOSDevice {
   }
 }
 
-class FakeIOSSimulator extends Fake implements IOSSimulator {
+class FakeIOSSimulator extends Fake with DefaultCreateFlutterDevice implements IOSSimulator {
   @override
   final name = 'name';
 
@@ -2090,4 +2164,58 @@ class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {
     logger: BufferLogger.test(),
     platform: FakePlatform(),
   ).createBundle();
+}
+
+class _CustomResidentCompilerFactory extends ResidentCompilerFactory {
+  const _CustomResidentCompilerFactory();
+}
+
+class _TestAttachCommand extends AttachCommand {
+  _TestAttachCommand({
+    required super.assetBundleFactory,
+    required super.buildSystem,
+    required super.buildTargets,
+    required super.devtoolsLauncher,
+    required super.toolContext,
+    required super.xcode,
+    required this.residentCompilerFactory,
+    super.hotRunnerFactory,
+  });
+
+  @override
+  final ResidentCompilerFactory residentCompilerFactory;
+}
+
+class _RecordingAndroidDevice extends FakeAndroidDevice {
+  _RecordingAndroidDevice({required super.id});
+
+  FlutterProject? capturedFlutterProject;
+  ResidentCompilerFactory? capturedResidentCompilerFactory;
+
+  @override
+  Future<FlutterDevice> createFlutterDevice({
+    required BuildInfo buildInfo,
+    required FlutterProject flutterProject,
+    required ToolContext toolContext,
+    DebuggingOptions? debuggingOptions,
+    Map<String, Object?> platformArgs = const <String, Object?>{},
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
+    UrlTunneller? urlTunneller,
+    String? userIdentifier,
+  }) {
+    capturedFlutterProject = flutterProject;
+    capturedResidentCompilerFactory = residentCompilerFactory;
+    return super.createFlutterDevice(
+      buildInfo: buildInfo,
+      debuggingOptions: debuggingOptions,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      residentCompilerFactory: residentCompilerFactory,
+      targetModelOverride: targetModelOverride,
+      toolContext: toolContext,
+      urlTunneller: urlTunneller,
+      userIdentifier: userIdentifier,
+    );
+  }
 }
