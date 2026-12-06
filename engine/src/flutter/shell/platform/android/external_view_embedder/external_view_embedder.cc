@@ -5,31 +5,45 @@
 #include "flutter/shell/platform/android/external_view_embedder/external_view_embedder.h"
 
 #include <cmath>
+#include <utility>
 
 #include "flow/view_slicer.h"
 #include "flutter/common/constants.h"
+#include "flutter/fml/logging.h"
+#include "flutter/fml/make_copyable.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/fml/trace_event.h"
-#include "fml/make_copyable.h"
 
 namespace flutter {
 
 namespace {
 
-// Converts a size in logical pixels to the whole number of physical pixels the
-// platform view should be laid out at.
-//
-// Android view geometry is integral, so this conversion is lossy no matter
-// what, but it must *round* rather than truncate. `size_points * dpr` is
-// computed in double precision from a float `size_points`, so a platform view
-// that exactly covers the screen lands a hair under the physical size (e.g.
-// 1079.99996 for a 1080px wide screen at a device pixel ratio of 2.625).
-// Truncating that drops a pixel off the right and bottom edges, and the Flutter
-// content behind the platform view shows through as a thin line.
-//
-// See https://github.com/flutter/flutter/issues/189834.
+constexpr const char* kPacketTraceCategory = "flutter";
+constexpr const char* kPacketTraceFlowName = "HybridCompositionFramePacket";
+// Cap consecutive retries after aborted submits so persistent GPU/OOM failure
+// cannot spin on every VSync.
+constexpr int kMaxConsecutiveAbortRetries = 3;
+
+// Round logical->physical size rather than truncating (see #189834).
 int32_t ToPhysicalPixels(DlScalar size_points, double device_pixel_ratio) {
   return static_cast<int32_t>(std::round(size_points * device_pixel_ratio));
+}
+
+template <typename DrawFn>
+bool RenderToLayer(ImageLayer* layer, const DlISize& size, DrawFn&& draw) {
+  if (!layer || !layer->surface) {
+    return false;
+  }
+  std::unique_ptr<SurfaceFrame> layer_frame =
+      layer->surface->AcquireFrame(size);
+  if (!layer_frame) {
+    return false;
+  }
+  if (DlCanvas* canvas = layer_frame->Canvas()) {
+    canvas->Clear(DlColor::kTransparent());
+    draw(canvas);
+  }
+  return layer_frame->Submit();
 }
 
 }  // namespace
@@ -38,29 +52,44 @@ AndroidExternalViewEmbedder::AndroidExternalViewEmbedder(
     const AndroidContext& android_context,
     std::shared_ptr<PlatformViewAndroidJNI> jni_facade,
     std::shared_ptr<AndroidSurfaceFactory> surface_factory,
-    const TaskRunners& task_runners)
+    const TaskRunners& task_runners,
+    std::shared_ptr<HybridCompositionState> hc_state,
+    std::shared_ptr<DeferredRootSurfaceSlot> deferred_root_surface_slot,
+    ScheduleFrameCallback schedule_frame_callback)
     : ExternalViewEmbedder(),
       android_context_(android_context),
       jni_facade_(std::move(jni_facade)),
       surface_factory_(std::move(surface_factory)),
-      surface_pool_(
-          std::make_shared<SurfacePool>(/*use_new_surface_methods=*/false)),
-      task_runners_(task_runners) {}
+      task_runners_(task_runners),
+      hc_state_(hc_state ? std::move(hc_state)
+                         : std::make_shared<HybridCompositionState>()),
+      deferred_root_surface_slot_(std::move(deferred_root_surface_slot)),
+      schedule_frame_callback_(std::move(schedule_frame_callback)),
+      mailbox_(std::make_shared<FramePacketMailbox>()) {
+  (void)android_context_;
+}
 
-// |ExternalViewEmbedder|
+AndroidExternalViewEmbedder::~AndroidExternalViewEmbedder() {
+  if (std::unique_ptr<FramePacket> pending = mailbox_->CloseAndTake()) {
+    TRACE_FLOW_END(kPacketTraceCategory, kPacketTraceFlowName,
+                   pending->trace_flow_id);
+  }
+  RestoreRootRenderContextIfNeeded(image_layer_pool_.DestroyAllLayers());
+  hc_background_synchronized_ = false;
+  if (hc_state_) {
+    hc_state_->hc_session_active.store(false, std::memory_order_release);
+  }
+}
+
 void AndroidExternalViewEmbedder::PrerollCompositeEmbeddedView(
     int64_t view_id,
     std::unique_ptr<EmbeddedViewParams> params) {
   TRACE_EVENT0("flutter",
                "AndroidExternalViewEmbedder::PrerollCompositeEmbeddedView");
-
-  DlRect view_bounds = DlRect::MakeSize(frame_size_);
-  std::unique_ptr<EmbedderViewSlice> view;
-  view = std::make_unique<DisplayListEmbedderViewSlice>(view_bounds);
-  slices_.insert_or_assign(view_id, std::move(view));
-
+  slices_.insert_or_assign(view_id,
+                           std::make_unique<DisplayListEmbedderViewSlice>(
+                               DlRect::MakeSize(frame_size_)));
   composition_order_.push_back(view_id);
-  // Update params only if they changed.
   if (view_params_.count(view_id) == 1 &&
       view_params_.at(view_id) == *params.get()) {
     return;
@@ -68,271 +97,596 @@ void AndroidExternalViewEmbedder::PrerollCompositeEmbeddedView(
   view_params_.insert_or_assign(view_id, EmbeddedViewParams(*params.get()));
 }
 
-// |ExternalViewEmbedder|
 DlCanvas* AndroidExternalViewEmbedder::CompositeEmbeddedView(int64_t view_id) {
-  if (slices_.count(view_id) == 1) {
-    return slices_.at(view_id)->canvas();
-  }
-  return nullptr;
+  auto it = slices_.find(view_id);
+  return (it != slices_.end() && it->second) ? it->second->canvas() : nullptr;
 }
 
 DlRect AndroidExternalViewEmbedder::GetViewRect(int64_t view_id) const {
-  const EmbeddedViewParams& params = view_params_.at(view_id);
-  // TODO(egarciad): The rect should be computed from the mutator stack.
-  // (Clipping is missing)
-  // https://github.com/flutter/flutter/issues/59821
-  return params.finalBoundingRect();
+  // TODO(egarciad): https://github.com/flutter/flutter/issues/59821
+  return view_params_.at(view_id).finalBoundingRect();
 }
 
-// |ExternalViewEmbedder|
+DeferredRootSurface* AndroidExternalViewEmbedder::GetDeferredRootSurface()
+    const {
+  if (!deferred_root_surface_slot_ ||
+      !deferred_root_surface_slot_->has_value()) {
+    return nullptr;
+  }
+  const fml::WeakPtr<DeferredRootSurface>& weak = **deferred_root_surface_slot_;
+  return weak ? weak.get() : nullptr;
+}
+
+sk_sp<DisplayList> AndroidExternalViewEmbedder::GetRootDisplayList(
+    SurfaceFrame& frame) const {
+  if (DeferredRootSurface* deferred_root = GetDeferredRootSurface()) {
+    return deferred_root->GetOrBuildDisplayList(frame);
+  }
+  return frame.BuildDisplayList();
+}
+
+void AndroidExternalViewEmbedder::RestoreRootRenderContextIfNeeded(
+    bool destroyed_any_layer) const {
+  if (!destroyed_any_layer) {
+    return;
+  }
+  if (DeferredRootSurface* deferred_root = GetDeferredRootSurface()) {
+    deferred_root->MakeRenderContextCurrent();
+  }
+}
+
+void AndroidExternalViewEmbedder::FlattenSlicesIntoCanvas(
+    DlCanvas* canvas,
+    std::optional<DlIRect> clip_damage) const {
+  if (canvas == nullptr) {
+    return;
+  }
+  DlAutoCanvasRestore save(canvas, clip_damage.has_value());
+  if (clip_damage.has_value()) {
+    canvas->ClipRect(DlRect::Make(*clip_damage));
+  }
+  for (int64_t view_id : composition_order_) {
+    auto it = slices_.find(view_id);
+    if (it == slices_.end() || !it->second) {
+      continue;
+    }
+    if (it->second->canvas() != nullptr) {
+      it->second->end_recording();
+    }
+    it->second->render_into(canvas);
+  }
+}
+
+void AndroidExternalViewEmbedder::AbortFrameAndScheduleRetry() {
+  TRACE_EVENT0("flutter",
+               "AndroidExternalViewEmbedder::AbortFrameAndScheduleRetry");
+  // Always restore root render context on abort: SetNativeWindow() on Impeller
+  // OpenGLES clears the current EGL context even when no prior layer was
+  // destroyed.
+  RestoreRootRenderContextIfNeeded(/*destroyed_any_layer=*/true);
+  last_submit_succeeded_ = false;
+  if (consecutive_abort_retries_ >= kMaxConsecutiveAbortRetries) {
+    FML_LOG(ERROR) << "Reached Hybrid Composition retry limit ("
+                   << kMaxConsecutiveAbortRetries << "); skipping retry.";
+    return;
+  }
+  ++consecutive_abort_retries_;
+  PostScheduleFrame();
+}
+
+void AndroidExternalViewEmbedder::DrainUnacquiredReaders(
+    const std::vector<int>& reader_ids,
+    size_t start_index) const {
+  if (!jni_facade_) {
+    return;
+  }
+  for (size_t i = start_index; i < reader_ids.size(); ++i) {
+    const int64_t stale_id = jni_facade_->AcquireHybridImage(reader_ids[i]);
+    if (stale_id != 0) {
+      jni_facade_->ReleaseHybridImage(stale_id);
+    }
+  }
+}
+
+void AndroidExternalViewEmbedder::PostScheduleFrame() const {
+  if (const fml::RefPtr<fml::TaskRunner>& platform_runner =
+          task_runners_.GetPlatformTaskRunner()) {
+    platform_runner->PostTask([cb = schedule_frame_callback_]() {
+      if (cb) {
+        cb();
+      }
+    });
+  }
+}
+
+void AndroidExternalViewEmbedder::PublishPacket(
+    std::unique_ptr<FramePacket> packet) {
+  FramePacketMailbox::PublishResult result =
+      mailbox_->Publish(std::move(packet));
+  if (result.superseded_packet) {
+    TRACE_FLOW_STEP(kPacketTraceCategory, kPacketTraceFlowName,
+                    result.superseded_packet->trace_flow_id);
+    TRACE_FLOW_END(kPacketTraceCategory, kPacketTraceFlowName,
+                   result.superseded_packet->trace_flow_id);
+    result.superseded_packet.reset();
+  }
+  if (!result.accepted || !result.schedule_drain) {
+    return;
+  }
+  const fml::RefPtr<fml::TaskRunner>& platform_runner =
+      task_runners_.GetPlatformTaskRunner();
+  if (!platform_runner) {
+    if (std::unique_ptr<FramePacket> unscheduled = mailbox_->Take()) {
+      TRACE_FLOW_END(kPacketTraceCategory, kPacketTraceFlowName,
+                     unscheduled->trace_flow_id);
+    }
+    return;
+  }
+  platform_runner->PostTask(
+      [mailbox = mailbox_, hc_state = hc_state_, jni_facade = jni_facade_]() {
+        DrainMailboxOnPlatformThread(mailbox, hc_state, jni_facade);
+      });
+}
+
+void AndroidExternalViewEmbedder::DrainMailboxOnPlatformThread(
+    const std::shared_ptr<FramePacketMailbox>& mailbox,
+    const std::shared_ptr<HybridCompositionState>& hc_state,
+    const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade) {
+  TRACE_EVENT0("flutter", "AndroidExternalViewEmbedder::DrainPacket");
+  std::unique_ptr<FramePacket> packet = mailbox->Take();
+  if (!packet) {
+    return;
+  }
+  TRACE_FLOW_END(kPacketTraceCategory, kPacketTraceFlowName,
+                 packet->trace_flow_id);
+
+  const uint64_t live_epoch =
+      hc_state ? hc_state->hc_epoch.load(std::memory_order_acquire) : 0;
+  if (packet->hc_epoch != live_epoch || !jni_facade) {
+    return;
+  }
+
+  jni_facade->FlutterViewBeginHybridFrame(packet->background_image.TakeId());
+  if (!packet->is_exit_frame) {
+    for (PlatformViewPacketEntry& entry : packet->views) {
+      jni_facade->FlutterViewOnDisplayHybridPlatformView(
+          static_cast<int32_t>(entry.view_id), entry.bounds.GetX(),
+          entry.bounds.GetY(), entry.bounds.GetWidth(),
+          entry.bounds.GetHeight(), entry.physical_width, entry.physical_height,
+          std::move(entry.mutators_stack));
+      if (entry.overlay && entry.overlay->image) {
+        OverlaySlicePacket& overlay = *entry.overlay;
+        jni_facade->FlutterViewDisplayHybridOverlaySurface(
+            overlay.surface_id, overlay.bounds.GetX(), overlay.bounds.GetY(),
+            overlay.bounds.GetWidth(), overlay.bounds.GetHeight(),
+            overlay.image.TakeId());
+      }
+    }
+  }
+  jni_facade->FlutterViewEndHybridFrame(
+      packet->is_exit_frame, packet->remove_background_after_traversal);
+}
+
 void AndroidExternalViewEmbedder::SubmitFlutterView(
     int64_t flutter_view_id,
     GrDirectContext* context,
     const std::shared_ptr<impeller::AiksContext>& aiks_context,
     std::unique_ptr<SurfaceFrame> frame) {
   TRACE_EVENT0("flutter", "AndroidExternalViewEmbedder::SubmitFlutterView");
-  // TODO(dkwingsmt): This class only supports rendering into the implicit view.
-  // Properly support multi-view in the future.
   FML_DCHECK(flutter_view_id == kFlutterImplicitViewId);
+  (void)aiks_context;
 
-  if (!FrameHasPlatformLayers()) {
-    frame->Submit();
+  last_submit_succeeded_ = true;
+  if (!frame) {
+    last_submit_succeeded_ = false;
     return;
   }
 
+  const bool alive =
+      hc_state_ && hc_state_->hc_views_alive.load(std::memory_order_acquire);
+  const bool active =
+      hc_state_ && hc_state_->hc_session_active.load(std::memory_order_relaxed);
+  const bool sync_bg_live =
+      !hc_state_ || hc_state_->synchronize_to_native_view_hierarchy.load(
+                        std::memory_order_acquire);
+  const bool root_transparent =
+      hc_state_ &&
+      hc_state_->root_surface_transparent.load(std::memory_order_acquire);
+  const bool has_pv = FrameHasPlatformLayers();
+  const DeferredRootSurface* deferred_root = GetDeferredRootSurface();
+  const bool is_direct_non_deferred_frame =
+      deferred_root != nullptr && !deferred_root->IsDeferredFrame(*frame);
+
+  // Non-HC steady state.
+  if (!active && !has_pv) {
+    last_submit_succeeded_ = frame->Submit();
+    if (last_submit_succeeded_) {
+      consecutive_abort_retries_ = 0;
+    }
+    return;
+  }
+
+  // Disposed before first HC frame, or hc_views_alive flipped false->true
+  // between AcquireFrame and SubmitFlutterView.
+  if (!active && has_pv && (!alive || is_direct_non_deferred_frame)) {
+    FlattenSlicesIntoCanvas(frame->Canvas(),
+                            frame->submit_info().buffer_damage);
+    last_submit_succeeded_ = frame->Submit();
+    if (last_submit_succeeded_) {
+      consecutive_abort_retries_ = 0;
+      if (alive) {
+        PostScheduleFrame();
+      }
+    } else if (alive) {
+      AbortFrameAndScheduleRetry();
+    }
+    return;
+  }
+
+  // HC exit: replay scene onto root surface, optionally supply one final
+  // matching background image for zero-flash teardown, and destroy pooled GPU
+  // layers.
+  if (active && (!alive || !has_pv)) {
+    if (has_pv) {
+      FlattenSlicesIntoCanvas(frame->Canvas(), std::nullopt);
+    }
+    sk_sp<DisplayList> root_dl = GetRootDisplayList(*frame);
+    bool destroyed_any_layer = false;
+    ImageLayer* exit_bg_layer = nullptr;
+    if (hc_background_synchronized_ && jni_facade_ && surface_factory_) {
+      bool destroyed_existing = false;
+      ImageLayer* bg_layer = image_layer_pool_.GetOrCreateBackgroundLayer(
+          frame_size_, context, jni_facade_, surface_factory_,
+          &destroyed_existing);
+      destroyed_any_layer |= destroyed_existing;
+      if (RenderToLayer(bg_layer, frame_size_, [&root_dl](DlCanvas* canvas) {
+            if (root_dl) {
+              canvas->DrawDisplayList(root_dl);
+            }
+          })) {
+        exit_bg_layer = bg_layer;
+      }
+    }
+
+    const bool root_submit_ok = frame->Submit();
+
+    AcquiredHybridImage exit_bg_image;
+    if (exit_bg_layer != nullptr && jni_facade_) {
+      const int64_t image_id =
+          jni_facade_->AcquireHybridImage(exit_bg_layer->reader_id);
+      if (image_id != 0) {
+        exit_bg_image = AcquiredHybridImage(image_id, jni_facade_);
+      }
+    }
+
+    destroyed_any_layer |= image_layer_pool_.DestroyAllLayers();
+    if (root_submit_ok) {
+      last_submit_succeeded_ = true;
+      consecutive_abort_retries_ = 0;
+      RestoreRootRenderContextIfNeeded(destroyed_any_layer);
+    } else {
+      FML_LOG(WARNING)
+          << "Failed submitting root surface during HC exit; scheduling retry.";
+      AbortFrameAndScheduleRetry();
+    }
+    hc_background_synchronized_ = false;
+    if (hc_state_) {
+      hc_state_->hc_session_active.store(false, std::memory_order_release);
+    }
+
+    auto packet = std::make_unique<FramePacket>();
+    packet->hc_epoch = current_frame_hc_epoch_;
+    packet->trace_flow_id = fml::tracing::TraceNonce();
+    packet->is_exit_frame = true;
+    packet->background_image = std::move(exit_bg_image);
+    TRACE_FLOW_BEGIN(kPacketTraceCategory, kPacketTraceFlowName,
+                     packet->trace_flow_id);
+    PublishPacket(std::move(packet));
+    return;
+  }
+
+  // Active HC frame (entry or steady state).
   std::unordered_map<int64_t, DlRect> view_rects;
-  for (auto platform_id : composition_order_) {
+  view_rects.reserve(composition_order_.size());
+  for (int64_t platform_id : composition_order_) {
     view_rects[platform_id] = GetViewRect(platform_id);
   }
-
   std::unordered_map<int64_t, DlRect> overlay_layers =
-      SliceViews(frame->Canvas(),     //
-                 composition_order_,  //
-                 slices_,             //
-                 view_rects           //
-      );
+      SliceViews(frame->Canvas(), composition_order_, slices_, view_rects);
 
-  // Submit the background canvas frame before switching the GL context to
-  // the overlay surfaces.
-  //
-  // Skip a frame if the embedding is switching surfaces, and indicate in
-  // `PostPrerollAction` that this frame must be resubmitted.
-  auto should_submit_current_frame = previous_frame_view_count_ > 0;
-  if (should_submit_current_frame) {
-    frame->Submit();
+  bool destroyed_any_layer = false;
+  bool remove_background_after_traversal = false;
+  ImageLayer* submitted_bg_layer = nullptr;
+  std::vector<int> submitted_readers;
+
+  if (sync_bg_live) {
+    if (!hc_background_synchronized_ && root_transparent) {
+      if (DeferredRootSurface* deferred = GetDeferredRootSurface()) {
+        if (std::unique_ptr<SurfaceFrame> clear_frame =
+                deferred->AcquireInnerFrame(frame_size_)) {
+          if (DlCanvas* clear_canvas = clear_frame->Canvas()) {
+            clear_canvas->Clear(DlColor::kTransparent());
+          }
+          clear_frame->Submit();
+        }
+      }
+    }
+    sk_sp<DisplayList> root_dl = GetRootDisplayList(*frame);
+    bool destroyed_existing = false;
+    ImageLayer* bg_layer = image_layer_pool_.GetOrCreateBackgroundLayer(
+        frame_size_, context, jni_facade_, surface_factory_,
+        &destroyed_existing);
+    destroyed_any_layer |= destroyed_existing;
+    if (!RenderToLayer(bg_layer, frame_size_, [&root_dl](DlCanvas* canvas) {
+          if (root_dl) {
+            canvas->DrawDisplayList(root_dl);
+          }
+        })) {
+      AbortFrameAndScheduleRetry();
+      return;
+    }
+    submitted_bg_layer = bg_layer;
+    submitted_readers.push_back(bg_layer->reader_id);
+  } else {
+    if (!frame->Submit()) {
+      AbortFrameAndScheduleRetry();
+      return;
+    }
+    if (hc_background_synchronized_) {
+      destroyed_any_layer |= image_layer_pool_.DestroyBackgroundLayer();
+    }
+    remove_background_after_traversal = true;
   }
+
+  auto packet = std::make_unique<FramePacket>();
+  packet->hc_epoch = current_frame_hc_epoch_;
+  packet->is_exit_frame = false;
+  packet->remove_background_after_traversal = remove_background_after_traversal;
+  packet->views.reserve(composition_order_.size());
+
+  struct SubmittedOverlay {
+    size_t view_index;
+    ImageLayer* layer;
+    DlIRect bounds;
+  };
+  std::vector<SubmittedOverlay> submitted_overlays;
+  size_t overlay_index = 0;
 
   for (int64_t view_id : composition_order_) {
-    // Round, rather than truncate, the bounds onto the pixel grid. See
-    // `ToPhysicalPixels` for why.
-    const DlIRect view_rect = DlIRect::Round(GetViewRect(view_id));
     const EmbeddedViewParams& params = view_params_.at(view_id);
-    // Display the platform view. If it's already displayed, then it's
-    // just positioned and sized.
-    jni_facade_->FlutterViewOnDisplayPlatformView(
-        view_id,                //
-        view_rect.GetX(),       //
-        view_rect.GetY(),       //
-        view_rect.GetWidth(),   //
-        view_rect.GetHeight(),  //
-        ToPhysicalPixels(params.sizePoints().width, device_pixel_ratio_),
-        ToPhysicalPixels(params.sizePoints().height, device_pixel_ratio_),
-        params.mutatorsStack()  //
-    );
-    std::unordered_map<int64_t, DlRect>::const_iterator overlay =
-        overlay_layers.find(view_id);
-    if (overlay == overlay_layers.end()) {
-      continue;
+    packet->views.push_back(PlatformViewPacketEntry{
+        .view_id = view_id,
+        .bounds = DlIRect::Round(GetViewRect(view_id)),
+        .physical_width =
+            ToPhysicalPixels(params.sizePoints().width, device_pixel_ratio_),
+        .physical_height =
+            ToPhysicalPixels(params.sizePoints().height, device_pixel_ratio_),
+        .mutators_stack = params.mutatorsStack(),
+        .overlay = std::nullopt,
+    });
+
+    auto overlay_it = overlay_layers.find(view_id);
+    if (overlay_it != overlay_layers.end()) {
+      const DlIRect overlay_bounds = DlIRect::RoundOut(overlay_it->second);
+      if (!overlay_bounds.IsEmpty()) {
+        bool destroyed_existing = false;
+        ImageLayer* overlay_layer = image_layer_pool_.GetOrCreateOverlayLayer(
+            overlay_index, frame_size_, context, jni_facade_, surface_factory_,
+            &destroyed_existing);
+        destroyed_any_layer |= destroyed_existing;
+        EmbedderViewSlice* slice = slices_.at(view_id).get();
+        if (!RenderToLayer(overlay_layer, frame_size_,
+                           [slice, overlay_bounds](DlCanvas* canvas) {
+                             canvas->Translate(
+                                 -static_cast<DlScalar>(overlay_bounds.GetX()),
+                                 -static_cast<DlScalar>(overlay_bounds.GetY()));
+                             slice->render_into(canvas);
+                           })) {
+          DrainUnacquiredReaders(submitted_readers);
+          AbortFrameAndScheduleRetry();
+          return;
+        }
+        submitted_overlays.push_back(
+            {packet->views.size() - 1, overlay_layer, overlay_bounds});
+        submitted_readers.push_back(overlay_layer->reader_id);
+        ++overlay_index;
+      }
     }
-    std::unique_ptr<SurfaceFrame> frame =
-        CreateSurfaceIfNeeded(context,                    //
-                              view_id,                    //
-                              slices_.at(view_id).get(),  //
-                              overlay->second             //
-        );
-    if (frame && should_submit_current_frame) {
-      frame->Submit();
+  }
+
+  // Batch acquires after all GPU submits so layers pipeline concurrently before
+  // awaiting API 33+ SyncFences.
+  size_t next_reader_index = 0;
+  if (submitted_bg_layer != nullptr) {
+    ++next_reader_index;
+    const int64_t bg_id =
+        jni_facade_
+            ? jni_facade_->AcquireHybridImage(submitted_bg_layer->reader_id)
+            : 0;
+    if (bg_id == 0) {
+      DrainUnacquiredReaders(submitted_readers, next_reader_index);
+      AbortFrameAndScheduleRetry();
+      return;
     }
+    packet->background_image = AcquiredHybridImage(bg_id, jni_facade_);
   }
+
+  for (const SubmittedOverlay& submitted : submitted_overlays) {
+    ++next_reader_index;
+    const int64_t overlay_id =
+        jni_facade_
+            ? jni_facade_->AcquireHybridImage(submitted.layer->reader_id)
+            : 0;
+    if (overlay_id == 0) {
+      DrainUnacquiredReaders(submitted_readers, next_reader_index);
+      AbortFrameAndScheduleRetry();
+      return;
+    }
+    packet->views[submitted.view_index].overlay = OverlaySlicePacket{
+        .surface_id = submitted.layer->id,
+        .bounds = submitted.bounds,
+        .image = AcquiredHybridImage(overlay_id, jni_facade_),
+    };
+  }
+
+  destroyed_any_layer |= image_layer_pool_.TrimUnusedOverlays(overlay_index);
+  RestoreRootRenderContextIfNeeded(destroyed_any_layer);
+
+  hc_background_synchronized_ = sync_bg_live;
+  consecutive_abort_retries_ = 0;
+  if (hc_state_) {
+    hc_state_->hc_session_active.store(true, std::memory_order_release);
+  }
+
+  packet->trace_flow_id = fml::tracing::TraceNonce();
+  TRACE_FLOW_BEGIN(kPacketTraceCategory, kPacketTraceFlowName,
+                   packet->trace_flow_id);
+  PublishPacket(std::move(packet));
 }
 
-// |ExternalViewEmbedder|
-std::unique_ptr<SurfaceFrame>
-AndroidExternalViewEmbedder::CreateSurfaceIfNeeded(GrDirectContext* context,
-                                                   int64_t view_id,
-                                                   EmbedderViewSlice* slice,
-                                                   const DlRect& rect) {
-  std::shared_ptr<OverlayLayer> layer = surface_pool_->GetLayer(
-      context, android_context_, jni_facade_, surface_factory_);
-
-  std::unique_ptr<SurfaceFrame> frame =
-      layer->surface->AcquireFrame(frame_size_);
-  if (!frame) {
-    return nullptr;
-  }
-  // Display the overlay surface. If it's already displayed, then it's
-  // just positioned and sized.
-  jni_facade_->FlutterViewDisplayOverlaySurface(layer->id,        //
-                                                rect.GetX(),      //
-                                                rect.GetY(),      //
-                                                rect.GetWidth(),  //
-                                                rect.GetHeight()  //
-  );
-  DlCanvas* overlay_canvas = frame->Canvas();
-  overlay_canvas->Clear(DlColor::kTransparent());
-  // Offset the picture since its absolute position on the scene is determined
-  // by the position of the overlay view.
-  overlay_canvas->Translate(-rect.GetX(), -rect.GetY());
-  slice->render_into(overlay_canvas);
-  return frame;
-}
-
-// |ExternalViewEmbedder|
-PostPrerollResult AndroidExternalViewEmbedder::PostPrerollAction(
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
-  if (!FrameHasPlatformLayers()) {
-    return PostPrerollResult::kSuccess;
-  }
-  if (!raster_thread_merger->IsMerged()) {
-    // The raster thread merger may be disabled if the rasterizer is being
-    // created or teared down.
-    //
-    // In such cases, the current frame is dropped, and a new frame is attempted
-    // with the same layer tree.
-    //
-    // Eventually, the frame is submitted once this method returns `kSuccess`.
-    // At that point, the raster tasks are handled on the platform thread.
-    CancelFrame();
-    raster_thread_merger->MergeWithLease(kDefaultMergedLeaseDuration);
-    return PostPrerollResult::kSkipAndRetryFrame;
-  }
-  raster_thread_merger->ExtendLeaseTo(kDefaultMergedLeaseDuration);
-  // Surface switch requires to resubmit the frame.
-  // TODO(egarciad): https://github.com/flutter/flutter/issues/65652
-  if (previous_frame_view_count_ == 0) {
-    return PostPrerollResult::kResubmitFrame;
-  }
-  return PostPrerollResult::kSuccess;
-}
-
-bool AndroidExternalViewEmbedder::FrameHasPlatformLayers() {
+bool AndroidExternalViewEmbedder::FrameHasPlatformLayers() const {
   return !composition_order_.empty();
 }
 
-// |ExternalViewEmbedder|
 DlCanvas* AndroidExternalViewEmbedder::GetRootCanvas() {
-  // On Android, the root surface is created from the on-screen render target.
   return nullptr;
 }
 
 void AndroidExternalViewEmbedder::Reset() {
-  previous_frame_view_count_ = composition_order_.size();
-
   composition_order_.clear();
   slices_.clear();
 }
 
-// |ExternalViewEmbedder|
-void AndroidExternalViewEmbedder::BeginFrame(
-    GrDirectContext* context,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
-  // JNI method must be called on the platform thread.
-  if (raster_thread_merger->IsOnPlatformThread()) {
-    jni_facade_->FlutterViewBeginFrame();
-  }
+void AndroidExternalViewEmbedder::BeginFrame(GrDirectContext* context) {
+  (void)context;
+  current_frame_hc_epoch_ =
+      hc_state_ ? hc_state_->hc_epoch.load(std::memory_order_acquire) : 0;
+  frame_began_ = true;
+  last_submit_succeeded_ = true;
 }
 
-// |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder::PrepareFlutterView(
     DlISize frame_size,
     double device_pixel_ratio) {
+  if (!frame_began_) {
+    current_frame_hc_epoch_ =
+        hc_state_ ? hc_state_->hc_epoch.load(std::memory_order_acquire) : 0;
+    last_submit_succeeded_ = true;
+  }
   Reset();
 
-  // Overlay layers are allocated for the current frame size, so the layers in
-  // the pool can't be recycled after the size changes. Release them without
-  // waiting for the platform thread: this runs on the raster thread, which is
-  // only merged into the platform thread while platform views are in the
-  // scene, and the platform thread may be waiting for the raster thread, for
-  // example in `PlatformViewAndroid::NotifyChanged` during `surfaceChanged`.
   if (frame_size_ != frame_size) {
-    ReleaseOverlayLayers();
-
-    // This should not block to prevent deadlocks with
-    // setViewportMetrics.
-    task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
-        [jni_facade = jni_facade_, frame_size = frame_size]() {
-          jni_facade->MaybeResizeSurfaceView(frame_size.width,
-                                             frame_size.height);
-        }));
+    RestoreRootRenderContextIfNeeded(image_layer_pool_.DestroyAllLayers());
+    if (const fml::RefPtr<fml::TaskRunner>& platform_runner =
+            task_runners_.GetPlatformTaskRunner();
+        platform_runner && jni_facade_) {
+      platform_runner->PostTask(fml::MakeCopyable([jni_facade = jni_facade_,
+                                                   frame_size = frame_size]() {
+        jni_facade->MaybeResizeSurfaceView(frame_size.width, frame_size.height);
+      }));
+    }
   }
-  surface_pool_->SetFrameSize(frame_size);
 
   frame_size_ = frame_size;
   device_pixel_ratio_ = device_pixel_ratio;
 }
 
-// |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder::CancelFrame() {
   Reset();
+  frame_began_ = false;
 }
 
-// |ExternalViewEmbedder|
-void AndroidExternalViewEmbedder::EndFrame(
-    bool should_resubmit_frame,
-    const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) {
-  surface_pool_->RecycleLayers();
-  // JNI method must be called on the platform thread.
-  if (raster_thread_merger->IsOnPlatformThread()) {
-    jni_facade_->FlutterViewEndFrame();
-  }
+void AndroidExternalViewEmbedder::EndFrame() {
+  frame_began_ = false;
 }
 
-// |ExternalViewEmbedder|
-bool AndroidExternalViewEmbedder::SupportsDynamicThreadMerging() {
-  return true;
+bool AndroidExternalViewEmbedder::SupportsPartialRepaint() const {
+  return !hc_state_ || !hc_state_->ShouldDeferRootSurface();
 }
 
-// |ExternalViewEmbedder|
+bool AndroidExternalViewEmbedder::DidLastSubmitSucceed() const {
+  return last_submit_succeeded_;
+}
+
 void AndroidExternalViewEmbedder::Teardown() {
-  DestroySurfaces();
+  TRACE_EVENT0("flutter", "AndroidExternalViewEmbedder::Teardown");
+  ReleaseSurfaceResources(/*end_session=*/false);
 }
 
-// |ExternalViewEmbedder|
-void AndroidExternalViewEmbedder::DestroySurfaces() {
-  if (!surface_pool_->HasLayers() && !surface_pool_->HasPendingDestroy()) {
-    return;
-  }
-  fml::AutoResetWaitableEvent latch;
-  fml::TaskRunner::RunNowOrPostTask(task_runners_.GetPlatformTaskRunner(),
-                                    [&]() {
-                                      surface_pool_->DestroyLayers(jni_facade_);
-                                      latch.Signal();
-                                    });
-  latch.Wait();
+void AndroidExternalViewEmbedder::EndHybridCompositionSession() {
+  TRACE_EVENT0("flutter",
+               "AndroidExternalViewEmbedder::EndHybridCompositionSession");
+  ReleaseSurfaceResources(/*end_session=*/true);
 }
 
-void AndroidExternalViewEmbedder::ReleaseOverlayLayers() {
-  std::vector<std::shared_ptr<OverlayLayer>> layers =
-      surface_pool_->TakeLayers();
-  if (layers.empty()) {
+void AndroidExternalViewEmbedder::ReleaseSurfaceResources(bool end_session) {
+  if (hc_state_) {
+    hc_state_->hc_epoch.fetch_add(1, std::memory_order_acq_rel);
+  }
+  if (std::unique_ptr<FramePacket> pending = mailbox_->ResetAndTake()) {
+    TRACE_FLOW_END(kPacketTraceCategory, kPacketTraceFlowName,
+                   pending->trace_flow_id);
+  }
+
+  bool session_active = false;
+  auto raster_cleanup = [this, end_session, &session_active]() {
+    RestoreRootRenderContextIfNeeded(image_layer_pool_.DestroyAllLayers());
+    consecutive_abort_retries_ = 0;
+    if (end_session) {
+      hc_background_synchronized_ = false;
+      if (hc_state_) {
+        hc_state_->hc_session_active.store(false, std::memory_order_release);
+      }
+    }
+    session_active = hc_state_ && hc_state_->hc_session_active.load(
+                                      std::memory_order_relaxed);
+  };
+
+  const fml::RefPtr<fml::TaskRunner>& raster_runner =
+      task_runners_.GetRasterTaskRunner();
+  if (!raster_runner || raster_runner->RunsTasksOnCurrentThread()) {
+    raster_cleanup();
+  } else {
+    fml::AutoResetWaitableEvent latch;
+    raster_runner->PostTask([&raster_cleanup, &latch]() {
+      raster_cleanup();
+      latch.Signal();
+    });
+    latch.Wait();
+  }
+
+  // Re-bump hc_epoch and re-drain the mailbox after raster_cleanup completes so
+  // any in-flight frame that ran on 1.raster ahead of raster_cleanup (and
+  // snapshotted the first bumped epoch) cannot resurrect stale HC views on
+  // main.
+  if (hc_state_) {
+    hc_state_->hc_epoch.fetch_add(1, std::memory_order_acq_rel);
+  }
+  if (std::unique_ptr<FramePacket> trailing = mailbox_->ResetAndTake()) {
+    TRACE_FLOW_END(kPacketTraceCategory, kPacketTraceFlowName,
+                   trailing->trace_flow_id);
+  }
+
+  if (session_active) {
+    // Java keeps the frame it is presenting: the window's first draw on the
+    // next root surface happens before any new packet reaches the UI thread.
+    TRACE_EVENT_INSTANT0("flutter", "HybridCompositionSessionKept");
     return;
   }
-  // Release the rendering surfaces on the thread that renders into them.
-  layers.clear();
 
-  // Destroy the stale Java overlay surfaces on the platform thread without
-  // waiting. If an earlier-queued raster task runs on the platform thread after
-  // a dynamic thread merge ahead of this task, |SurfacePool::GetLayer| flushes
-  // the pending destroy before allocating a new overlay surface, turning this
-  // posted call into a no-op.
-  fml::TaskRunner::RunNowOrPostTask(
-      task_runners_.GetPlatformTaskRunner(),
-      [jni_facade = jni_facade_,
-       pool = std::weak_ptr<SurfacePool>(surface_pool_)]() {
-        if (std::shared_ptr<SurfacePool> locked_pool = pool.lock()) {
-          locked_pool->DestroyPendingLayers(jni_facade);
-        }
+  // The session is over, and the exit packet that told Java so may be one of
+  // the packets dropped above.
+  if (jni_facade_) {
+    const fml::RefPtr<fml::TaskRunner>& platform_runner =
+        task_runners_.GetPlatformTaskRunner();
+    if (!platform_runner || platform_runner->RunsTasksOnCurrentThread()) {
+      jni_facade_->FlutterViewTeardownHybridComposition();
+    } else {
+      platform_runner->PostTask([jni_facade = jni_facade_]() {
+        jni_facade->FlutterViewTeardownHybridComposition();
       });
+    }
+  }
 }
 
 }  // namespace flutter
