@@ -297,6 +297,46 @@ void main() {
 
       ExtensionConfiguration.setSettingValue(config, 'b-key', '2', extensionName: 'ext_b');
       ExtensionConfiguration.setSettingValue(config, 'a-key', '1', extensionName: 'ext_b');
+
+      // Reserved `'extensions'` and empty aliases must never leak or wipe other
+      // extensions' persisted settings.
+      const reservedAliases = <String>['', ExtensionConfiguration.extensionsSettingsKey];
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          config,
+          'unset-key',
+          extensionName: 'ext_a',
+          aliases: reservedAliases,
+        ),
+        isNull,
+      );
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'other-key',
+        'val',
+        extensionName: 'ext_a',
+        aliases: reservedAliases,
+      );
+      expect(
+        ExtensionConfiguration.lookupSettingValue(config, 'a-key', extensionName: 'ext_b'),
+        '1',
+      );
+      ExtensionConfiguration.removeSettingValue(
+        config,
+        'other-key',
+        extensionName: 'ext_a',
+        aliases: reservedAliases,
+      );
+      expect(
+        ExtensionConfiguration.lookupSettingValue(config, 'a-key', extensionName: 'ext_b'),
+        '1',
+      );
+
+      // Removing a key that is not stored under `ext_a` skips rewriting disk.
+      fs.file('/.flutter_test').deleteSync();
+      ExtensionConfiguration.removeSettingValue(config, 'missing-key', extensionName: 'ext_a');
+      expect(fs.file('/.flutter_test').existsSync(), isFalse);
+
       final Map<String, Map<String, Object?>> inactive =
           ExtensionConfiguration.inactiveSavedExtensionSettings(
             config,
@@ -326,65 +366,31 @@ void main() {
         environmentOverride: 'FLUTTER_CUSTOM_SDK',
         value: '/default/sdk',
       );
+      bool resolveFlag([Map<String, String> env = const <String, String>{}]) =>
+          ExtensionConfiguration.resolveFeatureFlagValue(
+            config,
+            flag,
+            environment: env,
+            extensionName: 'ext_a',
+          );
+      String? resolveOpt([Map<String, String> env = const <String, String>{}]) =>
+          ExtensionConfiguration.resolveConfigOptionValue(
+            config,
+            option,
+            environment: env,
+            extensionName: 'ext_a',
+          );
 
-      expect(
-        ExtensionConfiguration.resolveFeatureFlagValue(
-          config,
-          flag,
-          environment: const <String, String>{},
-          extensionName: 'ext_a',
-        ),
-        isFalse,
-      );
-      expect(
-        ExtensionConfiguration.resolveConfigOptionValue(
-          config,
-          option,
-          environment: const <String, String>{},
-          extensionName: 'ext_a',
-        ),
-        '/default/sdk',
-      );
+      expect(resolveFlag(), isFalse);
+      expect(resolveOpt(), '/default/sdk');
 
       config.setValue('legacy-sdk', '/legacy/sdk');
       ExtensionConfiguration.setSettingValue(config, 'enable-custom', true, extensionName: 'ext_a');
-      expect(
-        ExtensionConfiguration.resolveFeatureFlagValue(
-          config,
-          flag,
-          environment: const <String, String>{},
-          extensionName: 'ext_a',
-        ),
-        isTrue,
-      );
-      expect(
-        ExtensionConfiguration.resolveConfigOptionValue(
-          config,
-          option,
-          environment: const <String, String>{},
-          extensionName: 'ext_a',
-        ),
-        '/legacy/sdk',
-      );
+      expect(resolveFlag(), isTrue);
+      expect(resolveOpt(), '/legacy/sdk');
 
-      expect(
-        ExtensionConfiguration.resolveFeatureFlagValue(
-          config,
-          flag,
-          environment: const <String, String>{'FLUTTER_ENABLE_CUSTOM': 'false'},
-          extensionName: 'ext_a',
-        ),
-        isFalse,
-      );
-      expect(
-        ExtensionConfiguration.resolveConfigOptionValue(
-          config,
-          option,
-          environment: const <String, String>{'FLUTTER_CUSTOM_SDK': '/env/sdk'},
-          extensionName: 'ext_a',
-        ),
-        '/env/sdk',
-      );
+      expect(resolveFlag(const <String, String>{'FLUTTER_ENABLE_CUSTOM': 'false'}), isFalse);
+      expect(resolveOpt(const <String, String>{'FLUTTER_CUSTOM_SDK': '/env/sdk'}), '/env/sdk');
     });
 
     test('ToolExtensionService.getConfigurationValues queries host-resolved extension settings over RPC', () async {

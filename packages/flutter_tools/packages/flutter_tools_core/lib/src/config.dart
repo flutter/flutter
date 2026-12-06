@@ -7,6 +7,22 @@ import 'package:meta/meta.dart';
 
 import 'json_utils.dart';
 
+// Matches characters disallowed by `package:args` in option names, plus `=`
+// which separates `--option=value` tokens on the CLI.
+final _invalidOptionNameChars = RegExp(r'''[ \t\r\n"'\\/=]''');
+
+void _validateOptionName(String name, String fieldName) {
+  if (name.isEmpty) {
+    throw FormatException('Field "$fieldName" must not be empty.');
+  }
+  if (name.startsWith('-')) {
+    throw FormatException('Field "$fieldName" must not start with "-": "$name".');
+  }
+  if (_invalidOptionNameChars.hasMatch(name)) {
+    throw FormatException('Field "$fieldName" contains invalid characters: "$name".');
+  }
+}
+
 List<T> _parseObjectList<T>(
   List<Object?> jsonList,
   T Function(Map<String, Object?>) fromJson,
@@ -36,9 +52,7 @@ class FeatureFlag {
   /// Deserializes a [FeatureFlag] from a JSON-serializable map.
   factory FeatureFlag.fromJson(Map<String, Object?> json) {
     final String name = json.requiredField<String>(nameKey);
-    if (name.isEmpty) {
-      throw const FormatException('Field "$nameKey" must not be empty.');
-    }
+    _validateOptionName(name, nameKey);
     return FeatureFlag(
       name: name,
       help: json.requiredField<String>(helpKey),
@@ -119,15 +133,17 @@ class ConfigOption {
   /// Deserializes a [ConfigOption] from a JSON-serializable map.
   factory ConfigOption.fromJson(Map<String, Object?> json) {
     final String name = json.requiredField<String>(nameKey);
-    if (name.isEmpty) {
-      throw const FormatException('Field "$nameKey" must not be empty.');
+    _validateOptionName(name, nameKey);
+    final aliases = List<String>.unmodifiable(json.stringIterable(aliasesKey));
+    for (final alias in aliases) {
+      _validateOptionName(alias, aliasesKey);
     }
     return ConfigOption(
       name: name,
       help: json.requiredField<String>(helpKey),
       environmentOverride: json.nullableField<String>(environmentOverrideKey),
       value: json.nullableField<String>(valueKey),
-      aliases: List<String>.unmodifiable(json.stringIterable(aliasesKey)),
+      aliases: aliases,
     );
   }
 

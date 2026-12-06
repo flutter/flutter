@@ -92,6 +92,7 @@ final class _ZetaCollidingConfigExtension extends ConfigurationExtension {
         aliases: <String>[
           'valid-zeta-opt',
           'android-sdk',
+          'extensions',
           _AlphaConfigExtension.kLegacyAlphaSdkAlias,
           'valid-zeta-alias',
           'valid-zeta-alias',
@@ -230,21 +231,57 @@ void main() {
       expect(
         logger.warningText,
         contains(
+          'Extension "zeta_colliding_ext" config option alias "--extensions" for "--valid-zeta-opt" '
+          'conflicts with an existing option and was skipped.',
+        ),
+      );
+      expect(
+        logger.warningText,
+        contains(
           'Extension "zeta_colliding_ext" config option alias "--valid-zeta-alias" for "--valid-zeta-opt" '
           'conflicts with an existing option in "zeta_colliding_ext" and was skipped.',
         ),
       );
 
-      // Even when a legacy alias collided on the CLI parser, setting or
-      // clearing `--valid-zeta-opt` still cleans up that legacy top-level key.
-      hostConfig.setValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias, '/opt/stale-collided');
+      // Collided built-in, reserved, and cross-extension top-level keys must be
+      // preserved when setting or clearing `--valid-zeta-opt`, while accepted
+      // aliases are still migrated and cleaned up.
+      hostConfig.setValue('android-sdk', '/opt/android-sdk');
+      hostConfig.setValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias, '/opt/alpha-legacy');
+      hostConfig.setValue('valid-zeta-alias', '/opt/zeta-legacy');
+      ExtensionConfiguration.setSettingValue(
+        hostConfig,
+        _AlphaConfigExtension.kAlphaSdkPath,
+        '/opt/alpha-sdk',
+        extensionName: 'alpha_platform_ext',
+      );
       await createScopedRunner(activeManager: manager)
           .run(<String>['config', '--valid-zeta-opt=/opt/new-value']);
-      expect(hostConfig.containsKey(_AlphaConfigExtension.kLegacyAlphaSdkAlias), isFalse);
+      expect(hostConfig.getValue('android-sdk'), '/opt/android-sdk');
+      expect(hostConfig.getValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias), '/opt/alpha-legacy');
+      expect(hostConfig.containsKey('valid-zeta-alias'), isFalse);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kAlphaSdkPath,
+          extensionName: 'alpha_platform_ext',
+        ),
+        '/opt/alpha-sdk',
+      );
 
-      hostConfig.setValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias, '/opt/stale-collided');
+      hostConfig.setValue('valid-zeta-alias', '/opt/zeta-legacy');
       await createScopedRunner(activeManager: manager).run(<String>['config', '--valid-zeta-opt=']);
-      expect(hostConfig.containsKey(_AlphaConfigExtension.kLegacyAlphaSdkAlias), isFalse);
+      expect(hostConfig.getValue('android-sdk'), '/opt/android-sdk');
+      expect(hostConfig.getValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias), '/opt/alpha-legacy');
+      expect(hostConfig.containsKey('valid-zeta-alias'), isFalse);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kAlphaSdkPath,
+          extensionName: 'alpha_platform_ext',
+        ),
+        '/opt/alpha-sdk',
+      );
     });
 
     test(

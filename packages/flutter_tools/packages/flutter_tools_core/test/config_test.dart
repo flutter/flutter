@@ -73,14 +73,38 @@ void main() {
           }),
           throwsFormatException,
         );
-        expect(
-          () => FeatureFlag.fromJson(const <String, Object?>{
-            FeatureFlag.nameKey: '',
-            FeatureFlag.helpKey: 'Help',
-            FeatureFlag.enabledByDefaultKey: false,
-          }),
-          throwsFormatException,
-        );
+        for (final invalidName in const <String>[
+          '',
+          '-leading-dash',
+          '--double-dash',
+          'has space',
+          'has=equals',
+          'has/slash',
+        ]) {
+          expect(
+            () => FeatureFlag.fromJson(<String, Object?>{
+              FeatureFlag.nameKey: invalidName,
+              FeatureFlag.helpKey: 'Help',
+              FeatureFlag.enabledByDefaultKey: false,
+            }),
+            throwsFormatException,
+          );
+          expect(
+            () => ConfigOption.fromJson(<String, Object?>{
+              ConfigOption.nameKey: invalidName,
+              ConfigOption.helpKey: 'Help',
+            }),
+            throwsFormatException,
+          );
+          expect(
+            () => ConfigOption.fromJson(<String, Object?>{
+              ConfigOption.nameKey: 'sdk-path',
+              ConfigOption.helpKey: 'Help',
+              ConfigOption.aliasesKey: <String>[invalidName],
+            }),
+            throwsFormatException,
+          );
+        }
         expect(
           () => FeatureFlag.fromJson(const <String, Object?>{
             FeatureFlag.nameKey: 'enable-flag',
@@ -101,13 +125,6 @@ void main() {
         expect(() => FeatureFlag.listFromJson(const <Object?>['not-a-map']), throwsFormatException);
         expect(
           () => ConfigOption.fromJson(const <String, Object?>{ConfigOption.helpKey: 'Help'}),
-          throwsFormatException,
-        );
-        expect(
-          () => ConfigOption.fromJson(const <String, Object?>{
-            ConfigOption.nameKey: '',
-            ConfigOption.helpKey: 'Help',
-          }),
           throwsFormatException,
         );
         expect(

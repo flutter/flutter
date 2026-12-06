@@ -452,55 +452,25 @@ void main() {
         await configCommand.initializeDynamicOptions();
         final CommandRunner<void> commandRunner = createRunner(configCommand);
 
-        await commandRunner.run(<String>['config', '--my-ext-feature', '--my-ext-option=my-value']);
+        Object? lookup(String key) => ExtensionConfiguration.lookupSettingValue(
+          defaultConfig,
+          key,
+          extensionName: 'My Extension',
+        );
 
-        expect(
-          ExtensionConfiguration.lookupSettingValue(
-            defaultConfig,
-            'my-ext-feature',
-            extensionName: 'My Extension',
-          ),
-          true,
-        );
-        expect(
-          ExtensionConfiguration.lookupSettingValue(
-            defaultConfig,
-            'my-ext-option',
-            extensionName: 'My Extension',
-          ),
-          'my-value',
-        );
+        await commandRunner.run(<String>['config', '--my-ext-feature', '--my-ext-option=my-value']);
+        expect(lookup('my-ext-feature'), true);
+        expect(lookup('my-ext-option'), 'my-value');
 
         // Test disabling flag
         await commandRunner.run(<String>['config', '--no-my-ext-feature']);
-        expect(
-          ExtensionConfiguration.lookupSettingValue(
-            defaultConfig,
-            'my-ext-feature',
-            extensionName: 'My Extension',
-          ),
-          false,
-        );
+        expect(lookup('my-ext-feature'), false);
 
         await commandRunner.run(<String>['config', '--clear-features']);
-        expect(
-          ExtensionConfiguration.lookupSettingValue(
-            defaultConfig,
-            'my-ext-feature',
-            extensionName: 'My Extension',
-          ),
-          null,
-        );
+        expect(lookup('my-ext-feature'), null);
 
         await commandRunner.run(<String>['config', '--my-ext-option=']);
-        expect(
-          ExtensionConfiguration.lookupSettingValue(
-            defaultConfig,
-            'my-ext-option',
-            extensionName: 'My Extension',
-          ),
-          null,
-        );
+        expect(lookup('my-ext-option'), null);
       },
     );
 
