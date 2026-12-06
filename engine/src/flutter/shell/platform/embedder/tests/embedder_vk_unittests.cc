@@ -456,9 +456,6 @@ TEST_F(EmbedderTest, ImpellerVulkanBackingStoreAvoidCacheDestructionCallback) {
   EXPECT_EQ(tracker.destroyed_count.load(), tracker.created_count.load());
 }
 
-/// Verifies that a Vulkan backing store asking for a presentation layout
-/// other than `VK_IMAGE_LAYOUT_GENERAL` still renders and presents the
-/// expected scene.
 /// Renders `frames` frames of `render_impeller_test` into Vulkan backing
 /// stores that set `FlutterVulkanBackingStore.struct_size` to `struct_size`
 /// and `presentation_layout` to `layout`, and checks each frame against the
@@ -529,6 +526,9 @@ static void RenderWithPresentationLayout(EmbedderTestContextVulkan& context,
   created = created_count.load();
 }
 
+/// Verifies that a Vulkan backing store asking for a presentation layout
+/// other than `VK_IMAGE_LAYOUT_GENERAL` still renders and presents the
+/// expected scene.
 TEST_F(EmbedderTest, ImpellerVulkanBackingStoreHonorsPresentationLayout) {
   // The capture is global. Declared before the engine so that the engine has
   // shut down by the time it is cleared.
