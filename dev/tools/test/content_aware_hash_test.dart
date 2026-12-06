@@ -234,6 +234,38 @@ void main() {
     expect(runContentAwareHash(), processStdout('63a6c6dc494d9a2fc3e78e8505e878d129429246'));
   });
 
+  test('generates a hash for GitHub merge_group from HEAD', () {
+    // Validates GitHub Actions merge_group workflows that check out github.sha
+    // (detached HEAD) with full history (fetch-depth: 0).
+    initGitRepoWithBlankInitialCommit(remote: 'origin');
+    writeFileAndCommit(testRoot.deps, 'deps changed');
+
+    final String headSha = gitShaFor('HEAD');
+    run('git', <String>['checkout', '-f', headSha]);
+    expect(
+      (run('git', <String>['rev-parse', '--abbrev-ref', 'HEAD']).stdout as String).trim(),
+      equals('HEAD'),
+    );
+
+    environment['GITHUB_EVENT_NAME'] = 'merge_group';
+    expect(runContentAwareHash(), processStdout('63a6c6dc494d9a2fc3e78e8505e878d129429246'));
+  });
+
+  test('generates a hash based on merge-base for GitHub pull_request in detached HEAD', () {
+    initGitRepoWithBlankInitialCommit(remote: 'origin');
+    writeFileAndCommit(testRoot.deps, 'deps changed');
+
+    final String headSha = gitShaFor('HEAD');
+    run('git', <String>['checkout', '-f', headSha]);
+    expect(
+      (run('git', <String>['rev-parse', '--abbrev-ref', 'HEAD']).stdout as String).trim(),
+      equals('HEAD'),
+    );
+
+    environment['GITHUB_EVENT_NAME'] = 'pull_request';
+    expect(runContentAwareHash(), processStdout('fa69812cddffc076be3aa477a93942cb8d233ccc'));
+  });
+
   test('generates a hash based on merge-base in local detached HEAD', () {
     // This test validates the workflow with a detached HEAD, which is common
     // when working with jj.
