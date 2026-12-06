@@ -773,6 +773,20 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('addPostFrameCallback is exported by the widgets library', (
+    WidgetTester tester,
+  ) async {
+    var called = false;
+    addPostFrameCallback((Duration timeStamp) {
+      called = true;
+    });
+    expect(called, isFalse);
+
+    tester.binding.scheduleFrame();
+    await tester.pump();
+    expect(called, isTrue);
+  });
+
   testWidgets('resetInternalState resets lifecycleState and framesEnabled to initial state', (
     WidgetTester tester,
   ) async {
