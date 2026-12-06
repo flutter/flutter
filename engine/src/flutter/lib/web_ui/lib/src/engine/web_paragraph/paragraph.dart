@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
 import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
@@ -755,7 +756,11 @@ class TextSpan extends ParagraphSpan {
     required super.style,
     required this.text,
     required this.textDirection,
-  });
+  }) {
+    // The only place that picks the Canvas2D text API: layout and painting go through
+    // _shaping and do not know which API is in use.
+    _shaping = browserSupportsShapedText ? _ShapedTextShaping(this) : _LegacyClusterShaping(this);
+  }
 
   final String text;
   // We use TextSpan to get metrics from Chrome in many places,
@@ -763,43 +768,48 @@ class TextSpan extends ParagraphSpan {
   // ellipsis span (which inherits textDirection from the span it attaches to).
   final ui.TextDirection? textDirection;
 
-  late final DomTextMetrics _metrics = _getMetrics();
+  late final _TextSpanShaping _shaping;
+
+  /// Whether this span is shaped with the Canvas2D ShapedText API, exposed for testing.
+  @visibleForTesting
+  bool get debugUsesShapedText => _shaping is _ShapedTextShaping;
 
   @override
-  late final double fontBoundingBoxAscent = _metrics.fontBoundingBoxAscent;
+  late final double fontBoundingBoxAscent = _shaping.fontBoundingBoxAscent;
 
   @override
-  late final double fontBoundingBoxDescent = _metrics.fontBoundingBoxDescent;
+  late final double fontBoundingBoxDescent = _shaping.fontBoundingBoxDescent;
 
-  DomTextMetrics _getMetrics() {
+  void _applyStyleAndDirection() {
     style.applyToContext(layoutContext);
 
-    // We need to set in up because we otherwise in RTL text without textDirection
+    // We need to set it up because otherwise in RTL text without textDirection
     // Canvas2D will return all clusters placed right to left starting from 0.
     // Also, we have a separate (possibly, different) textDirection for the ellipsis.
     layoutContext.direction = textDirection == ui.TextDirection.ltr ? 'ltr' : 'rtl';
-    return layoutContext.measureText(text);
   }
 
-  double? advanceWidth() {
-    return _metrics.width;
-  }
+  double? advanceWidth() => _shaping.width;
 
   @override
-  List<TextCluster> extractClusters() {
-    final clusters = <TextCluster>[];
-    for (final DomTextCluster cluster in _metrics.getTextClusters()) {
-      clusters.add(TextCluster(this, cluster));
-    }
-    return clusters;
+  List<TextCluster> extractClusters() => _shaping.extractClusters();
+
+  /// Draws clusters with [TextCluster.indexInSpan] in `[firstIndex, endIndex)` relative to the
+  /// span start, with the fill and shadow state already set on [context].
+  void fillClusters(DomCanvasRenderingContext2D context, int firstIndex, int endIndex) {
+    _shaping.fillClusters(context, firstIndex, endIndex);
   }
 
+  ui.Rect _getBounds(int start, int end) => _shaping.getBounds(start, end);
+
+  ui.Rect _getSelection(int start, int end) => _shaping.getSelection(start, end);
+
   ui.Rect getClusterBounds(TextCluster cluster) {
-    return _metrics.getBounds(cluster.startInSpan, cluster.endInSpan);
+    return _getBounds(cluster.startInSpan, cluster.endInSpan);
   }
 
   ui.Rect getClusterSelection(TextCluster cluster) {
-    return _metrics.getSelection(cluster.startInSpan, cluster.endInSpan);
+    return _getSelection(cluster.startInSpan, cluster.endInSpan);
   }
 
   ui.Rect getTextRangeSelectionInBlock(LineBlock block, ui.TextRange textRange) {
@@ -811,7 +821,7 @@ class TextSpan extends ParagraphSpan {
     if (intersect.isEmpty) {
       return ui.Rect.zero;
     }
-    final ui.Rect intersectSelection = _metrics.getSelection(
+    final ui.Rect intersectSelection = _getSelection(
       intersect.start - start,
       intersect.end - start,
     );
@@ -822,7 +832,7 @@ class TextSpan extends ParagraphSpan {
     if (block.physicalTextRange.isEmpty) {
       return ui.Rect.fromLTWH(block.shiftFromLineStart, 0.0, 0.0, 0.0);
     }
-    final ui.Rect bounds = _metrics.getBounds(
+    final ui.Rect bounds = _getBounds(
       block.physicalTextRange.start - start,
       block.physicalTextRange.end - start,
     );
@@ -842,10 +852,7 @@ class TextSpan extends ParagraphSpan {
       return ui.Rect.fromLTWH(block.shiftFromLineStart, 0.0, 0.0, 0.0);
     }
     // This `selection` is relative to the span, but blocks should be positioned relative to the line.
-    final ui.Rect selection = _metrics.getSelection(
-      physicalRange.start - start,
-      physicalRange.end - start,
-    );
+    final ui.Rect selection = _getSelection(physicalRange.start - start, physicalRange.end - start);
 
     // TODO(mdebbar): Consider moving this block-aware code to `TextBlock`.
 
@@ -881,6 +888,153 @@ class TextSpan extends ParagraphSpan {
 
   @override
   int get hashCode => Object.hash(start, end, style, text);
+}
+
+/// The Canvas2D text API that shapes, measures and draws one [TextSpan].
+abstract class _TextSpanShaping {
+  double? get width;
+  double get fontBoundingBoxAscent;
+  double get fontBoundingBoxDescent;
+
+  /// Clusters in logical order; [TextCluster.indexInSpan] is the position in this list, so a
+  /// block's clusters are one range of indices.
+  List<TextCluster> extractClusters();
+
+  ui.Rect getSelection(int start, int end);
+  ui.Rect getBounds(int start, int end);
+
+  void fillClusters(DomCanvasRenderingContext2D context, int firstIndex, int endIndex);
+}
+
+// Browsers return the clusters of a multi-word RTL span with words right to left and each word's
+// clusters left to right, so a logical block range is not one range of browser indices. LTR and
+// single-word spans are already in logical order and keep the browser's list.
+bool _isLogicalOrder<T>(List<T> clusters, int Function(T) start) {
+  for (var i = 1; i < clusters.length; i++) {
+    if (start(clusters[i]) < start(clusters[i - 1])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Shapes with `CanvasRenderingContext2D.shapeText` and draws a cluster range with one
+/// `fillGlyphRuns` call.
+class _ShapedTextShaping implements _TextSpanShaping {
+  _ShapedTextShaping(this._span);
+
+  final TextSpan _span;
+
+  late final DomShapedText _shapedText = _shape();
+
+  late final JSArray<DomGlyphRun> _glyphRuns = _inLogicalOrder(_shapedText.glyphClusters());
+
+  // TODO(jlavrova): Read font bounding box from ShapedText once Chromium CL 8845845 lands.
+  // Blink computes fontBoundingBoxAscent/Descent from the primary font and baseline only, so
+  // measuring an empty string avoids shaping the span text a second time.
+  late final DomTextMetrics _fontMetrics = _measureFont();
+
+  static JSArray<DomGlyphRun> _inLogicalOrder(JSArray<DomGlyphRun> runs) {
+    final List<DomGlyphRun> list = runs.toDart;
+    if (_isLogicalOrder(list, (DomGlyphRun run) => run.start)) {
+      return runs;
+    }
+    return (List<DomGlyphRun>.of(list)..sort((a, b) => a.start.compareTo(b.start))).toJS;
+  }
+
+  DomShapedText _shape() {
+    _span._applyStyleAndDirection();
+    return layoutContext.shapeText(_span.text);
+  }
+
+  DomTextMetrics _measureFont() {
+    _span.style.applyToContext(layoutContext);
+    return layoutContext.measureText('');
+  }
+
+  @override
+  double get width => _shapedText.width;
+
+  @override
+  double get fontBoundingBoxAscent => _fontMetrics.fontBoundingBoxAscent;
+
+  @override
+  double get fontBoundingBoxDescent => _fontMetrics.fontBoundingBoxDescent;
+
+  @override
+  List<TextCluster> extractClusters() {
+    final List<DomGlyphRun> runs = _glyphRuns.toDart;
+    return <TextCluster>[
+      for (var i = 0; i < runs.length; i++) TextCluster(_span, runs[i].start, runs[i].end, i),
+    ];
+  }
+
+  @override
+  ui.Rect getSelection(int start, int end) => _shapedText.getSelection(start, end);
+
+  @override
+  ui.Rect getBounds(int start, int end) => _shapedText.getBounds(start, end);
+
+  @override
+  void fillClusters(DomCanvasRenderingContext2D context, int firstIndex, int endIndex) {
+    // Each GlyphRun carries its x relative to the span start, so the fill order is irrelevant.
+    final bool wholeSpan = firstIndex == 0 && endIndex == _glyphRuns.length;
+    context.fillGlyphRuns(wholeSpan ? _glyphRuns : _glyphRuns.slice(firstIndex, endIndex), 0, 0);
+  }
+}
+
+/// Fallback for browsers without ShapedText: `measureText` + `getTextClusters`, drawn with one
+/// `fillTextCluster` call per cluster.
+class _LegacyClusterShaping implements _TextSpanShaping {
+  _LegacyClusterShaping(this._span);
+
+  final TextSpan _span;
+
+  late final DomTextMetrics _metrics = _measure();
+
+  late final List<DomTextCluster> _clusters = _inLogicalOrder(_metrics.getTextClusters());
+
+  static List<DomTextCluster> _inLogicalOrder(List<DomTextCluster> clusters) {
+    if (_isLogicalOrder(clusters, (DomTextCluster cluster) => cluster.start)) {
+      return clusters;
+    }
+    return List<DomTextCluster>.of(clusters)..sort((a, b) => a.start.compareTo(b.start));
+  }
+
+  DomTextMetrics _measure() {
+    _span._applyStyleAndDirection();
+    return layoutContext.measureText(_span.text);
+  }
+
+  @override
+  double? get width => _metrics.width;
+
+  @override
+  double get fontBoundingBoxAscent => _metrics.fontBoundingBoxAscent;
+
+  @override
+  double get fontBoundingBoxDescent => _metrics.fontBoundingBoxDescent;
+
+  @override
+  List<TextCluster> extractClusters() {
+    return <TextCluster>[
+      for (var i = 0; i < _clusters.length; i++)
+        TextCluster(_span, _clusters[i].start, _clusters[i].end, i),
+    ];
+  }
+
+  @override
+  ui.Rect getSelection(int start, int end) => _metrics.getSelection(start, end);
+
+  @override
+  ui.Rect getBounds(int start, int end) => _metrics.getBounds(start, end);
+
+  @override
+  void fillClusters(DomCanvasRenderingContext2D context, int firstIndex, int endIndex) {
+    for (var i = firstIndex; i < endIndex; i++) {
+      context.fillTextCluster(_clusters[i], 0, 0);
+    }
+  }
 }
 
 /// An implementation of [ui.Paragraph] based on the new Enhanced TextMetrics API.
