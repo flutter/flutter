@@ -2383,7 +2383,7 @@ extension type SkPartialImageInfo._(JSObject _) implements JSObject {
 }
 
 @JS('window.flutterCanvasKit.RuntimeEffect')
-extension type SkRuntimeEffect(JSObject _) implements JSObject {
+extension type SkRuntimeEffect(JSObject _) implements SkDeletable {
   external SkShader? makeShader(JSFloat32Array uniforms);
 
   @JS('makeShaderWithChildren')
@@ -2393,8 +2393,18 @@ extension type SkRuntimeEffect(JSObject _) implements JSObject {
 }
 
 @JS('window.flutterCanvasKit.RuntimeEffect.Make')
-external SkRuntimeEffect? _MakeRuntimeEffect(String program);
-SkRuntimeEffect? MakeRuntimeEffect(String program) => _MakeRuntimeEffect(program);
+external SkRuntimeEffect? _MakeRuntimeEffect(String program, [JSFunction? onError]);
+
+/// Compiles [program] into a runtime effect, or returns null if it does not
+/// compile.
+///
+/// If the compilation fails, [onError] is called with the compiler error.
+SkRuntimeEffect? MakeRuntimeEffect(String program, {void Function(String error)? onError}) {
+  if (onError == null) {
+    return _MakeRuntimeEffect(program);
+  }
+  return _MakeRuntimeEffect(program, ((JSString error) => onError(error.toDart)).toJS);
+}
 
 const String _kFullCanvasKitJsFileName = 'canvaskit.js';
 const String _kChromiumCanvasKitJsFileName = 'chromium/canvaskit.js';

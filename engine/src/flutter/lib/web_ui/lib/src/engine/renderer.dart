@@ -368,8 +368,53 @@ abstract class Renderer {
     ui.FilterQuality filterQuality,
   );
 
-  void clearFragmentProgramCache();
-  Future<ui.FragmentProgram> createFragmentProgram(String assetKey);
+  /// Compiles [source] into a backend runtime effect for a fragment program.
+  ///
+  /// Throws an [Exception] describing the compilation error if [source] is not
+  /// valid SkSL.
+  BackendFragmentProgram createFragmentProgramFromSource(String source);
+
+  final Map<String, Future<ui.FragmentProgram>> _programs = <String, Future<ui.FragmentProgram>>{};
+
+  /// Forgets all cached fragment programs, so the next
+  /// [createFragmentProgram] call for each asset loads it again.
+  void clearFragmentProgramCache() {
+    _programs.clear();
+  }
+
+  /// Loads and compiles the fragment program asset [assetKey].
+  ///
+  /// In-flight and successful loads are cached by key; failed loads are
+  /// evicted so that a later call retries.
+  Future<ui.FragmentProgram> createFragmentProgram(String assetKey) {
+    final Future<ui.FragmentProgram>? cached = _programs[assetKey];
+    if (cached != null) {
+      return cached;
+    }
+    Future<ui.FragmentProgram>? future;
+    var failedSynchronously = false;
+    future = () async {
+      try {
+        final ByteData data = await ui_web.assetManager.load(assetKey);
+        return EngineFragmentProgram.fromBytes(assetKey, Uint8List.sublistView(data));
+      } catch (_) {
+        // Do not cache failed loads, so that a later call can retry.
+        // assetManager.load can throw synchronously before the async closure
+        // returns and assigns `future`.
+        if (future == null) {
+          failedSynchronously = true;
+        } else if (identical(_programs[assetKey], future)) {
+          // The removed future is this one, which the caller awaits.
+          unawaited(_programs.remove(assetKey));
+        }
+        rethrow;
+      }
+    }();
+    if (!failedSynchronously) {
+      _programs[assetKey] = future;
+    }
+    return future;
+  }
 
   BackendPathConstructors get pathConstructors;
 
