@@ -106,16 +106,15 @@ extern const intptr_t kPlatformStrongDillSize;
 #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
 #ifdef IMPELLER_SUPPORTS_RENDERING
 #include "flutter/shell/platform/embedder/embedder_render_target_impeller.h"  // nogncheck
-#include "impeller/core/texture.h"                                  // nogncheck
-#include "impeller/renderer/backend/vulkan/context_vk.h"            // nogncheck
-#include "impeller/renderer/backend/vulkan/formats_vk.h"            // nogncheck
-#include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"  // nogncheck
-#include "impeller/renderer/backend/vulkan/swapchain/swapchain_transients_vk.h"  // nogncheck
+#include "impeller/core/texture.h"                                // nogncheck
+#include "impeller/renderer/backend/vulkan/context_vk.h"          // nogncheck
+#include "impeller/renderer/backend/vulkan/formats_vk.h"          // nogncheck
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"  // nogncheck
-#include "impeller/renderer/context.h"                            // nogncheck
-#include "impeller/renderer/render_target.h"                      // nogncheck
-#endif  // IMPELLER_SUPPORTS_RENDERING
-#endif  // SHELL_ENABLE_VULKAN
+#include "impeller/renderer/backend/vulkan/wrapped_render_target_vk.h"  // nogncheck
+#include "impeller/renderer/context.h"        // nogncheck
+#include "impeller/renderer/render_target.h"  // nogncheck
+#endif                                        // IMPELLER_SUPPORTS_RENDERING
+#endif                                        // SHELL_ENABLE_VULKAN
 
 const int32_t kFlutterSemanticsNodeIdBatchEnd = -1;
 const int32_t kFlutterSemanticsCustomActionIdBatchEnd = -1;
@@ -1250,6 +1249,41 @@ MakeRenderTargetFromBackingStoreImpeller(
 #endif
 }
 
+#if defined(SHELL_ENABLE_VULKAN) && defined(IMPELLER_SUPPORTS_RENDERING)
+// The layout the embedder wants the backing store in once a layer is
+// rendered, or nullopt if it asked for one it can't be given.
+static std::optional<impeller::vk::ImageLayout> GetVulkanPresentationLayout(
+    const FlutterVulkanBackingStore* vulkan) {
+  // The engine zero-initializes the backing store it hands the embedder, so a
+  // zero nested size beside a written layout is an embedder that forgot to set
+  // it -- and whose layout is about to be ignored.
+  if (vulkan->struct_size == 0 &&
+      vulkan->presentation_layout !=
+          static_cast<uint32_t>(VK_IMAGE_LAYOUT_UNDEFINED)) {
+    FML_LOG(WARNING)
+        << "FlutterVulkanBackingStore.presentation_layout is ignored because "
+           "FlutterVulkanBackingStore.struct_size is 0.";
+  }
+  // Switch on the raw value: casting one outside the enum's range first
+  // would be undefined.
+  const uint32_t layout =
+      SAFE_ACCESS(vulkan, presentation_layout,
+                  static_cast<uint32_t>(VK_IMAGE_LAYOUT_UNDEFINED));
+  switch (layout) {
+    case VK_IMAGE_LAYOUT_UNDEFINED:
+      return impeller::vk::ImageLayout::eGeneral;
+    case VK_IMAGE_LAYOUT_GENERAL:
+    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+      return static_cast<impeller::vk::ImageLayout>(layout);
+    default:
+      return std::nullopt;
+  }
+}
+#endif  // defined(SHELL_ENABLE_VULKAN) && defined(IMPELLER_SUPPORTS_RENDERING)
+
 static std::unique_ptr<flutter::EmbedderRenderTarget>
 MakeRenderTargetFromBackingStoreImpeller(
     FlutterBackingStore backing_store,
@@ -1290,6 +1324,14 @@ MakeRenderTargetFromBackingStoreImpeller(
     return nullptr;
   }
 
+  const auto presentation_layout = GetVulkanPresentationLayout(vulkan);
+  if (!presentation_layout.has_value()) {
+    FML_LOG(ERROR) << "Embedder asked for a Vulkan backing store to be "
+                      "presented in an unsupported layout: "
+                   << vulkan->presentation_layout;
+    return nullptr;
+  }
+
   const auto size = impeller::ISize(config.size.width, config.size.height);
 
   impeller::TextureDescriptor desc;
@@ -1312,27 +1354,40 @@ MakeRenderTargetFromBackingStoreImpeller(
     return nullptr;
   }
 
-  // TODO(https://github.com/flutter/flutter/issues/194239): Cache swapchain
-  // transients in ContextVK instead of allocating per backing store.
-  auto transients = std::make_shared<impeller::SwapchainTransientsVK>(
-      aiks_context->GetContext(), desc, /*enable_msaa=*/true);
-
-  // TODO(https://github.com/flutter/flutter/issues/194238): Extract an
-  // offscreen render-target helper with configurable presentation layouts.
-  auto surface = impeller::SurfaceVK::WrapSwapchainImage(
-      transients, texture_source, []() -> bool { return true; });
-  if (!surface) {
-    FML_LOG(ERROR) << "Could not wrap embedder supplied Vulkan image as a "
-                      "surface.";
+  // The MSAA and depth-stencil attachments come from the context's cache,
+  // shared with every other render target of this size and format: an
+  // embedder that hands out a new backing store each frame would otherwise
+  // allocate a full set of them every frame.
+  auto render_target =
+      impeller::WrapRenderTargetVK(vk_context, texture_source, "BackingStore");
+  if (!render_target.has_value()) {
+    FML_LOG(ERROR) << "Could not make a render target from the embedder "
+                      "supplied Vulkan image.";
     return nullptr;
   }
 
-  auto render_target =
-      std::make_unique<impeller::RenderTarget>(surface->GetRenderTarget());
+  // The render passes leave the image in VK_IMAGE_LAYOUT_GENERAL. Anything
+  // else takes a barrier once the layer is done.
+  fml::closure did_render;
+  if (presentation_layout.value() != impeller::vk::ImageLayout::eGeneral) {
+    auto color0 = render_target->GetColorAttachment(0);
+    did_render = [context = aiks_context->GetContext(),
+                  image = color0.resolve_texture ? color0.resolve_texture
+                                                 : color0.texture,
+                  layout = presentation_layout.value()]() {
+      if (!impeller::TransitionWrappedImageVK(*context, image, layout)) {
+        FML_LOG(ERROR) << "Could not move the Vulkan backing store to "
+                       << impeller::vk::to_string(layout) << ".";
+      }
+    };
+  }
 
   return std::make_unique<flutter::EmbedderRenderTargetImpeller>(
-      backing_store, aiks_context, std::move(render_target),
-      on_release.Release(), /*framebuffer_destruction_callback=*/nullptr);
+      backing_store, aiks_context,
+      std::make_unique<impeller::RenderTarget>(
+          std::move(render_target.value())),
+      on_release.Release(), /*framebuffer_destruction_callback=*/nullptr,
+      std::move(did_render));
 #else
   return nullptr;
 #endif
