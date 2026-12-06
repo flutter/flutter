@@ -546,7 +546,7 @@ class _LLDBProcess {
 
 /// This class is used to forward logs from LLDB to any active listeners.
 class LLDBLogForwarder {
-  final _streamController = StreamController<String>.broadcast();
+  var _streamController = StreamController<String>.broadcast();
   Stream<String> get logLines => _streamController.stream;
 
   void addLog(String log) {
@@ -557,8 +557,11 @@ class LLDBLogForwarder {
 
   Future<bool> exit() async {
     if (_streamController.hasListener) {
-      // Tell listeners the process died.
-      await _streamController.close();
+      // Tell listeners the process died, then replace the controller so
+      // subsequent launches on the same device can subscribe to a fresh stream.
+      final StreamController<String> oldController = _streamController;
+      _streamController = StreamController<String>.broadcast();
+      await oldController.close();
     }
     return true;
   }
