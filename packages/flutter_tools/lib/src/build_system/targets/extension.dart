@@ -45,8 +45,8 @@ const _standardAssembleDefineKeys = <String>{
 };
 
 /// Resolves an optional directory path (relative to [baseDir] or absolute)
-/// into a trailing-slash directory [Uri], returning `null` when [rawPath] is
-/// null or empty.
+/// into a normalized absolute trailing-slash directory [Uri], returning `null`
+/// when [rawPath] is null or empty.
 Uri? resolveOptionalDirectoryUri(
   String? rawPath, {
   required Directory baseDir,
@@ -55,10 +55,10 @@ Uri? resolveOptionalDirectoryUri(
   if (rawPath == null || rawPath.isEmpty) {
     return null;
   }
-  return (fileSystem.path.isRelative(rawPath)
-          ? baseDir.childDirectory(rawPath)
-          : fileSystem.directory(rawPath))
-      .uri;
+  final Directory resolved = fileSystem.path.isRelative(rawPath)
+      ? baseDir.childDirectory(rawPath)
+      : fileSystem.directory(rawPath);
+  return fileSystem.directory(fileSystem.path.normalize(resolved.absolute.path)).uri;
 }
 
 /// Encodes per-target extension configurations deterministically (sorted by
@@ -77,9 +77,9 @@ String encodeExtensionConfigDefines(Map<String, Map<String, Object?>> targetConf
 
 /// Decodes [targetName]'s configuration map from a per-target
 /// [kExtensionConfigDefines] JSON string.
-Map<String, Object?>? decodeExtensionConfigDefines(String? encoded, {required String targetName}) {
+Map<String, Object?> decodeExtensionConfigDefines(String? encoded, {required String targetName}) {
   if (encoded == null || encoded.isEmpty) {
-    return null;
+    return const <String, Object?>{};
   }
   try {
     if (json.decode(encoded) case final Map<String, Object?> map) {
@@ -93,7 +93,7 @@ Map<String, Object?>? decodeExtensionConfigDefines(String? encoded, {required St
   } on FormatException {
     // Ignore malformed JSON defines.
   }
-  return null;
+  return const <String, Object?>{};
 }
 
 /// Resolves a build target dependency by its [dependency] name.
@@ -176,13 +176,16 @@ class ExtensionTarget extends Target {
     required bool inputs,
   }) {
     final BuildMode? mode = _resolveEnvironmentBuildMode(environment);
+    final String targetPlatformName =
+        environment.defines[kTargetPlatform] ?? assembleTarget.targetPlatform;
+    final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(targetPlatformName);
     final List<Source> resolvedSources = sources
         .map(
           (ExtensionSource s) => _toHostSource(
             s,
             defaultBuildMode: mode,
-            defaultTargetPlatform: _defaultTargetPlatform,
-            targetPlatformName: assembleTarget.targetPlatform,
+            defaultTargetPlatform: defaultTargetPlatform,
+            targetPlatformName: targetPlatformName,
           ),
         )
         .toList();
@@ -222,13 +225,14 @@ class ExtensionTarget extends Target {
     }
     final mode = BuildMode.fromCliName(buildMode);
 
+    final String targetPlatform = defines[kTargetPlatform] ?? assembleTarget.targetPlatform;
     final Map<String, String> resolvedArtifacts = resolveExtensionAssembleTargetArtifacts(
       artifacts: artifacts,
       buildMode: mode,
       target: assembleTarget,
+      targetPlatform: targetPlatform,
     );
 
-    final String targetPlatform = defines[kTargetPlatform] ?? assembleTarget.targetPlatform;
     final String? flavor = defines[kFlavor];
     final String? buildName = defines[kBuildName];
     final String? buildNumber = defines[kBuildNumber];
@@ -251,13 +255,14 @@ class ExtensionTarget extends Target {
       defines,
       kExtraGenSnapshotOptions,
     );
-    final trackWidgetCreation = defines[kTrackWidgetCreation] != null
-        ? defines[kTrackWidgetCreation] == 'true'
-        : mode == BuildMode.debug;
-    final bool treeShakeIcons = defines[kIconTreeShakerFlag] != null
-        ? defines[kIconTreeShakerFlag] == 'true'
-        : mode.isPrecompiled;
-    final Map<String, Object?>? configuration = decodeExtensionConfigDefines(
+    final bool trackWidgetCreation =
+        mode == BuildMode.debug && defines[kTrackWidgetCreation] != 'false';
+    final bool treeShakeIcons =
+        mode != BuildMode.debug &&
+        (defines[kIconTreeShakerFlag] != null
+            ? defines[kIconTreeShakerFlag] == 'true'
+            : mode.isPrecompiled);
+    final Map<String, Object?> configuration = decodeExtensionConfigDefines(
       defines[kExtensionConfigDefines],
       targetName: assembleTarget.name,
     );
@@ -282,7 +287,7 @@ class ExtensionTarget extends Target {
           buildName: buildName,
           buildNumber: buildNumber,
           codeSizeDirectory: codeSizeDirectory,
-          configuration: configuration ?? const <String, Object?>{},
+          configuration: configuration,
           dartDefines: dartDefines,
           dartObfuscation: dartObfuscation,
           extraDefines: extraDefines,
@@ -449,8 +454,10 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
   required Artifacts artifacts,
   required BuildMode buildMode,
   required ExtensionAssembleTarget target,
+  String? targetPlatform,
 }) {
-  final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(target.targetPlatform);
+  final String resolvedPlatformName = targetPlatform ?? target.targetPlatform;
+  final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(resolvedPlatformName);
   final resolvedArtifacts = <String, String>{};
   for (final ExtensionSource input in target.inputs) {
     switch (input) {
@@ -466,7 +473,7 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
           artifact: artifact,
           defaultTargetPlatform: defaultTargetPlatform,
           sourcePlatform: platform,
-          targetPlatformName: target.targetPlatform,
+          targetPlatformName: resolvedPlatformName,
         );
         final String path = artifacts.getArtifactPath(
           resolvedArtifact,

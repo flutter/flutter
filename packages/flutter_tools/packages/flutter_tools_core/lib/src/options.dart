@@ -10,8 +10,8 @@ import 'json_utils.dart';
 const _listEquality = ListEquality<String>();
 const _mapEquality = MapEquality<String, String>();
 
-/// Describes a custom boolean CLI flag registered by a `TemplateService` on
-/// `flutter create` or by a `BuildTarget` on `flutter build <name>`.
+/// Describes a custom boolean CLI flag registered by a `BuildTarget` on
+/// `flutter build <name>`.
 ///
 /// Single-character short aliases are intentionally omitted to avoid collisions
 /// across global `FlutterCommandRunner` flags, built-in command flags, and
@@ -64,23 +64,8 @@ final class ExtensionFlag {
   static const String negatableKey = 'negatable';
 
   /// Deserializes a list of [ExtensionFlag] objects from JSON.
-  static List<ExtensionFlag> listFromJson(Object? raw) {
-    if (raw == null) {
-      return const <ExtensionFlag>[];
-    }
-    if (raw is! List<Object?>) {
-      throw FormatException('Invalid ExtensionFlag list: expected List, got ${raw.runtimeType}.');
-    }
-    return <ExtensionFlag>[
-      for (final Object? item in raw)
-        if (item case final Map<String, Object?> map)
-          ExtensionFlag.fromJson(map)
-        else
-          throw FormatException(
-            'Invalid ExtensionFlag element: expected Map<String, Object?>, got ${item.runtimeType}.',
-          ),
-    ];
-  }
+  static List<ExtensionFlag> listFromJson(Object? raw) =>
+      _parseOptionList<ExtensionFlag>(raw, 'ExtensionFlag', ExtensionFlag.fromJson);
 
   /// Default boolean value when the flag is not passed on the command line.
   final bool defaultsTo;
@@ -105,12 +90,12 @@ final class ExtensionFlag {
 
   /// Serializes this [ExtensionFlag] to a JSON-serializable map.
   Map<String, Object?> toMap() => <String, Object?>{
-    defaultsToKey: defaultsTo,
+    if (defaultsTo) defaultsToKey: defaultsTo,
     deprecatedKey: ?deprecated,
     helpKey: help,
-    hideKey: hide,
+    if (hide) hideKey: hide,
     nameKey: name,
-    negatableKey: negatable,
+    if (!negatable) negatableKey: negatable,
   };
 
   @override
@@ -134,8 +119,7 @@ final class ExtensionFlag {
   int get hashCode => Object.hash(defaultsTo, deprecated, help, hide, name, negatable);
 }
 
-/// Describes a custom single-value CLI option registered by a
-/// `TemplateService` on `flutter create` or by a `BuildTarget` on
+/// Describes a custom single-value CLI option registered by a `BuildTarget` on
 /// `flutter build <name>`.
 ///
 /// Single-character short aliases are intentionally omitted to avoid collisions
@@ -145,11 +129,6 @@ final class ExtensionFlag {
 final class ExtensionOption {
   /// Defines a single-value CLI option, hiding it from standard `--help` when
   /// [hide] is `true` or [deprecated] is non-null.
-  ///
-  /// Setting [mandatory] to `true` is supported only on `BuildTarget.options`
-  /// (`flutter build <name>`) and is rejected on `TemplateService.options`
-  /// because `flutter create` shares a single `ArgParser` across all target
-  /// platforms.
   const ExtensionOption({
     required this.help,
     required this.name,
@@ -161,7 +140,8 @@ final class ExtensionOption {
     this.mandatory = false,
     this.valueHelp,
   }) : assert(name != ''),
-       assert(!mandatory || defaultsTo == null);
+       assert(!mandatory || defaultsTo == null),
+       assert(!mandatory || (!hide && deprecated == null));
 
   /// Deserializes an [ExtensionOption] from a JSON-serializable map.
   factory ExtensionOption.fromJson(Map<String, Object?> json) {
@@ -172,14 +152,24 @@ final class ExtensionOption {
     final List<String>? allowed = json[allowedKey] != null
         ? json.stringIterable(allowedKey).toList()
         : null;
+    if (allowed != null && allowed.isEmpty) {
+      throw FormatException('Invalid "$allowedKey" in ExtensionOption "$name": must not be empty.');
+    }
     final Map<String, String>? allowedHelp = json[allowedHelpKey] != null
         ? json.stringMap(allowedHelpKey)
         : null;
     final String? defaultsTo = json.nullableField<String>(defaultsToKey);
+    final String? deprecated = json.nullableField<String>(deprecatedKey);
+    final bool hide = json.optionalField<bool>(hideKey, defaultValue: false);
     final bool mandatory = json.optionalField<bool>(mandatoryKey, defaultValue: false);
     if (mandatory && defaultsTo != null) {
       throw FormatException(
         'Invalid ExtensionOption "$name": cannot be both mandatory and specify "$defaultsToKey".',
+      );
+    }
+    if (mandatory && (hide || deprecated != null)) {
+      throw FormatException(
+        'Invalid ExtensionOption "$name": mandatory options cannot be hidden or deprecated.',
       );
     }
     if (defaultsTo != null && allowed != null && !allowed.contains(defaultsTo)) {
@@ -193,8 +183,8 @@ final class ExtensionOption {
       allowed: allowed,
       allowedHelp: allowedHelp,
       defaultsTo: defaultsTo,
-      deprecated: json.nullableField<String>(deprecatedKey),
-      hide: json.optionalField<bool>(hideKey, defaultValue: false),
+      deprecated: deprecated,
+      hide: hide,
       mandatory: mandatory,
       valueHelp: json.nullableField<String>(valueHelpKey),
     );
@@ -228,23 +218,8 @@ final class ExtensionOption {
   static const String valueHelpKey = 'valueHelp';
 
   /// Deserializes a list of [ExtensionOption] objects from JSON.
-  static List<ExtensionOption> listFromJson(Object? raw) {
-    if (raw == null) {
-      return const <ExtensionOption>[];
-    }
-    if (raw is! List<Object?>) {
-      throw FormatException('Invalid ExtensionOption list: expected List, got ${raw.runtimeType}.');
-    }
-    return <ExtensionOption>[
-      for (final Object? item in raw)
-        if (item case final Map<String, Object?> map)
-          ExtensionOption.fromJson(map)
-        else
-          throw FormatException(
-            'Invalid ExtensionOption element: expected Map<String, Object?>, got ${item.runtimeType}.',
-          ),
-    ];
-  }
+  static List<ExtensionOption> listFromJson(Object? raw) =>
+      _parseOptionList<ExtensionOption>(raw, 'ExtensionOption', ExtensionOption.fromJson);
 
   /// Optional allowlist of valid string values for this option.
   final List<String>? allowed;
@@ -269,7 +244,7 @@ final class ExtensionOption {
   final bool hide;
 
   /// Whether the user must provide this option when invoking
-  /// `flutter build <name>` (must remain `false` on `TemplateService.options`).
+  /// `flutter build <name>`.
   final bool mandatory;
 
   /// Long CLI option name (for example, `'tizen-language'` or
@@ -287,8 +262,8 @@ final class ExtensionOption {
     defaultsToKey: ?defaultsTo,
     deprecatedKey: ?deprecated,
     helpKey: help,
-    hideKey: hide,
-    mandatoryKey: mandatory,
+    if (hide) hideKey: hide,
+    if (mandatory) mandatoryKey: mandatory,
     nameKey: name,
     valueHelpKey: ?valueHelp,
   };
@@ -326,4 +301,26 @@ final class ExtensionOption {
     name,
     valueHelp,
   );
+}
+
+List<T> _parseOptionList<T>(
+  Object? raw,
+  String typeName,
+  T Function(Map<String, Object?>) fromJson,
+) {
+  if (raw == null) {
+    return List<T>.empty();
+  }
+  if (raw is! List<Object?>) {
+    throw FormatException('Invalid $typeName list: expected List, got ${raw.runtimeType}.');
+  }
+  return <T>[
+    for (final Object? item in raw)
+      if (item case final Map<String, Object?> map)
+        fromJson(map)
+      else
+        throw FormatException(
+          'Invalid $typeName element: expected Map<String, Object?>, got ${item.runtimeType}.',
+        ),
+  ];
 }

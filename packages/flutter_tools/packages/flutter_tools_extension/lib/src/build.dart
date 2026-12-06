@@ -66,9 +66,8 @@ abstract base class BuildTarget {
   /// (registering `--debug`, `--profile`, and `--release` flags accordingly).
   Set<BuildMode> get supportedBuildModes => const <BuildMode>{.debug, .profile, .release};
 
-  /// Whether this target supports `--flavor` on `flutter build <name>` and
-  /// `flutter run` (passing the parsed value via
-  /// [ExtensionBuildContext.flavor]).
+  /// Whether this target supports `--flavor` on `flutter build <name>`
+  /// (passing the parsed value via [ExtensionBuildContext.flavor]).
   bool get supportsFlavors => false;
 
   /// Whether this target supports `--analyze-size` and
@@ -234,36 +233,22 @@ abstract base class BuildService extends ToolExtensionService {
         .toList();
   }
 
-  static (String targetName, ExtensionBuildContext context) _parseBuildRequest(
+  static (String targetName, T context) _parseTargetRequest<T>(
     Map<String, Object?> params,
+    T Function(Map<String, Object?>) fromJson,
   ) {
-    final String targetName;
-    final ExtensionBuildContext context;
     try {
-      targetName = params.requiredField<String>(targetNameParam);
-      context = ExtensionBuildContext.fromJson(params);
+      return (params.requiredField<String>(targetNameParam), fromJson(params));
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);
     }
-    return (targetName, context);
-  }
-
-  static (String targetName, ExtensionAssembleContext context) _parseAssembleRequest(
-    Map<String, Object?> params,
-  ) {
-    final String targetName;
-    final ExtensionAssembleContext context;
-    try {
-      targetName = params.requiredField<String>(targetNameParam);
-      context = ExtensionAssembleContext.fromJson(params);
-    } on FormatException catch (e) {
-      throw RpcException.invalidParams(e.message);
-    }
-    return (targetName, context);
   }
 
   Future<Map<String, Object?>> _buildRpc(Map<String, Object?> params) async {
-    final (String targetName, ExtensionBuildContext context) = _parseBuildRequest(params);
+    final (String targetName, ExtensionBuildContext context) = _parseTargetRequest(
+      params,
+      ExtensionBuildContext.fromJson,
+    );
     final BuildTarget? target = buildTargets
         .where((BuildTarget t) => t.name == targetName)
         .firstOrNull;
@@ -275,7 +260,10 @@ abstract base class BuildService extends ToolExtensionService {
   }
 
   Future<Map<String, Object?>> _assembleRpc(Map<String, Object?> params) async {
-    final (String targetName, ExtensionAssembleContext context) = _parseAssembleRequest(params);
+    final (String targetName, ExtensionAssembleContext context) = _parseTargetRequest(
+      params,
+      ExtensionAssembleContext.fromJson,
+    );
     final AssembleTarget? target = assembleTargets
         .where((AssembleTarget t) => t.name == targetName)
         .firstOrNull;

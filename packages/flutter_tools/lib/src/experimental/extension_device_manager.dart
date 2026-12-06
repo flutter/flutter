@@ -1010,20 +1010,14 @@ class ExtensionBackedDevice extends Device {
     );
     final String? selectedTargetPlatform =
         _targetDevice.targetPlatform ?? target.targetPlatforms.firstOrNull;
-    final Directory outputDir = target.outputDir.contains('{')
-        ? resolveExtensionOutputDir(
-            buildMode: buildMode,
-            buildOutputDir: buildOutputDir,
-            fileSystem: _fileSystem,
-            projectDir: projectDir,
-            target: target,
-            targetPlatform: selectedTargetPlatform,
-          )
-        : _fileSystem.directory(
-            _fileSystem.path.isRelative(target.outputDir)
-                ? _fileSystem.path.join(projectDir.path, target.outputDir)
-                : target.outputDir,
-          );
+    final Directory outputDir = resolveExtensionOutputDir(
+      buildMode: buildMode,
+      buildOutputDir: buildOutputDir,
+      fileSystem: _fileSystem,
+      projectDir: projectDir,
+      target: target,
+      targetPlatform: selectedTargetPlatform,
+    );
     final Map<String, String> resolvedArtifacts = _artifacts != null
         ? resolveExtensionBuildTargetArtifacts(
             artifacts: _artifacts,
@@ -1047,8 +1041,9 @@ class ExtensionBackedDevice extends Device {
           resolvedArtifacts: resolvedArtifacts,
           targetDeviceId: id,
           targetPlatform: selectedTargetPlatform,
-          trackWidgetCreation: buildMode == BuildMode.debug,
-          treeShakeIcons: buildMode.isPrecompiled,
+          trackWidgetCreation:
+              buildMode == BuildMode.debug && debuggingOptions.buildInfo.trackWidgetCreation,
+          treeShakeIcons: debuggingOptions.buildInfo.treeShakeIcons,
         ),
         targetName: buildTargetName,
       );

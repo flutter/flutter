@@ -1018,6 +1018,7 @@ void main() {
       relativeProjectDir,
       defines: <String, String>{
         kBuildMode: BuildMode.release.cliName,
+        kTrackWidgetCreation: 'true',
         kSplitDebugInfo: 'rel_symbols',
         kCodeSizeDirectory: 'rel_code_size',
         kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
@@ -1039,10 +1040,29 @@ void main() {
     expect(relativeContext.mainPath, '/workspace/app/lib/main.dart');
     expect(relativeContext.splitDebugInfo, Uri.parse('file:///workspace/app/rel_symbols/'));
     expect(relativeContext.codeSizeDirectory, Uri.parse('file:///workspace/app/rel_code_size/'));
+    expect(relativeContext.trackWidgetCreation, isFalse);
+    expect(relativeContext.treeShakeIcons, isTrue);
     expect(
       relativeContext.configuration,
       equals(const <String, Object?>{'enable-target': false, 'target-key': 'target-val'}),
     );
+
+    final debugEnvironment = Environment.test(
+      relativeProjectDir,
+      defines: <String, String>{kBuildMode: BuildMode.debug.cliName, kIconTreeShakerFlag: 'true'},
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    await target.build(debugEnvironment);
+
+    final ExtensionAssembleContext debugContext = buildManager.invokedContext!;
+    expect(debugContext.trackWidgetCreation, isTrue);
+    expect(debugContext.treeShakeIcons, isFalse);
   });
 
   test('resolveExtensionOutputDir and resolveExtensionBuildTargetArtifacts honor targetPlatform override', () {
@@ -1076,5 +1096,58 @@ void main() {
       resolvedArtifacts[BuiltInArtifacts.genSnapshot.name],
       equals('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
     );
+  });
+
+  test('ExtensionTarget resolveInputs and build honor defines[kTargetPlatform] override', () async {
+    final buildManager = FakeExtensionBuildManager();
+    final ExtensionTarget target = _createTarget(
+      buildManager: buildManager,
+      inputs: const <ExtensionSource>[ExtensionSource.artifact(BuiltInArtifacts.genSnapshot)],
+    );
+    final overrideEnvironment = Environment.test(
+      fileSystem.currentDirectory,
+      defines: <String, String>{
+        kBuildMode: BuildMode.release.cliName,
+        kTargetPlatform: 'linux-arm64',
+      },
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    final ResolvedFiles resolvedInputs = target.resolveInputs(overrideEnvironment);
+    expect(
+      resolvedInputs.sources.map((File f) => f.path),
+      contains('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
+    );
+
+    await target.build(overrideEnvironment);
+    expect(buildManager.invokedContext!.targetPlatform, 'linux-arm64');
+    expect(
+      buildManager.invokedContext!.resolvedArtifacts[BuiltInArtifacts.genSnapshot.name],
+      equals('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
+    );
+  });
+
+  test('resolveOptionalDirectoryUri normalizes dot-dot segments and relative baseDir', () {
+    fileSystem.currentDirectory = fileSystem.directory('/workspace')..createSync(recursive: true);
+    final Directory relativeBase = fileSystem.directory('app/sub');
+    expect(
+      resolveOptionalDirectoryUri('../symbols', baseDir: relativeBase, fileSystem: fileSystem),
+      Uri.parse('file:///workspace/app/symbols/'),
+    );
+    expect(
+      resolveOptionalDirectoryUri('/abs/a/../b', baseDir: relativeBase, fileSystem: fileSystem),
+      Uri.parse('file:///abs/b/'),
+    );
+    expect(
+      resolveOptionalDirectoryUri(null, baseDir: relativeBase, fileSystem: fileSystem),
+      isNull,
+    );
+    expect(decodeExtensionConfigDefines(null, targetName: 'target'), isEmpty);
+    expect(decodeExtensionConfigDefines('not-json', targetName: 'target'), isEmpty);
   });
 }

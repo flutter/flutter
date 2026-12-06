@@ -219,15 +219,28 @@ void main() {
     });
 
     test('validates targetPlatforms and supportedBuildModes', () {
-      expect(
-        () => ExtensionBuildTarget(
-          description: 'Empty platform in targetPlatforms',
-          name: 'custom-empty-platform',
-          outputDir: '{OUTPUT_DIR}/invalid',
-          targetPlatforms: const <String>{'linux-x64', ''},
-        ),
-        throwsA(isA<AssertionError>()),
-      );
+      for (final invalidPlatform in const <String>['', '.', '..', '../escape', 'a/b', r'a\b']) {
+        expect(
+          () => ExtensionBuildTarget(
+            description: 'Invalid platform in targetPlatforms',
+            name: 'custom-invalid-platform',
+            outputDir: '{OUTPUT_DIR}/invalid',
+            targetPlatforms: <String>{'linux-x64', invalidPlatform},
+          ),
+          throwsA(isA<AssertionError>()),
+          reason: 'Expected AssertionError for platform: "$invalidPlatform"',
+        );
+        expect(
+          () => ExtensionBuildTarget.fromJson(<String, Object?>{
+            'description': 'Invalid targetPlatforms',
+            'name': 'custom-invalid',
+            'outputDir': '{OUTPUT_DIR}/invalid',
+            'targetPlatforms': <Object?>['linux-x64', invalidPlatform],
+          }),
+          throwsFormatException,
+          reason: 'Expected FormatException for platform: "$invalidPlatform"',
+        );
+      }
       expect(
         () => ExtensionBuildTarget(
           description: 'Empty supportedBuildModes',
@@ -236,15 +249,6 @@ void main() {
           supportedBuildModes: const <BuildMode>{},
         ),
         throwsA(isA<AssertionError>()),
-      );
-      expect(
-        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
-          'description': 'Invalid targetPlatforms',
-          'name': 'custom-invalid',
-          'outputDir': '{OUTPUT_DIR}/invalid',
-          'targetPlatforms': <Object?>['linux-x64', ''],
-        }),
-        throwsFormatException,
       );
       expect(
         () => ExtensionBuildTarget.fromJson(const <String, Object?>{
@@ -408,25 +412,35 @@ void main() {
       );
     });
 
-    test('equality and hashCode distinguish different targets and ignore artifact set order', () {
+    test('equality and hashCode ignore artifact set order but preserve targetPlatforms order', () {
       final target1 = ExtensionBuildTarget(
         description: 'Target 1',
         name: 'target-1',
         outputDir: '{OUTPUT_DIR}/target-1',
-        targetPlatforms: const <String>{'linux-x64'},
+        targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
         artifacts: const <ExtensionArtifact>{
           BuiltInArtifacts.icuData,
           BuiltInArtifacts.genSnapshot,
         },
       );
-      final target1Reordered = ExtensionBuildTarget(
+      final target1ReorderedArtifacts = ExtensionBuildTarget(
         description: 'Target 1',
         name: 'target-1',
         outputDir: '{OUTPUT_DIR}/target-1',
-        targetPlatforms: const <String>{'linux-x64'},
+        targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
         artifacts: const <ExtensionArtifact>{
           BuiltInArtifacts.genSnapshot,
           BuiltInArtifacts.icuData,
+        },
+      );
+      final target1ReorderedPlatforms = ExtensionBuildTarget(
+        description: 'Target 1',
+        name: 'target-1',
+        outputDir: '{OUTPUT_DIR}/target-1',
+        targetPlatforms: const <String>{'linux-arm64', 'linux-x64'},
+        artifacts: const <ExtensionArtifact>{
+          BuiltInArtifacts.icuData,
+          BuiltInArtifacts.genSnapshot,
         },
       );
       final target2 = ExtensionBuildTarget(
@@ -436,8 +450,10 @@ void main() {
         targetPlatforms: const <String>{'linux-x64'},
       );
 
-      expect(target1, equals(target1Reordered));
-      expect(target1.hashCode, equals(target1Reordered.hashCode));
+      expect(target1, equals(target1ReorderedArtifacts));
+      expect(target1.hashCode, equals(target1ReorderedArtifacts.hashCode));
+      expect(target1, isNot(equals(target1ReorderedPlatforms)));
+      expect(target1.hashCode, isNot(equals(target1ReorderedPlatforms.hashCode)));
       expect(target1, isNot(equals(target2)));
       expect(target1.hashCode, isNot(equals(target2.hashCode)));
     });
@@ -692,58 +708,25 @@ void main() {
     });
 
     test('fromJson validates executableUri, bundleDirectoryUri, and aotSnapshotFileName', () {
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'executableUri': 'relative/path/app',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'executableUri': 'https://example.com/app',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{'executableUri': 'file:///'}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{'executableUri': 123}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'bundleDirectoryUri': 'file:///path/without/trailing/slash',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'bundleDirectoryUri': 'relative/bundle/',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{'aotSnapshotFileName': ''}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'aotSnapshotFileName': 'lib/libapp.so',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'aotSnapshotFileName': r'lib\libapp.so',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{'aotSnapshotFileName': 42}),
-        throwsFormatException,
-      );
+      final invalidCases = <Map<String, Object?>>[
+        const <String, Object?>{'executableUri': 'relative/path/app'},
+        const <String, Object?>{'executableUri': 'https://example.com/app'},
+        const <String, Object?>{'executableUri': 'file:///'},
+        const <String, Object?>{'executableUri': 123},
+        const <String, Object?>{'bundleDirectoryUri': 'file:///path/without/trailing/slash'},
+        const <String, Object?>{'bundleDirectoryUri': 'relative/bundle/'},
+        const <String, Object?>{'aotSnapshotFileName': ''},
+        const <String, Object?>{'aotSnapshotFileName': 'lib/libapp.so'},
+        const <String, Object?>{'aotSnapshotFileName': r'lib\libapp.so'},
+        const <String, Object?>{'aotSnapshotFileName': 42},
+      ];
+      for (final json in invalidCases) {
+        expect(
+          () => ExtensionBuildResult.fromJson(json),
+          throwsFormatException,
+          reason: 'Expected FormatException for $json',
+        );
+      }
     });
 
     test('equality and hashCode distinguish different results', () {
@@ -779,32 +762,23 @@ void main() {
       expect(parsed.toString(), contains('bundle-custom'));
 
       const defaultFlag = ExtensionFlag(help: 'Default flag', name: 'default-flag');
-      expect(defaultFlag.defaultsTo, isFalse);
-      expect(defaultFlag.deprecated, isNull);
-      expect(defaultFlag.hide, isFalse);
-      expect(defaultFlag.negatable, isTrue);
-      expect(ExtensionFlag.fromJson(defaultFlag.toMap()), equals(defaultFlag));
+      final Map<String, Object?> defaultMap = defaultFlag.toMap();
+      expect(defaultMap.containsKey(ExtensionFlag.defaultsToKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionFlag.hideKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionFlag.negatableKey), isFalse);
+      expect(ExtensionFlag.fromJson(defaultMap), equals(defaultFlag));
       expect(defaultFlag, isNot(equals(flag)));
     });
 
     test('ExtensionFlag.fromJson and listFromJson validate input', () {
-      expect(
-        () => ExtensionFlag.fromJson(const <String, Object?>{'name': '', 'help': 'h'}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionFlag.fromJson(const <String, Object?>{
-          'name': 'flag',
-          'help': 'h',
-          'defaultsTo': 'yes',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () =>
-            ExtensionFlag.fromJson(const <String, Object?>{'name': 'flag', 'help': 'h', 'hide': 1}),
-        throwsFormatException,
-      );
+      final invalidCases = <Map<String, Object?>>[
+        const <String, Object?>{'name': '', 'help': 'h'},
+        const <String, Object?>{'name': 'flag', 'help': 'h', 'defaultsTo': 'yes'},
+        const <String, Object?>{'name': 'flag', 'help': 'h', 'hide': 1},
+      ];
+      for (final json in invalidCases) {
+        expect(() => ExtensionFlag.fromJson(json), throwsFormatException);
+      }
       expect(ExtensionFlag.listFromJson(null), isEmpty);
       expect(() => ExtensionFlag.listFromJson('invalid'), throwsFormatException);
       expect(() => ExtensionFlag.listFromJson(<Object?>[123]), throwsFormatException);
@@ -832,7 +806,7 @@ void main() {
       expect(map[ExtensionOption.defaultsToKey], 'gzip');
       expect(map[ExtensionOption.deprecatedKey], 'Use --archive-format instead.');
       expect(map[ExtensionOption.hideKey], isTrue);
-      expect(map[ExtensionOption.mandatoryKey], isFalse);
+      expect(map.containsKey(ExtensionOption.mandatoryKey), isFalse);
       expect(map[ExtensionOption.valueHelpKey], 'format');
 
       final parsed = ExtensionOption.fromJson(map);
@@ -845,57 +819,48 @@ void main() {
         name: 'profile',
         mandatory: true,
       );
+      expect(mandatoryOption.toMap()[ExtensionOption.mandatoryKey], isTrue);
       expect(ExtensionOption.fromJson(mandatoryOption.toMap()), equals(mandatoryOption));
 
       const defaultOption = ExtensionOption(help: 'Default option', name: 'default-option');
-      expect(defaultOption.hide, isFalse);
-      expect(defaultOption.mandatory, isFalse);
-      expect(defaultOption.defaultsTo, isNull);
-      expect(defaultOption.deprecated, isNull);
-      expect(defaultOption.allowed, isNull);
-      expect(ExtensionOption.fromJson(defaultOption.toMap()), equals(defaultOption));
+      final Map<String, Object?> defaultMap = defaultOption.toMap();
+      expect(defaultMap.containsKey(ExtensionOption.hideKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionOption.mandatoryKey), isFalse);
+      expect(ExtensionOption.fromJson(defaultMap), equals(defaultOption));
       expect(defaultOption, isNot(equals(option)));
     });
 
-    test('ExtensionOption.fromJson and listFromJson validate input', () {
+    test('ExtensionOption constructor asserts and fromJson/listFromJson validate input', () {
       expect(
-        () => ExtensionOption.fromJson(const <String, Object?>{'name': '', 'help': 'h'}),
-        throwsFormatException,
+        () => ExtensionOption(help: 'h', name: 'opt', hide: true, mandatory: true),
+        throwsA(isA<AssertionError>()),
       );
       expect(
-        () => ExtensionOption.fromJson(const <String, Object?>{
-          'name': 'opt',
-          'help': 'h',
-          'mandatory': 'yes',
-        }),
-        throwsFormatException,
+        () => ExtensionOption(help: 'h', name: 'opt', deprecated: 'old', mandatory: true),
+        throwsA(isA<AssertionError>()),
       );
-      expect(
-        () => ExtensionOption.fromJson(const <String, Object?>{
-          'name': 'opt',
-          'help': 'h',
-          'mandatory': true,
-          'defaultsTo': 'val',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionOption.fromJson(const <String, Object?>{
+      final invalidCases = <Map<String, Object?>>[
+        const <String, Object?>{'name': '', 'help': 'h'},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'allowed': <String>[]},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'mandatory': 'yes'},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'mandatory': true, 'defaultsTo': 'val'},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'mandatory': true, 'hide': true},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'mandatory': true, 'deprecated': 'old'},
+        const <String, Object?>{
           'name': 'opt',
           'help': 'h',
           'allowed': <String>['a', 'b'],
           'defaultsTo': 'c',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionOption.fromJson(const <String, Object?>{
-          'name': 'opt',
-          'help': 'h',
-          'allowedHelp': 'not-a-map',
-        }),
-        throwsFormatException,
-      );
+        },
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'allowedHelp': 'not-a-map'},
+      ];
+      for (final json in invalidCases) {
+        expect(
+          () => ExtensionOption.fromJson(json),
+          throwsFormatException,
+          reason: 'Expected FormatException for $json',
+        );
+      }
       expect(ExtensionOption.listFromJson(null), isEmpty);
       expect(() => ExtensionOption.listFromJson('invalid'), throwsFormatException);
       expect(() => ExtensionOption.listFromJson(<Object?>[123]), throwsFormatException);
@@ -937,87 +902,48 @@ void main() {
     });
 
     test('ExtensionBuildContext.fromJson validates directory URIs, buildOptions, configuration, and required bools', () {
-      final validBaseMap = <String, Object?>{
+      const validBaseMap = <String, Object?>{
         'buildMode': 'debug',
         'dartObfuscation': false,
         'flutterRoot': 'file:///flutter/',
         'mainPath': '/project/lib/main.dart',
         'outputDir': 'file:///project/build/',
         'projectRoot': 'file:///project/',
-        'resolvedArtifacts': const <String, Object?>{},
+        'resolvedArtifacts': <String, Object?>{},
         'trackWidgetCreation': true,
         'treeShakeIcons': false,
       };
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'codeSizeDirectory': 'http://example.com/size/',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'codeSizeDirectory': 'file:///project/size_no_slash',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'splitDebugInfo': 'file:///project/symbols_no_slash',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'splitDebugInfo': 'relative/symbols/',
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'buildOptions': const <String, Object?>{'format': null},
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'configuration': const <String, Object?>{'unset': null},
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'configuration': const <String, Object?>{'count': 42},
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'trackWidgetCreation': null,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'treeShakeIcons': null,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionBuildContext.fromJson(<String, Object?>{
-          ...validBaseMap,
-          'dartObfuscation': null,
-        }),
-        throwsFormatException,
-      );
+      final invalidOverrides = <Map<String, Object?>>[
+        const <String, Object?>{'projectRoot': '/project'},
+        const <String, Object?>{'projectRoot': 'file:///project'},
+        const <String, Object?>{'projectRoot': 'file:///project/?q=1'},
+        const <String, Object?>{'projectRoot': 'file:///project/#frag'},
+        const <String, Object?>{'outputDir': 'http://example.com/out/'},
+        const <String, Object?>{'flutterRoot': '/flutter'},
+        const <String, Object?>{'codeSizeDirectory': 'http://example.com/size/'},
+        const <String, Object?>{'codeSizeDirectory': 'file:///project/size_no_slash'},
+        const <String, Object?>{'splitDebugInfo': 'file:///project/symbols_no_slash'},
+        const <String, Object?>{'splitDebugInfo': 'relative/symbols/'},
+        const <String, Object?>{
+          'buildOptions': <String, Object?>{'format': null},
+        },
+        const <String, Object?>{
+          'configuration': <String, Object?>{'unset': null},
+        },
+        const <String, Object?>{
+          'configuration': <String, Object?>{'count': 42},
+        },
+        const <String, Object?>{'trackWidgetCreation': null},
+        const <String, Object?>{'treeShakeIcons': null},
+        const <String, Object?>{'dartObfuscation': null},
+      ];
+      for (final override in invalidOverrides) {
+        expect(
+          () => ExtensionBuildContext.fromJson(<String, Object?>{...validBaseMap, ...override}),
+          throwsFormatException,
+          reason: 'Expected FormatException for override: $override',
+        );
+      }
     });
 
     test(
@@ -1076,6 +1002,8 @@ void main() {
       final invalidOverrides = <Map<String, Object?>>[
         const <String, Object?>{'buildDir': null},
         const <String, Object?>{'buildDir': 'relative/build/'},
+        const <String, Object?>{'buildDir': '/abs/without/scheme/'},
+        const <String, Object?>{'buildDir': 'file:///project/build?q=1'},
         const <String, Object?>{
           'extraDefines': <String, Object?>{'bad': 123},
         },

@@ -107,18 +107,22 @@ void main() {
         expect(assembleTargets, hasLength(1));
         expect(assembleTargets.single.name, 'custom-linux-assemble-only-debug');
 
+        const baseBuildParams = <String, Object?>{
+          ExtensionBuildContext.buildModeKey: 'debug',
+          ExtensionBuildContext.dartObfuscationKey: false,
+          ExtensionBuildContext.flutterRootKey: 'file:///flutter/',
+          ExtensionBuildContext.mainPathKey: '/project/lib/main.dart',
+          ExtensionBuildContext.outputDirKey: 'file:///project/build/linux_extension/x64/debug/',
+          ExtensionBuildContext.projectRootKey: 'file:///project/',
+          ExtensionBuildContext.resolvedArtifactsKey: <String, String>{},
+          ExtensionBuildContext.trackWidgetCreationKey: true,
+          ExtensionBuildContext.treeShakeIconsKey: false,
+        };
+
         await expectLater(
           () => handlers['build']!(<String, Object?>{
-            ExtensionBuildContext.buildModeKey: 'debug',
-            ExtensionBuildContext.dartObfuscationKey: false,
-            ExtensionBuildContext.flutterRootKey: '/flutter',
-            ExtensionBuildContext.mainPathKey: '/project/lib/main.dart',
-            ExtensionBuildContext.outputDirKey: '/project/build/linux_extension/x64/debug',
-            ExtensionBuildContext.projectRootKey: '/project',
-            ExtensionBuildContext.resolvedArtifactsKey: const <String, String>{},
+            ...baseBuildParams,
             BuildService.targetNameParam: LinuxBuildService.customLinuxBuildTargetName,
-            ExtensionBuildContext.trackWidgetCreationKey: true,
-            ExtensionBuildContext.treeShakeIconsKey: false,
           }),
           throwsA(
             isA<ToolExtensionException>().having(
@@ -131,16 +135,8 @@ void main() {
 
         await expectLater(
           () => handlers['build']!(<String, Object?>{
-            ExtensionBuildContext.buildModeKey: 'debug',
-            ExtensionBuildContext.dartObfuscationKey: false,
-            ExtensionBuildContext.flutterRootKey: '/flutter',
-            ExtensionBuildContext.mainPathKey: '/project/lib/main.dart',
-            ExtensionBuildContext.outputDirKey: '/project/build/linux_extension/x64/debug',
-            ExtensionBuildContext.projectRootKey: '/project',
-            ExtensionBuildContext.resolvedArtifactsKey: const <String, String>{},
+            ...baseBuildParams,
             BuildService.targetNameParam: 'unknown-target',
-            ExtensionBuildContext.trackWidgetCreationKey: true,
-            ExtensionBuildContext.treeShakeIconsKey: false,
           }),
           throwsA(
             isA<ToolExtensionException>().having(
@@ -153,17 +149,9 @@ void main() {
 
         await expectLater(
           () => handlers['assemble']!(<String, Object?>{
-            ExtensionAssembleContext.buildDirKey: '/project/.dart_tool/flutter_build',
-            ExtensionBuildContext.buildModeKey: 'debug',
-            ExtensionBuildContext.dartObfuscationKey: false,
-            ExtensionBuildContext.flutterRootKey: '/flutter',
-            ExtensionBuildContext.mainPathKey: '/project/lib/main.dart',
-            ExtensionBuildContext.outputDirKey: '/project/build/linux_extension/x64/debug',
-            ExtensionBuildContext.projectRootKey: '/project',
-            ExtensionBuildContext.resolvedArtifactsKey: const <String, String>{},
+            ...baseBuildParams,
+            ExtensionAssembleContext.buildDirKey: 'file:///project/.dart_tool/flutter_build/',
             BuildService.targetNameParam: 'unknown-assemble-target',
-            ExtensionBuildContext.trackWidgetCreationKey: true,
-            ExtensionBuildContext.treeShakeIconsKey: false,
           }),
           throwsA(
             isA<ToolExtensionException>().having(
@@ -294,13 +282,13 @@ void main() {
     group('build RPC parameter validation', () {
       const validParams = <String, Object?>{
         BuildService.targetNameParam: 'custom-linux-build',
-        ExtensionBuildContext.projectRootKey: '/project',
+        ExtensionBuildContext.projectRootKey: 'file:///project/',
         ExtensionBuildContext.mainPathKey: '/project/lib/main.dart',
         ExtensionBuildContext.buildModeKey: 'debug',
         ExtensionBuildContext.dartObfuscationKey: false,
-        ExtensionBuildContext.flutterRootKey: '/flutter',
-        ExtensionBuildContext.outputDirKey: '/out',
-        ExtensionAssembleContext.buildDirKey: '/build',
+        ExtensionBuildContext.flutterRootKey: 'file:///flutter/',
+        ExtensionBuildContext.outputDirKey: 'file:///out/',
+        ExtensionAssembleContext.buildDirKey: 'file:///build/',
         ExtensionBuildContext.resolvedArtifactsKey: <String, String>{},
         ExtensionBuildContext.trackWidgetCreationKey: true,
         ExtensionBuildContext.treeShakeIconsKey: false,
@@ -332,7 +320,12 @@ void main() {
         (
           'relative projectRoot',
           <String, Object?>{ExtensionBuildContext.projectRootKey: 'relative/path'},
-          'Missing or invalid "${ExtensionBuildContext.projectRootKey}" parameter.',
+          'Invalid "${ExtensionBuildContext.projectRootKey}": expected trailing-slash-terminated absolute file: URI.',
+        ),
+        (
+          'projectRoot with query',
+          <String, Object?>{ExtensionBuildContext.projectRootKey: 'file:///project/?q=1'},
+          'Invalid "${ExtensionBuildContext.projectRootKey}": expected trailing-slash-terminated absolute file: URI.',
         ),
         (
           'missing flutterRoot',
@@ -342,7 +335,7 @@ void main() {
         (
           'relative flutterRoot',
           <String, Object?>{ExtensionBuildContext.flutterRootKey: 'relative/flutter'},
-          'Missing or invalid "${ExtensionBuildContext.flutterRootKey}" parameter.',
+          'Invalid "${ExtensionBuildContext.flutterRootKey}": expected trailing-slash-terminated absolute file: URI.',
         ),
         (
           'missing mainPath',
@@ -367,7 +360,7 @@ void main() {
         (
           'relative outputDir',
           <String, Object?>{ExtensionBuildContext.outputDirKey: 'relative/output'},
-          'Missing or invalid "${ExtensionBuildContext.outputDirKey}" parameter.',
+          'Invalid "${ExtensionBuildContext.outputDirKey}": expected trailing-slash-terminated absolute file: URI.',
         ),
         (
           'missing resolvedArtifacts',
@@ -416,7 +409,7 @@ void main() {
             (
               'relative buildDir',
               <String, Object?>{ExtensionAssembleContext.buildDirKey: 'relative/build'},
-              'Missing or invalid "${ExtensionAssembleContext.buildDirKey}" parameter.',
+              'Invalid "${ExtensionAssembleContext.buildDirKey}": expected trailing-slash-terminated absolute file: URI.',
             ),
           ];
 

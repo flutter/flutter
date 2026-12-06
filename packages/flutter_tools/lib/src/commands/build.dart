@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:args/args.dart' show Option;
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode;
 import 'package:meta/meta.dart';
 
@@ -13,7 +14,6 @@ import '../base/common.dart' show throwToolExit;
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../base/platform.dart';
 import '../base/template.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
@@ -28,7 +28,9 @@ import '../features.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
+import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
 import '../template.dart';
+import '../web/web_options.dart';
 import '../windows/visual_studio.dart';
 import 'build_aar.dart';
 import 'build_apk.dart';
@@ -279,15 +281,11 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
     required super.verboseHelp,
   }) : super(logger: toolContext.logger) {
     final Set<BuildMode> supportedModes = target.supportedBuildModes;
-    if (supportedModes.contains(BuildMode.release)) {
-      defaultBuildMode = BuildMode.release;
-    } else if (supportedModes.contains(BuildMode.debug)) {
-      defaultBuildMode = BuildMode.debug;
-    } else if (supportedModes.contains(BuildMode.profile)) {
-      defaultBuildMode = BuildMode.profile;
-    } else {
-      defaultBuildMode = supportedModes.first;
-    }
+    defaultBuildMode = const <BuildMode>[
+      .release,
+      .debug,
+      .profile,
+    ].firstWhere(supportedModes.contains, orElse: () => supportedModes.first);
     registerOptionBundle(const CommonBuildOptionsBundle());
     registerOptionBundle(const DartCompileOptionsBundle());
     argParser.addDescriptors(<OptionDescriptor<Object?>>[
@@ -305,7 +303,6 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
         BuildInfoOptions.analyzeSize,
         BuildInfoOptions.codeSizeDirectory,
       ],
-      BuildInfoOptions.performanceMeasurementFile,
     ], verboseHelp: verboseHelp);
 
     if (target.targetPlatforms.length > 1) {
@@ -319,63 +316,75 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
 
     final String extensionName = _buildManager.extensionNameForBuildTarget(target.name);
     for (final ExtensionFlag flag in target.flags) {
-      if (argParser.options.containsKey(flag.name)) {
-        logger.printWarning(
-          'Skipping custom build flag "--${flag.name}" on build target "${target.name}" '
-          'from extension "$extensionName" because an option with that name already exists.',
-        );
-        continue;
-      }
-      try {
-        argParser.addFlag(
+      if (_registerCustomOption(
+        extensionName: extensionName,
+        isNegatableFlag: flag.negatable,
+        kind: 'flag',
+        name: flag.name,
+        register: () => argParser.addFlag(
           flag.name,
           defaultsTo: flag.defaultsTo,
           help: flag.help,
           hide: !verboseHelp && (flag.hide || flag.deprecated != null),
           negatable: flag.negatable,
-        );
-      } on ArgumentError catch (e) {
-        logger.printWarning(
-          'Skipping invalid custom build flag "--${flag.name}" on build target "${target.name}" '
-          'from extension "$extensionName": ${e.message}',
-        );
-        continue;
+        ),
+      )) {
+        _registeredFlags.add(flag);
       }
-      _registeredFlags.add(flag);
     }
 
     for (final ExtensionOption option in target.options) {
-      if (argParser.options.containsKey(option.name)) {
-        logger.printWarning(
-          'Skipping custom build option "--${option.name}" on build target "${target.name}" '
-          'from extension "$extensionName" because an option with that name already exists.',
-        );
-        continue;
-      }
-      try {
-        argParser.addOption(
+      if (_registerCustomOption(
+        extensionName: extensionName,
+        isNegatableFlag: false,
+        kind: 'option',
+        name: option.name,
+        register: () => argParser.addOption(
           option.name,
           allowed: option.allowed,
           allowedHelp: option.allowedHelp,
           defaultsTo: option.defaultsTo,
           help: option.help,
-          hide: !verboseHelp && (option.hide || option.deprecated != null),
+          hide: !verboseHelp && !option.mandatory && (option.hide || option.deprecated != null),
           mandatory: option.mandatory,
           valueHelp: option.valueHelp,
-        );
-      } on ArgumentError catch (e) {
-        logger.printWarning(
-          'Skipping invalid custom build option "--${option.name}" on build target "${target.name}" '
-          'from extension "$extensionName": ${e.message}',
-        );
-        continue;
+        ),
+      )) {
+        _registeredOptions.add(option);
       }
-      _registeredOptions.add(option);
     }
   }
 
   static const String _targetPlatformOption = 'target-platform';
-  static const String _deviceIdGlobalOption = 'device-id';
+
+  // Built-in option names read via OptionDescriptor.getValue/hasOption in
+  // FlutterCommand.{getBuildMode,getBuildInfo,_updateCacheAndValidate} even
+  // when omitted from argParser for a specific target capability profile.
+  static final _reservedBuiltInOptions = <String>{
+    BuildInfoOptions.analyzeSize.name,
+    BuildInfoOptions.androidGradleDaemon.name,
+    BuildInfoOptions.androidProjectArg.name,
+    BuildInfoOptions.androidProjectCacheDir.name,
+    BuildInfoOptions.androidSkipBuildDependencyValidation.name,
+    BuildInfoOptions.assumeInitializeFromDillUpToDate.name,
+    BuildInfoOptions.codeSizeDirectory.name,
+    BuildInfoOptions.flavor.name,
+    BuildInfoOptions.frontendServerStarterPath.name,
+    BuildInfoOptions.initializeFromDill.name,
+    BuildInfoOptions.performanceMeasurementFile.name,
+    CommonOptions.debugMode.name,
+    CommonOptions.deviceConnection.name,
+    CommonOptions.deviceTimeout.name,
+    CommonOptions.jitReleaseMode.name,
+    CommonOptions.localWebSdk.name,
+    CommonOptions.machine.name,
+    CommonOptions.offline.name,
+    CommonOptions.profileMode.name,
+    CommonOptions.releaseMode.name,
+    DebuggingOptionDescriptors.enableHcpp.name,
+    WebOptions.deprecatedJsInterop.name,
+    WebOptions.webResourcesCdn.name,
+  };
 
   final ExtensionBuildManager _buildManager;
   final _registeredFlags = <ExtensionFlag>[];
@@ -390,6 +399,56 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
   @override
   String get description => target.description;
 
+  bool _registerCustomOption({
+    required String extensionName,
+    required bool isNegatableFlag,
+    required String kind,
+    required String name,
+    required void Function() register,
+  }) {
+    final bool collidesWithExisting =
+        _reservedBuiltInOptions.contains(name) || argParser.findByNameOrAlias(name) != null;
+    var collidesWithNegated = false;
+    if (name.startsWith('no-')) {
+      final String baseName = name.substring(3);
+      final Option? existing = argParser.findByNameOrAlias(baseName);
+      collidesWithNegated =
+          _reservedBuiltInOptions.contains(baseName) ||
+          (existing != null && existing.isFlag && (existing.negatable ?? false));
+    }
+    final bool collidesWithNoPrefix =
+        isNegatableFlag &&
+        (_reservedBuiltInOptions.contains('no-$name') ||
+            argParser.findByNameOrAlias('no-$name') != null);
+    if (collidesWithExisting || collidesWithNegated || collidesWithNoPrefix) {
+      logger.printWarning(
+        'Skipping custom build $kind "--$name" on build target "${target.name}" '
+        'from extension "$extensionName" because an option with that name already exists.',
+      );
+      return false;
+    }
+    try {
+      register();
+    } on ArgumentError catch (e) {
+      logger.printWarning(
+        'Skipping invalid custom build $kind "--$name" on build target "${target.name}" '
+        'from extension "$extensionName": ${e.message}',
+      );
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  Future<void> validateCommand() async {
+    for (final ExtensionOption option in _registeredOptions) {
+      if (option.mandatory && !argResults!.wasParsed(option.name)) {
+        usageException('Option "--${option.name}" is mandatory.');
+      }
+    }
+    await super.validateCommand();
+  }
+
   @override
   Future<FlutterCommandResult> runCommand() async {
     final ToolContext(
@@ -397,7 +456,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
       :Cache cache,
       :Config config,
       :FileSystem fs,
-      :Platform platform,
+      :FileSystemUtils fileSystemUtils,
     ) = toolContext;
 
     for (final ExtensionFlag(:String? deprecated, :String name) in _registeredFlags) {
@@ -439,9 +498,8 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
       for (final ExtensionOption(:String name) in _registeredOptions)
         if (stringArg(name) case final String value) name: value,
     };
-    final String? targetDeviceId = switch (globalResults?[_deviceIdGlobalOption]) {
+    final String? targetDeviceId = switch (globalResults?[FlutterGlobalOptions.kDeviceIdOption]) {
       final String id when id.isNotEmpty => id,
-      final List<String> ids when ids.isNotEmpty => ids.first,
       _ => null,
     };
     final Uri? splitDebugInfo = resolveOptionalDirectoryUri(
@@ -482,7 +540,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
           splitDebugInfo: splitDebugInfo,
           targetDeviceId: targetDeviceId,
           targetPlatform: selectedTargetPlatform,
-          trackWidgetCreation: buildInfo.trackWidgetCreation,
+          trackWidgetCreation: buildInfo.mode == BuildMode.debug && buildInfo.trackWidgetCreation,
           treeShakeIcons: buildInfo.treeShakeIcons,
         ),
         targetName: target.name,
@@ -523,7 +581,6 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
         precompilerTrace: precompilerTrace,
         type: target.name,
       );
-      final fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
       final File outputFile = fileSystemUtils.getUniqueFile(
         fs.directory(fileSystemUtils.homeDirPath).childDirectory('.flutter-devtools'),
         '$analysisPlatform-code-size-analysis',

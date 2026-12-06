@@ -997,6 +997,39 @@ void main() {
       expect(buildManager.lastTargetName, 'custom-linux-build');
       expect(buildManager.lastBuildContext?.targetDeviceId, 'test_device_id');
       expect(buildManager.lastBuildContext?.mainPath, '/workspace/app/lib/main.dart');
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isTrue);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+
+      // Honors explicit --no-track-widget-creation in debug mode.
+      await device.startApp(
+        null,
+        debuggingOptions: DebuggingOptions.enabled(
+          const BuildInfo(
+            BuildMode.debug,
+            '',
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+
+      // Masks trackWidgetCreation in release mode and honors explicit treeShakeIcons.
+      await device.startApp(
+        null,
+        debuggingOptions: DebuggingOptions.disabled(
+          const BuildInfo(
+            BuildMode.release,
+            '',
+            trackWidgetCreation: true,
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
     });
 
     test('ExtensionDeviceClient.launchApp and stopApp log error and return false on ToolExtensionException', () async {

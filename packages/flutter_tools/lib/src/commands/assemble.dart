@@ -3,7 +3,8 @@
 // found in the LICENSE file.
 
 import 'package:args/args.dart';
-import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionAssembleTarget;
+import 'package:flutter_tools_core/flutter_tools_core.dart'
+    show ExtensionAssembleTarget, ToolExtensionException;
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -214,13 +215,13 @@ class AssembleCommand extends FlutterCommand {
   Future<Event> unifiedAnalyticsUsageValues(String commandPath) async => Event.commandUsageValues(
     workflow: commandPath,
     commandHasTerminal: hasTerminal,
-    buildBundleTargetPlatform: _environment.defines[kTargetPlatform],
+    buildBundleTargetPlatform: _cliDefines[kTargetPlatform],
     buildBundleIsModule: project.isModule,
   );
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
-    final String? platform = _environment.defines[kTargetPlatform];
+    final String? platform = _cliDefines[kTargetPlatform];
     if (platform == null) {
       return super.requiredArtifacts;
     }
@@ -299,7 +300,22 @@ class AssembleCommand extends FlutterCommand {
     return false;
   }
 
-  late final Environment _environment = _createEnvironment();
+  late final Map<String, String> _cliDefines = _parseCliDefines();
+
+  Map<String, String> _parseCliDefines() {
+    List<String> decodedDefines;
+    try {
+      decodedDefines = decodeDartDefines(<String, String>{
+        'dart-define': getValue(CommonOptions.dartDefines).join(','),
+      }, 'dart-define');
+    } on FormatException {
+      throwToolExit(
+        'Error parsing assemble command: The -Pdart-defines argument contains non-base64 encoded data. '
+        'Check your build command and try again.',
+      );
+    }
+    return _parseDefines(<String>[...getValue(_define), ...decodedDefines]);
+  }
 
   /// The environmental configuration for a build invocation.
   Environment _createEnvironment({Map<String, String> extraDefines = const <String, String>{}}) {
@@ -323,24 +339,12 @@ class AssembleCommand extends FlutterCommand {
       output = fs.path.join(project.directory.path, output);
     }
 
-    List<String> decodedDefines;
-    try {
-      decodedDefines = decodeDartDefines({
-        'dart-define': getValue(CommonOptions.dartDefines).join(','),
-      }, 'dart-define');
-    } on FormatException {
-      throwToolExit(
-        'Error parsing assemble command: The -Pdart-defines argument contains non-base64 encoded data. '
-        'Check your build command and try again.',
-      );
-    }
-
     return Environment(
       outputDir: fs.directory(output),
       buildDir: project.directory.childDirectory('.dart_tool').childDirectory('flutter_build'),
       projectDir: project.directory,
       packageConfigPath: packageConfigPath(),
-      defines: _parseDefines([...getValue(_define), ...decodedDefines], extraDefines: extraDefines),
+      defines: <String, String>{..._cliDefines, ...extraDefines},
       inputs: _parseDefines(getValue(_input)),
       cacheDir: cache.getRoot(),
       flutterRootDir: fs.directory(cache.flutterRoot),
@@ -360,10 +364,7 @@ class AssembleCommand extends FlutterCommand {
     );
   }
 
-  Map<String, String> _parseDefines(
-    List<String> values, {
-    Map<String, String> extraDefines = const <String, String>{},
-  }) {
+  Map<String, String> _parseDefines(List<String> values) {
     final results = <String, String>{};
     for (final chunk in values) {
       if (chunk.isEmpty) {
@@ -397,7 +398,6 @@ class AssembleCommand extends FlutterCommand {
     if (wasParsed(BuildInfoOptions.extraFrontEndOptions)) {
       results[kExtraFrontEndOptions] = getValue(BuildInfoOptions.extraFrontEndOptions).join(',');
     }
-    results.addAll(extraDefines);
     return results;
   }
 
@@ -433,10 +433,18 @@ class AssembleCommand extends FlutterCommand {
       if (extensionTargets.isNotEmpty) {
         final targetConfigs = <String, Map<String, Object?>>{};
         for (final extTarget in extensionTargets) {
-          final Map<String, Object?> config = await extensionBuildManager
-              .getAssembleTargetConfiguration(extTarget.name);
-          if (config.isNotEmpty) {
-            targetConfigs[extTarget.name] = config;
+          try {
+            final Map<String, Object?> config = await extensionBuildManager
+                .getAssembleTargetConfiguration(extTarget.name);
+            if (config.isNotEmpty) {
+              targetConfigs[extTarget.name] = config;
+            }
+          } on ToolExtensionException catch (e) {
+            throwToolExit(
+              e.message.isNotEmpty
+                  ? 'Failed to resolve configuration for assemble target "${extTarget.name}": ${e.message}'
+                  : 'Failed to resolve configuration for assemble target "${extTarget.name}".',
+            );
           }
         }
         if (targetConfigs.isNotEmpty) {
@@ -444,9 +452,7 @@ class AssembleCommand extends FlutterCommand {
         }
       }
     }
-    final Environment environment = extensionDefines.isEmpty
-        ? _environment
-        : _createEnvironment(extraDefines: extensionDefines);
+    final Environment environment = _createEnvironment(extraDefines: extensionDefines);
     final nonDeferredTargets = <Target>[];
     final List<Target> deferredTargets = <AndroidAotDeferredComponentsBundle>[];
     for (final target in targets) {
