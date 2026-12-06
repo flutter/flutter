@@ -65,6 +65,12 @@ import 'ticker_provider.dart';
 /// ```
 /// {@end-tool}
 ///
+/// Inserting or removing an item changes the index of every item after it. To
+/// keep the [State] of those items, consider giving each widget returned by
+/// [itemBuilder] a [Key] and providing a [findChildIndexCallback]
+/// (`findItemIndexCallback` for [AnimatedList.separated]) that returns the
+/// current index of the item with that key.
+///
 /// See also:
 ///
 ///  * [SliverAnimatedList], a sliver that animates items when they are inserted
@@ -76,9 +82,14 @@ import 'ticker_provider.dart';
 class AnimatedList extends _AnimatedScrollView {
   /// Creates a scrolling container that animates items when they are inserted
   /// or removed.
+  ///
+  /// If [findChildIndexCallback] is provided, it is used to find the new index
+  /// of a keyed item after other items are inserted or removed, which lets the
+  /// item keep its [State].
   const AnimatedList({
     super.key,
     required super.itemBuilder,
+    super.findChildIndexCallback,
     super.initialItemCount = 0,
     super.scrollDirection = Axis.vertical,
     super.reverse = false,
@@ -98,6 +109,21 @@ class AnimatedList extends _AnimatedScrollView {
   /// [GlobalKey] or use the static [of] method from an item's input callback.
   ///
   /// This widget is similar to one created by [ListView.separated].
+  ///
+  /// If `findItemIndexCallback` is provided, it is used to find the new index
+  /// of a keyed item after other items are inserted or removed, which lets the
+  /// item keep its [State]. It is called with the [Key] of a child of the list
+  /// and should return the index of the item with that key, or null if no item
+  /// in the list has that key, for example if the key belongs to a separator
+  /// or to an item that is being removed.
+  ///
+  /// The indices returned by `findItemIndexCallback` exclude separators. For
+  /// example, in a list with 3 items and 2 separators:
+  /// * Item indices: 0, 1, 2
+  /// * Child indices: 0 (item), 1 (separator), 2 (item), 3 (separator), 4 (item)
+  ///
+  /// For the key of the last item, `findItemIndexCallback` should return 2,
+  /// not 4.
   ///
   /// {@tool dartpad}
   /// This sample application uses an [AnimatedList.separated] to create an effect when
@@ -164,6 +190,7 @@ class AnimatedList extends _AnimatedScrollView {
     required AnimatedItemBuilder itemBuilder,
     required AnimatedItemBuilder separatorBuilder,
     required AnimatedItemBuilder super.removedSeparatorBuilder,
+    ChildIndexGetter? findItemIndexCallback,
     int initialItemCount = 0,
     super.scrollDirection = Axis.vertical,
     super.reverse = false,
@@ -184,6 +211,12 @@ class AnimatedList extends _AnimatedScrollView {
            }
            return separatorBuilder(context, itemIndex, animation);
          },
+         findChildIndexCallback: findItemIndexCallback == null
+             ? null
+             : (Key key) {
+                 final int? itemIndex = findItemIndexCallback(key);
+                 return itemIndex == null ? null : itemIndex * 2;
+               },
        );
 
   /// The state from the closest instance of this class that encloses the given
@@ -319,6 +352,7 @@ class AnimatedListState extends _AnimatedScrollViewState<AnimatedList> {
       SliverAnimatedList(
         key: _sliverAnimatedMultiBoxKey,
         itemBuilder: widget.itemBuilder,
+        findChildIndexCallback: widget.findChildIndexCallback,
         initialItemCount: widget.initialItemCount,
       ),
       widget.scrollDirection,
@@ -374,6 +408,11 @@ class AnimatedListState extends _AnimatedScrollViewState<AnimatedList> {
 /// ```
 /// {@end-tool}
 ///
+/// Inserting or removing an item changes the index of every item after it. To
+/// keep the [State] of those items, consider giving each widget returned by
+/// [itemBuilder] a [Key] and providing a [findChildIndexCallback] that returns
+/// the current index of the item with that key.
+///
 /// See also:
 ///
 /// * [SliverAnimatedGrid], a sliver which animates items when they are inserted
@@ -385,10 +424,15 @@ class AnimatedListState extends _AnimatedScrollViewState<AnimatedList> {
 class AnimatedGrid extends _AnimatedScrollView {
   /// Creates a scrolling container that animates items when they are inserted
   /// or removed.
+  ///
+  /// If [findChildIndexCallback] is provided, it is used to find the new index
+  /// of a keyed item after other items are inserted or removed, which lets the
+  /// item keep its [State].
   const AnimatedGrid({
     super.key,
     required super.itemBuilder,
     required this.gridDelegate,
+    super.findChildIndexCallback,
     super.initialItemCount = 0,
     super.scrollDirection = Axis.vertical,
     super.reverse = false,
@@ -532,6 +576,7 @@ class AnimatedGridState extends _AnimatedScrollViewState<AnimatedGrid> {
         key: _sliverAnimatedMultiBoxKey,
         gridDelegate: widget.gridDelegate,
         itemBuilder: widget.itemBuilder,
+        findChildIndexCallback: widget.findChildIndexCallback,
         initialItemCount: widget.initialItemCount,
       ),
       widget.scrollDirection,
@@ -546,6 +591,7 @@ abstract class _AnimatedScrollView extends StatefulWidget {
     super.key,
     required this.itemBuilder,
     this.removedSeparatorBuilder,
+    this.findChildIndexCallback,
     this.initialItemCount = 0,
     this.scrollDirection = Axis.vertical,
     this.reverse = false,
@@ -591,6 +637,22 @@ abstract class _AnimatedScrollView extends StatefulWidget {
   /// `removeItem` removes an item immediately.
   /// {@endtemplate}
   final AnimatedItemBuilder? removedSeparatorBuilder;
+
+  /// {@macro flutter.widgets.SliverChildBuilderDelegate.findChildIndexCallback}
+  ///
+  /// The index to return is the one that [itemBuilder] is called with for the
+  /// item. Removed items do not count, even while they are still animating
+  /// out, and the callback should return null for their keys.
+  ///
+  /// When this callback is provided, a widget that is built to animate a
+  /// removed item out must not have the same [Key] as an item that is in the
+  /// list at the same time, which can happen if an item is removed and
+  /// inserted again to move it.
+  ///
+  /// For [AnimatedList.separated], this is created from the
+  /// `findItemIndexCallback` argument and returns child indices, which count
+  /// both items and separators.
+  final ChildIndexGetter? findChildIndexCallback;
 
   /// {@template flutter.widgets.AnimatedScrollView.initialItemCount}
   /// The number of items the [AnimatedList] or [AnimatedGrid] will start with.
