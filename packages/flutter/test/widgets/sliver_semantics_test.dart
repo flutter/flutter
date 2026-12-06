@@ -239,6 +239,11 @@ void main() {
                               label: 'Item 4',
                               textDirection: TextDirection.ltr,
                             ),
+                            TestSemantics(
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 5',
+                              textDirection: TextDirection.ltr,
+                            ),
                           ],
                         ),
                       ],
@@ -955,6 +960,12 @@ void main() {
                               TestSemantics(
                                 tags: <SemanticsTag>[RenderViewport.useTwoPaneSemantics],
                                 flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                                label: 'Backward Item 1',
+                                textDirection: TextDirection.ltr,
+                              ),
+                              TestSemantics(
+                                tags: <SemanticsTag>[RenderViewport.useTwoPaneSemantics],
+                                flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                                 label: 'Backward Item 0',
                                 textDirection: TextDirection.ltr,
                               ),
@@ -1080,6 +1091,12 @@ void main() {
                                 tags: <SemanticsTag>[RenderViewport.useTwoPaneSemantics],
                                 flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                                 label: 'Forward Item 0',
+                                textDirection: TextDirection.ltr,
+                              ),
+                              TestSemantics(
+                                tags: <SemanticsTag>[RenderViewport.useTwoPaneSemantics],
+                                flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                                label: 'Forward Item 1',
                                 textDirection: TextDirection.ltr,
                               ),
                             ],
