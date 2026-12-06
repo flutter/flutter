@@ -293,4 +293,99 @@ environment:
       ),
     );
   });
+
+  test(
+    'ExtensionConnection.spawnUri sanitizes const Map and CastMap payloads under --enable-asserts',
+    () async {
+      var assertsEnabled = false;
+      assert(() {
+        assertsEnabled = true;
+        return true;
+      }());
+      expect(assertsEnabled, isTrue);
+
+      final Directory tempDir = createResolvedTempDirectorySync('const_map_ext.');
+      addTearDown(() => tryToDelete(tempDir));
+
+      final File scriptFile = tempDir.childFile('const_map_extension.dart')
+        ..writeAsStringSync(r'''
+import 'dart:async';
+
+import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+
+final class _ConstMapService extends ToolExtensionService {
+  @override
+  String get namespace => 'echo';
+
+  @override
+  Future<Map<String, ExtensionRpcHandler>> initialize() async => <String, ExtensionRpcHandler>{
+    'roundTrip': (Map<String, Object?> params) {
+      final Object? top = params['k'];
+      final Map<String, Object?> nested = params['nested']! as Map<String, Object?>;
+      final List<Object?> items = params['items']! as List<Object?>;
+      final Map<String, Object?> itemMap = items.first! as Map<String, Object?>;
+      if (top != 'v' || nested['inner'] != 'ok' || itemMap['item'] != 1) {
+        throw StateError('Unexpected params: $params');
+      }
+      return const <String, Object?>{
+        'k': 'v',
+        'nested': <String, Object?>{'inner': 'ok'},
+        'items': <Object?>[
+          <String, Object?>{'item': 1},
+        ],
+      };
+    },
+    'echoCast': (Map<String, Object?> params) => params['castKey'],
+  };
+}
+
+void main(List<String> args, Object? sendPort) {
+  unawaited(
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[_ConstMapService()],
+      extensionName: 'const_map_ext',
+    ),
+  );
+}
+''');
+
+      final Uri? packageConfigUri = await Isolate.packageConfig;
+      expect(packageConfigUri, isNotNull);
+
+      final logger = BufferLogger.test();
+      final ExtensionConnection connection = await ExtensionConnection.spawnUri(
+        scriptFile.uri,
+        extensionName: 'const_map_ext',
+        logger: logger,
+        packageConfigUri: packageConfigUri!,
+      );
+      addTearDown(connection.dispose);
+
+      final Object? response = await connection.sendRequest(
+        'echo.roundTrip',
+        params: const <String, Object?>{
+          'k': 'v',
+          'nested': <String, Object?>{'inner': 'ok'},
+          'items': <Object?>[
+            <String, Object?>{'item': 1},
+          ],
+        },
+      );
+      expect(response, isA<Map<String, Object?>>());
+      final resultMap = response! as Map<String, Object?>;
+      expect(resultMap['k'], 'v');
+      expect((resultMap['nested']! as Map<String, Object?>)['inner'], 'ok');
+      expect(((resultMap['items']! as List<Object?>).first! as Map<String, Object?>)['item'], 1);
+
+      final rawCastSource = <Object?, Object?>{'castKey': 'castVal'};
+      expect(
+        await connection.sendRequest(
+          'echo.echoCast',
+          params: rawCastSource.cast<String, Object?>(),
+        ),
+        'castVal',
+      );
+    },
+  );
 }

@@ -212,17 +212,9 @@ class ExtensionDebuggingOptions {
   ///
   /// Throws a [FormatException] if required fields are missing or invalid.
   factory ExtensionDebuggingOptions.fromJson(Map<String, Object?> json) {
-    final BuildMode buildMode = _parseBuildMode(json.requiredField<String>(buildModeKey), json);
+    final BuildMode buildMode = _parseBuildMode(json, buildModeKey);
     final bool debuggingEnabled = json.requiredField<bool>(debuggingEnabledKey);
     return ExtensionDebuggingOptions(buildMode: buildMode, debuggingEnabled: debuggingEnabled);
-  }
-
-  static BuildMode _parseBuildMode(String modeName, Map<String, Object?> json) {
-    try {
-      return BuildMode.fromCliName(modeName);
-    } on ArgumentError catch (e) {
-      throw FormatException('Invalid "$buildModeKey": ${e.message}', json);
-    }
   }
 
   /// Map key for [buildMode].
@@ -393,12 +385,7 @@ final class ExtensionApplicationResolutionContext {
   /// Throws a [FormatException] if required fields are missing or invalid.
   factory ExtensionApplicationResolutionContext.fromJson(Map<String, Object?> json) {
     final String deviceId = json.requiredField<String>(deviceIdKey);
-    final BuildMode buildMode;
-    try {
-      buildMode = BuildMode.fromCliName(json.requiredField<String>(buildModeKey));
-    } on ArgumentError catch (e) {
-      throw FormatException('Invalid "$buildModeKey": ${e.message}');
-    }
+    final BuildMode buildMode = _parseBuildMode(json, buildModeKey);
     final project = ExtensionFlutterProject.fromJson(
       json.requiredField<Map<String, Object?>>(projectKey),
     );
@@ -539,4 +526,12 @@ final class ExtensionApplicationPackage {
 
   @override
   int get hashCode => Object.hash(appId, bundleUri);
+}
+
+BuildMode _parseBuildMode(Map<String, Object?> json, String key) {
+  try {
+    return BuildMode.fromCliName(json.requiredField<String>(key));
+  } on ArgumentError catch (e) {
+    throw FormatException('Invalid "$key": ${e.message}');
+  }
 }

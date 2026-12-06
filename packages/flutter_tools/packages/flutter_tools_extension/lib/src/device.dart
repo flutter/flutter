@@ -335,13 +335,9 @@ abstract base class DeviceService extends ToolExtensionService {
   }
 
   Future<Object?> _launchEmulatorRpc(Map<String, Object?> params) async {
-    final String emulatorId;
+    final String emulatorId = _parseNonEmptyString(params, emulatorIdParam);
     final bool coldBoot;
     try {
-      emulatorId = params.requiredField<String>(emulatorIdParam);
-      if (emulatorId.isEmpty) {
-        throw const FormatException('Invalid "$emulatorIdParam": must not be empty.');
-      }
       coldBoot = params.optionalField<bool>(coldBootParam, defaultValue: false);
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);

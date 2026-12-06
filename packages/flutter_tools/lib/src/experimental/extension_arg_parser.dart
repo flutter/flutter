@@ -19,7 +19,8 @@ import '../runner/flutter_command.dart';
 ///
 /// Because `ArgParser` instances in `package:args` cannot be mutated once options
 /// or commands are registered, dynamic commands must reconstruct their `argParser`
-/// when new extension capabilities (such as project templates) are discovered.
+/// when new extension capabilities (such as configuration options or platform
+/// templates) are discovered.
 mixin ExtensionArgParserMixin on FlutterCommand {
   ArgParser? _baseArgParser;
   ArgParser? _dynamicArgParser;

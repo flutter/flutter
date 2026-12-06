@@ -411,8 +411,9 @@ class ExtensionConnection {
     try {
       isolate = await isolateLauncher(receivePort.sendPort, errorPort.sendPort, exitPort.sendPort);
       logger.printTrace('ExtensionConnection isolate spawned; connecting IsolateChannel...');
-      final channel = IsolateChannel<Object?>.connectReceive(receivePort);
-      final peer = json_rpc.Peer.withoutJson(channel);
+      final peer = json_rpc.Peer.withoutJson(
+        IsolateChannel<Object?>.connectReceive(receivePort).changeSink(sanitizeIsolateSink),
+      );
 
       peer.registerMethod(ToolExtensionEntryPoint.logNotificationMethod, (
         json_rpc.Parameters params,

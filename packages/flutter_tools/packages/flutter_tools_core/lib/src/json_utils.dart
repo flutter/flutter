@@ -2,10 +2,59 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'exception.dart';
 
 const _kRpcRequestDataKey = 'request';
 final _kWindowsDriveSegmentPattern = RegExp(r'^[a-zA-Z]:$');
+
+/// Internal transport utility for `ExtensionConnection` and
+/// `ToolExtensionEntryPoint` (not partner API).
+///
+/// Wraps [sink] so every outbound payload is recursively copied into plain
+/// mutable [Map] and [List] instances before crossing an `IsolateChannel`.
+///
+/// Sending a `const Map` (`_ImmutableMap`) across `Isolate.spawnUri`
+/// isolate-group boundaries leaves its internal hash index uninitialized in a
+/// way that trips `dart:_compact_hash` assertions when indexed under
+/// `--enable-asserts`, and view/cast wrappers such as `CastMap` cannot be sent
+/// across isolate groups at all. Iterating `Map.entries` avoids indexing
+/// `_ImmutableMap` while materializing plain mutable maps and lists.
+StreamSink<Object?> sanitizeIsolateSink(StreamSink<Object?> sink) => _SanitizingStreamSink(sink);
+
+Object? _sanitizeIsolatePayload(Object? value) => switch (value) {
+  final Map<Object?, Object?> map => <String, Object?>{
+    for (final MapEntry(:Object? key, :Object? value) in map.entries)
+      key! as String: _sanitizeIsolatePayload(value),
+  },
+  final List<Object?> list => <Object?>[
+    for (final Object? element in list) _sanitizeIsolatePayload(element),
+  ],
+  _ => value,
+};
+
+final class _SanitizingStreamSink implements StreamSink<Object?> {
+  _SanitizingStreamSink(this._sink);
+
+  final StreamSink<Object?> _sink;
+
+  @override
+  void add(Object? event) => _sink.add(_sanitizeIsolatePayload(event));
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) => _sink.addError(error, stackTrace);
+
+  @override
+  Future<void> addStream(Stream<Object?> stream) =>
+      _sink.addStream(stream.map(_sanitizeIsolatePayload));
+
+  @override
+  Future<void> close() => _sink.close();
+
+  @override
+  Future<void> get done => _sink.done;
+}
 
 /// Translates a JSON-RPC 2.0 error with [code], [message], and optional [data]
 /// into a [ToolExtensionException] when [code] represents a domain error
@@ -39,20 +88,20 @@ ToolExtensionException? tryParseToolExtensionRpcError({
 /// Validation helpers for file system [Uri]s exchanged over the tool
 /// extension protocol.
 extension ExtensionUriValidation on Uri {
+  bool get _isAbsoluteFileUri => isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment;
+
   /// Whether this URI is an absolute `file:` directory URI ending with a
   /// trailing slash (`/`).
-  bool get isValidDirectoryUri =>
-      isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment && path.endsWith('/');
+  bool get isValidDirectoryUri => _isAbsoluteFileUri && path.endsWith('/');
 
   /// Whether this URI is an absolute `file:` URI that does not end with a
   /// trailing slash (`/`).
-  bool get isValidFileUri =>
-      isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment && !path.endsWith('/');
+  bool get isValidFileUri => _isAbsoluteFileUri && !path.endsWith('/');
 
   /// Whether this URI is an absolute `file:` URI pointing to a non-root file or
   /// bundle directory, with no query or fragment components.
   bool get isValidArtifactUri {
-    if (!isValidFileUri && !isValidDirectoryUri) {
+    if (!_isAbsoluteFileUri) {
       return false;
     }
     final nonEmptySegments = <String>[
