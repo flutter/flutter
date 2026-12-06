@@ -45,7 +45,11 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
   @override
   ToolContext get toolContext => _toolContext;
 
-  var _extensionSettingsGroups = const <ExtensionSettingsGroup>[];
+  List<ExtensionSettingsGroup>? _extensionSettingsGroups;
+  final _acceptedExtensionFlags = <({String extensionName, FeatureFlag flag})>[];
+  final _acceptedExtensionOptions =
+      <({String extensionName, ConfigOption option, List<String> aliases})>[];
+  final _acceptedExtensionActions = <({ConfigAction action, ExtensionSettingsGroup group})>[];
 
   @override
   ArgParser createBaseArgParser() {
@@ -115,53 +119,148 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
     return parser;
   }
 
-  Future<ExtensionConfiguration?> get _activeExtensionConfig async {
-    if (!featureFlags.isToolExtensionsEnabled) {
-      return null;
+  Future<List<ExtensionSettingsGroup>> _getExtensionSettingsGroups() async {
+    if (_extensionSettingsGroups case final cached?) {
+      return cached;
     }
-    if (_extensionManager case final extensionManager?) {
-      await extensionManager.ensureInitialized();
-      final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
-      if (extensions.isNotEmpty) {
-        return ExtensionConfiguration(extensions: extensions, logger: _toolContext.logger);
+    if (featureFlags.isToolExtensionsEnabled) {
+      if (_extensionManager case final extensionManager?) {
+        await extensionManager.ensureInitialized();
+        final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
+        if (extensions.isNotEmpty) {
+          final config = ExtensionConfiguration(
+            extensions: extensions,
+            logger: _toolContext.logger,
+          );
+          return _extensionSettingsGroups = await config.fetchExtensionSettings();
+        }
       }
     }
-    return null;
+    return _extensionSettingsGroups = const <ExtensionSettingsGroup>[];
   }
 
   @override
   Future<void> initializeDynamicOptions() async {
-    if (await _activeExtensionConfig case final activeConfig?) {
-      _extensionSettingsGroups = await activeConfig.fetchExtensionSettings();
-      if (_extensionSettingsGroups.isNotEmpty) {
-        rebuildDynamicArgParser();
-      }
+    if ((await _getExtensionSettingsGroups()).isNotEmpty) {
+      rebuildDynamicArgParser();
     }
   }
 
   @override
   ArgParser buildDynamicArgParser(ArgParser dynamicParser) {
-    for (final ExtensionSettingsGroup(:featureFlags, :configOptions) in _extensionSettingsGroups) {
-      for (final FeatureFlag(:name, :help, :enabledByDefault) in featureFlags) {
-        if (!dynamicParser.options.containsKey(name)) {
-          dynamicParser.addFlag(name, help: help, defaultsTo: enabledByDefault);
-        } else {
-          _toolContext.logger.printTrace(
-            'Extension feature flag "$name" conflicts with an existing option and was skipped.',
-          );
+    final Logger logger = _toolContext.logger;
+    _acceptedExtensionFlags.clear();
+    _acceptedExtensionOptions.clear();
+    _acceptedExtensionActions.clear();
+    // Maps registered option/alias names to their owning extension identifier,
+    // or `null` for built-in ConfigCommand / global FlutterCommandRunner options
+    // and reserved settings keys.
+    final optionOwners = <String, String?>{
+      ExtensionConfiguration.extensionsSettingsKey: null,
+      for (final Option option in <Option>[
+        ...dynamicParser.options.values,
+        ...?runner?.argParser.options.values,
+      ])
+        for (final String name in <String>[option.name, ...option.aliases]) name: null,
+    };
+    for (final ExtensionSettingsGroup group
+        in _extensionSettingsGroups ?? const <ExtensionSettingsGroup>[]) {
+      final String extensionName = group.extensionName;
+      var addedSeparator = false;
+      void ensureSeparator() {
+        if (!addedSeparator) {
+          dynamicParser.addSeparator(group.displayTitle);
+          addedSeparator = true;
         }
       }
-      for (final ConfigOption(:name, :help, :value) in configOptions) {
-        if (!dynamicParser.options.containsKey(name)) {
-          dynamicParser.addOption(name, help: help, defaultsTo: value);
-        } else {
-          _toolContext.logger.printTrace(
-            'Extension config option "$name" conflicts with an existing option and was skipped.',
+
+      bool claimName(String kind, String name, {String? aliasFor}) {
+        if (!optionOwners.containsKey(name)) {
+          optionOwners[name] = extensionName;
+          return true;
+        }
+        final String reason = switch (optionOwners[name]) {
+          null => 'conflicts with an existing option',
+          final String owner when owner == extensionName =>
+            'conflicts with an existing option in "$extensionName"',
+          final String owner =>
+            'conflicts with an existing option registered by extension "$owner"',
+        };
+        final target = aliasFor != null
+            ? '$kind alias "--$name" for "--$aliasFor"'
+            : '$kind "--$name"';
+        logger.printWarning('Extension "$extensionName" $target $reason and was skipped.');
+        return false;
+      }
+
+      List<String> claimAliases(String kind, String parentName, List<String> aliases) => <String>[
+        for (final String alias in aliases)
+          if (claimName(kind, alias, aliasFor: parentName)) alias,
+      ];
+
+      for (final FeatureFlag flag in group.featureFlags) {
+        if (claimName('feature flag', flag.name)) {
+          ensureSeparator();
+          dynamicParser.addFlag(flag.name, help: flag.help, defaultsTo: flag.enabledByDefault);
+          _acceptedExtensionFlags.add((extensionName: extensionName, flag: flag));
+        }
+      }
+      for (final ConfigOption option in group.configOptions) {
+        if (claimName('config option', option.name)) {
+          final List<String> availableAliases = claimAliases(
+            'config option',
+            option.name,
+            option.aliases,
           );
+          ensureSeparator();
+          dynamicParser.addOption(
+            option.name,
+            help: option.help,
+            defaultsTo: option.value,
+            aliases: availableAliases,
+          );
+          _acceptedExtensionOptions.add((
+            extensionName: extensionName,
+            option: option,
+            aliases: availableAliases,
+          ));
+        }
+      }
+      for (final ConfigAction action in group.configActions) {
+        if (claimName('config action', action.name)) {
+          final List<String> availableAliases = claimAliases(
+            'config action',
+            action.name,
+            action.aliases,
+          );
+          ensureSeparator();
+          dynamicParser.addFlag(
+            action.name,
+            help: action.help,
+            aliases: availableAliases,
+            negatable: false,
+          );
+          _acceptedExtensionActions.add((action: action, group: group));
         }
       }
     }
     return dynamicParser;
+  }
+
+  // Matches ArgParserException message prefix from package:args.
+  static const _kUnknownOptionPrefix = 'Could not find an option ';
+
+  @override
+  Never usageException(String message) {
+    if (featureFlags.isToolExtensionsEnabled && message.startsWith(_kUnknownOptionPrefix)) {
+      super.usageException(
+        '$message\n\n'
+        'Extension configuration flags are provided by project extensions. '
+        'Run "flutter config" inside a Flutter project or Pub workspace that '
+        'declares the extension.',
+      );
+    }
+    super.usageException(message);
   }
 
   @override
@@ -225,13 +324,14 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
           config.removeValue(configSetting);
         }
       }
-      final ExtensionConfiguration? activeConfig = await _activeExtensionConfig;
-      final List<ExtensionSettingsGroup> groups = _extensionSettingsGroups.isNotEmpty
-          ? _extensionSettingsGroups
-          : await activeConfig?.fetchExtensionSettings() ?? const <ExtensionSettingsGroup>[];
-      for (final ExtensionSettingsGroup(:featureFlags) in groups) {
-        for (final FeatureFlag(:name) in featureFlags) {
-          config.removeValue(name);
+      for (final ExtensionSettingsGroup(:extensionName, :featureFlags)
+          in await _getExtensionSettingsGroups()) {
+        for (final FeatureFlag(:settingName) in featureFlags) {
+          ExtensionConfiguration.removeSettingValue(
+            config,
+            settingName,
+            extensionName: extensionName,
+          );
         }
       }
       logger.printStatus(requireReloadTipText);
@@ -302,17 +402,53 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
       }
     }
 
-    for (final ExtensionSettingsGroup(:featureFlags, :configOptions) in _extensionSettingsGroups) {
-      for (final FeatureFlag(:name) in featureFlags) {
-        if (argResults!.wasParsed(name)) {
-          final bool keyValue = boolArg(name);
-          config.setValue(name, keyValue);
-          logger.printStatus('Setting "$name" value to "$keyValue".');
-        }
+    for (final (:String extensionName, :FeatureFlag flag) in _acceptedExtensionFlags) {
+      if (argResults!.wasParsed(flag.name)) {
+        final bool keyValue = boolArg(flag.name);
+        ExtensionConfiguration.setSettingValue(
+          config,
+          flag.settingName,
+          keyValue,
+          extensionName: extensionName,
+        );
+        logger.printStatus('Setting "${flag.name}" value to "$keyValue".');
       }
-      for (final ConfigOption(:name) in configOptions) {
-        if (argResults!.wasParsed(name)) {
-          _updateConfig(name, stringArg(name));
+    }
+    for (final (:String extensionName, :ConfigOption option, :List<String> aliases)
+        in _acceptedExtensionOptions) {
+      if (argResults!.wasParsed(option.name)) {
+        _updateExtensionSetting(
+          option.name,
+          stringArg(option.name),
+          extensionName: extensionName,
+          aliases: aliases,
+        );
+      }
+    }
+    for (final (:ConfigAction action, :ExtensionSettingsGroup group) in _acceptedExtensionActions) {
+      if (argResults!.wasParsed(action.name)) {
+        final aliasesByOptionName = <String, List<String>>{
+          for (final (:String extensionName, :ConfigOption option, :List<String> aliases)
+              in _acceptedExtensionOptions)
+            if (extensionName == group.extensionName) option.name: aliases,
+        };
+        try {
+          final Map<String, String?> updates = await ExtensionConfiguration.runConfigAction(
+            action: action,
+            aliasesByOptionName: aliasesByOptionName,
+            config: config,
+            group: group,
+          );
+          for (final MapEntry(:key, :value) in updates.entries) {
+            _updateExtensionSetting(
+              key,
+              value,
+              extensionName: group.extensionName,
+              aliases: aliasesByOptionName[key] ?? const <String>[],
+            );
+          }
+        } on ToolExtensionException catch (error) {
+          throwToolExit(error.message);
         }
       }
     }
@@ -363,16 +499,45 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
     }
   }
 
+  void _updateExtensionSetting(
+    String keyName,
+    String? keyValue, {
+    required String extensionName,
+    List<String> aliases = const <String>[],
+  }) {
+    final ToolContext(:Config config, :Logger logger) = _toolContext;
+    if (keyValue == null || keyValue.isEmpty) {
+      ExtensionConfiguration.removeSettingValue(
+        config,
+        keyName,
+        extensionName: extensionName,
+        aliases: aliases,
+      );
+      logger.printStatus('Removing "$keyName" value.');
+    } else {
+      ExtensionConfiguration.setSettingValue(
+        config,
+        keyName,
+        keyValue,
+        extensionName: extensionName,
+        aliases: aliases,
+      );
+      logger.printStatus('Setting "$keyName" value to "$keyValue".');
+    }
+  }
+
   /// List all config settings. for feature flags, include whether they are available.
   Future<String> get settingsText async {
     final Config config = _toolContext.config;
+    final Map<String, String> environment = _toolContext.platform.environment;
     final featuresByName = <String, Feature>{
       for (final feature in featureFlags.allFeatures) ?feature.configSetting: feature,
     };
     final String channel = _toolContext.flutterVersion.channel;
     final keys = <String>{
       ...featureFlags.allFeatures.map((Feature e) => e.configSetting).whereType<String>(),
-      ...config.keys,
+      for (final String key in config.keys)
+        if (key != ExtensionConfiguration.extensionsSettingsKey) key,
     };
     final Iterable<String> settings = keys.map<String>((String key) {
       Object? value = config.getValue(key);
@@ -394,25 +559,67 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
       buffer.writeln(settings.join('\n'));
     }
 
-    final ExtensionConfiguration? activeConfig = await _activeExtensionConfig;
-    final List<ExtensionSettingsGroup> groups = _extensionSettingsGroups.isNotEmpty
-        ? _extensionSettingsGroups
-        : (await activeConfig?.fetchExtensionSettings()) ?? const <ExtensionSettingsGroup>[];
-    if (groups.any((ExtensionSettingsGroup g) => g.isNotEmpty)) {
+    final List<ExtensionSettingsGroup> groups = await _getExtensionSettingsGroups();
+    if (groups.any((ExtensionSettingsGroup g) => g.hasDisplayableSettings)) {
       buffer.writeln('\nExtension Settings:');
-      for (final ExtensionSettingsGroup(:title, :featureFlags, :configOptions, :isEmpty)
+      for (final ExtensionSettingsGroup(
+            :displayTitle,
+            :extensionName,
+            :featureFlags,
+            :configOptions,
+            :actionOnlySettingsKeys,
+            :hasDisplayableSettings,
+          )
           in groups) {
-        if (isEmpty) {
+        if (!hasDisplayableSettings) {
           continue;
         }
-        buffer.writeln('  $title:');
-        for (final FeatureFlag(:name, :enabledByDefault) in featureFlags) {
-          final Object val = config.getValue(name) ?? enabledByDefault;
-          buffer.writeln('    $name: $val');
+        buffer.writeln('  $displayTitle:');
+        for (final flag in featureFlags) {
+          final bool val = ExtensionConfiguration.resolveFeatureFlagValue(
+            config,
+            flag,
+            environment: environment,
+            extensionName: extensionName,
+          );
+          buffer.writeln('    ${flag.name}: $val');
         }
-        for (final ConfigOption(:name, :value) in configOptions) {
-          final Object val = config.getValue(name) ?? value ?? '(Not set)';
-          buffer.writeln('    $name: $val');
+        for (final option in configOptions) {
+          final String val =
+              ExtensionConfiguration.resolveConfigOptionValue(
+                config,
+                option,
+                environment: environment,
+                extensionName: extensionName,
+              ) ??
+              '(Not set)';
+          buffer.writeln('    ${option.name}: $val');
+        }
+        for (final key in actionOnlySettingsKeys) {
+          final Object val =
+              ExtensionConfiguration.lookupSettingValue(
+                config,
+                key,
+                extensionName: extensionName,
+              ) ??
+              '(Not set)';
+          buffer.writeln('    $key: $val');
+        }
+      }
+    }
+
+    final activeExtensionNames = <String>{for (final group in groups) group.extensionName};
+    final Map<String, Map<String, Object?>> inactiveSettings =
+        ExtensionConfiguration.inactiveSavedExtensionSettings(
+          config,
+          activeExtensionNames: activeExtensionNames,
+        );
+    if (inactiveSettings.isNotEmpty) {
+      buffer.writeln('\nSaved Extension Settings (inactive outside project):');
+      for (final MapEntry(key: packageName, value: pkgSettings) in inactiveSettings.entries) {
+        buffer.writeln('  $packageName:');
+        for (final MapEntry(:key, :value) in pkgSettings.entries) {
+          buffer.writeln('    $key: $value');
         }
       }
     }
