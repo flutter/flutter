@@ -856,6 +856,24 @@ class ScrollableState extends State<Scrollable>
     }
   }
 
+  /// Whether the [Scrollable] is currently ignoring pointer events.
+  ///
+  /// This reports the latest value passed to [setIgnorePointer], which
+  /// [Scrollable] forwards to the [IgnorePointer] that wraps its viewport.
+  ///
+  /// It is _not_ the same as `position.isScrollingNotifier.value`: a scroll can
+  /// be in progress while pointer events are still accepted, and the two can
+  /// disagree in both directions. Mouse and touch drags ignore pointer events
+  /// while active, while a trackpad scroll keeps accepting them (see
+  /// [ScrollActivity.shouldIgnorePointer]).
+  ///
+  /// Callers that need to know whether a pointer landing on the viewport would
+  /// be delivered to the content (for example to decide whether to show a
+  /// hover-only affordance, or whether to treat a pointer down as the start of
+  /// a drag) previously had to walk the render tree down to the
+  /// [RenderIgnorePointer] and read [RenderIgnorePointer.ignoring].
+  bool get shouldIgnorePointer => _shouldIgnorePointer;
+
   // TOUCH HANDLERS
 
   Drag? _drag;
