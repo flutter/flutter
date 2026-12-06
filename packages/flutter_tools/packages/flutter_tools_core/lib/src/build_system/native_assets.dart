@@ -9,14 +9,6 @@ import '../json_utils.dart';
 
 const _stringListEquality = ListEquality<String>();
 
-Uri _parseFileUri(String rawValue, String fieldName, String typeName) {
-  final Uri? uri = Uri.tryParse(rawValue);
-  if (uri != null && uri.isValidFileUri) {
-    return uri;
-  }
-  throw FormatException('Invalid "$fieldName" in $typeName: expected an absolute file: URI.');
-}
-
 /// Preferred link mode for native code assets built by Dart build and link hooks.
 enum ExtensionLinkModePreference {
   /// Build native code assets as dynamic libraries.
@@ -38,14 +30,12 @@ enum ExtensionLinkModePreference {
 
   /// Parses an [ExtensionLinkModePreference] from its [wireName].
   ///
-  /// Throws an [ArgumentError] if [value] does not match a known preference.
+  /// Throws a [FormatException] if [value] does not match a known preference.
   static ExtensionLinkModePreference fromWireName(String value) => values.singleWhere(
     (ExtensionLinkModePreference element) => element.wireName == value,
-    orElse: () => throw ArgumentError.value(
-      value,
-      'value',
-      'Unsupported link mode preference. Supported values are: '
-          '${values.map((ExtensionLinkModePreference e) => e.wireName).join(', ')}.',
+    orElse: () => throw FormatException(
+      'Unsupported link mode preference "$value". Supported values are: '
+      '${values.map((ExtensionLinkModePreference e) => e.wireName).join(', ')}.',
     ),
   );
 }
@@ -60,21 +50,15 @@ final class ExtensionDeveloperCommandPrompt {
   /// Deserializes an [ExtensionDeveloperCommandPrompt] from a JSON-serializable map.
   factory ExtensionDeveloperCommandPrompt.fromJson(Map<String, Object?> json) {
     return ExtensionDeveloperCommandPrompt(
-      script: _parseFileUri(
-        json.requiredField<String>(scriptKey),
-        scriptKey,
-        'ExtensionDeveloperCommandPrompt',
-      ),
+      script: json.fileUri(scriptKey),
       arguments: json.stringIterable(argumentsKey).toList(),
     );
   }
 
   /// Map key for [arguments].
-  @visibleForTesting
   static const String argumentsKey = 'arguments';
 
   /// Map key for [script].
-  @visibleForTesting
   static const String scriptKey = 'script';
 
   /// Absolute `file:` URI to the batch script that configures compiler
@@ -123,7 +107,6 @@ final class ExtensionWindowsCCompilerConfig {
   }
 
   /// Map key for [developerCommandPrompt].
-  @visibleForTesting
   static const String developerCommandPromptKey = 'developerCommandPrompt';
 
   /// Optional Developer Command Prompt setup script configuration.
@@ -165,27 +148,23 @@ final class ExtensionCCompilerConfig {
   factory ExtensionCCompilerConfig.fromJson(Map<String, Object?> json) {
     final Map<String, Object?>? rawWindows = json.nullableField<Map<String, Object?>>(windowsKey);
     return ExtensionCCompilerConfig(
-      ar: _parseFileUri(json.requiredField<String>(arKey), arKey, 'ExtensionCCompilerConfig'),
-      cc: _parseFileUri(json.requiredField<String>(ccKey), ccKey, 'ExtensionCCompilerConfig'),
-      ld: _parseFileUri(json.requiredField<String>(ldKey), ldKey, 'ExtensionCCompilerConfig'),
+      ar: json.fileUri(arKey),
+      cc: json.fileUri(ccKey),
+      ld: json.fileUri(ldKey),
       windows: rawWindows != null ? ExtensionWindowsCCompilerConfig.fromJson(rawWindows) : null,
     );
   }
 
   /// Map key for [ar].
-  @visibleForTesting
   static const String arKey = 'ar';
 
   /// Map key for [cc].
-  @visibleForTesting
   static const String ccKey = 'cc';
 
   /// Map key for [ld].
-  @visibleForTesting
   static const String ldKey = 'ld';
 
   /// Map key for [windows].
-  @visibleForTesting
   static const String windowsKey = 'windows';
 
   /// Absolute `file:` URI to the archiver (`ar`) executable.
@@ -235,22 +214,25 @@ final class ExtensionNativeAssetsConfig {
     this.cCompilerConfig,
     this.linkModePreference = ExtensionLinkModePreference.dynamic,
   }) : assert(
-         isValidTargetArchitecture(targetArchitecture),
+         _supportedTargetArchitectures.contains(targetArchitecture),
          'Invalid targetArchitecture "$targetArchitecture": $_invalidTargetArchitectureMessage',
        ),
-       assert(isValidTargetOs(targetOs), 'Invalid targetOs "$targetOs": $_invalidTargetOsMessage');
+       assert(
+         _supportedTargetOperatingSystems.contains(targetOs),
+         'Invalid targetOs "$targetOs": $_invalidTargetOsMessage',
+       );
 
   /// Deserializes an [ExtensionNativeAssetsConfig] from a JSON-serializable map.
   factory ExtensionNativeAssetsConfig.fromJson(Map<String, Object?> json) {
     final String targetArchitecture = json.requiredField<String>(targetArchitectureKey);
-    if (!isValidTargetArchitecture(targetArchitecture)) {
+    if (!_supportedTargetArchitectures.contains(targetArchitecture)) {
       throw FormatException(
         'Missing or invalid "$targetArchitectureKey" ("$targetArchitecture") for '
         'ExtensionNativeAssetsConfig: $_invalidTargetArchitectureMessage',
       );
     }
     final String targetOs = json.requiredField<String>(targetOsKey);
-    if (!isValidTargetOs(targetOs)) {
+    if (!_supportedTargetOperatingSystems.contains(targetOs)) {
       throw FormatException(
         'Missing or invalid "$targetOsKey" ("$targetOs") for '
         'ExtensionNativeAssetsConfig: $_invalidTargetOsMessage',
@@ -260,19 +242,9 @@ final class ExtensionNativeAssetsConfig {
       cCompilerConfigKey,
     );
     final String? rawLinkModePreference = json.nullableField<String>(linkModePreferenceKey);
-    final ExtensionLinkModePreference linkModePreference;
-    if (rawLinkModePreference == null) {
-      linkModePreference = ExtensionLinkModePreference.dynamic;
-    } else {
-      try {
-        linkModePreference = ExtensionLinkModePreference.fromWireName(rawLinkModePreference);
-      } on ArgumentError catch (e) {
-        throw FormatException(
-          'Invalid "$linkModePreferenceKey" ("$rawLinkModePreference") for '
-          'ExtensionNativeAssetsConfig: ${e.message}',
-        );
-      }
-    }
+    final ExtensionLinkModePreference linkModePreference = rawLinkModePreference == null
+        ? .dynamic
+        : ExtensionLinkModePreference.fromWireName(rawLinkModePreference);
     return ExtensionNativeAssetsConfig(
       targetArchitecture: targetArchitecture,
       targetOs: targetOs,
@@ -323,34 +295,21 @@ final class ExtensionNativeAssetsConfig {
     'x64',
   };
 
-  static const String _invalidTargetOsMessage =
-      'Supported target operating systems are: android, fuchsia, ios, linux, macos, windows.';
-  static const String _invalidTargetArchitectureMessage =
-      'Supported target architectures are: arm, arm64, arm64e, ia32, riscv32, riscv64, x64.';
-
-  /// Returns whether [value] is a supported `package:code_assets` target OS
-  /// (`android`, `fuchsia`, `ios`, `linux`, `macos`, or `windows`).
-  static bool isValidTargetOs(String value) => _supportedTargetOperatingSystems.contains(value);
-
-  /// Returns whether [value] is a supported `package:code_assets` target CPU
-  /// architecture (`arm`, `arm64`, `arm64e`, `ia32`, `riscv32`, `riscv64`, or `x64`).
-  static bool isValidTargetArchitecture(String value) =>
-      _supportedTargetArchitectures.contains(value);
+  static final String _invalidTargetOsMessage =
+      'Supported target operating systems are: ${_supportedTargetOperatingSystems.join(', ')}.';
+  static final String _invalidTargetArchitectureMessage =
+      'Supported target architectures are: ${_supportedTargetArchitectures.join(', ')}.';
 
   /// Map key for [cCompilerConfig].
-  @visibleForTesting
   static const String cCompilerConfigKey = 'cCompilerConfig';
 
   /// Map key for [linkModePreference].
-  @visibleForTesting
   static const String linkModePreferenceKey = 'linkModePreference';
 
   /// Map key for [targetArchitecture].
-  @visibleForTesting
   static const String targetArchitectureKey = 'targetArchitecture';
 
   /// Map key for [targetOs].
-  @visibleForTesting
   static const String targetOsKey = 'targetOs';
 
   /// Target operating system for `CodeAsset` hooks (`'android'`, `'fuchsia'`,
@@ -376,7 +335,7 @@ final class ExtensionNativeAssetsConfig {
     targetOsKey: targetOs,
     targetArchitectureKey: targetArchitecture,
     cCompilerConfigKey: ?cCompilerConfig?.toMap(),
-    linkModePreferenceKey: linkModePreference.wireName,
+    if (linkModePreference != .dynamic) linkModePreferenceKey: linkModePreference.wireName,
   };
 
   @override

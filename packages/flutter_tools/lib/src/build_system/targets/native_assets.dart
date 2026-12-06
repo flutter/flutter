@@ -356,7 +356,9 @@ class InstallCodeAssets extends Target {
         logger: environment.logger,
         nativeAssetsFileUri: nativeAssetsFileUri,
         nativeAssetsOutputDir: environment.outputDir.childDirectory('native_assets'),
-        targets: customConfigs,
+        targets: environment.featureFlags.isNativeAssetsEnabled
+            ? customConfigs
+            : const <CustomNativeAssetTargetConfig>[],
       );
     } else {
       Uri targetUri = environment.outputDir.childDirectory('native_assets').uri;
@@ -418,19 +420,16 @@ class InstallCodeAssets extends Target {
 }
 
 TargetPlatform _getTargetPlatformFromEnvironment(Environment environment, String name) {
-  final String? targetPlatformEnvironment = environment.defines[kTargetPlatform];
-  if (targetPlatformEnvironment == null) {
-    throw MissingDefineException(kTargetPlatform, name);
-  }
-  final (:TargetPlatform? builtIn, :String? custom) = resolveTargetPlatform(
-    environment.defines,
-    allowCustom: hasExtensionPlatformDefines(environment.defines),
-  );
+  final (:TargetPlatform? builtIn, :String? custom) = resolveTargetPlatform(environment.defines);
   if (builtIn != null) {
     return builtIn;
   }
-  if (custom != null) {
+  if (custom != null || hasExtensionPlatformDefines(environment.defines)) {
     return TargetPlatform.unsupported;
+  }
+  final String? targetPlatformEnvironment = environment.defines[kTargetPlatform];
+  if (targetPlatformEnvironment == null) {
+    throw MissingDefineException(kTargetPlatform, name);
   }
   return TargetPlatform.fromName(targetPlatformEnvironment);
 }

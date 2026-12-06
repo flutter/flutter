@@ -23,8 +23,11 @@ void main() {
         expect(key.wireName, value);
         expect(ExtensionLinkModePreference.fromWireName(value), key);
       }
-      expect(() => ExtensionLinkModePreference.fromWireName('prefer_dynamic'), throwsArgumentError);
-      expect(() => ExtensionLinkModePreference.fromWireName('invalid'), throwsArgumentError);
+      expect(
+        () => ExtensionLinkModePreference.fromWireName('prefer_dynamic'),
+        throwsFormatException,
+      );
+      expect(() => ExtensionLinkModePreference.fromWireName('invalid'), throwsFormatException);
     });
   });
 
@@ -191,6 +194,11 @@ void main() {
       });
       expect(defaults.linkModePreference, ExtensionLinkModePreference.dynamic);
       expect(defaults.cCompilerConfig, isNull);
+      expect(defaults.toMap(), const <String, Object?>{
+        ExtensionNativeAssetsConfig.targetOsKey: 'fuchsia',
+        ExtensionNativeAssetsConfig.targetArchitectureKey: 'x64',
+      });
+      expect(config.toMap()[ExtensionNativeAssetsConfig.linkModePreferenceKey], 'prefer-static');
     });
 
     test('listFromJson parses multi-ABI lists and rejects malformed payloads', () {
@@ -216,11 +224,6 @@ void main() {
     });
 
     test('rejects invalid targetOs, targetArchitecture, and linkModePreference', () {
-      expect(ExtensionNativeAssetsConfig.isValidTargetOs('linux'), isTrue);
-      expect(ExtensionNativeAssetsConfig.isValidTargetOs('unknown'), isFalse);
-      expect(ExtensionNativeAssetsConfig.isValidTargetArchitecture('riscv64'), isTrue);
-      expect(ExtensionNativeAssetsConfig.isValidTargetArchitecture('mips'), isFalse);
-
       expect(
         () => ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'invalid'),
         throwsA(isA<AssertionError>()),

@@ -19,6 +19,8 @@ abstract final class LinuxArtifacts {
 }
 
 const String _kLinuxX64Platform = 'linux-x64';
+const String _kCustomLinuxOutputSubdir = 'linux_extension/x64';
+const String _kBundleDir = 'bundle';
 const String _kFlutterAssets = 'flutter_assets';
 const String _kLibFlutterLinuxGtk = 'libflutter_linux_gtk.so';
 const String _kIcuData = 'icudtl.dat';
@@ -27,15 +29,23 @@ const String _kAppDill = 'app.dill';
 const String _kGeneratedConfigCmake = 'generated_config.cmake';
 
 /// Top-level Linux build target contributed by the prototype extension.
-// TODO(bkonyi): Support target-platform agnostic BuildTargets, https://github.com/flutter/flutter/issues/194810.
 final class CustomLinuxBuildTarget extends BuildTarget {
   const CustomLinuxBuildTarget()
     : super(
         description: 'A custom Linux build target from prototype extension.',
         outputDir:
-            '${BuiltInPlaceholders.outputDir}/linux_extension/x64/${BuiltInPlaceholders.buildMode}',
-        targetPlatform: _kLinuxX64Platform,
+            '${BuiltInPlaceholders.outputDir}/$_kCustomLinuxOutputSubdir/${BuiltInPlaceholders.buildMode}',
+        targetPlatforms: const <String>{_kLinuxX64Platform},
       );
+
+  /// Custom build flag to write a build metadata marker file in the output directory.
+  static const String bundleMetadataFlag = 'bundle-metadata';
+
+  /// Custom build option to specify a custom bundle label in the metadata marker file.
+  static const String bundleLabelOption = 'bundle-label';
+
+  /// Marker filename written when [bundleMetadataFlag] is enabled.
+  static const String bundleMetadataFileName = 'build_metadata.txt';
 
   @override
   String get name => LinuxBuildService.customLinuxBuildTargetName;
@@ -48,15 +58,29 @@ final class CustomLinuxBuildTarget extends BuildTarget {
   };
 
   @override
+  List<ExtensionFlag> get flags => const <ExtensionFlag>[
+    ExtensionFlag(
+      help: 'Whether to write a build metadata file to the output directory.',
+      name: bundleMetadataFlag,
+    ),
+  ];
+
+  @override
+  List<ExtensionOption> get options => const <ExtensionOption>[
+    ExtensionOption(
+      help: 'Optional label written to the build metadata file.',
+      name: bundleLabelOption,
+      valueHelp: 'label',
+    ),
+  ];
+
+  @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
     final projectDir = Directory.fromUri(context.projectRoot);
     final outputDir = Directory.fromUri(context.outputDir);
     final cmakeFile = File('${projectDir.path}/linux/CMakeLists.txt');
     if (!cmakeFile.existsSync()) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Missing linux/CMakeLists.txt in ${projectDir.path}.',
-      );
+      throw ToolExtensionException('Missing linux/CMakeLists.txt in ${projectDir.path}.');
     }
 
     final String flutterRoot = Directory.fromUri(context.flutterRoot).path;
@@ -66,7 +90,7 @@ final class CustomLinuxBuildTarget extends BuildTarget {
       resolvedArtifacts: context.resolvedArtifacts,
     );
     if (unpackError != null) {
-      return ExtensionBuildResult(success: false, errorMessage: unpackError);
+      throw ToolExtensionException(unpackError);
     }
 
     final ephemeralDir = Directory('${projectDir.path}/linux/flutter/ephemeral');
@@ -98,6 +122,16 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
       outputDir.createSync(recursive: true);
     }
 
+    if (context.buildFlags[bundleMetadataFlag] ?? false) {
+      final metadataFile = File('${outputDir.path}/$bundleMetadataFileName');
+      await metadataFile.writeAsString(
+        'label=${context.buildOptions[bundleLabelOption] ?? ''}\n'
+        'flavor=${context.flavor ?? ''}\n'
+        'buildMode=${context.buildMode.cliName}\n'
+        'targetPlatform=${context.targetPlatform ?? _kLinuxX64Platform}\n',
+      );
+    }
+
     // TODO(bkonyi): Route extension build output through the host logger.
     stdout.writeln('Running cmake...');
     final int cmakeExitCode = await _runProcess(
@@ -106,38 +140,35 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
         '-G',
         'Ninja',
         '-DCMAKE_BUILD_TYPE=${context.buildMode.uppercaseName}',
-        '-DFLUTTER_TARGET_PLATFORM=$_kLinuxX64Platform',
+        '-DFLUTTER_TARGET_PLATFORM=${context.targetPlatform ?? _kLinuxX64Platform}',
         '${projectDir.path}/linux',
       ],
       workingDirectory: outputDir.path,
       environment: const <String, String>{'CC': 'clang', 'CXX': 'clang++'},
     );
     if (cmakeExitCode != 0) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'cmake failed with exit code $cmakeExitCode.',
-      );
+      throw ToolExtensionException('cmake failed with exit code $cmakeExitCode.');
     }
 
     // TODO(bkonyi): Route extension build output through the host logger.
     stdout.writeln('Running ninja...');
     final int ninjaExitCode = await _runProcess('ninja', <String>['-C', outputDir.path, 'install']);
     if (ninjaExitCode != 0) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'ninja failed with exit code $ninjaExitCode.',
-      );
+      throw ToolExtensionException('ninja failed with exit code $ninjaExitCode.');
     }
 
-    final String? appName = _getCmakeBinaryName(projectDir.uri);
+    final String? appName = getLinuxCmakeBinaryName(projectDir.uri);
     if (appName == null) {
-      return const ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Could not find BINARY_NAME in linux/CMakeLists.txt.',
-      );
+      throw const ToolExtensionException('Could not find BINARY_NAME in linux/CMakeLists.txt.');
     }
-    final executableFile = File('${outputDir.path}/bundle/$appName');
-    return ExtensionBuildResult(success: true, executableUri: executableFile.absolute.uri);
+    final bundleDir = Directory('${outputDir.path}/bundle');
+    return ExtensionBuildResult(
+      bundleDirectoryUri: bundleDir.absolute.uri,
+      executableUri: customLinuxBundleExecutableUri(
+        binaryName: appName,
+        outputDir: outputDir.absolute.uri,
+      ),
+    );
   }
 }
 
@@ -178,7 +209,7 @@ final class CustomLinuxAssembleOnlyDebug extends AssembleTarget {
   ];
 
   @override
-  Future<ExtensionBuildResult> build(ExtensionAssembleContext context) async {
+  Future<void> build(ExtensionAssembleContext context) async {
     final outputDir = Directory.fromUri(context.outputDir);
     final buildDir = Directory.fromUri(context.buildDir);
 
@@ -194,49 +225,37 @@ final class CustomLinuxAssembleOnlyDebug extends AssembleTarget {
     // TODO(bkonyi): Move engine artifact bundling into a separate assemble target.
     final String? desktopPath = context.resolvedArtifacts[LinuxArtifacts.linuxDesktopPath.name];
     if (desktopPath == null) {
-      return const ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Missing linuxDesktopPath artifact.',
-      );
+      throw const ToolExtensionException('Missing linuxDesktopPath artifact.');
     }
     final srcLib = File('$desktopPath/$_kLibFlutterLinuxGtk');
     if (!srcLib.existsSync()) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Missing $_kLibFlutterLinuxGtk at ${srcLib.path}.',
-      );
+      throw ToolExtensionException('Missing $_kLibFlutterLinuxGtk at ${srcLib.path}.');
     }
     _copyFile(srcLib, File('${outputDir.path}/bundle/lib/$_kLibFlutterLinuxGtk'));
 
     // 3. Copy icudtl.dat
     final String? icuDataPath = context.resolvedArtifacts[BuiltInArtifacts.icuData.name];
     if (icuDataPath == null) {
-      return const ExtensionBuildResult(success: false, errorMessage: 'Missing icuData artifact.');
+      throw const ToolExtensionException('Missing icuData artifact.');
     }
     final srcIcu = File(icuDataPath);
     if (!srcIcu.existsSync()) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Missing $_kIcuData at ${srcIcu.path}.',
-      );
+      throw ToolExtensionException('Missing $_kIcuData at ${srcIcu.path}.');
     }
     _copyFile(srcIcu, File('${outputDir.path}/bundle/data/$_kIcuData'));
 
     // 4. Copy application binary
     final srcApp = File('${buildDir.path}/$_kAppDill');
     if (!srcApp.existsSync()) {
-      return ExtensionBuildResult(
-        success: false,
-        errorMessage: 'Missing $_kAppDill at ${srcApp.path}.',
-      );
+      throw ToolExtensionException('Missing $_kAppDill at ${srcApp.path}.');
     }
     _copyFile(srcApp, File('${outputDir.path}/bundle/data/$_kFlutterAssets/$_kKernelBlob'));
-
-    return const ExtensionBuildResult(success: true);
   }
 }
 
-String? _getCmakeBinaryName(Uri projectDirUri) {
+/// Parses `BINARY_NAME` from `<projectDirUri>/linux/CMakeLists.txt`, or returns
+/// `null` if the file or declaration is absent.
+String? getLinuxCmakeBinaryName(Uri projectDirUri) {
   final cmakeFile = File.fromUri(projectDirUri.resolve('linux/CMakeLists.txt'));
   if (!cmakeFile.existsSync()) {
     return null;
@@ -252,6 +271,28 @@ String? _getCmakeBinaryName(Uri projectDirUri) {
     }
   }
   return null;
+}
+
+/// Resolves the Linux executable `file:` [Uri] inside a build [outputDir] for
+/// [binaryName].
+Uri customLinuxBundleExecutableUri({required String binaryName, required Uri outputDir}) {
+  final Uri normalizedOutputDir = outputDir.path.endsWith('/')
+      ? outputDir
+      : outputDir.replace(path: '${outputDir.path}/');
+  return normalizedOutputDir.resolveUri(Uri(pathSegments: <String>[_kBundleDir, binaryName]));
+}
+
+/// Resolves the expected Linux executable `file:` [Uri] under [buildDirectory]
+/// for [buildMode] and [binaryName].
+Uri customLinuxExecutableUri({
+  required String binaryName,
+  required Uri buildDirectory,
+  required BuildMode buildMode,
+}) {
+  return customLinuxBundleExecutableUri(
+    binaryName: binaryName,
+    outputDir: buildDirectory.resolve('$_kCustomLinuxOutputSubdir/${buildMode.cliName}/'),
+  );
 }
 
 /// Prototype Linux [BuildService] implementation.

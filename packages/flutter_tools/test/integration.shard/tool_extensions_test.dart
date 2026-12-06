@@ -5,59 +5,18 @@
 import 'dart:isolate';
 
 import 'package:file/file.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
-import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/commands/assemble.dart';
-import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
-import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
-import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:yaml/yaml.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
 import '../src/package_config.dart';
-import '../src/test_flutter_command_runner.dart';
 import 'test_utils.dart';
 
 const _linuxPrototypePackageName = 'flutter_tools_extension_linux_prototype';
-
-final class _CustomEmbedderBuildTarget extends BuildTarget {
-  const _CustomEmbedderBuildTarget()
-    : super(
-        description: 'Custom embedder build target for integration tests.',
-        outputDir: '{OUTPUT_DIR}/custom_embedder',
-        targetPlatform: 'custom-arm64',
-      );
-
-  @override
-  String get name => 'custom-embedder-build';
-
-  @override
-  String? get pluginPlatformKey => 'custom_os';
-
-  @override
-  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
-    return const ExtensionBuildResult(success: true);
-  }
-}
-
-final class _CustomEmbedderBuildService extends BuildService {
-  @override
-  List<BuildTarget> get buildTargets => const <BuildTarget>[_CustomEmbedderBuildTarget()];
-}
-
-void _customEmbedderExtensionEntryPoint(SendPort sendPort) {
-  ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-    _CustomEmbedderBuildService(),
-  ], extensionName: 'custom_embedder_extension');
-}
 
 Future<(Uri, Uri, ExtensionPackageConfig)> _resolveLinuxPrototypeExtension() async {
   final Uri? libUri = await Isolate.resolvePackageUri(
@@ -165,99 +124,109 @@ void main() {
     expect(devicesResult.exitCode, 0);
   });
 
-  test('flutter create with custom template succeeds when enabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
+  test(
+    'flutter build custom-linux-build --help displays extension flags and options when enabled',
+    () async {
+      final ProcessResult result = await processManager.run(
+        <String>[flutterBin, 'build', 'custom-linux-build', '--help'],
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      );
 
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
-    );
-
-    if (isLinux) {
       expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
-      expect(projectDir.existsSync(), isTrue);
-      final File verificationFile = projectDir.childFile('.custom_device_extension_info');
-      expect(verificationFile.existsSync(), isTrue);
-      expect(
-        verificationFile.readAsStringSync().trim(),
-        'Custom Linux Device Extension App Template Verified',
+      if (isLinux) {
+        expect(result.stdout, contains('--[no-]bundle-metadata'));
+        expect(result.stdout, contains('--bundle-label'));
+      } else {
+        expect(result.stdout, isNot(contains('--[no-]bundle-metadata')));
+        expect(result.stdout, isNot(contains('--bundle-label')));
+      }
+    },
+  );
+
+  test(
+    'flutter emulators does not expose prototype emulators or alter built-in behavior when enabled',
+    () async {
+      final String missingAndroidSdk = tempHome.childDirectory('missing_android_sdk').path;
+      final envWithoutAndroid = <String, String>{
+        ...baseEnv,
+        'ANDROID_HOME': missingAndroidSdk,
+        'ANDROID_SDK_ROOT': missingAndroidSdk,
+      };
+      final ProcessResult baseline = await processManager.run(
+        <String>[flutterBin, 'emulators'],
+        environment: <String, String>{...envWithoutAndroid, 'FLUTTER_TOOL_EXTENSIONS': 'false'},
       );
-    } else {
-      expect(
-        result.exitCode,
-        isNot(0),
-        reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}',
+      final ProcessResult enabled = await processManager.run(
+        <String>[flutterBin, 'emulators'],
+        environment: <String, String>{...envWithoutAndroid, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
       );
-      expect(result.stderr, contains('custom-linux-app'));
-      expect(projectDir.existsSync(), isFalse);
-    }
-  });
 
-  test('flutter create with custom template fails when disabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app_disabled');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
+      expect(enabled.stdout, isNot(contains('Linux Custom Extension Prototype')));
+      expect(
+        enabled.exitCode,
+        baseline.exitCode,
+        reason:
+            'baseline stdout: ${baseline.stdout}\nbaseline stderr: ${baseline.stderr}\n'
+            'enabled stdout: ${enabled.stdout}\nenabled stderr: ${enabled.stderr}',
+      );
+      if (!const LocalPlatform().isMacOS || baseline.exitCode != 0) {
+        expect(enabled.exitCode, 1);
+        expect(enabled.stderr, contains('Unable to find any emulator sources.'));
+      }
+    },
+  );
 
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: baseEnv, // disabled by default
-    );
+  test(
+    'flutter install with --use-application-binary succeeds on custom extension device when enabled',
+    () async {
+      final Directory projectDir = tempHome.childDirectory('custom_install_app');
+      if (projectDir.existsSync()) {
+        projectDir.deleteSync(recursive: true);
+      }
+      projectDir.createSync(recursive: true);
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: custom_install_app
+environment:
+  sdk: ^3.7.0-0
+''');
+      final File binaryFile = projectDir.childFile('prebuilt_bundle.bin')
+        ..writeAsStringSync('binary-payload');
 
-    expect(result.exitCode, isNot(0));
-    expect(result.stderr, contains('is not an allowed value for option "--template"'));
-    expect(projectDir.existsSync(), isFalse);
-  });
+      final ProcessResult result = await processManager.run(
+        <String>[
+          flutterBin,
+          'install',
+          '-d',
+          'custom_linux_device',
+          '--use-application-binary=${binaryFile.path}',
+        ],
+        workingDirectory: projectDir.path,
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      );
 
-  test('flutter create with custom template succeeds when enabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
-    );
-
-    if (isLinux) {
       expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
-      expect(projectDir.existsSync(), isTrue);
-      final File verificationFile = projectDir.childFile('.custom_device_extension_info');
-      expect(verificationFile.existsSync(), isTrue);
       expect(
-        verificationFile.readAsStringSync().trim(),
-        'Custom Linux Device Extension App Template Verified',
+        result.stdout,
+        contains('Installing prebuilt_bundle.bin to Linux Custom Extension Prototype Device...'),
       );
-    } else {
+
+      final ProcessResult uninstallResult = await processManager.run(
+        <String>[flutterBin, 'install', '-d', 'custom_linux_device', '--uninstall-only'],
+        workingDirectory: projectDir.path,
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      );
       expect(
-        result.exitCode,
-        isNot(0),
-        reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}',
+        uninstallResult.exitCode,
+        0,
+        reason: 'stdout: ${uninstallResult.stdout}\nstderr: ${uninstallResult.stderr}',
       );
-      expect(result.stderr, contains('custom-linux-app'));
-      expect(projectDir.existsSync(), isFalse);
-    }
-  });
-
-  test('flutter create with custom template fails when disabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app_disabled');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: baseEnv, // disabled by default
-    );
-
-    expect(result.exitCode, isNot(0));
-    expect(result.stderr, contains('is not an allowed value for option "--template"'));
-    expect(projectDir.existsSync(), isFalse);
-  });
+      expect(
+        uninstallResult.stdout,
+        contains('Uninstalling custom_install_app from Linux Custom Extension Prototype Device...'),
+      );
+    },
+    skip: !isLinux, // [intended] Prototype device extension only runs on Linux.
+  );
 
   test('flutter devices -v gracefully shuts down active tool extensions on exit', () async {
     final ProcessResult result = await processManager.run(
@@ -357,18 +326,19 @@ flutter:
     );
 
     final Directory outputDir = projectDir.childDirectory('build').childDirectory('custom_out');
+    final assembleArgs = <String>[
+      flutterBin,
+      'assemble',
+      '--no-version-check',
+      '--output=${outputDir.path}',
+      '-dTargetPlatform=custom-arm64',
+      '-dExtensionPluginPlatformKey=custom_os',
+      '-dBuildMode=debug',
+      '-dTargetFile=lib/main.dart',
+      'kernel_snapshot_program',
+    ];
     final ProcessResult disabledResult = await processManager.run(
-      <String>[
-        flutterBin,
-        'assemble',
-        '--no-version-check',
-        '--output=${outputDir.path}',
-        '-dTargetPlatform=custom-arm64',
-        '-dExtensionPluginPlatformKey=custom_os',
-        '-dBuildMode=debug',
-        '-dTargetFile=lib/main.dart',
-        'kernel_snapshot_program',
-      ],
+      assembleArgs,
       workingDirectory: projectDir.path,
       environment: baseEnv,
     );
@@ -376,17 +346,7 @@ flutter:
     expect(disabledResult.stderr, contains('require the tool extensions feature to be enabled'));
 
     final ProcessResult result = await processManager.run(
-      <String>[
-        flutterBin,
-        'assemble',
-        '--no-version-check',
-        '--output=${outputDir.path}',
-        '-dTargetPlatform=custom-arm64',
-        '-dExtensionPluginPlatformKey=custom_os',
-        '-dBuildMode=debug',
-        '-dTargetFile=lib/main.dart',
-        'kernel_snapshot_program',
-      ],
+      assembleArgs,
       workingDirectory: projectDir.path,
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
     );
@@ -407,82 +367,6 @@ flutter:
       contains('path_provider_custom_os.PathProviderCustomOs.registerWith()'),
     );
     expect(registrantContent, isNot(contains('PathProviderOther')));
-
-    // Exercise explicit -dExtensionBuildTarget=<name> resolution end-to-end
-    // without passing -dTargetPlatform or -dExtensionPluginPlatformKey on the CLI.
-    registrantFile.deleteSync();
-    final Directory previousCwd = fileSystem.currentDirectory;
-    fileSystem.currentDirectory = projectDir;
-    addTearDown(() => fileSystem.currentDirectory = previousCwd);
-
-    final logger = BufferLogger.test();
-    final os = OperatingSystemUtils(
-      fileSystem: fileSystem,
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
-    );
-    final cache = Cache.test(
-      fileSystem: fileSystem,
-      platform: platform,
-      processManager: processManager,
-      rootOverride: fileSystem.directory(getFlutterRoot()),
-    );
-    final artifacts = CachedArtifacts(
-      cache: cache,
-      fileSystem: fileSystem,
-      operatingSystemUtils: os,
-      platform: platform,
-    );
-    final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-    final extensionManager = ExtensionManager(
-      entryPoints: <ExtensionEntryPoint>[_customEmbedderExtensionEntryPoint],
-      featureFlags: featureFlags,
-      hostPlatform: os.hostPlatform,
-      logger: logger,
-    );
-    addTearDown(extensionManager.dispose);
-    final buildManager = ExtensionBuildManager(
-      extensionManager: extensionManager,
-      featureFlags: featureFlags,
-      logger: logger,
-    );
-    final command = AssembleCommand(
-      androidContext: FakeAndroidContext(),
-      buildSystem: FlutterBuildSystem(fileSystem: fileSystem, logger: logger, platform: platform),
-      extensionBuildManager: buildManager,
-      featureFlags: featureFlags,
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        cache: cache,
-        fs: fileSystem,
-        logger: logger,
-        os: os,
-        platform: platform,
-        processManager: processManager,
-      ),
-      xcode: null,
-    );
-    await createTestCommandRunner(command).run(<String>[
-      'assemble',
-      '--output=${projectDir.childDirectory('build').childDirectory('target_out').path}',
-      '-dExtensionBuildTarget=custom-embedder-build',
-      '-dBuildMode=debug',
-      '-dTargetFile=lib/main.dart',
-      'kernel_snapshot_program',
-    ]);
-
-    expect(registrantFile.existsSync(), isTrue);
-    final String targetRegistrantContent = registrantFile.readAsStringSync();
-    expect(
-      targetRegistrantContent,
-      contains("const String.fromEnvironment('FLUTTER_CUSTOM_PLATFORM') == 'custom_os'"),
-    );
-    expect(
-      targetRegistrantContent,
-      contains('path_provider_custom_os.PathProviderCustomOs.registerWith()'),
-    );
-    expect(targetRegistrantContent, isNot(contains('PathProviderOther')));
   });
 
   // Regression tests moved from general.shard for https://github.com/flutter/flutter/issues/195966.

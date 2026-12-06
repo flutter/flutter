@@ -134,7 +134,7 @@ class FakeFlutterNativeAssetsBuildRunner implements FlutterNativeAssetsBuildRunn
     } else if (target is FlutterTesterAssetTarget) {
       target.subtarget.cCompilerConfigSync = cCompilerConfigResult;
     } else if (target is CustomCodeAssetTarget) {
-      target.cCompilerConfigSync = target.cCompilerConfig ?? cCompilerConfigResult;
+      target.cCompilerConfigSync = target.cCompilerConfig;
     } else {
       target.cCompilerConfigSync = cCompilerConfigResult;
     }

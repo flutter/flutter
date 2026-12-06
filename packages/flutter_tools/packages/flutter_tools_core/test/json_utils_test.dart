@@ -316,6 +316,59 @@ void main() {
       });
     });
 
+    group('nullableDirectoryUri and fileUri', () {
+      test(
+        'nullableDirectoryUri extracts valid URI, returns null when absent, and rejects invalid',
+        () {
+          expect(const <String, Object?>{}.nullableDirectoryUri(fieldKey), isNull);
+          expect(const <String, Object?>{fieldKey: null}.nullableDirectoryUri(fieldKey), isNull);
+          expect(
+            const <String, Object?>{fieldKey: 'file:///path/to/dir/'}
+                .nullableDirectoryUri(fieldKey),
+            Uri.parse('file:///path/to/dir/'),
+          );
+          expect(
+            () => const <String, Object?>{
+              fieldKey: 'file:///path/no_slash',
+              secretKey: secretValue,
+            }.nullableDirectoryUri(fieldKey),
+            throwsFormatExceptionWith(
+              'Invalid "$fieldKey": expected trailing-slash-terminated absolute file: URI.',
+            ),
+          );
+        },
+      );
+
+      test(
+        'fileUri extracts valid file URI and rejects invalid URIs without leaking map contents',
+        () {
+          expect(
+            const <String, Object?>{fieldKey: 'file:///path/to/tool'}.fileUri(fieldKey),
+            Uri.parse('file:///path/to/tool'),
+          );
+          expect(() => const <String, Object?>{}.fileUri(fieldKey), throwsFormatException);
+          expect(
+            () => const <String, Object?>{fieldKey: 42, secretKey: secretValue}.fileUri(fieldKey),
+            throwsFormatExceptionWith('Invalid "$fieldKey": expected String, got int.'),
+          );
+          for (final invalid in const <String>[
+            'file:///path/to/dir/',
+            'http://example.com/tool',
+            'relative/tool',
+            'file:///path/to/tool?q=1',
+            'file:///path/to/tool#frag',
+          ]) {
+            expect(
+              () => <String, Object?>{fieldKey: invalid, secretKey: secretValue}.fileUri(fieldKey),
+              throwsFormatExceptionWith(
+                'Invalid "$fieldKey": expected absolute file: URI without trailing slash.',
+              ),
+            );
+          }
+        },
+      );
+    });
+
     group('stringSet', () {
       test('extracts unmodifiable set of unique strings', () {
         const json = <String, Object?>{
@@ -449,5 +502,81 @@ void main() {
       expect(decoded.stringMap('defines'), const <String, String>{'FOO': 'bar'});
       expect(decoded.directoryUri('dir'), Uri.parse('file:///path/to/dir/'));
     });
+
+    group('artifactUri and nullableArtifactUri', () {
+      test('extracts non-root absolute file and directory URIs', () {
+        const fileJson = <String, Object?>{fieldKey: 'file:///path/to/app.pkg'};
+        const dirJson = <String, Object?>{fieldKey: 'file:///path/to/bundle/'};
+        expect(fileJson.artifactUri(fieldKey), Uri.parse('file:///path/to/app.pkg'));
+        expect(dirJson.artifactUri(fieldKey), Uri.parse('file:///path/to/bundle/'));
+        expect(fileJson.nullableArtifactUri(fieldKey), Uri.parse('file:///path/to/app.pkg'));
+        expect(dirJson.nullableArtifactUri(fieldKey), Uri.parse('file:///path/to/bundle/'));
+      });
+
+      test('handles missing and null values', () {
+        const emptyJson = <String, Object?>{};
+        const nullJson = <String, Object?>{fieldKey: null};
+        expect(() => emptyJson.artifactUri(fieldKey), throwsFormatException);
+        expect(() => nullJson.artifactUri(fieldKey), throwsFormatException);
+        expect(emptyJson.nullableArtifactUri(fieldKey), isNull);
+        expect(nullJson.nullableArtifactUri(fieldKey), isNull);
+      });
+
+      test('rejects non-String and invalid URIs without leaking map contents', () {
+        const wrongTypeJson = <String, Object?>{fieldKey: 42, secretKey: secretValue};
+        expect(
+          () => wrongTypeJson.artifactUri(fieldKey),
+          throwsFormatExceptionWith('Invalid "$fieldKey": expected String, got int.'),
+        );
+        expect(
+          () => wrongTypeJson.nullableArtifactUri(fieldKey),
+          throwsFormatExceptionWith('Invalid "$fieldKey": expected String?, got int.'),
+        );
+
+        for (final invalid in const <String>[
+          'file:///',
+          'file:///C:/',
+          'file:///C:',
+          'file:///c:/',
+          'http://example.com/app.pkg',
+          'relative/app.pkg',
+          'file:///path/to/app.pkg?query=1',
+          'file:///path/to/app.pkg#frag',
+        ]) {
+          final json = <String, Object?>{fieldKey: invalid, secretKey: secretValue};
+          expect(
+            () => json.artifactUri(fieldKey),
+            throwsFormatExceptionWith(
+              'Invalid "$fieldKey": must be a non-root absolute "file:" URI.',
+            ),
+          );
+          expect(
+            () => json.nullableArtifactUri(fieldKey),
+            throwsFormatExceptionWith(
+              'Invalid "$fieldKey": must be a non-root absolute "file:" URI.',
+            ),
+          );
+        }
+      });
+    });
+
+    test(
+      'isValidArtifactUri accepts non-root file and directory URIs and rejects invalid URIs',
+      () {
+        expect(Uri.parse('file:///path/to/app.pkg').isValidArtifactUri, isTrue);
+        expect(Uri.parse('file:///path/to/bundle/').isValidArtifactUri, isTrue);
+        expect(Uri.parse('file:///C:/app').isValidArtifactUri, isTrue);
+        expect(Uri.parse('file:///C:/app/').isValidArtifactUri, isTrue);
+        expect(Uri.parse('file://server/share/app.pkg').isValidArtifactUri, isTrue);
+        expect(Uri.parse('file:///').isValidArtifactUri, isFalse);
+        expect(Uri.parse('file:///C:/').isValidArtifactUri, isFalse);
+        expect(Uri.parse('file:///C:').isValidArtifactUri, isFalse);
+        expect(Uri.parse('file:///c:/').isValidArtifactUri, isFalse);
+        expect(Uri.parse('http://example.com/app.pkg').isValidArtifactUri, isFalse);
+        expect(Uri.parse('relative/app.pkg').isValidArtifactUri, isFalse);
+        expect(Uri.parse('file:///path/to/app.pkg?query=1').isValidArtifactUri, isFalse);
+        expect(Uri.parse('file:///path/to/app.pkg#frag').isValidArtifactUri, isFalse);
+      },
+    );
   });
 }

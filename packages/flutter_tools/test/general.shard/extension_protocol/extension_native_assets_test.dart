@@ -30,7 +30,6 @@ import 'package:flutter_tools/src/isolated/native_assets/targets.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide Depfile;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:hooks/hooks.dart';
-import 'package:json_rpc_2/json_rpc_2.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
@@ -39,46 +38,38 @@ import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 import '../isolated/fake_native_assets_build_runner.dart';
 
-final class _DefaultHooksBuildTarget extends BuildTarget {
-  const _DefaultHooksBuildTarget()
-    : super(
-        description: 'Build target using default empty native assets config.',
-        outputDir: '{OUTPUT_DIR}/default_hooks',
-        targetPlatform: 'custom-data-only',
-      );
+const String _shutdownEvent = 'shutdown';
+
+final class _TestHooksBuildTarget extends BuildTarget {
+  const _TestHooksBuildTarget({
+    required this.name,
+    required super.outputDir,
+    super.targetPlatforms = const <String>{},
+    this.artifacts = const <ExtensionArtifact>{},
+    this.configs = const <ExtensionNativeAssetsConfig>[],
+    this.eventsPort,
+    this.pluginPlatformKey,
+    this.rpcErrorMessage,
+  }) : super(description: 'Test hooks build target.');
 
   @override
-  String get name => 'custom-data-only';
+  final String name;
 
   @override
-  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async =>
-      const ExtensionBuildResult(success: true);
-}
-
-final class _MultiAbiHooksBuildTarget extends BuildTarget {
-  const _MultiAbiHooksBuildTarget(this._eventsPort)
-    : super(
-        description: 'Custom multi-ABI hooks build target.',
-        outputDir: '{OUTPUT_DIR}/target_configured_dir',
-        targetPlatform: 'custom-multi',
-      );
-
-  final SendPort _eventsPort;
+  final Set<ExtensionArtifact> artifacts;
 
   @override
-  String get name => 'custom-multi';
+  final String? pluginPlatformKey;
 
-  @override
-  String? get pluginPlatformKey => 'custom_os';
-
-  @override
-  Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{BuiltInArtifacts.icuData};
+  final List<ExtensionNativeAssetsConfig> configs;
+  final SendPort? eventsPort;
+  final String? rpcErrorMessage;
 
   @override
   Future<List<ExtensionNativeAssetsConfig>> resolveNativeAssetsConfig(
     ExtensionBuildContext context,
   ) async {
-    _eventsPort.send(<String, Object?>{
+    eventsPort?.send(<String, Object?>{
       'buildMode': context.buildMode.cliName,
       'flutterRoot': context.flutterRoot.toString(),
       'mainPath': context.mainPath,
@@ -86,97 +77,31 @@ final class _MultiAbiHooksBuildTarget extends BuildTarget {
       'pluginsCount': context.plugins.length,
       'projectRoot': context.projectRoot.toString(),
       'resolvedArtifacts': context.resolvedArtifacts,
+      'targetPlatform': context.targetPlatform,
     });
-    return <ExtensionNativeAssetsConfig>[
-      ExtensionNativeAssetsConfig(
-        targetArchitecture: 'arm64',
-        targetOs: 'linux',
-        cCompilerConfig: ExtensionCCompilerConfig(
-          ar: Uri.parse('file:///sdk/bin/aarch64-ar'),
-          cc: Uri.parse('file:///sdk/bin/aarch64-clang'),
-          ld: Uri.parse('file:///sdk/bin/aarch64-ld'),
-        ),
-        linkModePreference: ExtensionLinkModePreference.preferDynamic,
-      ),
-      ExtensionNativeAssetsConfig(
-        targetArchitecture: 'x64',
-        targetOs: 'linux',
-        linkModePreference: ExtensionLinkModePreference.static,
-      ),
-    ];
+    if (rpcErrorMessage case final String message) {
+      throw ToolExtensionException(message);
+    }
+    return configs;
   }
 
   @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async =>
-      const ExtensionBuildResult(success: true);
+      const ExtensionBuildResult();
 }
 
-final class _WindowsCompilerHooksBuildTarget extends BuildTarget {
-  const _WindowsCompilerHooksBuildTarget()
-    : super(
-        description: 'Custom Windows hooks build target.',
-        outputDir: '{OUTPUT_DIR}/custom_win',
-        targetPlatform: 'custom-win-x64',
-      );
+final class _TestAssembleTarget extends AssembleTarget {
+  const _TestAssembleTarget({required this.name, this.dependencies = const <String>[]})
+    : super(description: 'Test assemble target.', targetPlatform: 'custom-multi');
 
   @override
-  String get name => 'custom-win';
+  final String name;
 
   @override
-  Future<List<ExtensionNativeAssetsConfig>> resolveNativeAssetsConfig(
-    ExtensionBuildContext context,
-  ) async => <ExtensionNativeAssetsConfig>[
-    ExtensionNativeAssetsConfig(
-      targetArchitecture: 'x64',
-      targetOs: 'windows',
-      cCompilerConfig: ExtensionCCompilerConfig(
-        ar: Uri.parse('file:///C:/VS/lib.exe'),
-        cc: Uri.parse('file:///C:/VS/cl.exe'),
-        ld: Uri.parse('file:///C:/VS/link.exe'),
-        windows: ExtensionWindowsCCompilerConfig(
-          developerCommandPrompt: ExtensionDeveloperCommandPrompt(
-            script: Uri.parse('file:///C:/VS/vcvarsall.bat'),
-            arguments: const <String>['amd64'],
-          ),
-        ),
-      ),
-      linkModePreference: ExtensionLinkModePreference.preferStatic,
-    ),
-  ];
+  final List<String> dependencies;
 
   @override
-  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async =>
-      const ExtensionBuildResult(success: true);
-}
-
-final class _NoHooksAssembleTarget extends AssembleTarget {
-  const _NoHooksAssembleTarget()
-    : super(description: 'Custom assemble target without hooks.', targetPlatform: 'custom-multi');
-
-  @override
-  String get name => 'custom-leaf-assemble';
-
-  @override
-  Future<ExtensionBuildResult> build(ExtensionAssembleContext context) async =>
-      const ExtensionBuildResult(success: true);
-}
-
-final class _HooksDependentAssembleTarget extends AssembleTarget {
-  const _HooksDependentAssembleTarget()
-    : super(
-        description: 'Custom assemble target depending on install_code_assets.',
-        targetPlatform: 'custom-multi',
-      );
-
-  @override
-  String get name => 'custom-hooks-assemble';
-
-  @override
-  List<String> get dependencies => const <String>[BuiltInTargets.installCodeAssets];
-
-  @override
-  Future<ExtensionBuildResult> build(ExtensionAssembleContext context) async =>
-      const ExtensionBuildResult(success: true);
+  Future<void> build(ExtensionAssembleContext context) async {}
 }
 
 final class _HooksTestBuildService extends BuildService {
@@ -186,15 +111,91 @@ final class _HooksTestBuildService extends BuildService {
 
   @override
   List<BuildTarget> get buildTargets => <BuildTarget>[
-    const _DefaultHooksBuildTarget(),
-    _MultiAbiHooksBuildTarget(_eventsPort),
-    const _WindowsCompilerHooksBuildTarget(),
+    const _TestHooksBuildTarget(
+      name: 'custom-data-only',
+      outputDir: '{OUTPUT_DIR}/default_hooks',
+      targetPlatforms: <String>{'custom-data-only'},
+    ),
+    _TestHooksBuildTarget(
+      name: 'custom-multi',
+      outputDir: '{OUTPUT_DIR}/target_configured_dir',
+      targetPlatforms: const <String>{'custom-multi', 'linux-x64', 'linux-arm64'},
+      artifacts: const <ExtensionArtifact>{BuiltInArtifacts.icuData},
+      configs: <ExtensionNativeAssetsConfig>[
+        ExtensionNativeAssetsConfig(
+          targetArchitecture: 'arm64',
+          targetOs: 'linux',
+          cCompilerConfig: ExtensionCCompilerConfig(
+            ar: Uri.parse('file:///sdk/bin/aarch64-ar'),
+            cc: Uri.parse('file:///sdk/bin/aarch64-clang'),
+            ld: Uri.parse('file:///sdk/bin/aarch64-ld'),
+          ),
+          linkModePreference: ExtensionLinkModePreference.preferDynamic,
+        ),
+        ExtensionNativeAssetsConfig(
+          targetArchitecture: 'x64',
+          targetOs: 'linux',
+          linkModePreference: ExtensionLinkModePreference.static,
+        ),
+      ],
+      eventsPort: _eventsPort,
+      pluginPlatformKey: 'custom_os',
+    ),
+    _TestHooksBuildTarget(
+      name: 'custom-linux-artifact',
+      outputDir: '{OUTPUT_DIR}/custom_linux',
+      targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
+      artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
+      configs: <ExtensionNativeAssetsConfig>[
+        ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
+      ],
+      eventsPort: _eventsPort,
+    ),
+    _TestHooksBuildTarget(
+      name: 'custom-platformless',
+      outputDir: '{OUTPUT_DIR}/custom_platformless',
+      configs: <ExtensionNativeAssetsConfig>[
+        ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
+      ],
+      eventsPort: _eventsPort,
+    ),
+    _TestHooksBuildTarget(
+      name: 'custom-win',
+      outputDir: '{OUTPUT_DIR}/custom_win',
+      targetPlatforms: const <String>{'custom-win-x64'},
+      configs: <ExtensionNativeAssetsConfig>[
+        ExtensionNativeAssetsConfig(
+          targetArchitecture: 'x64',
+          targetOs: 'windows',
+          cCompilerConfig: ExtensionCCompilerConfig(
+            ar: Uri.parse('file:///C:/VS/lib.exe'),
+            cc: Uri.parse('file:///C:/VS/cl.exe'),
+            ld: Uri.parse('file:///C:/VS/link.exe'),
+            windows: ExtensionWindowsCCompilerConfig(
+              developerCommandPrompt: ExtensionDeveloperCommandPrompt(
+                script: Uri.parse('file:///C:/VS/vcvarsall.bat'),
+                arguments: const <String>['amd64'],
+              ),
+            ),
+          ),
+          linkModePreference: ExtensionLinkModePreference.preferStatic,
+        ),
+      ],
+    ),
+    const _TestHooksBuildTarget(
+      name: 'custom-failing',
+      outputDir: '{OUTPUT_DIR}/custom_failing',
+      rpcErrorMessage: 'toolchain not found',
+    ),
   ];
 
   @override
   List<AssembleTarget> get assembleTargets => const <AssembleTarget>[
-    _NoHooksAssembleTarget(),
-    _HooksDependentAssembleTarget(),
+    _TestAssembleTarget(name: 'custom-leaf-assemble'),
+    _TestAssembleTarget(
+      name: 'custom-hooks-assemble',
+      dependencies: <String>[BuiltInTargets.installCodeAssets],
+    ),
   ];
 
   @override
@@ -203,14 +204,36 @@ final class _HooksTestBuildService extends BuildService {
   }
 }
 
-const String _shutdownEvent = 'shutdown';
+final class _MalformedNativeAssetsService extends ToolExtensionService {
+  _MalformedNativeAssetsService(this._rawResponse);
 
-ExtensionEntryPoint _createHooksEntryPoint(SendPort eventsPort) {
+  final Object? _rawResponse;
+
+  @override
+  String get namespace => BuildService.serviceNamespace;
+
+  @override
+  Future<Map<String, ExtensionRpcHandler>> initialize() async => <String, ExtensionRpcHandler>{
+    'getBuildTargets': (_) async => <Map<String, Object?>>[
+      ExtensionBuildTarget(
+        description: 'Malformed native assets target.',
+        name: 'malformed-target',
+        outputDir: '{OUTPUT_DIR}/malformed',
+      ).toMap(),
+    ],
+    'resolveNativeAssetsConfig': (_) async => _rawResponse,
+  };
+
+  @override
+  Future<void> shutdown() async {}
+}
+
+ExtensionEntryPoint _createEntryPoint(String extensionName, ToolExtensionService service) {
   return (SendPort sendPort) {
     ToolExtensionEntryPoint.run(
       sendPort,
-      <ToolExtensionService>[_HooksTestBuildService(eventsPort)],
-      extensionName: 'custom_hooks_extension',
+      <ToolExtensionService>[service],
+      extensionName: extensionName,
       supportedPlatforms: const <String>{'linux'},
     );
   };
@@ -233,6 +256,83 @@ final class _TrackingExtensionManager extends ExtensionManager {
   }
 }
 
+final class _DefaultCompilerBuildRunner extends FakeFlutterNativeAssetsBuildRunner {
+  _DefaultCompilerBuildRunner({
+    required this.defaultCompiler,
+    super.packagesWithNativeAssetsResult,
+    super.onBuild,
+  });
+
+  final CCompilerConfig defaultCompiler;
+
+  @override
+  CCompilerConfig? get cCompilerConfigResult => defaultCompiler;
+}
+
+ExtensionBuildContext _testBuildContext({
+  BuildMode buildMode = BuildMode.debug,
+  Uri? flutterRoot,
+  String mainPath = '/project/lib/main.dart',
+  Uri? outputDir,
+  Uri? projectRoot,
+  Map<String, String> resolvedArtifacts = const <String, String>{},
+  String? targetPlatform,
+}) => ExtensionBuildContext(
+  buildMode: buildMode,
+  flutterRoot: flutterRoot ?? Uri.parse('file:///flutter/'),
+  mainPath: mainPath,
+  outputDir: outputDir ?? Uri.parse('file:///project/build/out/'),
+  projectRoot: projectRoot ?? Uri.parse('file:///project/'),
+  resolvedArtifacts: resolvedArtifacts,
+  targetPlatform: targetPlatform,
+  trackWidgetCreation: buildMode == BuildMode.debug,
+  treeShakeIcons: buildMode.isPrecompiled,
+);
+
+({
+  ExtensionBuildManager buildManager,
+  _TrackingExtensionManager extensionManager,
+  StreamIterator<Object?> events,
+  FeatureFlags featureFlags,
+})
+_createBuildManager({
+  required BufferLogger logger,
+  List<ExtensionEntryPoint>? entryPoints,
+  bool isNativeAssetsEnabled = true,
+  bool isToolExtensionsEnabled = true,
+}) {
+  final eventsPort = ReceivePort();
+  addTearDown(eventsPort.close);
+  final events = StreamIterator<Object?>(eventsPort);
+  addTearDown(events.cancel);
+
+  final featureFlags = TestFeatureFlags(
+    isNativeAssetsEnabled: isNativeAssetsEnabled,
+    isToolExtensionsEnabled: isToolExtensionsEnabled,
+  );
+  final extensionManager = _TrackingExtensionManager(
+    entryPoints:
+        entryPoints ??
+        <ExtensionEntryPoint>[
+          _createEntryPoint('custom_hooks_extension', _HooksTestBuildService(eventsPort.sendPort)),
+        ],
+    featureFlags: featureFlags,
+    hostPlatform: HostPlatform.linux_x64,
+    logger: logger,
+  );
+  addTearDown(extensionManager.dispose);
+  return (
+    buildManager: ExtensionBuildManager(
+      extensionManager: extensionManager,
+      featureFlags: featureFlags,
+      logger: logger,
+    ),
+    extensionManager: extensionManager,
+    events: events,
+    featureFlags: featureFlags,
+  );
+}
+
 void main() {
   group('ExtensionNativeAssetsConfig RPC and define parsing', () {
     late BufferLogger logger;
@@ -242,45 +342,28 @@ void main() {
     });
 
     test('BuildService.resolveNativeAssetsConfig returns empty, single, and multi-ABI configs and rejects unknown targets', () async {
-      final eventsPort = ReceivePort();
-      addTearDown(eventsPort.close);
-      final events = StreamIterator<Object?>(eventsPort);
-      addTearDown(events.cancel);
-
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final extensionManager = ExtensionManager(
-        entryPoints: <ExtensionEntryPoint>[_createHooksEntryPoint(eventsPort.sendPort)],
-        featureFlags: featureFlags,
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
-      );
-      addTearDown(extensionManager.dispose);
-      final buildManager = ExtensionBuildManager(
-        extensionManager: extensionManager,
-        featureFlags: featureFlags,
+      final (
+        :ExtensionBuildManager buildManager,
+        :_TrackingExtensionManager extensionManager,
+        :StreamIterator<Object?> events,
+        featureFlags: _,
+      ) = _createBuildManager(
         logger: logger,
       );
 
       final List<ExtensionNativeAssetsConfig> emptyConfigs = await buildManager
-          .resolveNativeAssetsConfig(
-            buildMode: .debug,
-            flutterRoot: Uri.parse('file:///flutter/'),
-            mainPath: 'lib/main.dart',
-            outputDir: Uri.parse('file:///project/build/out/'),
-            projectRoot: Uri.parse('file:///project/'),
-            resolvedArtifacts: const <String, String>{},
-            targetName: 'custom-data-only',
-          );
+          .resolveNativeAssetsConfig(context: _testBuildContext(), targetName: 'custom-data-only');
       expect(emptyConfigs, isEmpty);
 
       final List<ExtensionNativeAssetsConfig> multiConfigs = await buildManager
           .resolveNativeAssetsConfig(
-            buildMode: .release,
-            flutterRoot: Uri.parse('file:///flutter/'),
-            mainPath: 'lib/app.dart',
-            outputDir: Uri.parse('file:///project/build/explicit_out/'),
-            projectRoot: Uri.parse('file:///project/'),
-            resolvedArtifacts: const <String, String>{'icuData': '/flutter/icudtl.dat'},
+            context: _testBuildContext(
+              buildMode: BuildMode.release,
+              mainPath: '/project/lib/app.dart',
+              outputDir: Uri.parse('file:///project/build/explicit_out/'),
+              resolvedArtifacts: const <String, String>{'icuData': '/flutter/icudtl.dat'},
+              targetPlatform: 'custom-multi',
+            ),
             targetName: 'custom-multi',
           );
       expect(multiConfigs, hasLength(2));
@@ -297,21 +380,17 @@ void main() {
       expect(events.current, <String, Object?>{
         'buildMode': 'release',
         'flutterRoot': 'file:///flutter/',
-        'mainPath': 'lib/app.dart',
+        'mainPath': '/project/lib/app.dart',
         'outputDir': 'file:///project/build/explicit_out/',
         'pluginsCount': 0,
         'projectRoot': 'file:///project/',
         'resolvedArtifacts': const <String, String>{'icuData': '/flutter/icudtl.dat'},
+        'targetPlatform': 'custom-multi',
       });
 
       final List<ExtensionNativeAssetsConfig> winConfigs = await buildManager
           .resolveNativeAssetsConfig(
-            buildMode: .debug,
-            flutterRoot: Uri.parse('file:///flutter/'),
-            mainPath: 'lib/main.dart',
-            outputDir: Uri.parse('file:///project/build/win/'),
-            projectRoot: Uri.parse('file:///project/'),
-            resolvedArtifacts: const <String, String>{},
+            context: _testBuildContext(outputDir: Uri.parse('file:///project/build/win/')),
             targetName: 'custom-win',
           );
       expect(winConfigs, hasLength(1));
@@ -325,48 +404,114 @@ void main() {
         const <String>['amd64'],
       );
 
-      // Unknown target in BuildManager returns empty list; direct RPC rejects with RpcException.
-      final List<ExtensionNativeAssetsConfig> unknownConfigs = await buildManager
-          .resolveNativeAssetsConfig(
-            buildMode: .debug,
-            flutterRoot: Uri.parse('file:///flutter/'),
-            mainPath: 'lib/main.dart',
-            outputDir: Uri.parse('file:///project/build/out/'),
-            projectRoot: Uri.parse('file:///project/'),
-            resolvedArtifacts: const <String, String>{},
-            targetName: 'nonexistent',
-          );
-      expect(unknownConfigs, isEmpty);
+      // Unknown target throws ToolExit from BuildManager and ToolExtensionException from direct RPC.
+      await expectLater(
+        () => buildManager.resolveNativeAssetsConfig(
+          context: _testBuildContext(),
+          targetName: 'nonexistent',
+        ),
+        throwsToolExit(message: 'No extension found to handle build target nonexistent'),
+      );
 
       final ExtensionConnection connection = extensionManager.connections.single;
+      final rawParams = <String, Object?>{
+        BuildService.targetNameParam: 'nonexistent',
+        ..._testBuildContext().toMap(),
+      };
       await expectLater(
-        () => connection.sendRequest(
-          BuildService.resolveNativeAssetsConfigMethod,
-          params: const <String, Object?>{
-            BuildService.buildModeParam: 'debug',
-            BuildService.flutterRootParam: 'file:///flutter/',
-            BuildService.mainPathParam: 'lib/main.dart',
-            BuildService.outputDirParam: 'file:///project/build/out/',
-            BuildService.projectRootParam: 'file:///project/',
-            BuildService.resolvedArtifactsParam: <String, String>{},
-            BuildService.targetNameParam: 'nonexistent',
-          },
-        ),
+        () =>
+            connection.sendRequest(BuildService.resolveNativeAssetsConfigMethod, params: rawParams),
         throwsA(
-          isA<RpcException>()
-              .having((RpcException e) => e.code, 'code', -32602)
-              .having(
-                (RpcException e) => e.message,
-                'message',
-                contains('Unknown build target: nonexistent'),
-              ),
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('Unknown build target: nonexistent'),
+          ),
         ),
       );
 
-      // Deterministically verify no extra resolveNativeAssetsConfig calls occurred before shutdown.
       await extensionManager.dispose();
       expect(await events.moveNext(), isTrue);
       expect(events.current, _shutdownEvent);
+    });
+
+    test('ExtensionBuildManager.resolveNativeAssetsConfig validates URIs, feature flag, RPC errors, and malformed payloads', () async {
+      final (:ExtensionBuildManager buildManager, extensionManager: _, events: _, featureFlags: _) =
+          _createBuildManager(logger: logger);
+
+      final invalidContexts = <ExtensionBuildContext>[
+        _testBuildContext(projectRoot: Uri.parse('relative/project/')),
+        _testBuildContext(outputDir: Uri.parse('relative/out/')),
+        _testBuildContext(flutterRoot: Uri.parse('relative/flutter/')),
+      ];
+      for (final context in invalidContexts) {
+        await expectLater(
+          () =>
+              buildManager.resolveNativeAssetsConfig(context: context, targetName: 'custom-multi'),
+          throwsArgumentError,
+        );
+      }
+
+      // RPC failure translates ToolExtensionException to ToolExit naming extension and target.
+      await expectLater(
+        () => buildManager.resolveNativeAssetsConfig(
+          context: _testBuildContext(),
+          targetName: 'custom-failing',
+        ),
+        throwsToolExit(
+          message:
+              'Failed to resolve native assets config from extension "custom_hooks_extension" '
+              'for target "custom-failing": toolchain not found',
+        ),
+      );
+
+      // Disabled tool extensions throws ToolExit without initializing extensions.
+      final (
+        buildManager: ExtensionBuildManager disabledBuildManager,
+        extensionManager: _TrackingExtensionManager disabledExtensionManager,
+        events: _,
+        featureFlags: _,
+      ) = _createBuildManager(
+        logger: logger,
+        isToolExtensionsEnabled: false,
+      );
+      await expectLater(
+        () => disabledBuildManager.resolveNativeAssetsConfig(
+          context: _testBuildContext(),
+          targetName: 'custom-multi',
+        ),
+        throwsToolExit(message: 'Tool extensions are disabled'),
+      );
+      expect(disabledExtensionManager.ensureInitializedCalls, 0);
+
+      // Malformed null and non-list RPC payloads throw ToolExit rather than returning empty.
+      for (final rawPayload in const <Object?>[null, 'not-a-list']) {
+        final (
+          buildManager: ExtensionBuildManager malformedManager,
+          extensionManager: _,
+          events: _,
+          featureFlags: _,
+        ) = _createBuildManager(
+          logger: logger,
+          entryPoints: <ExtensionEntryPoint>[
+            _createEntryPoint(
+              'malformed_hooks_extension',
+              _MalformedNativeAssetsService(rawPayload),
+            ),
+          ],
+        );
+        await expectLater(
+          () => malformedManager.resolveNativeAssetsConfig(
+            context: _testBuildContext(),
+            targetName: 'malformed-target',
+          ),
+          throwsToolExit(
+            message:
+                'Invalid native assets config response from extension "malformed_hooks_extension" '
+                'for target "malformed-target"',
+          ),
+        );
+      }
     });
 
     test('encode/parseExtensionNativeAssetsConfigs validates base64, UTF-8, JSON, schema, duplicates, and unsupported OSes', () {
@@ -385,9 +530,10 @@ void main() {
       expect(parseExtensionNativeAssetsConfigs(defines), configs);
       expect(parseExtensionNativeAssetsConfigs(const <String, String>{}), isEmpty);
 
-      // Invalid base64, invalid JSON, non-list JSON, and invalid schema.
+      // Invalid base64, invalid UTF-8, invalid JSON, non-list JSON, and invalid schema.
       final invalidValues = <String>[
         'not!valid!base64',
+        base64.encode(const <int>[0xFF, 0xFE]),
         base64.encode(utf8.encode('not-json')),
         base64.encode(utf8.encode('{"targetOs":"linux"}')),
         base64.encode(utf8.encode('[{"targetOs":"linux","targetArchitecture":"mips"}]')),
@@ -400,13 +546,6 @@ void main() {
           throwsToolExit(message: 'Invalid "$kExtensionNativeAssetsConfigs" define'),
         );
       }
-      // Valid base64 containing invalid UTF-8 throws ToolExit via convert.dart's utf8 decoder.
-      expect(
-        () => parseExtensionNativeAssetsConfigs(<String, String>{
-          kExtensionNativeAssetsConfigs: base64.encode(const <int>[0xFF, 0xFE]),
-        }),
-        throwsToolExit(message: 'Bad UTF-8 encoding'),
-      );
 
       // Duplicate (targetOs, targetArchitecture) rejected.
       final String duplicateJson = encodeExtensionNativeAssetsConfigs(<ExtensionNativeAssetsConfig>[
@@ -437,7 +576,7 @@ void main() {
     });
   });
 
-  group('CustomCodeAssetTarget, CustomDataAssetTarget, and InstallCodeAssets', () {
+  group('CustomCodeAssetTarget, DataAssetTarget, and InstallCodeAssets', () {
     Environment createEnvironment({
       required MemoryFileSystem fileSystem,
       required BufferLogger logger,
@@ -476,9 +615,48 @@ void main() {
       );
     }
 
-    test('forwards LinkModePreference and WindowsCCompilerConfig into CodeConfig', () async {
+    Future<void> runHooksPipeline(Environment env, FlutterNativeAssetsBuildRunner runner) async {
+      await BuildHooks(buildRunner: runner).build(env);
+      await LinkHooks(buildRunner: runner).build(env);
+      await const InstallCodeAssets().build(env);
+    }
+
+    test('forwards LinkModePreference and WindowsCCompilerConfig into CodeConfig and rejects non-Windows windows config', () async {
       final fileSystem = MemoryFileSystem.test();
       final logger = BufferLogger.test();
+
+      Future<CodeConfig> captureCodeConfig(
+        ExtensionNativeAssetsConfig config, {
+        FlutterNativeAssetsBuildRunner Function(
+          FakeFlutterNativeAssetsBuilderResult Function(BuildInput) onBuild,
+        )?
+        runnerFactory,
+      }) async {
+        final captured = <CodeConfig>[];
+        FakeFlutterNativeAssetsBuilderResult onBuild(BuildInput input) {
+          captured.add(input.config.code);
+          return const FakeFlutterNativeAssetsBuilderResult();
+        }
+
+        final FlutterNativeAssetsBuildRunner runner = runnerFactory != null
+            ? runnerFactory(onBuild)
+            : FakeFlutterNativeAssetsBuildRunner(
+                packagesWithNativeAssetsResult: const <String>['my_pkg'],
+                onBuild: onBuild,
+              );
+        final Environment env = createEnvironment(
+          fileSystem: fileSystem,
+          logger: logger,
+          defines: <String, String>{
+            kBuildMode: 'debug',
+            kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(
+              <ExtensionNativeAssetsConfig>[config],
+            ),
+          },
+        );
+        await BuildHooks(buildRunner: runner).build(env);
+        return captured.single;
+      }
 
       const expectedPreferences = <ExtensionLinkModePreference, LinkModePreference>{
         ExtensionLinkModePreference.dynamic: LinkModePreference.dynamic,
@@ -486,49 +664,26 @@ void main() {
         ExtensionLinkModePreference.preferDynamic: LinkModePreference.preferDynamic,
         ExtensionLinkModePreference.preferStatic: LinkModePreference.preferStatic,
       };
-
       for (final MapEntry(:ExtensionLinkModePreference key, :LinkModePreference value)
           in expectedPreferences.entries) {
-        final capturedCodeConfigs = <CodeConfig>[];
-        final runner = FakeFlutterNativeAssetsBuildRunner(
-          packagesWithNativeAssetsResult: const <String>['my_pkg'],
-          onBuild: (BuildInput input) {
-            capturedCodeConfigs.add(input.config.code);
-            return const FakeFlutterNativeAssetsBuilderResult();
-          },
-        );
-        final Environment env = createEnvironment(
-          fileSystem: fileSystem,
-          logger: logger,
-          defines: <String, String>{
-            kBuildMode: 'debug',
-            kTargetPlatform: 'custom-win-x64',
-            kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(
-              <ExtensionNativeAssetsConfig>[
-                ExtensionNativeAssetsConfig(
-                  targetArchitecture: 'x64',
-                  targetOs: 'windows',
-                  cCompilerConfig: ExtensionCCompilerConfig(
-                    ar: Uri.parse('file:///C:/VS/lib.exe'),
-                    cc: Uri.parse('file:///C:/VS/cl.exe'),
-                    ld: Uri.parse('file:///C:/VS/link.exe'),
-                    windows: ExtensionWindowsCCompilerConfig(
-                      developerCommandPrompt: ExtensionDeveloperCommandPrompt(
-                        script: Uri.parse('file:///C:/VS/vcvarsall.bat'),
-                        arguments: const <String>['amd64', '-vcvars_ver=14.3'],
-                      ),
-                    ),
-                  ),
-                  linkModePreference: key,
+        final CodeConfig code = await captureCodeConfig(
+          ExtensionNativeAssetsConfig(
+            targetArchitecture: 'x64',
+            targetOs: 'windows',
+            cCompilerConfig: ExtensionCCompilerConfig(
+              ar: Uri.parse('file:///C:/VS/lib.exe'),
+              cc: Uri.parse('file:///C:/VS/cl.exe'),
+              ld: Uri.parse('file:///C:/VS/link.exe'),
+              windows: ExtensionWindowsCCompilerConfig(
+                developerCommandPrompt: ExtensionDeveloperCommandPrompt(
+                  script: Uri.parse('file:///C:/VS/vcvarsall.bat'),
+                  arguments: const <String>['amd64', '-vcvars_ver=14.3'],
                 ),
-              ],
+              ),
             ),
-          },
+            linkModePreference: key,
+          ),
         );
-
-        await BuildHooks(buildRunner: runner).build(env);
-        expect(capturedCodeConfigs, hasLength(1));
-        final CodeConfig code = capturedCodeConfigs.single;
         expect(code.targetOS, OS.windows);
         expect(code.targetArchitecture, Architecture.x64);
         expect(code.linkModePreference, value);
@@ -545,102 +700,240 @@ void main() {
         ]);
       }
 
-      // Windows target with CCompilerConfig omitting `windows` still initializes WindowsCCompilerConfig.
-      final capturedDefaultWindows = <CodeConfig>[];
-      final defaultWinRunner = FakeFlutterNativeAssetsBuildRunner(
-        packagesWithNativeAssetsResult: const <String>['my_pkg'],
-        onBuild: (BuildInput input) {
-          capturedDefaultWindows.add(input.config.code);
-          return const FakeFlutterNativeAssetsBuilderResult();
-        },
+      // Windows target with CCompilerConfig omitting `windows` initializes WindowsCCompilerConfig.
+      final CodeConfig defaultWinCode = await captureCodeConfig(
+        ExtensionNativeAssetsConfig(
+          targetArchitecture: 'x64',
+          targetOs: 'windows',
+          cCompilerConfig: ExtensionCCompilerConfig(
+            ar: Uri.parse('file:///C:/VS/lib.exe'),
+            cc: Uri.parse('file:///C:/VS/cl.exe'),
+            ld: Uri.parse('file:///C:/VS/link.exe'),
+          ),
+        ),
       );
-      final Environment defaultWinEnv = createEnvironment(
+      expect(defaultWinCode.cCompiler?.windows.developerCommandPrompt, isNull);
+
+      // Non-Windows target with `windows` compiler config is rejected with ToolExit.
+      await expectLater(
+        () => captureCodeConfig(
+          ExtensionNativeAssetsConfig(
+            targetArchitecture: 'arm64',
+            targetOs: 'linux',
+            cCompilerConfig: ExtensionCCompilerConfig(
+              ar: Uri.parse('file:///usr/bin/ar'),
+              cc: Uri.parse('file:///usr/bin/clang'),
+              ld: Uri.parse('file:///usr/bin/ld'),
+              windows: const ExtensionWindowsCCompilerConfig(),
+            ),
+          ),
+        ),
+        throwsToolExit(message: 'only supported when targetOs is "windows"'),
+      );
+
+      // FakeFlutterNativeAssetsBuildRunner preserves null cCompilerConfig on CustomCodeAssetTarget.
+      final CodeConfig nullCompilerCode = await captureCodeConfig(
+        ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
+        runnerFactory: (FakeFlutterNativeAssetsBuilderResult Function(BuildInput) onBuild) =>
+            _DefaultCompilerBuildRunner(
+              defaultCompiler: CCompilerConfig(
+                archiver: Uri.parse('file:///usr/bin/ar'),
+                compiler: Uri.parse('file:///usr/bin/clang'),
+                linker: Uri.parse('file:///usr/bin/ld'),
+              ),
+              packagesWithNativeAssetsResult: const <String>['my_pkg'],
+              onBuild: onBuild,
+            ),
+      );
+      expect(nullCompilerCode.cCompiler, isNull);
+    });
+
+    test('falls back to DataAssetTarget when config list is empty, code assets are disabled, or DevFS omits code assets', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final File dataFile = fileSystem.file('/tmp/data.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('hello');
+
+      FakeFlutterNativeAssetsBuildRunner createDataOnlyRunner() =>
+          FakeFlutterNativeAssetsBuildRunner(
+            packagesWithNativeAssetsResult: const <String>['data_pkg'],
+            onBuild: (BuildInput input) {
+              expect(input.config.buildCodeAssets, isFalse);
+              expect(input.config.buildDataAssets, isTrue);
+              return FakeFlutterNativeAssetsBuilderResult.fromAssets(
+                dataAssets: <DataAsset>[
+                  DataAsset(package: 'data_pkg', name: 'assets/data.txt', file: dataFile.uri),
+                ],
+              );
+            },
+          );
+
+      // 1. Empty config list with custom extension build target.
+      final FakeFlutterNativeAssetsBuildRunner emptyConfigRunner = createDataOnlyRunner();
+      final Environment emptyConfigEnv = createEnvironment(
         fileSystem: fileSystem,
         logger: logger,
         defines: <String, String>{
           kBuildMode: 'debug',
-          kTargetPlatform: 'custom-win-x64',
+          kTargetPlatform: 'custom-data-only',
+          kExtensionBuildTarget: 'custom-data-only',
+        },
+      );
+      await runHooksPipeline(emptyConfigEnv, emptyConfigRunner);
+
+      expect(emptyConfigRunner.buildInvocations, 1);
+      final DartHooksResult loadedResult = await LinkHooks.loadHookResult(emptyConfigEnv);
+      expect(loadedResult.codeAssets, isEmpty);
+      expect(loadedResult.dataAssets, hasLength(1));
+      final File manifestFile = emptyConfigEnv.buildDir.childFile(
+        InstallCodeAssets.nativeAssetsFilename,
+      );
+      expect(manifestFile, exists);
+      expect(
+        emptyConfigEnv.buildDir
+            .childDirectory('flutter_assets')
+            .childFile('NativeAssetsManifest.json'),
+        isNot(exists),
+      );
+      expect(json.decode(manifestFile.readAsStringSync()), const <String, Object?>{
+        'format-version': <int>[1, 0, 0],
+        'native-assets': <String, Object?>{},
+      });
+
+      // 2. Multi-ABI configs with isNativeAssetsEnabled: false run once with DataAssetTarget
+      // and create no empty native_assets/<os>/<arch>/ directories.
+      final FakeFlutterNativeAssetsBuildRunner dataOnlyRunner = createDataOnlyRunner();
+      final Environment dataOnlyEnv = createEnvironment(
+        fileSystem: fileSystem,
+        logger: logger,
+        featureFlags: TestFeatureFlags(
+          isDartDataAssetsEnabled: true,
+          isToolExtensionsEnabled: true,
+        ),
+        defines: <String, String>{
+          kBuildMode: 'release',
+          kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(
+            <ExtensionNativeAssetsConfig>[
+              ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
+              ExtensionNativeAssetsConfig(targetArchitecture: 'x64', targetOs: 'linux'),
+            ],
+          ),
+        },
+      );
+      await runHooksPipeline(dataOnlyEnv, dataOnlyRunner);
+      expect(dataOnlyRunner.buildInvocations, 1);
+      expect(dataOnlyRunner.linkInvocations, 1);
+      expect(dataOnlyEnv.outputDir.childDirectory('native_assets'), isNot(exists));
+
+      // 3. TargetPlatform.unsupported with data-assets-only (e.g. DevFS buildCodeAssets: null).
+      final List<AssetBuildTarget> devfsTargets = AssetBuildTarget.targetsFor(
+        targetPlatform: TargetPlatform.unsupported,
+        buildMode: BuildMode.debug,
+        environmentDefines: const <String, String>{},
+        fileSystem: fileSystem,
+        supportedAssetTypes: const <SupportedAssetTypes>[SupportedAssetTypes.dataAssets],
+        buildDirectory: null,
+        androidSdkProvider: null,
+        visualStudio: null,
+      );
+      expect(devfsTargets, hasLength(1));
+      expect(devfsTargets.single, isA<DataAssetTarget>());
+    });
+
+    test('stages StaticLinking archives into native_assets/<os>/<arch>/, tracks depfiles, and omits them from manifest', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final Environment env = createEnvironment(
+        fileSystem: fileSystem,
+        logger: logger,
+        defines: <String, String>{
+          kBuildMode: 'release',
+          // Omit kTargetPlatform to also exercise direct -dExtensionNativeAssetsConfigs.
           kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(
             <ExtensionNativeAssetsConfig>[
               ExtensionNativeAssetsConfig(
-                targetArchitecture: 'x64',
-                targetOs: 'windows',
-                cCompilerConfig: ExtensionCCompilerConfig(
-                  ar: Uri.parse('file:///C:/VS/lib.exe'),
-                  cc: Uri.parse('file:///C:/VS/cl.exe'),
-                  ld: Uri.parse('file:///C:/VS/link.exe'),
-                ),
+                targetArchitecture: 'arm64',
+                targetOs: 'linux',
+                linkModePreference: ExtensionLinkModePreference.preferStatic,
               ),
             ],
           ),
         },
       );
-      await BuildHooks(buildRunner: defaultWinRunner).build(defaultWinEnv);
-      expect(capturedDefaultWindows.single.cCompiler?.windows.developerCommandPrompt, isNull);
+      final File staticArchive = env.projectDir.childFile('libstatic.a')
+        ..writeAsStringSync('static-archive-bytes');
+      final File dynamicLib = env.projectDir.childFile('libdyn.so')
+        ..writeAsStringSync('dynamic-lib-bytes');
+
+      final runner = FakeFlutterNativeAssetsBuildRunner(
+        packagesWithNativeAssetsResult: const <String>['my_pkg'],
+        onBuild: (BuildInput input) {
+          expect(input.config.code.linkModePreference, LinkModePreference.preferStatic);
+          return FakeFlutterNativeAssetsBuilderResult.fromAssets(
+            codeAssets: <CodeAsset>[
+              CodeAsset(
+                package: 'my_pkg',
+                name: 'static_lib.dart',
+                linkMode: StaticLinking(),
+                file: staticArchive.uri,
+              ),
+              CodeAsset(
+                package: 'my_pkg',
+                name: 'dyn_lib.dart',
+                linkMode: DynamicLoadingBundled(),
+                file: dynamicLib.uri,
+              ),
+            ],
+          );
+        },
+      );
+
+      await runHooksPipeline(env, runner);
+
+      final Directory abiDir = env.outputDir
+          .childDirectory('native_assets')
+          .childDirectory('linux')
+          .childDirectory('arm64');
+      final File stagedArchive = abiDir.childFile('libstatic.a');
+      final File stagedDyn = abiDir.childFile('libdyn.so');
+      expect(stagedArchive, exists);
+      expect(stagedArchive.readAsStringSync(), 'static-archive-bytes');
+      expect(stagedDyn, exists);
+
+      final File manifestFile = env.buildDir.childFile(InstallCodeAssets.nativeAssetsFilename);
+      final manifest = json.decode(manifestFile.readAsStringSync()) as Map<String, Object?>;
+      expect(manifest['native-assets'], <String, Object?>{
+        'linux_arm64': <String, Object?>{
+          'package:my_pkg/dyn_lib.dart': <String>['absolute', 'libdyn.so'],
+        },
+      });
+
+      final DartHooksResult loaded = await LinkHooks.loadHookResult(env);
+      expect(loaded.filesToBeBundled, containsAll(<Uri>[staticArchive.uri, dynamicLib.uri]));
+
+      final Depfile buildDepfile = env.depFileService.parse(
+        env.buildDir.childFile(BuildHooks.depFilename),
+      );
+      expect(buildDepfile.outputs.map((File f) => f.path), contains(staticArchive.path));
+
+      final Depfile installDepfile = env.depFileService.parse(
+        env.buildDir.childFile(InstallCodeAssets.depFilename),
+      );
+      expect(
+        installDepfile.inputs.map((File f) => f.path),
+        unorderedEquals(<String>[staticArchive.path, dynamicLib.path]),
+      );
+      expect(
+        installDepfile.outputs.map((File f) => f.path),
+        unorderedEquals(<String>[manifestFile.path, stagedArchive.path, stagedDyn.path]),
+      );
     });
-
-    test(
-      'falls back to CustomDataAssetTarget and writes empty manifest when config list is empty',
-      () async {
-        final fileSystem = MemoryFileSystem.test();
-        final logger = BufferLogger.test();
-        final File dataFile = fileSystem.file('/tmp/data.txt')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('hello');
-
-        var buildCodeAssetsEnabled = false;
-        var buildDataAssetsEnabled = false;
-        final runner = FakeFlutterNativeAssetsBuildRunner(
-          packagesWithNativeAssetsResult: const <String>['data_pkg'],
-          onBuild: (BuildInput input) {
-            buildCodeAssetsEnabled = input.config.buildCodeAssets;
-            buildDataAssetsEnabled = input.config.buildDataAssets;
-            return FakeFlutterNativeAssetsBuilderResult.fromAssets(
-              dataAssets: <DataAsset>[
-                DataAsset(package: 'data_pkg', name: 'assets/data.txt', file: dataFile.uri),
-              ],
-            );
-          },
-        );
-
-        final Environment env = createEnvironment(
-          fileSystem: fileSystem,
-          logger: logger,
-          defines: <String, String>{
-            kBuildMode: 'debug',
-            kTargetPlatform: 'custom-data-only',
-            kExtensionBuildTarget: 'custom-data-only',
-          },
-        );
-
-        await BuildHooks(buildRunner: runner).build(env);
-        await LinkHooks(buildRunner: runner).build(env);
-        await const InstallCodeAssets().build(env);
-
-        expect(buildCodeAssetsEnabled, isFalse);
-        expect(buildDataAssetsEnabled, isTrue);
-
-        final DartHooksResult loadedResult = await LinkHooks.loadHookResult(env);
-        expect(loadedResult.codeAssets, isEmpty);
-        expect(loadedResult.dataAssets, hasLength(1));
-
-        final File manifestFile = env.buildDir.childFile(InstallCodeAssets.nativeAssetsFilename);
-        final File flutterAssetsManifest = env.buildDir
-            .childDirectory('flutter_assets')
-            .childFile('NativeAssetsManifest.json');
-        expect(manifestFile, exists);
-        expect(flutterAssetsManifest, isNot(exists));
-        expect(json.decode(manifestFile.readAsStringSync()), const <String, Object?>{
-          'format-version': <int>[1, 0, 0],
-          'native-assets': <String, Object?>{},
-        });
-      },
-    );
 
     for (final style in const <FileSystemStyle>[FileSystemStyle.posix, FileSystemStyle.windows]) {
       final styleLabel = style == FileSystemStyle.windows ? 'windows' : 'posix';
       test(
-        'stages single-ABI code assets and formats cross-compile system paths on $styleLabel',
+        'stages single-ABI and multi-ABI code assets and formats cross-compile system paths on $styleLabel',
         () async {
           final fileSystem = MemoryFileSystem.test(style: style);
           final logger = BufferLogger.test();
@@ -649,87 +942,6 @@ void main() {
             logger: logger,
             defines: <String, String>{
               kBuildMode: 'release',
-              kTargetPlatform: 'custom-arm64',
-              kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(
-                <ExtensionNativeAssetsConfig>[
-                  ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
-                ],
-              ),
-            },
-          );
-          final File sourceLib = env.projectDir.childFile('libfoo.so')
-            ..writeAsStringSync('linux-arm64-elf');
-
-          final runner = FakeFlutterNativeAssetsBuildRunner(
-            packagesWithNativeAssetsResult: const <String>['my_pkg'],
-            onBuild: (BuildInput input) {
-              expect(input.config.code.targetOS, OS.linux);
-              expect(input.config.code.targetArchitecture, Architecture.arm64);
-              return FakeFlutterNativeAssetsBuilderResult.fromAssets(
-                codeAssets: <CodeAsset>[
-                  CodeAsset(
-                    package: 'my_pkg',
-                    name: 'foo.dart',
-                    linkMode: DynamicLoadingBundled(),
-                    file: sourceLib.uri,
-                  ),
-                  CodeAsset(
-                    package: 'my_pkg',
-                    name: 'sys.dart',
-                    linkMode: DynamicLoadingSystem(Uri.parse('file:///usr/lib/libsqlite3.so')),
-                  ),
-                ],
-              );
-            },
-          );
-
-          await BuildHooks(buildRunner: runner).build(env);
-          await LinkHooks(buildRunner: runner).build(env);
-          await const InstallCodeAssets().build(env);
-
-          final File stagedLib = env.outputDir
-              .childDirectory('native_assets')
-              .childDirectory('linux')
-              .childDirectory('arm64')
-              .childFile('libfoo.so');
-          expect(stagedLib, exists);
-          expect(stagedLib.readAsStringSync(), 'linux-arm64-elf');
-
-          final File manifestFile = env.buildDir.childFile(InstallCodeAssets.nativeAssetsFilename);
-          final File flutterAssetsManifest = env.buildDir
-              .childDirectory('flutter_assets')
-              .childFile('NativeAssetsManifest.json');
-          expect(manifestFile, exists);
-          expect(flutterAssetsManifest, isNot(exists));
-          final manifest = json.decode(manifestFile.readAsStringSync()) as Map<String, Object?>;
-          final nativeAssets = manifest['native-assets']! as Map<String, Object?>;
-          expect(nativeAssets['linux_arm64'], <String, Object?>{
-            'package:my_pkg/foo.dart': <String>['absolute', 'libfoo.so'],
-            // Always POSIX forward slashes for Linux target even on Windows FileSystemStyle.
-            'package:my_pkg/sys.dart': <String>['system', '/usr/lib/libsqlite3.so'],
-          });
-
-          final Depfile depfile = env.depFileService.parse(
-            env.buildDir.childFile(InstallCodeAssets.depFilename),
-          );
-          expect(
-            depfile.outputs.map((File f) => f.path),
-            unorderedEquals(<String>[manifestFile.path, stagedLib.path]),
-          );
-        },
-      );
-
-      test(
-        'stages multi-ABI code assets into native_assets/<os>/<arch>/ without cross-ABI wipe on $styleLabel',
-        () async {
-          final fileSystem = MemoryFileSystem.test(style: style);
-          final logger = BufferLogger.test();
-          final Environment env = createEnvironment(
-            fileSystem: fileSystem,
-            logger: logger,
-            defines: <String, String>{
-              kBuildMode: 'debug',
-              kTargetPlatform: 'custom-multi',
               kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(
                 <ExtensionNativeAssetsConfig>[
                   ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
@@ -745,7 +957,7 @@ void main() {
             ..createSync(recursive: true)
             ..writeAsStringSync('x64-binary');
 
-          // Seed stale files in each ABI subdir to confirm per-ABI cleanup preserves sibling ABIs.
+          // Seed stale file in one ABI subdir to confirm per-ABI cleanup preserves sibling ABIs.
           final File staleArm64 =
               env.outputDir
                   .childDirectory('native_assets')
@@ -768,14 +980,18 @@ void main() {
                     linkMode: DynamicLoadingBundled(),
                     file: arch == Architecture.arm64 ? arm64Source.uri : x64Source.uri,
                   ),
+                  if (arch == Architecture.arm64)
+                    CodeAsset(
+                      package: 'my_pkg',
+                      name: 'sys.dart',
+                      linkMode: DynamicLoadingSystem(Uri.parse('file:///usr/lib/libsqlite3.so')),
+                    ),
                 ],
               );
             },
           );
 
-          await BuildHooks(buildRunner: runner).build(env);
-          await LinkHooks(buildRunner: runner).build(env);
-          await const InstallCodeAssets().build(env);
+          await runHooksPipeline(env, runner);
 
           expect(seenArchs, <Architecture>[Architecture.arm64, Architecture.x64]);
           expect(staleArm64, isNot(exists));
@@ -797,16 +1013,29 @@ void main() {
 
           final File manifestFile = env.buildDir.childFile(InstallCodeAssets.nativeAssetsFilename);
           expect(manifestFile, exists);
+          expect(
+            env.buildDir.childDirectory('flutter_assets').childFile('NativeAssetsManifest.json'),
+            isNot(exists),
+          );
           final manifest = json.decode(manifestFile.readAsStringSync()) as Map<String, Object?>;
-          final nativeAssets = manifest['native-assets']! as Map<String, Object?>;
-          expect(nativeAssets, <String, Object?>{
+          expect(manifest['native-assets'], <String, Object?>{
             'linux_arm64': <String, Object?>{
               'package:my_pkg/foo.dart': <String>['absolute', 'libfoo.so'],
+              // Always POSIX forward slashes for Linux target even on Windows FileSystemStyle.
+              'package:my_pkg/sys.dart': <String>['system', '/usr/lib/libsqlite3.so'],
             },
             'linux_x64': <String, Object?>{
               'package:my_pkg/foo.dart': <String>['absolute', 'libfoo.so'],
             },
           });
+
+          final Depfile depfile = env.depFileService.parse(
+            env.buildDir.childFile(InstallCodeAssets.depFilename),
+          );
+          expect(
+            depfile.outputs.map((File f) => f.path),
+            unorderedEquals(<String>[manifestFile.path, stagedArm64.path, stagedX64.path]),
+          );
         },
       );
     }
@@ -823,11 +1052,13 @@ void main() {
           os: OS.linux,
           architecture: Architecture.arm64,
         );
-        final FlutterCodeAssetTargetLocation linuxLocation = targetLocationForCodeAsset(
-          linuxAsset,
-          (_) => throw StateError('unexpected bundled callback'),
+        expect(
+          targetLocationForCodeAsset(
+            linuxAsset,
+            (_) => throw StateError('unexpected bundled callback'),
+          ).runtimePath,
+          const NativeAssetSystemPath('/usr/lib/libfoo.so'),
         );
-        expect(linuxLocation.runtimePath, const NativeAssetSystemPath('/usr/lib/libfoo.so'));
 
         final windowsAsset = FlutterCodeAsset(
           codeAsset: CodeAsset(
@@ -838,12 +1069,11 @@ void main() {
           os: OS.windows,
           architecture: Architecture.x64,
         );
-        final FlutterCodeAssetTargetLocation windowsLocation = targetLocationForCodeAsset(
-          windowsAsset,
-          (_) => throw StateError('unexpected bundled callback'),
-        );
         expect(
-          windowsLocation.runtimePath,
+          targetLocationForCodeAsset(
+            windowsAsset,
+            (_) => throw StateError('unexpected bundled callback'),
+          ).runtimePath,
           const NativeAssetSystemPath(r'C:\Windows\System32\foo.dll'),
         );
       },
@@ -868,61 +1098,51 @@ dependencies:
     });
 
     ({
-      AssembleCommand command,
-      Environment? Function() capturedEnvironment,
+      Future<Environment?> Function(List<String> args) runAssemble,
       _TrackingExtensionManager extensionManager,
       StreamIterator<Object?> events,
     })
-    createHarness({bool isToolExtensionsEnabled = true}) {
-      final eventsPort = ReceivePort();
-      addTearDown(eventsPort.close);
-      final events = StreamIterator<Object?>(eventsPort);
-      addTearDown(events.cancel);
-
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: isToolExtensionsEnabled);
-      final extensionManager = _TrackingExtensionManager(
-        entryPoints: <ExtensionEntryPoint>[_createHooksEntryPoint(eventsPort.sendPort)],
-        featureFlags: featureFlags,
-        hostPlatform: HostPlatform.linux_x64,
+    createHarness({bool isNativeAssetsEnabled = true, bool isToolExtensionsEnabled = true}) {
+      final (
+        :ExtensionBuildManager buildManager,
+        :_TrackingExtensionManager extensionManager,
+        :StreamIterator<Object?> events,
+        :FeatureFlags featureFlags,
+      ) = _createBuildManager(
         logger: logger,
-      );
-      addTearDown(extensionManager.dispose);
-      final buildManager = ExtensionBuildManager(
-        extensionManager: extensionManager,
-        featureFlags: featureFlags,
-        logger: logger,
+        isNativeAssetsEnabled: isNativeAssetsEnabled,
+        isToolExtensionsEnabled: isToolExtensionsEnabled,
       );
 
-      Environment? capturedEnv;
       final cache = FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter');
-      final command = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (Target _, Environment env) {
-          capturedEnv = env;
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: cache,
-          fs: fileSystem,
-          logger: logger,
-          signals: FakeSignals(),
-        ),
-        xcode: null,
-      );
-      return (
-        command: command,
-        capturedEnvironment: () => capturedEnv,
-        extensionManager: extensionManager,
-        events: events,
-      );
+      Future<Environment?> runAssemble(List<String> args) async {
+        Environment? capturedEnv;
+        final command = AssembleCommand(
+          androidContext: FakeAndroidContext(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (Target _, Environment env) {
+            capturedEnv = env;
+          }),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(),
+            cache: cache,
+            fs: fileSystem,
+            logger: logger,
+            signals: FakeSignals(),
+          ),
+          xcode: null,
+        );
+        await createTestCommandRunner(command).run(<String>['assemble', ...args]);
+        return capturedEnv;
+      }
+
+      return (runAssemble: runAssemble, extensionManager: extensionManager, events: events);
     }
 
     test('preserves comma-separated -d defines and round-trips base64 ExtensionNativeAssetsConfigs via CLI -d', () async {
       final (
-        :AssembleCommand command,
-        :Environment? Function() capturedEnvironment,
+        :Future<Environment?> Function(List<String>) runAssemble,
         extensionManager: _,
         events: _,
       ) = createHarness();
@@ -937,8 +1157,7 @@ dependencies:
       ];
       final String encodedConfigs = encodeExtensionNativeAssetsConfigs(expectedConfigs);
 
-      await createTestCommandRunner(command).run(<String>[
-        'assemble',
+      final Environment? env = await runAssemble(<String>[
         '--output=/project/build/cli_defines',
         '-dA=1,B=2',
         '-dTargetPlatform=custom-multi',
@@ -947,78 +1166,86 @@ dependencies:
         'install_code_assets',
       ]);
 
-      final Map<String, String> defines = capturedEnvironment()!.defines;
+      final Map<String, String> defines = env!.defines;
       expect(defines['A'], '1');
       expect(defines['B'], '2');
       expect(parseExtensionNativeAssetsConfigs(defines), expectedConfigs);
     });
 
-    test(
-      'skips resolveNativeAssetsConfig when target DAG has no hook targets or define is explicit',
-      () async {
-        final (
-          :AssembleCommand command,
-          :Environment? Function() capturedEnvironment,
-          :_TrackingExtensionManager extensionManager,
-          :StreamIterator<Object?> events,
-        ) = createHarness();
-
-        // kernel_snapshot_program does not depend on BuildHooks, LinkHooks, or InstallCodeAssets.
-        await createTestCommandRunner(command).run(<String>[
-          'assemble',
-          '--output=/project/build/kernel_only',
-          '-d$kExtensionBuildTarget=custom-multi',
-          '-dBuildMode=debug',
-          'kernel_snapshot_program',
-        ]);
-        expect(capturedEnvironment()!.defines[kTargetPlatform], 'custom-multi');
-        expect(capturedEnvironment()!.defines.containsKey(kExtensionNativeAssetsConfigs), isFalse);
-
-        // Custom leaf assemble target without hook dependencies also skips the RPC.
-        await createTestCommandRunner(command).run(<String>[
-          'assemble',
-          '--output=/project/build/leaf_only',
-          '-d$kExtensionBuildTarget=custom-multi',
-          '-dBuildMode=debug',
-          'custom-leaf-assemble',
-        ]);
-        expect(capturedEnvironment()!.defines.containsKey(kExtensionNativeAssetsConfigs), isFalse);
-
-        // Explicit -dExtensionNativeAssetsConfigs skips the RPC even when install_code_assets is requested.
-        final String explicitConfigs = encodeExtensionNativeAssetsConfigs(
-          <ExtensionNativeAssetsConfig>[
-            ExtensionNativeAssetsConfig(targetArchitecture: 'x64', targetOs: 'fuchsia'),
-          ],
-        );
-        await createTestCommandRunner(command).run(<String>[
-          'assemble',
-          '--output=/project/build/explicit_define',
-          '-d$kExtensionBuildTarget=custom-multi',
-          '-d$kExtensionNativeAssetsConfigs=$explicitConfigs',
-          '-dBuildMode=debug',
-          'install_code_assets',
-        ]);
-        expect(capturedEnvironment()!.defines[kExtensionNativeAssetsConfigs], explicitConfigs);
-
-        // Deterministically confirm zero resolveNativeAssetsConfig events were emitted before shutdown.
-        await extensionManager.dispose();
-        expect(await events.moveNext(), isTrue);
-        expect(events.current, _shutdownEvent);
-      },
-    );
-
-    test('invokes resolveNativeAssetsConfig with actual -o outputDir for install_code_assets and dependent ExtensionTarget', () async {
+    test('skips resolveNativeAssetsConfig when target DAG has no hook targets, define is explicit, or native assets are disabled', () async {
       final (
-        :AssembleCommand command,
-        :Environment? Function() capturedEnvironment,
+        :Future<Environment?> Function(List<String>) runAssemble,
         :_TrackingExtensionManager extensionManager,
         :StreamIterator<Object?> events,
       ) = createHarness();
 
-      await createTestCommandRunner(command).run(<String>[
-        'assemble',
+      final Environment? kernelEnv = await runAssemble(<String>[
+        '--output=/project/build/kernel_only',
+        '-d$kExtensionBuildTarget=custom-multi',
+        '-dBuildMode=debug',
+        'kernel_snapshot_program',
+      ]);
+      expect(kernelEnv!.defines[kTargetPlatform], 'custom-multi');
+      expect(kernelEnv.defines.containsKey(kExtensionNativeAssetsConfigs), isFalse);
+
+      final Environment? leafEnv = await runAssemble(<String>[
+        '--output=/project/build/leaf_only',
+        '-d$kExtensionBuildTarget=custom-multi',
+        '-dBuildMode=debug',
+        'custom-leaf-assemble',
+      ]);
+      expect(leafEnv!.defines.containsKey(kExtensionNativeAssetsConfigs), isFalse);
+
+      final String explicitConfigs = encodeExtensionNativeAssetsConfigs(
+        <ExtensionNativeAssetsConfig>[
+          ExtensionNativeAssetsConfig(targetArchitecture: 'x64', targetOs: 'fuchsia'),
+        ],
+      );
+      final Environment? explicitEnv = await runAssemble(<String>[
+        '--output=/project/build/explicit_define',
+        '-d$kExtensionBuildTarget=custom-multi',
+        '-d$kExtensionNativeAssetsConfigs=$explicitConfigs',
+        '-dBuildMode=debug',
+        'install_code_assets',
+      ]);
+      expect(explicitEnv!.defines[kExtensionNativeAssetsConfigs], explicitConfigs);
+
+      await extensionManager.dispose();
+      expect(await events.moveNext(), isTrue);
+      expect(events.current, _shutdownEvent);
+
+      // Disabled native assets feature flag skips RPC even for install_code_assets.
+      final (
+        runAssemble: Future<Environment?> Function(List<String>) runDisabledAssemble,
+        extensionManager: _TrackingExtensionManager disabledNativeAssetsExtManager,
+        events: StreamIterator<Object?> disabledEvents,
+      ) = createHarness(
+        isNativeAssetsEnabled: false,
+      );
+      final Environment? disabledEnv = await runDisabledAssemble(<String>[
+        '--output=/project/build/no_native_assets',
+        '-d$kExtensionBuildTarget=custom-multi',
+        '-dBuildMode=debug',
+        'install_code_assets',
+      ]);
+      expect(disabledEnv!.defines.containsKey(kExtensionNativeAssetsConfigs), isFalse);
+      await disabledNativeAssetsExtManager.dispose();
+      expect(await disabledEvents.moveNext(), isTrue);
+      expect(disabledEvents.current, _shutdownEvent);
+    });
+
+    test('invokes resolveNativeAssetsConfig with absolute mainPath, targetPlatform override, blank define handling, and dependent ExtensionTarget', () async {
+      final (
+        :Future<Environment?> Function(List<String>) runAssemble,
+        :_TrackingExtensionManager extensionManager,
+        :StreamIterator<Object?> events,
+      ) = createHarness();
+
+      // 1. Direct install_code_assets with relative TargetFile and blank ExtensionNativeAssetsConfigs.
+      final Environment? firstEnv = await runAssemble(<String>[
         '--output=/project/build/actual_cli_output',
         '-d$kExtensionBuildTarget=custom-multi',
+        '-d$kExtensionNativeAssetsConfigs=',
         '-dBuildMode=release',
         '-dTargetFile=lib/custom_main.dart',
         'install_code_assets',
@@ -1028,33 +1255,61 @@ dependencies:
       final firstEvent = events.current! as Map<String, Object?>;
       expect(firstEvent['outputDir'], 'file:///project/build/actual_cli_output/');
       expect(firstEvent['buildMode'], 'release');
-      expect(firstEvent['mainPath'], 'lib/custom_main.dart');
+      expect(firstEvent['mainPath'], '/project/lib/custom_main.dart');
       expect(firstEvent['pluginsCount'], 0);
+      expect(firstEvent['targetPlatform'], 'custom-multi');
       expect(
         (firstEvent['resolvedArtifacts']! as Map<Object?, Object?>).containsKey('icuData'),
         isTrue,
       );
 
       final List<ExtensionNativeAssetsConfig> decoded = parseExtensionNativeAssetsConfigs(
-        capturedEnvironment()!.defines,
+        firstEnv!.defines,
       );
       expect(decoded, hasLength(2));
       expect(decoded[0].targetArchitecture, 'arm64');
       expect(decoded[1].targetArchitecture, 'x64');
 
-      // Custom ExtensionTarget depending on BuiltInTargets.installCodeAssets also triggers resolution.
-      await createTestCommandRunner(command).run(<String>[
-        'assemble',
+      // 2. -dTargetPlatform override is forwarded to resolveExtensionBuildTargetArtifacts and context.
+      await runAssemble(<String>[
+        '--output=/project/build/override_platform',
+        '-d$kExtensionBuildTarget=custom-linux-artifact',
+        '-dTargetPlatform=linux-arm64',
+        '-dBuildMode=release',
+        'install_code_assets',
+      ]);
+      expect(await events.moveNext(), isTrue);
+      final overrideEvent = events.current! as Map<String, Object?>;
+      expect(overrideEvent['targetPlatform'], 'linux-arm64');
+      expect(
+        (overrideEvent['resolvedArtifacts']! as Map<Object?, Object?>)['genSnapshot'],
+        contains('linux_arm64'),
+      );
+
+      // 3. Platform-agnostic BuildTarget (empty targetPlatforms) resolves without TargetPlatform.
+      final Environment? platformlessEnv = await runAssemble(<String>[
+        '--output=/project/build/platformless',
+        '-d$kExtensionBuildTarget=custom-platformless',
+        '-dBuildMode=debug',
+        'install_code_assets',
+      ]);
+      expect(await events.moveNext(), isTrue);
+      final platformlessEvent = events.current! as Map<String, Object?>;
+      expect(platformlessEvent['targetPlatform'], isNull);
+      expect(platformlessEnv!.defines.containsKey(kTargetPlatform), isFalse);
+      expect(parseExtensionNativeAssetsConfigs(platformlessEnv.defines), hasLength(1));
+
+      // 4. Custom ExtensionTarget depending on BuiltInTargets.installCodeAssets triggers resolution.
+      final Environment? depEnv = await runAssemble(<String>[
         '--output=/project/build/via_ext_target',
         '-d$kExtensionBuildTarget=custom-multi',
         '-dBuildMode=debug',
         'custom-hooks-assemble',
       ]);
-
       expect(await events.moveNext(), isTrue);
-      final secondEvent = events.current! as Map<String, Object?>;
-      expect(secondEvent['outputDir'], 'file:///project/build/via_ext_target/');
-      expect(parseExtensionNativeAssetsConfigs(capturedEnvironment()!.defines), hasLength(2));
+      final depEvent = events.current! as Map<String, Object?>;
+      expect(depEvent['outputDir'], 'file:///project/build/via_ext_target/');
+      expect(parseExtensionNativeAssetsConfigs(depEnv!.defines), hasLength(2));
 
       await extensionManager.dispose();
       expect(await events.moveNext(), isTrue);
@@ -1063,8 +1318,7 @@ dependencies:
 
     test('rejects ExtensionNativeAssetsConfigs when tool extensions are disabled', () async {
       final (
-        :AssembleCommand command,
-        capturedEnvironment: _,
+        :Future<Environment?> Function(List<String>) runAssemble,
         :_TrackingExtensionManager extensionManager,
         events: _,
       ) = createHarness(
@@ -1075,8 +1329,7 @@ dependencies:
         ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
       ]);
       await expectLater(
-        () => createTestCommandRunner(command).run(<String>[
-          'assemble',
+        () => runAssemble(<String>[
           '--output=/project/build/disabled',
           '-dTargetPlatform=custom-arm64',
           '-d$kExtensionNativeAssetsConfigs=$encoded',
