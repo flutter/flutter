@@ -469,6 +469,46 @@ public class FlutterViewTest {
     validateViewportMetricPadding(viewportMetricsCaptor, 0, 200, 0, 0);
   }
 
+  @Test
+  @Config(sdk = API_LEVELS.API_35)
+  public void captionBarPaddingFollowsTheViewPositionAfterLayout() {
+    try (ActivityScenario<Activity> scenario = ActivityScenario.launch(Activity.class)) {
+      scenario.onActivity(
+          activity -> {
+            FrameLayout parent = new FrameLayout(activity);
+            FlutterView flutterView = new FlutterView(activity);
+            activity.setContentView(parent);
+            parent.addView(flutterView);
+            flutterView.layout(0, 0, 300, 500);
+            int[] locationInWindow = new int[2];
+            flutterView.getLocationInWindow(locationInWindow);
+            int captionBarBottom = locationInWindow[1] + 45;
+            flutterView.setDelegate(
+                new FlutterViewDelegate() {
+                  @Override
+                  public List<Rect> getCaptionBarInsets(Context context) {
+                    return Collections.singletonList(new Rect(0, 0, 300, captionBarBottom));
+                  }
+                });
+            flutterView.onApplyWindowInsets(new WindowInsets.Builder().build());
+            assertEquals(45, flutterView.getViewportMetrics().viewPaddingTop);
+
+            flutterView.layout(0, 20, 300, 520);
+            assertEquals(25, flutterView.getViewportMetrics().viewPaddingTop);
+
+            flutterView.layout(0, 45, 300, 545);
+            assertEquals(0, flutterView.getViewportMetrics().viewPaddingTop);
+
+            WindowInsets statusBarInsets =
+                new WindowInsets.Builder()
+                    .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 12, 0, 0))
+                    .build();
+            flutterView.onApplyWindowInsets(statusBarInsets);
+            assertEquals(12, flutterView.getViewportMetrics().viewPaddingTop);
+          });
+    }
+  }
+
   @SuppressWarnings("deprecation")
   // getSystemUiVisibility
   // This test uses the pre-API 30 Algorithm for window insets.

@@ -157,6 +157,7 @@ public class FlutterView extends FrameLayout
   // Directly implemented View behavior that communicates with Flutter.
   private final FlutterRenderer.ViewportMetrics viewportMetrics =
       new FlutterRenderer.ViewportMetrics();
+  private int topPaddingFromWindowInsets;
 
   private final AccessibilityBridge.OnAccessibilityChangeListener onAccessibilityChangeListener =
       new AccessibilityBridge.OnAccessibilityChangeListener() {
@@ -539,6 +540,19 @@ public class FlutterView extends FrameLayout
     sendViewportMetricsToFlutter();
   }
 
+  @Override
+  protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+    super.onLayout(changed, left, top, right, bottom);
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_35) {
+      // Insets may be dispatched before layout, while the view is still at its old position.
+      int previousPadding = viewportMetrics.viewPaddingTop;
+      updateCaptionBarPadding();
+      if (viewportMetrics.viewPaddingTop != previousPadding) {
+        sendViewportMetricsToFlutter();
+      }
+    }
+  }
+
   @VisibleForTesting()
   protected WindowInfoRepositoryCallbackAdapterWrapper createWindowInfoRepo() {
     try {
@@ -838,11 +852,9 @@ public class FlutterView extends FrameLayout
     }
     viewportMetrics.setDisplayCutouts(displayCutouts);
 
-    // The caption bar inset is a new addition, and the APIs called to query it utilize a list of
-    // bounding Rects instead of an Insets object, which is a newer API method, as compared to the
-    // existing Insets-based method calls above.
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_35) {
-      delegate.growViewportMetricsToCaptionBar(getContext(), viewportMetrics);
+      topPaddingFromWindowInsets = viewportMetrics.viewPaddingTop;
+      updateCaptionBarPadding();
     }
 
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_31) {
@@ -1581,6 +1593,12 @@ public class FlutterView extends FrameLayout
     widthMode = MeasureSpec.getMode(widthMeasureSpec);
     heightMode = MeasureSpec.getMode(heightMeasureSpec);
     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+  }
+
+  @RequiresApi(api = API_LEVELS.API_35)
+  private void updateCaptionBarPadding() {
+    viewportMetrics.viewPaddingTop =
+        Math.max(topPaddingFromWindowInsets, delegate.getCaptionBarTopPadding(this));
   }
 
   private void sendViewportMetricsToFlutter() {
