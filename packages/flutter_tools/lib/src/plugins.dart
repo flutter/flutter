@@ -176,7 +176,6 @@ class Plugin {
     }
     final YamlMap platformsYaml = platformsValue;
 
-    final Set<String> extraKeys = extraPlatformKeys.toSet();
     final errors = <String>[];
     final platforms = <String, PluginPlatform>{};
     final rawPlatformConfigurations = <String, YamlMap>{};
@@ -253,11 +252,10 @@ class Plugin {
       WindowsPlugin.kConfigKey,
       (YamlMap yaml) => WindowsPlugin.parseFromYaml(name, yaml),
     );
-    for (final key in extraKeys) {
-      if (builtInPlatformKeys.contains(key) || !platformsYaml.containsKey(key)) {
-        continue;
+    for (final key in extraPlatformKeys) {
+      if (!_builtInPlatformKeys.contains(key)) {
+        parsePlatform(key, (YamlMap yaml) => CustomPlatformPlugin.parseFromYaml(name, key, yaml));
       }
-      parsePlatform(key, (YamlMap yaml) => CustomPlatformPlugin.parseFromYaml(name, key, yaml));
     }
 
     final Object? implementsValue = pluginYaml['implements'];
@@ -387,8 +385,7 @@ class Plugin {
     return YamlMap.wrap(map);
   }
 
-  /// Built-in platform keys under `flutter.plugin.platforms` in `pubspec.yaml`.
-  static const builtInPlatformKeys = <String>{
+  static const _builtInPlatformKeys = <String>{
     AndroidPlugin.kConfigKey,
     IOSPlugin.kConfigKey,
     LinuxPlugin.kConfigKey,

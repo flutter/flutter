@@ -9,11 +9,8 @@ import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
-import '../base/common.dart';
 import '../base/config.dart';
 import '../base/logger.dart';
-import '../build_info.dart'
-    show kExtensionBuildTarget, kExtensionPluginPlatformKey, kTargetPlatform;
 import '../features.dart';
 import 'config.dart';
 import 'extension_discovery.dart';
@@ -75,36 +72,6 @@ base class ExtensionBuildManager {
   String extensionNameForAssembleTarget(String targetName) =>
       _assembleTargetToConnection[targetName]?.extensionName ??
       ExtensionConnection.defaultExtensionName;
-
-  /// Resolves extension `flutter assemble` environment defines for an explicit
-  /// [buildTargetName] without overwriting explicit CLI [defines].
-  Future<Map<String, String>> resolveAssembleEnvironmentDefines(
-    String buildTargetName,
-    Map<String, String> defines,
-  ) async {
-    final List<ExtensionBuildTarget> buildTargets = await getBuildTargets();
-    final ExtensionBuildTarget? matchedTarget = buildTargets
-        .where((ExtensionBuildTarget target) => target.name == buildTargetName)
-        .firstOrNull;
-    if (matchedTarget == null) {
-      throwToolExit(
-        'Unknown extension build target "$buildTargetName" specified in "$kExtensionBuildTarget".',
-      );
-    }
-
-    final ExtensionBuildTarget(:String? pluginPlatformKey, :Set<String> targetPlatforms) =
-        matchedTarget;
-    // ExtensionBuildTarget.targetPlatforms defines .first as the default target
-    // platform (matching ExtensionBuildSubCommand).
-    final String? targetPlatform = targetPlatforms.firstOrNull;
-    return <String, String>{
-      if (targetPlatform != null && (defines[kTargetPlatform]?.trim().isEmpty ?? true))
-        kTargetPlatform: targetPlatform,
-      if (pluginPlatformKey != null &&
-          (defines[kExtensionPluginPlatformKey]?.trim().isEmpty ?? true))
-        kExtensionPluginPlatformKey: pluginPlatformKey,
-    };
-  }
 
   /// Retrieve `flutter build` targets by routing `build.getBuildTargets` to active tool extensions.
   Future<List<ExtensionBuildTarget>> getBuildTargets() async {
