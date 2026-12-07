@@ -1071,8 +1071,9 @@ class MockPlatformViewDelegate : public PlatformView::Delegate {
 
 // Returns the index in `keyboardLanguages` of the keyboard selected for `hintLocales`, or
 // NSNotFound when none of them is selected. An NSNull language makes a keyboard whose
-// primaryLanguage is nil.
-- (NSUInteger)selectedKeyboardIndexForHintLocales:(NSArray<NSString*>*)hintLocales
+// primaryLanguage is nil. `hintLocales` may hold non-string elements, as platform channel
+// data can.
+- (NSUInteger)selectedKeyboardIndexForHintLocales:(NSArray*)hintLocales
                                         keyboards:(NSArray*)keyboardLanguages {
   NSMutableArray<UITextInputMode*>* keyboards = [NSMutableArray array];
   for (id language in keyboardLanguages) {
@@ -1306,6 +1307,21 @@ class MockPlatformViewDelegate : public PlatformView::Delegate {
   XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"und" ] keyboards:@[ @"en-US" ]]),
                  (NSUInteger)NSNotFound);
   XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"invalid tag" ]
+                                                  keyboards:@[ @"en-US" ]]),
+                 (NSUInteger)NSNotFound);
+}
+
+- (void)testTextInputModeSkipsNonStringHintLocales {
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ [NSNull null], @"ko-KR" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @42, @"ko-KR" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @[ @"ja-JP" ], @{}, @"ko-KR" ]
+                                                  keyboards:@[ @"ja-JP", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ [NSNull null], @42 ]
                                                   keyboards:@[ @"en-US" ]]),
                  (NSUInteger)NSNotFound);
 }

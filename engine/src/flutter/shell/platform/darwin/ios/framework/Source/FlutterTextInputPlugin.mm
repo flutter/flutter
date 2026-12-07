@@ -1139,8 +1139,18 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   // The input field needs to be visible for the system autofill
   // to find it.
   self.isVisibleToAutofill = autofill || _secureTextEntry;
-  id hintLocales = configuration[kHintLocales];
-  self.hintLocales = [hintLocales isKindOfClass:[NSArray class]] ? hintLocales : nil;
+  // Platform channel data is dynamic, so only the string elements are kept.
+  NSMutableArray<NSString*>* hintLocales = nil;
+  id hintLocalesValue = configuration[kHintLocales];
+  if ([hintLocalesValue isKindOfClass:[NSArray class]]) {
+    hintLocales = [NSMutableArray array];
+    for (id hintLocale in hintLocalesValue) {
+      if ([hintLocale isKindOfClass:[NSString class]]) {
+        [hintLocales addObject:hintLocale];
+      }
+    }
+  }
+  self.hintLocales = hintLocales;
 
   if (@available(iOS 17.0, *)) {
     // iOS 17+ inline prediction. Only enabled when explicitly set to true;
