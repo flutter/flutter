@@ -2366,6 +2366,13 @@ class _VerticalOuterDimensionState extends ScrollableState {
   void _handleDragCancel() {
     lastDragOffset = null;
     lockedAxis = null;
+    if (_gestureDetectorKey.currentContext == null) {
+      // The cancel was caused by the GestureDetector getting disposed. The
+      // horizontal scrollable is a descendant of it and has already been
+      // unmounted, so there is nothing left to cancel. See
+      // ScrollableState._handleDragCancel.
+      return;
+    }
     switch (diagonalDragBehavior) {
       case DiagonalDragBehavior.none:
         break;
