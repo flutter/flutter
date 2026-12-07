@@ -4,10 +4,9 @@
 
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart' show AiAgent;
 
 import 'runner.dart' as runner;
-import 'src/base/context.dart';
-import 'src/base/file_system.dart';
 import 'src/base/io.dart';
 import 'src/base/logger.dart';
 import 'src/base/platform.dart';
@@ -51,8 +50,6 @@ import 'src/commands/widget_preview.dart';
 import 'src/context/tool_context.dart';
 import 'src/context/tool_dependencies.dart';
 import 'src/experimental/extension_discovery.dart';
-import 'src/experimental/extension_manager.dart';
-import 'src/experimental/templates.dart';
 import 'src/features.dart';
 // Files in `isolated` are intentionally excluded from google3 tooling.
 import 'src/isolated/build_targets.dart';
@@ -60,7 +57,6 @@ import 'src/isolated/mustache_template.dart';
 import 'src/isolated/native_assets/test/native_assets.dart';
 import 'src/isolated/resident_web_runner.dart';
 import 'src/native_assets.dart';
-import 'src/pre_run_validator.dart';
 import 'src/project_validator.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
@@ -106,8 +102,10 @@ Future<void> main(List<String> args) async {
     defaultCliAnimationEnabled: false,
     shutdownHooks: shutdownHooks,
   );
+  // Match FlutterCommandRunner.runCommand: don't wrap output for AI coding
+  // agents, so early errors and subcommand help aren't wrapped either.
   final outputPreferences = OutputPreferences(
-    wrapText: stdio.hasTerminal,
+    wrapText: stdio.hasTerminal && AiAgent.detectAgentName(platform.environment) == null,
     showColor: platform.stdoutSupportsAnsi,
     stdio: stdio,
   );
@@ -125,47 +123,34 @@ Future<void> main(List<String> args) async {
         widgetPreviews: widgetPreviews,
       );
 
-  await runner.run(
-    args,
-    (ToolDependencies toolDependencies) {
-      final ToolDependencies(
-        :ExtensionManager? extensionManager,
-        :FeatureFlags featureFlags,
-        toolContext: ToolContext(:Cache cache, :FileSystem fs, :Logger logger),
-      ) = toolDependencies;
-      final ExtensionManager manager = extensionManager!;
-      final templateManager = ExtensionTemplateManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
-        fileSystem: fs,
-        flutterRoot: cache.flutterRoot,
-        logger: logger,
-      );
-      return generateCommands(
-        toolDependencies: toolDependencies,
-        verboseHelp: verboseHelp,
-        verbose: verbose,
-        extensionTemplateManager: templateManager,
-      );
-    },
+  final ToolDependencies toolDependencies = await ToolDependencies.bootstrap(
     buildTargets: const BuildTargetsImpl(),
+    enablePreRunValidator: true,
     extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
     flutterHookRunner: FlutterHookRunnerNative(),
-    muteCommandLogging: muteCommandLogging,
+    logger: logger,
     nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
-    overrides: <Type, Generator>{
-      AnsiTerminal: () => terminal,
-      Logger: () => logger,
-      OutputPreferences: () => outputPreferences,
-      Stdio: () => stdio,
-    },
-    preRunValidatorBuilder: PreRunValidator.new,
+    outputPreferences: outputPreferences,
+    platform: platform,
     shutdownHooks: shutdownHooks,
+    stdio: stdio,
     templateRenderer: const MustacheTemplateRenderer(),
-    verbose: verbose,
-    verboseHelp: verboseHelp,
+    terminal: terminal,
     // The web runner is not supported in google3 because it depends on dwds.
     webRunnerFactory: DwdsWebRunnerFactory(),
+  );
+
+  await runner.run(
+    args,
+    (ToolDependencies toolDependencies) => generateCommands(
+      toolDependencies: toolDependencies,
+      verboseHelp: verboseHelp,
+      verbose: verbose,
+    ),
+    muteCommandLogging: muteCommandLogging,
+    toolDependencies: toolDependencies,
+    verbose: verbose,
+    verboseHelp: verboseHelp,
   );
 }
 
@@ -173,7 +158,6 @@ List<FlutterCommand> generateCommands({
   required ToolDependencies toolDependencies,
   required bool verbose,
   required bool verboseHelp,
-  ExtensionTemplateManager? extensionTemplateManager,
 }) {
   final ToolDependencies(:FeatureFlags featureFlags, :ToolContext toolContext) = toolDependencies;
   final ToolContext(
@@ -191,7 +175,7 @@ List<FlutterCommand> generateCommands({
           logger: logger,
           processManager: processManager,
         ),
-        VariableDumpMachineProjectValidator(toolContext: toolContext),
+        VariableDumpMachineProjectValidator(featureFlags: featureFlags, toolContext: toolContext),
       ],
       androidBuilder: toolDependencies.androidBuilder,
       suppressAnalytics: !toolDependencies.analytics.okToSend,
@@ -249,11 +233,11 @@ List<FlutterCommand> generateCommands({
     CreateCommand(
       androidContext: toolDependencies.androidContext,
       appleContext: toolDependencies.appleContext,
+      featureFlags: featureFlags,
       pub: toolDependencies.pub,
       templatePathProvider: toolDependencies.templatePathProvider,
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
-      extensionTemplateManager: extensionTemplateManager,
       verboseHelp: verboseHelp,
     ),
     DaemonCommand(
@@ -265,6 +249,7 @@ List<FlutterCommand> generateCommands({
       buildTargets: toolDependencies.buildTargets,
       deviceManager: toolDependencies.deviceManager,
       devtoolsLauncher: toolDependencies.devtoolsLauncher,
+      emulatorManager: toolDependencies.emulatorManager,
       flutterHookRunner: toolDependencies.flutterHookRunner,
       hidden: !verboseHelp,
       toolContext: toolContext,
@@ -279,6 +264,7 @@ List<FlutterCommand> generateCommands({
       verboseHelp: verboseHelp,
     ),
     DoctorCommand(
+      androidContext: toolDependencies.androidContext,
       doctor: toolDependencies.doctor,
       extensionManager: toolDependencies.extensionManager,
       toolContext: toolContext,
@@ -357,13 +343,14 @@ List<FlutterCommand> generateCommands({
       assetBundleFactory: toolDependencies.assetBundleFactory,
       buildSystem: toolDependencies.buildSystem,
       buildTargets: toolDependencies.buildTargets,
+      deviceManager: toolDependencies.deviceManager,
       flutterHookRunner: toolDependencies.flutterHookRunner,
       pub: toolDependencies.pub,
       templatePathProvider: toolDependencies.templatePathProvider,
       toolContext: toolContext,
       verboseHelp: verboseHelp,
     ),
-    UpgradeCommand(toolContext: toolContext, verboseHelp: verboseHelp),
+    UpgradeCommand(featureFlags: featureFlags, toolContext: toolContext, verboseHelp: verboseHelp),
     SymbolizeCommand(toolContext: toolContext),
     // Development-only commands. These are always hidden,
     IdeConfigCommand(toolContext: toolContext),

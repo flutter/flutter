@@ -4,8 +4,14 @@
 
 #import "flutter/shell/platform/darwin/ios/platform_view_layer_conversion.h"
 
+#import <CoreGraphics/CoreGraphics.h>
+#import <QuartzCore/QuartzCore.h>
+
 #include "flutter/display_list/effects/image_filters/dl_blur_image_filter.h"
+#include "flutter/display_list/geometry/dl_geometry_types.h"
+#include "flutter/display_list/geometry/dl_path.h"
 #include "flutter/display_list/utils/dl_matrix_clip_tracker.h"
+#include "flutter/fml/platform/darwin/cf_utils.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 
 FLUTTER_ASSERT_ARC
@@ -34,127 +40,6 @@ class CGPathReceiver final : public DlPathReceiver {
  private:
   fml::CFRef<CGMutablePathRef> path_ref_ = fml::CFRef<CGMutablePathRef>(CGPathCreateMutable());
 };
-
-FlutterPlatformViewCornerRadii GetCornerRadiiFromDlRoundingRadii(const DlRoundingRadii& radii) {
-  return {
-      .topLeft = CGSizeMake(radii.top_left.width, radii.top_left.height),
-      .topRight = CGSizeMake(radii.top_right.width, radii.top_right.height),
-      .bottomRight = CGSizeMake(radii.bottom_right.width, radii.bottom_right.height),
-      .bottomLeft = CGSizeMake(radii.bottom_left.width, radii.bottom_left.height),
-  };
-}
-
-// Returns the mutators in `mutators_stack`, ordered outermost first.
-//
-// `bounding_rect` is the bounding rect of the platform view once its transforms have been applied.
-NSArray<FlutterPlatformViewMutator*>* GetMutatorsFromMutatorsStack(
-    const MutatorsStack& mutators_stack,
-    const DlRect& bounding_rect) {
-  NSMutableArray<FlutterPlatformViewMutator*>* mutators = [[NSMutableArray alloc] init];
-
-  // The product of the transforms that enclose the current mutator.
-  // Clips are in that coordinate space, so we need it to check whether a clip covers the view.
-  DlMatrix transform;
-  for (auto iter = mutators_stack.Begin(); iter != mutators_stack.End(); ++iter) {
-    const Mutator& mutator = **iter;
-    switch (mutator.GetType()) {
-      case MutatorType::kTransform: {
-        transform = transform * mutator.GetMatrix();
-        CATransform3D matrix = GetCATransform3DFromDlMatrix(mutator.GetMatrix());
-        [mutators addObject:[FlutterPlatformViewMutator mutatorWithTransform:matrix]];
-        break;
-      }
-      case MutatorType::kClipRect: {
-        if (DisplayListMatrixClipState::TransformedRectCoversBounds(mutator.GetRect(), transform,
-                                                                    bounding_rect)) {
-          break;
-        }
-        CGRect rect = GetCGRectFromDlRect(mutator.GetRect());
-        [mutators addObject:[FlutterPlatformViewMutator mutatorWithClipRect:rect]];
-        break;
-      }
-      case MutatorType::kClipRRect: {
-        const DlRoundRect& rrect = mutator.GetRRect();
-        if (DisplayListMatrixClipState::TransformedRRectCoversBounds(rrect, transform,
-                                                                     bounding_rect)) {
-          break;
-        }
-        CGRect rect = GetCGRectFromDlRect(rrect.GetBounds());
-        FlutterPlatformViewCornerRadii radii = GetCornerRadiiFromDlRoundingRadii(rrect.GetRadii());
-        [mutators addObject:[FlutterPlatformViewMutator mutatorWithClipRoundedRect:rect
-                                                                             radii:radii]];
-        break;
-      }
-      case MutatorType::kClipRSE: {
-        const DlRoundSuperellipse& rse = mutator.GetRSE();
-        if (DisplayListMatrixClipState::TransformedRoundSuperellipseCoversBounds(rse, transform,
-                                                                                 bounding_rect)) {
-          break;
-        }
-        CGRect rect = GetCGRectFromDlRect(rse.GetBounds());
-        FlutterPlatformViewCornerRadii radii = GetCornerRadiiFromDlRoundingRadii(rse.GetRadii());
-        [mutators addObject:[FlutterPlatformViewMutator mutatorWithClipRoundedSuperellipse:rect
-                                                                                     radii:radii]];
-        break;
-      }
-      case MutatorType::kClipPath: {
-        // TODO(cyanglaz): Find a way to pre-determine if path contains the PlatformView bounding
-        // rect. See `DisplayListMatrixClipState::TransformedRRectCoversBounds`.
-        // https://github.com/flutter/flutter/issues/118650
-        fml::CFRef<CGPathRef> path = GetCGPathFromDlPath(mutator.GetPath());
-        [mutators addObject:[FlutterPlatformViewMutator mutatorWithClipPath:path]];
-        break;
-      }
-      case MutatorType::kOpacity:
-        [mutators
-            addObject:[FlutterPlatformViewMutator mutatorWithOpacity:mutator.GetAlphaFloat()]];
-        break;
-      case MutatorType::kBackdropFilter: {
-        // Only support DlBlurImageFilter for BackdropFilter.
-        const DlBlurImageFilter* blur = mutator.GetFilterMutation().GetFilter().asBlur();
-        if (blur == nullptr) {
-          break;
-        }
-        CGRect rect = GetCGRectFromDlRect(mutator.GetFilterMutation().GetFilterRect());
-        [mutators
-            addObject:[FlutterPlatformViewMutator mutatorWithBackdropFilterRect:rect
-                                                                     blurSigmaX:blur->sigma_x()
-                                                                     blurSigmaY:blur->sigma_y()]];
-        break;
-      }
-      case MutatorType::kBackdropClipRect: {
-        CGRect rect = GetCGRectFromDlRect(mutator.GetBackdropClipRect().rect);
-        [mutators addObject:[FlutterPlatformViewMutator mutatorWithBackdropClipRect:rect]];
-        break;
-      }
-      case MutatorType::kBackdropClipRRect: {
-        const DlRoundRect& rrect = mutator.GetBackdropClipRRect().rrect;
-        CGRect rect = GetCGRectFromDlRect(rrect.GetBounds());
-        FlutterPlatformViewCornerRadii radii = GetCornerRadiiFromDlRoundingRadii(rrect.GetRadii());
-        [mutators addObject:[FlutterPlatformViewMutator mutatorWithBackdropClipRoundedRect:rect
-                                                                                     radii:radii]];
-        break;
-      }
-      case MutatorType::kBackdropClipRSuperellipse: {
-        const DlRoundSuperellipse& rse = mutator.GetBackdropClipRSuperellipse().rse;
-        CGRect rect = GetCGRectFromDlRect(rse.GetBounds());
-        FlutterPlatformViewCornerRadii radii = GetCornerRadiiFromDlRoundingRadii(rse.GetRadii());
-        [mutators addObject:[FlutterPlatformViewMutator
-                                mutatorWithBackdropClipRoundedSuperellipse:rect
-                                                                     radii:radii]];
-        break;
-      }
-      case MutatorType::kBackdropClipPath: {
-        fml::CFRef<CGPathRef> path = GetCGPathFromDlPath(mutator.GetBackdropClipPath().path);
-        [mutators addObject:[FlutterPlatformViewMutator mutatorWithBackdropClipPath:path]];
-        break;
-      }
-    }
-  }
-  return mutators;
-}
-
-}  // namespace
 
 CATransform3D GetCATransform3DFromDlMatrix(const DlMatrix& matrix) {
   CATransform3D transform = CATransform3DIdentity;
@@ -194,6 +79,129 @@ fml::CFRef<CGPathRef> GetCGPathFromDlPath(const DlPath& path) {
   return receiver.TakePath();
 }
 
+FlutterPlatformViewCornerRadii GetCornerRadiiFromDlRoundingRadii(const DlRoundingRadii& radii) {
+  return {
+      .topLeft = CGSizeMake(radii.top_left.width, radii.top_left.height),
+      .topRight = CGSizeMake(radii.top_right.width, radii.top_right.height),
+      .bottomRight = CGSizeMake(radii.bottom_right.width, radii.bottom_right.height),
+      .bottomLeft = CGSizeMake(radii.bottom_left.width, radii.bottom_left.height),
+  };
+}
+
+// Returns the mutations in `mutators_stack`, ordered outermost first.
+//
+// `bounding_rect` is the bounding rect of the platform view once its transforms have been applied.
+NSArray<FlutterPlatformViewMutationInfo*>* GetMutationsFromMutatorsStack(
+    const MutatorsStack& mutators_stack,
+    const DlRect& bounding_rect) {
+  NSMutableArray<FlutterPlatformViewMutationInfo*>* mutations = [[NSMutableArray alloc] init];
+
+  // The product of the transforms that enclose the current mutator.
+  // Clips are in that coordinate space, so we need it to check whether a clip covers the view.
+  DlMatrix transform;
+  for (auto iter = mutators_stack.Begin(); iter != mutators_stack.End(); ++iter) {
+    const Mutator& mutator = **iter;
+    switch (mutator.GetType()) {
+      case MutatorType::kTransform: {
+        transform = transform * mutator.GetMatrix();
+        CATransform3D matrix = GetCATransform3DFromDlMatrix(mutator.GetMatrix());
+        [mutations addObject:[FlutterPlatformViewMutationInfo mutationWithTransform:matrix]];
+        break;
+      }
+      case MutatorType::kClipRect: {
+        if (DisplayListMatrixClipState::TransformedRectCoversBounds(mutator.GetRect(), transform,
+                                                                    bounding_rect)) {
+          break;
+        }
+        CGRect rect = GetCGRectFromDlRect(mutator.GetRect());
+        [mutations addObject:[FlutterPlatformViewMutationInfo mutationWithClipRect:rect]];
+        break;
+      }
+      case MutatorType::kClipRRect: {
+        const DlRoundRect& rrect = mutator.GetRRect();
+        if (DisplayListMatrixClipState::TransformedRRectCoversBounds(rrect, transform,
+                                                                     bounding_rect)) {
+          break;
+        }
+        CGRect rect = GetCGRectFromDlRect(rrect.GetBounds());
+        FlutterPlatformViewCornerRadii radii = GetCornerRadiiFromDlRoundingRadii(rrect.GetRadii());
+        [mutations addObject:[FlutterPlatformViewMutationInfo mutationWithClipRoundedRect:rect
+                                                                                    radii:radii]];
+        break;
+      }
+      case MutatorType::kClipRSE: {
+        const DlRoundSuperellipse& rse = mutator.GetRSE();
+        if (DisplayListMatrixClipState::TransformedRoundSuperellipseCoversBounds(rse, transform,
+                                                                                 bounding_rect)) {
+          break;
+        }
+        CGRect rect = GetCGRectFromDlRect(rse.GetBounds());
+        FlutterPlatformViewCornerRadii radii = GetCornerRadiiFromDlRoundingRadii(rse.GetRadii());
+        [mutations
+            addObject:[FlutterPlatformViewMutationInfo mutationWithClipRoundedSuperellipse:rect
+                                                                                     radii:radii]];
+        break;
+      }
+      case MutatorType::kClipPath: {
+        // TODO(cyanglaz): Find a way to pre-determine if path contains the PlatformView bounding
+        // rect. See `DisplayListMatrixClipState::TransformedRRectCoversBounds`.
+        // https://github.com/flutter/flutter/issues/118650
+        fml::CFRef<CGPathRef> path = GetCGPathFromDlPath(mutator.GetPath());
+        [mutations addObject:[FlutterPlatformViewMutationInfo mutationWithClipPath:path]];
+        break;
+      }
+      case MutatorType::kOpacity:
+        [mutations addObject:[FlutterPlatformViewMutationInfo
+                                 mutationWithOpacity:mutator.GetAlphaFloat()]];
+        break;
+      case MutatorType::kBackdropFilter: {
+        // Only support DlBlurImageFilter for BackdropFilter.
+        const DlBlurImageFilter* blur = mutator.GetFilterMutation().GetFilter().asBlur();
+        if (blur == nullptr) {
+          break;
+        }
+        CGRect rect = GetCGRectFromDlRect(mutator.GetFilterMutation().GetFilterRect());
+        [mutations addObject:[FlutterPlatformViewMutationInfo
+                                 mutationWithBackdropFilterRect:rect
+                                                     blurSigmaX:blur->sigma_x()
+                                                     blurSigmaY:blur->sigma_y()]];
+        break;
+      }
+      case MutatorType::kBackdropClipRect: {
+        CGRect rect = GetCGRectFromDlRect(mutator.GetBackdropClipRect().rect);
+        [mutations addObject:[FlutterPlatformViewMutationInfo mutationWithBackdropClipRect:rect]];
+        break;
+      }
+      case MutatorType::kBackdropClipRRect: {
+        const DlRoundRect& rrect = mutator.GetBackdropClipRRect().rrect;
+        CGRect rect = GetCGRectFromDlRect(rrect.GetBounds());
+        FlutterPlatformViewCornerRadii radii = GetCornerRadiiFromDlRoundingRadii(rrect.GetRadii());
+        [mutations
+            addObject:[FlutterPlatformViewMutationInfo mutationWithBackdropClipRoundedRect:rect
+                                                                                     radii:radii]];
+        break;
+      }
+      case MutatorType::kBackdropClipRSuperellipse: {
+        const DlRoundSuperellipse& rse = mutator.GetBackdropClipRSuperellipse().rse;
+        CGRect rect = GetCGRectFromDlRect(rse.GetBounds());
+        FlutterPlatformViewCornerRadii radii = GetCornerRadiiFromDlRoundingRadii(rse.GetRadii());
+        [mutations addObject:[FlutterPlatformViewMutationInfo
+                                 mutationWithBackdropClipRoundedSuperellipse:rect
+                                                                       radii:radii]];
+        break;
+      }
+      case MutatorType::kBackdropClipPath: {
+        fml::CFRef<CGPathRef> path = GetCGPathFromDlPath(mutator.GetBackdropClipPath().path);
+        [mutations addObject:[FlutterPlatformViewMutationInfo mutationWithBackdropClipPath:path]];
+        break;
+      }
+    }
+  }
+  return mutations;
+}
+
+}  // namespace
+
 FlutterPlatformViewLayer* GetPlatformViewLayerFromEmbeddedViewParams(
     int64_t view_id,
     const EmbeddedViewParams& params,
@@ -201,12 +209,12 @@ FlutterPlatformViewLayer* GetPlatformViewLayerFromEmbeddedViewParams(
   const DlRect& bounding_rect = params.finalBoundingRect();
   CGSize size = CGSizeMake(params.sizePoints().width * device_pixel_ratio,
                            params.sizePoints().height * device_pixel_ratio);
-  NSArray<FlutterPlatformViewMutator*>* mutators =
-      GetMutatorsFromMutatorsStack(params.mutatorsStack(), bounding_rect);
+  NSArray<FlutterPlatformViewMutationInfo*>* mutations =
+      GetMutationsFromMutatorsStack(params.mutatorsStack(), bounding_rect);
   return [[FlutterPlatformViewLayer alloc] initWithViewId:view_id
                                              boundingRect:GetCGRectFromDlRect(bounding_rect)
                                                      size:size
-                                                 mutators:mutators];
+                                                mutations:mutations];
 }
 
 }  // namespace flutter

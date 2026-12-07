@@ -230,10 +230,10 @@ packages:
     dependency: "direct main"
     description:
       name: cupertino_icons
-      sha256: "41e005c33bd814be4d3096aff55b1908d419fde52ca656c8c47719ec745873cd"
+      sha256: b7cc2390aac296c083bea762859413eb1cf5b630c70e0c7e4d831018f762a8b2
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.9"
+    version: "2.0.0"
   cupertino_ui:
     dependency: "direct main"
     description:
@@ -350,10 +350,10 @@ packages:
     dependency: "direct dev"
     description:
       name: ffigen
-      sha256: b7803707faeec4ce3c1b0c2274906504b796e3b70ad573577e72333bd1c9b3ba
+      sha256: "6f55d99ac1857fc063b58c3b31753df2bba417028ba98d30c6d625a385855064"
       url: "https://pub.dev"
     source: hosted
-    version: "20.1.1"
+    version: "23.0.0"
   file:
     dependency: "direct main"
     description:
@@ -538,10 +538,10 @@ packages:
     dependency: transitive
     description:
       name: hooks_runner
-      sha256: f9b924b204fd325d6945d5f92821ab3ac626e425c4aff1c6ffda48ba5e22c896
+      sha256: a21f2dd6c467b7eeda0f8fa0a88b67185763b647469d40e21c1d2ccf44a09dd0
       url: "https://pub.dev"
     source: hosted
-    version: "1.6.4"
+    version: "2.0.0"
   html:
     dependency: "direct main"
     description:
