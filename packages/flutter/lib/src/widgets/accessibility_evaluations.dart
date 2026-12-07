@@ -22,12 +22,16 @@ import 'title.dart';
 
 /// Types of accessibility evaluations that can be performed on the semantics tree.
 ///
-/// The `.name` of each enum value is used:
+/// Each service extension only supports a subset of these values. The `.name`
+/// of supported enum values is used:
 /// * As the `type` parameter value in the
-///   [WidgetsServiceExtensions.accessibilityEvaluations] service extension.
+///   [WidgetsServiceExtensions.accessibilityEvaluations] service extension
+///   (which supports [minimumTapTarget], [labeledTapTarget], and
+///   [minimumTextContrast]).
 /// * As the `rule` field value in each issue map returned by the
 ///   [AccessibilityServiceExtensions.getIssuesAndSemanticsTree] service
-///   extension.
+///   extension (which emits [minimumTapTarget], [labeledTapTarget], and
+///   [unlabeledLeafNode]).
 enum AccessibilityEvaluationType {
   /// Enforces that all tappable semantics nodes have a minimum size.
   ///
@@ -361,10 +365,10 @@ abstract class _ContrastEvaluation extends AccessibilityEvaluation {
     final violations = <AccessibilityViolation>[];
     for (final RenderView renderView in binding.renderViews) {
       final ContainerLayer? layer = renderView.debugLayer;
-      final SemanticsNode? root = renderView.owner?.semanticsOwner?.rootSemanticsNode;
-      if (layer is! OffsetLayer || root == null) {
+      if (layer is! OffsetLayer) {
         continue;
       }
+      final SemanticsNode root = renderView.owner!.semanticsOwner!.rootSemanticsNode!;
 
       final double ratio = 1 / renderView.flutterView.devicePixelRatio;
       final ui.Image image = await layer.toImage(renderView.paintBounds, pixelRatio: ratio);
@@ -568,7 +572,7 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
     final Iterable<Element> elements = _collectElementsByText(
       rootElement,
       text,
-    ).where((Element element) => _isHitTestable(binding, element));
+    ).where((Element element) => _isHitTestable(binding, element, renderView));
     for (final element in elements) {
       violations.addAll(_evaluateElement(node, element, image, byteData, renderView));
     }
@@ -905,18 +909,18 @@ bool _isRenderObjectAncestorOfTarget(RenderObject renderObject, HitTestTarget ta
   return false;
 }
 
-// Checks whether the center of [element] can be hit-tested in its enclosing
-// [RenderView], so obscured text (such as text behind a modal or backdrop) is
-// skipped.
-bool _isHitTestable(WidgetsBinding binding, Element element) {
+// Checks whether the center of [element] can be hit-tested in [renderView], so
+// obscured text (such as text behind a modal or backdrop) and elements in other
+// views are skipped.
+bool _isHitTestable(WidgetsBinding binding, Element element, RenderView renderView) {
   final RenderObject? object = element.renderObject;
   final RenderObject? root = object?.owner?.rootNode;
-  if (root is! RenderView || object is! RenderBox || !object.hasSize) {
+  if (root != renderView || object is! RenderBox || !object.hasSize) {
     return false;
   }
   final Offset absoluteOffset = object.localToGlobal(object.size.center(Offset.zero));
   final hitResult = HitTestResult();
-  binding.hitTestInView(hitResult, absoluteOffset, root.flutterView.viewId);
+  binding.hitTestInView(hitResult, absoluteOffset, renderView.flutterView.viewId);
   return hitResult.path.any(
     (HitTestEntry entry) => _isRenderObjectAncestorOfTarget(object, entry.target),
   );
@@ -1050,17 +1054,11 @@ class TitleEvaluation extends AccessibilityEvaluation {
     final violations = <AccessibilityViolation>[];
 
     if (binding.rootElement != null && !_hasTitleWidget(binding.rootElement!)) {
-      SemanticsNode? rootNode;
-      for (final RenderView view in binding.renderViews) {
-        rootNode = view.owner?.semanticsOwner?.rootSemanticsNode;
-        if (rootNode != null) {
-          break;
-        }
-      }
-      if (rootNode != null) {
+      final RenderView? view = binding.renderViews.firstOrNull;
+      if (view != null) {
         violations.add(
           AccessibilityViolation(
-            rootNode,
+            view.owner!.semanticsOwner!.rootSemanticsNode!,
             'Expected to find at least one Title widget, but none was found.',
           ),
         );

@@ -9,6 +9,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'multi_view_testing.dart';
+
 void main() {
   test('AccessibilityEvaluationResult supports const construction', () {
     const result = AccessibilityEvaluationResult(<AccessibilityViolation>[]);
@@ -505,6 +507,52 @@ void main() {
       );
       expect(createdImages, isNotEmpty);
       expect(disposedImages, containsAll(createdImages));
+      handle.dispose();
+    });
+
+    testWidgets('only matches elements in the same RenderView', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        wrapWithView: false,
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ViewCollection(
+            views: <Widget>[
+              View(
+                view: FakeView(tester.view, viewId: 101),
+                child: const ColoredBox(
+                  color: Color(0xFFFFFFFF),
+                  child: Center(
+                    // 24px text at 3.03 contrast passes WCAG AA large text (>= 3.0).
+                    child: Text(
+                      'shared label',
+                      style: TextStyle(fontSize: 24.0, color: Color(0xFF949494)),
+                    ),
+                  ),
+                ),
+              ),
+              View(
+                view: FakeView(tester.view, viewId: 102),
+                child: const ColoredBox(
+                  color: Color(0xFFFFFFFF),
+                  child: Center(
+                    // 14px black text passes WCAG AA normal text (>= 4.5).
+                    child: Text(
+                      'shared label',
+                      style: TextStyle(fontSize: 14.0, color: Color(0xFF000000)),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      final AccessibilityEvaluationResult? result = await tester
+          .runAsync<AccessibilityEvaluationResult>(() async {
+            return evaluation.evaluate(tester.binding);
+          });
+      expect(result!.violations, isEmpty);
       handle.dispose();
     });
   });
