@@ -610,9 +610,6 @@ class FlutterDevice {
   /// [HotRunner] runs source generators and the initial DevFS update.
   Future<void> prepareHotLaunch({required HotRunner hotRunner}) async {}
 
-  /// Invoked after [HotRunner]'s initial DevFS update during deferred startup.
-  void onInitialDevFSUpdate(UpdateFSReport report, {required Analytics analytics}) {}
-
   /// Begins listening for and attaching a deferred debug connection after
   /// [runHot] has launched the application.
   void attachDeferredConnection({

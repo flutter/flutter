@@ -646,7 +646,6 @@ name: my_app
           'prepareHotLaunch',
           'runSourceGenerators',
           'updateDevFS',
-          'onInitialDevFSUpdate',
           'generator.accept',
           'runHot',
           'attachDeferredConnection',
@@ -803,11 +802,6 @@ class _DeferredFlutterDevice extends FakeFlutterDevice {
   }) async {
     events.add('updateDevFS');
     return nextUpdateReport;
-  }
-
-  @override
-  void onInitialDevFSUpdate(UpdateFSReport report, {required Analytics analytics}) {
-    events.add('onInitialDevFSUpdate');
   }
 
   @override

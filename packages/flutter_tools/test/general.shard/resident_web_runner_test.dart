@@ -1095,6 +1095,7 @@ name: my_app
   // Regression test for https://github.com/flutter/flutter/issues/167887.
   test('WASM builds report analysis without crashing', () async {
     final logger = BufferLogger.test();
+    flutterDevice.supportsDebugRuntime = false;
     final ResidentRunner residentWebRunner = setUpResidentRunner(
       flutterDevice,
       logger: logger,
@@ -2101,6 +2102,7 @@ flutter:
     test('passes web-defines to the build in debug --wasm mode', () async {
       fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
       setupMocks();
+      flutterDevice.supportsDebugRuntime = false;
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
         applicationPackageFactory: FlutterApplicationPackageFactory(
@@ -2146,6 +2148,7 @@ flutter:
       capturedConfig = null;
       fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
       setupMocks();
+      flutterDevice.supportsDebugRuntime = false;
 
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
@@ -2202,6 +2205,7 @@ flutter:
       capturedConfig = null;
       fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
       setupMocks();
+      flutterDevice.supportsDebugRuntime = false;
 
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
@@ -2777,6 +2781,9 @@ class FakeFlutterDevice extends WebCapabilityFlutterDevice {
   Uri? testUri;
   UpdateFSReport report = UpdateFSReport(success: true, invalidatedSourcesCount: 1);
   Exception? reportError;
+
+  @override
+  bool supportsDebugRuntime = true;
 
   ResidentCompiler? _generator;
 

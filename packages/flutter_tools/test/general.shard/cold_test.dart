@@ -153,29 +153,26 @@ void main() {
       await expectLater(runner.restart(fullRestart: true), throwsA(isA<StateError>()));
     });
 
-    test(
-      'run completes connectionInfoCompleter when supportsRestart without service protocol',
-      () async {
-        final fs = MemoryFileSystem.test();
-        final flutterDevice = FakeFlutterDevice(FakeDevice())..canRestart = true;
-        final ColdRunner runner = createColdRunner(
-          <FlutterDevice>[flutterDevice],
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
-          stayResident: false,
-          target: 'main.dart',
-          toolContext: FakeToolContext(
-            cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
-            fs: fs,
-          ),
-        );
-        final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+    test('run completes connectionInfoCompleter when defersServiceProtocolConnection without service protocol', () async {
+      final fs = MemoryFileSystem.test();
+      final flutterDevice = FakeFlutterDevice(FakeDevice())..defersServiceProtocolConnection = true;
+      final ColdRunner runner = createColdRunner(
+        <FlutterDevice>[flutterDevice],
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        stayResident: false,
+        target: 'main.dart',
+        toolContext: FakeToolContext(
+          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+          fs: fs,
+        ),
+      );
+      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
 
-        final int exitCode = await runner.run(connectionInfoCompleter: connectionInfoCompleter);
+      final int exitCode = await runner.run(connectionInfoCompleter: connectionInfoCompleter);
 
-        expect(exitCode, 0);
-        expect(connectionInfoCompleter.isCompleted, true);
-      },
-    );
+      expect(exitCode, 0);
+      expect(connectionInfoCompleter.isCompleted, true);
+    });
   });
 
   group('cold run', () {

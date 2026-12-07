@@ -103,9 +103,7 @@ class ColdRunner extends ResidentRunner {
           dtdUri: dds.dtdUri,
         ),
       );
-    } else if (!supportsServiceProtocol &&
-        (flutterDevice.defersServiceProtocolConnection ||
-            flutterDevice.supportsRestart(hotMode: false))) {
+    } else if (!supportsServiceProtocol && flutterDevice.defersServiceProtocolConnection) {
       connectionInfoCompleter?.complete(DebugConnectionInfo());
     }
 

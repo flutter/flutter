@@ -524,9 +524,6 @@ class HotRunner extends ResidentRunner {
       fullRestart: true,
       targetPlatforms: _targetPlatforms,
     );
-    for (final FlutterDevice device in flutterDevices) {
-      device.onInitialDevFSUpdate(report, analytics: analytics);
-    }
     if (!report.success) {
       logger.printError('Failed to compile application.');
       appFailedToStart();
