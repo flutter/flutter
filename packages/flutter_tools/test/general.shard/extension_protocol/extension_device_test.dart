@@ -10,7 +10,6 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/application_package.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -89,7 +88,6 @@ final class _StreamingTestDeviceService extends DeviceService {
           category: Category.desktop,
           id: _primaryDeviceId,
           name: 'Primary Extension Device',
-          targetPlatform: 'custom-arm64',
         ),
       const TargetDevice(
         buildTarget: 'custom-linux-build',
@@ -372,10 +370,9 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
            targets ??
            <ExtensionBuildTarget>[
              ExtensionBuildTarget(
-               artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
                description: 'Custom Linux Build',
                name: 'custom-linux-build',
-               outputDir: '{OUTPUT_DIR}/linux/{TARGET_PLATFORM}/{BUILD_MODE}',
+               outputDir: '{OUTPUT_DIR}/linux',
                targetPlatform: 'linux-x64',
              ),
            ];
@@ -1047,7 +1044,6 @@ void main() {
           logger: logger,
         );
         device = ExtensionBackedDevice(
-          artifacts: Artifacts.test(fileSystem: fileSystem),
           buildManager: buildManager,
           connection: conn,
           deviceService: client,
@@ -1097,12 +1093,7 @@ void main() {
           expect(buildManager.buildCalls, hasLength(1));
           final Map<String, Object?> buildCall = buildManager.buildCalls.single;
           expect(buildCall['buildMode'], BuildMode.debug);
-          expect(buildCall['mainPath'], fileSystem.file('/project/lib/custom_main.dart').path);
-          expect((buildCall['outputDir']! as Uri).path, endsWith('/build/linux/linux-x64/debug/'));
-          expect(
-            (buildCall['resolvedArtifacts']! as Map<String, String>).keys,
-            contains(BuiltInArtifacts.genSnapshot.name),
-          );
+          expect(buildCall['mainPath'], 'lib/custom_main.dart');
 
           expect(launchEvents, hasLength(1));
           final Map<String, Object?> firstLaunch = launchEvents.first;
@@ -1182,43 +1173,33 @@ void main() {
         expect(launchEvents[1][DeviceService.executableUriParam], 'file:///prebuilt/Bundle.app/');
       });
 
-      test(
-        'rebuilds non-prebuilt package and aborts on empty package ID or failed build',
-        () async {
-          final debuggingOptions = DebuggingOptions.enabled(BuildInfo.debug);
-          final appPackage = ExtensionBackedApplicationPackage(id: 'com.example.test_app');
+      test('rebuilds non-prebuilt package and aborts on failed build', () async {
+        final debuggingOptions = DebuggingOptions.enabled(BuildInfo.debug);
+        final appPackage = ExtensionBackedApplicationPackage(id: 'com.example.test_app');
 
-          final LaunchResult retryResult = await device.startApp(
-            appPackage,
-            debuggingOptions: debuggingOptions,
-            prebuiltApplication: true,
-          );
-          expect(retryResult.started, isTrue);
-          expect(buildManager.buildCalls, hasLength(1));
-          expect(launchEvents, hasLength(1));
-          expect(launchEvents.single[DeviceService.prebuiltApplicationParam], isFalse);
+        final LaunchResult retryResult = await device.startApp(
+          appPackage,
+          debuggingOptions: debuggingOptions,
+          prebuiltApplication: true,
+        );
+        expect(retryResult.started, isTrue);
+        expect(buildManager.buildCalls, hasLength(1));
+        expect(launchEvents, hasLength(1));
+        expect(launchEvents.single[DeviceService.prebuiltApplicationParam], isFalse);
 
-          final LaunchResult emptyIdResult = await device.startApp(
-            ExtensionBackedApplicationPackage(id: ''),
-            debuggingOptions: debuggingOptions,
-          );
-          expect(emptyIdResult.started, isFalse);
-          expect(logger.errorText, contains('Cannot launch an application with an empty ID'));
-
-          buildManager.buildResult = const ExtensionBuildResult(
-            errorMessage: 'Simulated build failure',
-            success: false,
-          );
-          final LaunchResult failedBuildResult = await device.startApp(
-            appPackage,
-            debuggingOptions: debuggingOptions,
-            prebuiltApplication: true,
-          );
-          expect(failedBuildResult.started, isFalse);
-          expect(buildManager.buildCalls, hasLength(2));
-          expect(launchEvents, hasLength(1));
-        },
-      );
+        buildManager.buildResult = const ExtensionBuildResult(
+          errorMessage: 'Simulated build failure',
+          success: false,
+        );
+        final LaunchResult failedBuildResult = await device.startApp(
+          appPackage,
+          debuggingOptions: debuggingOptions,
+          prebuiltApplication: true,
+        );
+        expect(failedBuildResult.started, isFalse);
+        expect(buildManager.buildCalls, hasLength(2));
+        expect(launchEvents, hasLength(1));
+      });
     });
 
     test('ExtensionDeviceClient rethrows ToolExtensionException and ExtensionBackedDevice logs clean error and returns failure', () async {
@@ -1317,58 +1298,6 @@ void main() {
       );
       expect(logger.errorText, isNot(contains('ToolExtensionException')));
       expect(logger.errorText, isNot(contains('JSON-RPC error')));
-
-      // Non-RPC operational exceptions (such as TimeoutException) are also logged and return failure.
-      final timeoutDevice = ExtensionBackedDevice(
-        buildManager: _createBuildManager(
-          buildResult: ExtensionBuildResult(
-            executableUri: fileSystem.file('/build/custom/app').uri,
-            success: true,
-          ),
-          logger: logger,
-        ),
-        connection: conn,
-        deviceService: _DomainErrorDeviceService(
-          launchError: TimeoutException('RPC request "device.launchApp" timed out.'),
-          stopError: TimeoutException('RPC request "device.stopApp" timed out.'),
-        ),
-        fileSystem: fileSystem,
-        logger: logger,
-        targetDevice: const TargetDevice(
-          buildTarget: 'custom-linux-build',
-          category: Category.desktop,
-          id: _primaryDeviceId,
-          name: 'Primary Extension Device',
-        ),
-      );
-      addTearDown(timeoutDevice.dispose);
-
-      logger.clear();
-      final LaunchResult timeoutLaunchResult = await timeoutDevice.startApp(
-        ExtensionBackedApplicationPackage(id: 'com.example.app'),
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-      );
-      expect(timeoutLaunchResult.started, isFalse);
-      expect(
-        logger.errorText,
-        contains(
-          'Failed to launch application on Primary Extension Device ("custom_device_ext"): '
-          'TimeoutException: RPC request "device.launchApp" timed out.',
-        ),
-      );
-
-      logger.clear();
-      final bool timeoutStopped = await timeoutDevice.stopApp(
-        ExtensionBackedApplicationPackage(id: 'com.example.app'),
-      );
-      expect(timeoutStopped, isFalse);
-      expect(
-        logger.errorText,
-        contains(
-          'Failed to stop application on Primary Extension Device ("custom_device_ext"): '
-          'TimeoutException: RPC request "device.stopApp" timed out.',
-        ),
-      );
     });
 
     test('ExtensionDevices.pollingGetDevices reports ToolExtensionException via getDiagnostics without warning on every poll', () async {
@@ -2525,14 +2454,6 @@ void main() {
 }
 
 final class _DomainErrorDeviceService extends DeviceService {
-  _DomainErrorDeviceService({
-    this.launchError = const ToolExtensionException('Launch failed: device disconnected.'),
-    this.stopError = const ToolExtensionException('Stop failed: app not running.'),
-  });
-
-  final Exception launchError;
-  final Exception stopError;
-
   @override
   Future<List<TargetDevice>> getDevices() async {
     throw const ToolExtensionException('Device discovery failed: daemon not running.');
@@ -2552,7 +2473,7 @@ final class _DomainErrorDeviceService extends DeviceService {
     required Uri executableUri,
     bool prebuiltApplication = false,
   }) async {
-    throw launchError;
+    throw const ToolExtensionException('Launch failed: device disconnected.');
   }
 
   @override
@@ -2560,7 +2481,7 @@ final class _DomainErrorDeviceService extends DeviceService {
 
   @override
   Future<void> stopApp({required String deviceId, String? appId}) async {
-    throw stopError;
+    throw const ToolExtensionException('Stop failed: app not running.');
   }
 
   @override

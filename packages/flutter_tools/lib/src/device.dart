@@ -1424,7 +1424,7 @@ class DebuggingOptions {
   List<String> computeFlutterEngineSwitches({String? route, bool traceStartup = false}) {
     final String dartVmFlags = dartFlags;
     return <String>[
-      if (enableDartProfiling) 'enable-dart-profiling=true',
+      'enable-dart-profiling=true',
       if (profileStartup) 'profile-startup=true',
       if (traceStartup) 'trace-startup=true',
       if (route != null) 'route=$route',

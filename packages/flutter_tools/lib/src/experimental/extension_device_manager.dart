@@ -952,10 +952,6 @@ class ExtensionBackedDevice extends Device {
     String? route,
     String? userIdentifier,
   }) async {
-    if (package.id.isEmpty) {
-      logger.printError('Cannot launch an application with an empty ID on $name.');
-      return LaunchResult.failed();
-    }
     final isPrebuilt = package is PrebuiltExtensionBackedApplicationPackage;
     final Uri? executableUri = isPrebuilt
         ? installBundleUri(package)
@@ -1017,7 +1013,7 @@ class ExtensionBackedDevice extends Device {
       return null;
     }
 
-    final String absoluteMainPath = _fileSystem.file(mainPath ?? 'lib/main.dart').absolute.path;
+    final String targetMainPath = mainPath ?? 'lib/main.dart';
     logger.printTrace('Building application using extension target "$buildTargetName"...');
 
     final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
@@ -1059,7 +1055,7 @@ class ExtensionBackedDevice extends Device {
     final ExtensionBuildResult result = await _buildManager.build(
       buildMode: buildMode,
       flutterRoot: _fileSystem.directory(flutterRootPath).uri,
-      mainPath: absoluteMainPath,
+      mainPath: targetMainPath,
       outputDir: outputDir.uri,
       projectRoot: projectDir.uri,
       resolvedArtifacts: resolvedArtifacts,

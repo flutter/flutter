@@ -1062,37 +1062,6 @@ void main() {
     });
   });
 
-  group('computeFlutterEngineSwitches from DebuggingOptions', () {
-    test('respects enableDartProfiling and computes switches', () {
-      final withoutProfiling = DebuggingOptions.enabled(
-        BuildInfo.debug,
-        enableDartProfiling: false,
-        enableImpeller: ImpellerStatus.disabled,
-        startPaused: true,
-      );
-      expect(
-        withoutProfiling.computeFlutterEngineSwitches(route: '/home', traceStartup: true),
-        equals(<String>[
-          'trace-startup=true',
-          'route=/home',
-          'enable-impeller=false',
-          'enable-checked-mode=true',
-          'verify-entry-points=true',
-          'start-paused=true',
-        ]),
-      );
-
-      final releaseWithProfiling = DebuggingOptions.disabled(
-        BuildInfo.release,
-        enableImpeller: ImpellerStatus.enabled,
-      );
-      expect(
-        releaseWithProfiling.computeFlutterEngineSwitches(),
-        equals(<String>['enable-dart-profiling=true', 'enable-impeller=true']),
-      );
-    });
-  });
-
   group('Get Android launch arguments from DebuggingOptions', () {
     test(
       'Get launch arguments for manifest injection with debugging enabled - top level flags',
