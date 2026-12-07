@@ -1797,7 +1797,7 @@ class NoopIOSSimulatorUtils implements IOSSimulatorUtils {
   const NoopIOSSimulatorUtils();
 
   @override
-  Future<List<IOSSimulator>> getAttachedDevices() async => <IOSSimulator>[];
+  Future<List<IOSSimulator>> getAttachedDevices({Duration? timeout}) async => <IOSSimulator>[];
 
   @override
   Future<List<IOSSimulatorRuntime>> getAvailableIOSRuntimes() async => <IOSSimulatorRuntime>[];

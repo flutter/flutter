@@ -121,6 +121,100 @@ void main() {
         expect(logger.traceText, contains('ProcessException'));
       });
 
+      group('checkSimctlInstalled', () {
+        test('is true when simctl list succeeds and caches result', () async {
+          fakeProcessManager.addCommand(
+            const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          expect(await xcode.checkSimctlInstalled(), isTrue);
+          expect(await xcode.checkSimctlInstalled(), isTrue);
+          expect(xcode.isSimctlInstalled, isTrue);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+        });
+
+        test('is false when simctl list fails and caches failure without stderr noise', () async {
+          fakeProcessManager.addCommand(
+            const FakeCommand(
+              command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+              stderr: 'failed to run',
+              exitCode: 1,
+            ),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(
+              logger: logger,
+              processManager: fakeProcessManager,
+            ),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          expect(await xcode.checkSimctlInstalled(), isFalse);
+          expect(await xcode.checkSimctlInstalled(), isFalse);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+          expect(logger.statusText, isEmpty);
+          expect(logger.errorText, isEmpty);
+        });
+
+        test('is false when simctl list throws process exception and caches failure', () async {
+          fakeProcessManager.addCommand(
+            const FakeCommand(
+              command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+              exception: ProcessException('xcrun', <String>['simctl']),
+            ),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(
+              logger: logger,
+              processManager: fakeProcessManager,
+            ),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          expect(await xcode.checkSimctlInstalled(), isFalse);
+          expect(await xcode.checkSimctlInstalled(), isFalse);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+          expect(logger.statusText, isEmpty);
+          expect(logger.errorText, isEmpty);
+          expect(logger.traceText, contains('ProcessException'));
+        });
+
+        test('does not cache timeout so subsequent check can succeed', () async {
+          final hungCompleter = Completer<void>();
+          fakeProcessManager.addCommands(<FakeCommand>[
+            FakeCommand(
+              command: const <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+              completer: hungCompleter,
+            ),
+            const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
+          ]);
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(
+              logger: logger,
+              processManager: fakeProcessManager,
+            ),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          expect(
+            await xcode.checkSimctlInstalled(timeout: const Duration(milliseconds: 50)),
+            isFalse,
+          );
+          expect(hungCompleter.isCompleted, isTrue);
+          expect(logger.statusText, isEmpty);
+          expect(logger.errorText, isEmpty);
+          expect(logger.traceText, contains('timed out'));
+
+          expect(await xcode.checkSimctlInstalled(timeout: const Duration(seconds: 5)), isTrue);
+          expect(await xcode.checkSimctlInstalled(timeout: const Duration(seconds: 5)), isTrue);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+        });
+      });
+
       group('isDevicectlInstalled', () {
         test('is true when Xcode is 15+ and devicectl succeeds', () {
           fakeProcessManager.addCommand(

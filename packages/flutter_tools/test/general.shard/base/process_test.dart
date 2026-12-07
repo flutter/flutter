@@ -207,6 +207,26 @@ void main() {
       expect(result.stdout, '├── a\n└── b');
       expect(result.stderr, '│');
     });
+
+    test(' throws ProcessTimedOutException on timeout and kills process', () async {
+      final completer = Completer<void>();
+      fakeProcessManager.addCommand(
+        FakeCommand(command: const <String>['hang'], completer: completer),
+      );
+
+      await expectLater(
+        () => processUtils.run(<String>['hang'], timeout: const Duration(milliseconds: 50)),
+        throwsA(
+          isA<ProcessTimedOutException>().having(
+            (ProcessTimedOutException error) => error.message,
+            'message',
+            contains('Process timed out:'),
+          ),
+        ),
+      );
+      expect(completer.isCompleted, isTrue);
+      expect(fakeProcessManager, hasNoRemainingExpectations);
+    });
   });
 
   group('runSync', () {

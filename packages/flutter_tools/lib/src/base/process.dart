@@ -122,6 +122,11 @@ class ProcessExit implements Exception {
   String toString() => message;
 }
 
+/// Thrown by [ProcessUtils.run] when a child process exceeds its timeout.
+class ProcessTimedOutException extends ProcessException {
+  ProcessTimedOutException(super.executable, super.arguments, [super.message, super.errorCode]);
+}
+
 class RunResult {
   RunResult(this.processResult, this._command) : assert(_command.isNotEmpty);
 
@@ -459,9 +464,14 @@ class _DefaultProcessUtils implements ProcessUtils {
         return runResult;
       }
 
-      // If we are out of timeoutRetries, throw a ProcessException.
+      // If we are out of timeoutRetries, throw a ProcessTimedOutException.
       if (timeoutRetries < 0) {
-        runResult.throwException('Process timed out:\n$runResult');
+        throw ProcessTimedOutException(
+          cmd.first,
+          cmd.skip(1).toList(),
+          'Process timed out:\n$runResult',
+          runResult.exitCode,
+        );
       }
 
       // Log the timeout with a trace message in verbose mode.

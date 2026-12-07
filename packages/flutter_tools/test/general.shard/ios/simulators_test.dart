@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
+import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
@@ -1423,6 +1424,91 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       final List<IOSSimulator> devices = await simulatorUtilsBadSimctl.getAttachedDevices();
 
       expect(devices, isEmpty);
+      expect(fakeProcessManager, hasNoRemainingExpectations);
+    });
+
+    test('IOSSimulators.pollingGetDevices applies default timeout when timeout is null', () {
+      FakeAsync().run((FakeAsync fakeAsync) {
+        final hungCheckCompleter = Completer<void>();
+        final simctlProcessManager = FakeProcessManager.list(<FakeCommand>[
+          FakeCommand(
+            command: const <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+            completer: hungCheckCompleter,
+          ),
+        ]);
+        final localToolContext = FakeToolContext(
+          fs: fileSystem,
+          logger: logger,
+          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_x64),
+          platform: osx,
+          processManager: simctlProcessManager,
+        );
+        final localXcode = Xcode.test(toolContext: localToolContext);
+        final discoverer = IOSSimulators(
+          iosSimulatorUtils: IOSSimulatorUtils(
+            analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: osx,
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            plistParser: FakePlistParser(),
+            templateRenderer: FakeTemplateRenderer(),
+            toolContext: localToolContext,
+            xcode: localXcode,
+          ),
+          iosWorkflow: IOSWorkflow(
+            featureFlags: TestFeatureFlags(),
+            platform: osx,
+            xcode: localXcode,
+          ),
+          platform: osx,
+        );
+
+        List<Device>? result;
+        discoverer.pollingGetDevices().then((List<Device> devices) {
+          result = devices;
+        });
+        fakeAsync.elapse(const Duration(seconds: 29));
+        expect(result, isNull);
+        expect(hungCheckCompleter.isCompleted, isFalse);
+
+        fakeAsync.elapse(const Duration(seconds: 2));
+        expect(result, isEmpty);
+        expect(hungCheckCompleter.isCompleted, isTrue);
+        expect(logger.errorText, isEmpty);
+        expect(simctlProcessManager, hasNoRemainingExpectations);
+      });
+    });
+
+    test('getConnectedDevices handles simctl list timeout without logging an error', () async {
+      final hungListCompleter = Completer<void>();
+      fakeProcessManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: const <String>['xcrun', 'simctl', 'list', 'devices', 'booted', 'iOS', '--json'],
+          completer: hungListCompleter,
+        ),
+        const FakeCommand(
+          command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted', 'iOS', '--json'],
+          stdout: validSimControlOutput,
+        ),
+      ]);
+
+      final List<BootedSimDevice> timedOutDevices = await simControl.getConnectedDevices(
+        timeout: const Duration(milliseconds: 50),
+      );
+      expect(timedOutDevices, isEmpty);
+      expect(hungListCompleter.isCompleted, isTrue);
+      expect(logger.errorText, isEmpty);
+      expect(logger.traceText, contains('Timed out executing simctl:'));
+
+      final List<BootedSimDevice> recoveredDevices = await simControl.getConnectedDevices(
+        timeout: const Duration(seconds: 5),
+      );
+      expect(recoveredDevices, hasLength(3));
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
 
