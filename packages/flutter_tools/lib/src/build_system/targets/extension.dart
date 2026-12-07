@@ -12,6 +12,7 @@ import '../../base/logger.dart';
 import '../../build_info.dart';
 import '../../convert.dart';
 import '../../experimental/extension_build_manager.dart';
+import '../../plugins.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart';
@@ -98,6 +99,59 @@ Map<String, Object?> decodeExtensionConfigDefines(String? encoded, {required Str
 
 /// Resolves a build target dependency by its [dependency] name.
 typedef DependencyResolverCallback = Target Function(String dependency);
+
+/// Whether [defines] contains custom platform configuration from a tool
+/// extension ([kExtensionBuildTarget] or [kExtensionPluginPlatformKey]).
+bool hasExtensionPlatformDefines(Map<String, String> defines) => const <String>[
+  kExtensionBuildTarget,
+  kExtensionPluginPlatformKey,
+].any((String key) => defines[key]?.trim().isNotEmpty ?? false);
+
+/// Resolves the custom extension plugin platform key from [defines], or returns
+/// `null` if [kExtensionPluginPlatformKey] is unset or matches a built-in
+/// Flutter platform.
+///
+/// Throws a [ToolExit] if [kExtensionPluginPlatformKey] is non-empty and does
+/// not match [ExtensionBuildTarget.isValidPluginPlatformKey].
+String? resolveCustomPluginPlatformKey(Map<String, String> defines) {
+  final String? customPlatformKey = defines[kExtensionPluginPlatformKey]?.trim();
+  if (customPlatformKey == null ||
+      customPlatformKey.isEmpty ||
+      Plugin.builtInPlatformKeys.contains(customPlatformKey)) {
+    return null;
+  }
+  if (!ExtensionBuildTarget.isValidPluginPlatformKey(customPlatformKey)) {
+    throwToolExit(
+      'Invalid "$kExtensionPluginPlatformKey" define "$customPlatformKey": '
+      '${ExtensionBuildTarget.invalidPluginPlatformKeyMessage}',
+    );
+  }
+  return customPlatformKey;
+}
+
+/// Resolves [kTargetPlatform] from [defines] into either a built-in
+/// [TargetPlatform] or a non-empty custom platform identifier.
+///
+/// Returns `(builtIn: null, custom: null)` when [kTargetPlatform] is absent
+/// or blank. When [kTargetPlatform] is not a built-in [TargetPlatform],
+/// returns `(builtIn: null, custom: raw)` only when
+/// [hasExtensionPlatformDefines] is `true`; otherwise throws via
+/// [TargetPlatform.fromName].
+({TargetPlatform? builtIn, String? custom}) resolveTargetPlatform(Map<String, String> defines) {
+  final String? raw = defines[kTargetPlatform]?.trim();
+  if (raw == null || raw.isEmpty) {
+    return (builtIn: null, custom: null);
+  }
+  final TargetPlatform? builtIn = _tryResolveTargetPlatform(raw);
+  if (builtIn != null) {
+    return (builtIn: builtIn, custom: null);
+  }
+  if (!hasExtensionPlatformDefines(defines)) {
+    // Throws on unrecognized built-in TargetPlatform names.
+    TargetPlatform.fromName(raw);
+  }
+  return (builtIn: null, custom: raw);
+}
 
 /// A `flutter assemble` target that delegates to a tool extension.
 class ExtensionTarget extends Target {

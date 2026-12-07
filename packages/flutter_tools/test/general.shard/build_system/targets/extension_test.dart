@@ -963,6 +963,69 @@ void main() {
     expect(BuiltInTargets.kernelSnapshot, equals(const KernelSnapshot().name));
   });
 
+  group('resolveTargetPlatform and hasExtensionPlatformDefines', () {
+    test('resolveTargetPlatform distinguishes built-in, custom, absent, and blank values', () {
+      expect(
+        resolveTargetPlatform(const <String, String>{kTargetPlatform: 'linux-x64'}),
+        equals((builtIn: TargetPlatform.linux_x64, custom: null)),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{
+          kTargetPlatform: 'custom-arm64',
+          kExtensionPluginPlatformKey: 'custom_os',
+        }),
+        equals((builtIn: null, custom: 'custom-arm64')),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{
+          kTargetPlatform: 'custom-arm64',
+          kExtensionBuildTarget: 'custom-build',
+        }),
+        equals((builtIn: null, custom: 'custom-arm64')),
+      );
+      expect(
+        () => resolveTargetPlatform(const <String, String>{kTargetPlatform: 'custom-arm64'}),
+        throwsA(
+          isA<Exception>().having(
+            (Exception e) => e.toString(),
+            'toString',
+            contains('Unsupported platform name "custom-arm64"'),
+          ),
+        ),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{}),
+        equals((builtIn: null, custom: null)),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{kTargetPlatform: '  '}),
+        equals((builtIn: null, custom: null)),
+      );
+    });
+
+    test('hasExtensionPlatformDefines checks extension target and plugin platform key', () {
+      expect(hasExtensionPlatformDefines(const <String, String>{}), isFalse);
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionBuildTarget: '   '}),
+        isFalse,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionBuildTarget: 'custom-build'}),
+        isTrue,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{
+          kExtensionPluginPlatformKey: 'custom_os',
+        }),
+        isTrue,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionPluginPlatformKey: '   '}),
+        isFalse,
+      );
+    });
+  });
+
   test('ExtensionTarget extracts and forwards build context defines and filters built-in keys from extraDefines', () async {
     final buildManager = FakeExtensionBuildManager();
     final ExtensionTarget target = _createTarget(buildManager: buildManager);

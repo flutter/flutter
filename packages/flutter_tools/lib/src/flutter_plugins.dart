@@ -23,6 +23,7 @@ import 'base/template.dart';
 import 'base/time.dart';
 import 'base/utils.dart';
 import 'base/version.dart';
+import 'build_info.dart';
 import 'context/tool_context.dart';
 import 'convert.dart';
 import 'dart/language_version.dart';
@@ -937,12 +938,25 @@ import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
 {{#windows}}
 import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
 {{/windows}}
+{{#customPlatform}}
+{{#plugins}}
+import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
+{{/plugins}}
+{{/customPlatform}}
 
 @pragma('vm:entry-point')
 class _PluginRegistrant {
 
   @pragma('vm:entry-point')
   static void register() {
+    {{#customPlatform}}
+    if (const String.fromEnvironment('$kFlutterCustomPlatformDartDefine') == '{{platform}}') {
+      {{#plugins}}
+$_dartPluginRegisterWith
+      {{/plugins}}
+      return;
+    }
+    {{/customPlatform}}
     if (Platform.isAndroid) {
       {{#android}}
 $_dartPluginRegisterWith
@@ -1805,6 +1819,7 @@ List<PluginInterfaceResolution> resolvePlatformImplementation(
   List<Plugin> plugins, {
   required Logger logger,
   required bool selectDartPluginsOnly,
+  Iterable<String> extraPlatformKeys = const <String>[],
 }) {
   final Map<String, List<Plugin>> resolution = _resolvePluginImplementations(
     plugins,
@@ -1812,6 +1827,7 @@ List<PluginInterfaceResolution> resolvePlatformImplementation(
     pluginResolutionType: selectDartPluginsOnly
         ? _PluginResolutionType.dart
         : _PluginResolutionType.nativeOrDart,
+    extraPlatformKeys: extraPlatformKeys,
   );
   return resolution.entries.expand((MapEntry<String, List<Plugin>> entry) {
     return entry.value.map((Plugin plugin) {
@@ -2226,18 +2242,26 @@ Future<void> generateMainDartWithPluginRegistrant(
   required String flutterRoot,
   required Logger logger,
   required TemplateRenderer templateRenderer,
+  String? customPlatformKey,
 }) async {
-  final List<Plugin> plugins = await findPlugins(rootProject, logger: logger);
+  final extraPlatformKeys = <String>[?customPlatformKey];
+  final List<Plugin> plugins = await findPlugins(
+    rootProject,
+    extraPlatformKeys: extraPlatformKeys,
+    logger: logger,
+  );
   final List<PluginInterfaceResolution> resolutions = resolvePlatformImplementation(
     plugins,
     logger: logger,
     selectDartPluginsOnly: true,
+    extraPlatformKeys: extraPlatformKeys,
   );
   final LanguageVersion entrypointVersion = determineLanguageVersion(
     mainFile,
     packageConfig.packageOf(mainFile.absolute.uri),
     flutterRoot,
   );
+  final customPlatformPlugins = <Object?>[];
   final templateContext = <String, Object>{
     'dartLanguageVersion': entrypointVersion.toString(),
     AndroidPlugin.kConfigKey: <Object?>[],
@@ -2245,6 +2269,10 @@ Future<void> generateMainDartWithPluginRegistrant(
     LinuxPlugin.kConfigKey: <Object?>[],
     MacOSPlugin.kConfigKey: <Object?>[],
     WindowsPlugin.kConfigKey: <Object?>[],
+    'customPlatform': <Map<String, Object>>[
+      if (customPlatformKey != null)
+        <String, Object>{'platform': customPlatformKey, 'plugins': customPlatformPlugins},
+    ],
   };
   final File newMainDart = rootProject.dartPluginRegistrant;
   if (resolutions.isEmpty) {
@@ -2262,8 +2290,12 @@ Future<void> generateMainDartWithPluginRegistrant(
     return;
   }
   for (final resolution in resolutions) {
-    assert(templateContext.containsKey(resolution.platform));
-    (templateContext[resolution.platform] as List<Object?>?)?.add(resolution.toMap());
+    if (resolution.platform == customPlatformKey) {
+      customPlatformPlugins.add(resolution.toMap());
+    } else {
+      assert(templateContext.containsKey(resolution.platform));
+      (templateContext[resolution.platform] as List<Object?>?)?.add(resolution.toMap());
+    }
   }
   try {
     await _renderTemplateToFile(

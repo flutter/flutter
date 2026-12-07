@@ -118,7 +118,7 @@ class ExtensionBuildTarget {
        assert(targetPlatforms.every(_isValidFileName), _invalidTargetPlatformMessage),
        assert(
          pluginPlatformKey == null || isValidPluginPlatformKey(pluginPlatformKey),
-         'Invalid pluginPlatformKey "$pluginPlatformKey". $_invalidPluginPlatformKeyMessage',
+         'Invalid pluginPlatformKey "$pluginPlatformKey". $invalidPluginPlatformKeyMessage',
        );
 
   /// Deserializes an [ExtensionBuildTarget] from a JSON-serializable map.
@@ -153,7 +153,7 @@ class ExtensionBuildTarget {
     final String? pluginPlatformKey = json.nullableField<String>(pluginPlatformKeyKey);
     if (pluginPlatformKey != null && !isValidPluginPlatformKey(pluginPlatformKey)) {
       throw FormatException(
-        'Invalid "$pluginPlatformKeyKey" field: "$pluginPlatformKey". $_invalidPluginPlatformKeyMessage',
+        'Invalid "$pluginPlatformKeyKey" field: "$pluginPlatformKey". $invalidPluginPlatformKeyMessage',
       );
     }
     final bool supportsSizeAnalysis = json.optionalField<bool>(
@@ -194,9 +194,6 @@ class ExtensionBuildTarget {
       'supportsSizeAnalysis requires at least one entry in targetPlatforms.';
   static const String _invalidTargetPlatformMessage =
       'Target platform names must be non-empty single path segments without path separators.';
-  static const String _invalidPluginPlatformKeyMessage =
-      'Plugin platform keys must start with a lowercase ASCII letter and contain '
-      'only lowercase ASCII letters, digits, and underscores.';
 
   // Plugin platform keys map to snake_case identifiers in pubspec.yaml and Dart
   // code generation, so hyphens and uppercase characters are disallowed.
@@ -208,6 +205,11 @@ class ExtensionBuildTarget {
   /// may contain only lowercase ASCII letters, digits (`0-9`), underscores
   /// (`_`), and hyphens (`-`).
   static bool isValidName(String name) => _validNamePattern.hasMatch(name);
+
+  /// Validation message describing valid plugin platform keys.
+  static const String invalidPluginPlatformKeyMessage =
+      'Plugin platform keys must start with a lowercase ASCII letter and contain '
+      'only lowercase ASCII letters, digits, and underscores.';
 
   /// Returns whether [key] is a valid plugin platform key (`^[a-z][a-z0-9_]*$`).
   static bool isValidPluginPlatformKey(String key) => _validPluginPlatformKeyPattern.hasMatch(key);

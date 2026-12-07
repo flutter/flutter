@@ -253,7 +253,7 @@ class Plugin {
       (YamlMap yaml) => WindowsPlugin.parseFromYaml(name, yaml),
     );
     for (final key in extraPlatformKeys) {
-      if (!_builtInPlatformKeys.contains(key)) {
+      if (!builtInPlatformKeys.contains(key)) {
         parsePlatform(key, (YamlMap yaml) => CustomPlatformPlugin.parseFromYaml(name, key, yaml));
       }
     }
@@ -385,7 +385,8 @@ class Plugin {
     return YamlMap.wrap(map);
   }
 
-  static const _builtInPlatformKeys = <String>{
+  /// Built-in platform keys under `flutter.plugin.platforms` in `pubspec.yaml`.
+  static const builtInPlatformKeys = <String>{
     AndroidPlugin.kConfigKey,
     IOSPlugin.kConfigKey,
     LinuxPlugin.kConfigKey,
